@@ -1,0 +1,305 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ui_page">
+    <sys_ui_page action="INSERT_OR_UPDATE">
+        <category>general</category>
+        <client_script><![CDATA[
+function submitExcelImport() {
+
+    var fileInput = document.getElementById('iexFile');
+    var msgEl = document.getElementById('iexMsg');
+    var spinnerEl = document.getElementById('iexSpinner');
+    var btnEl = document.getElementById('iexSubmitBtn');
+
+    msgEl.className = 'iex-msg';
+    msgEl.textContent = '';
+
+    // STEP 1: Check whether a file is selected
+
+    if (!fileInput.files || fileInput.files.length === 0) {
+
+        msgEl.className = 'iex-msg error';
+        msgEl.textContent = 'Please choose a file first.';
+        return;
+    }
+
+    var file = fileInput.files[0];
+    var fileName = file.name;
+    var lowerName = fileName.toLowerCase();
+
+    // STEP 2: Allow only .xlsx files
+
+    if (!/\.xlsx$/i.test(fileName)) {
+
+        msgEl.className = 'iex-msg error';
+        msgEl.textContent = 'Only .xlsx files are allowed. Please upload an XLSX file.';
+        fileInput.value = '';
+        return;
+    }
+
+    // STEP 3: Disable button and display loading message
+
+    btnEl.disabled = true;
+    spinnerEl.style.display = 'block';
+
+    var reader = new FileReader();
+
+    // STEP 4: Read Excel file and convert it into Base64
+
+    reader.onload = function(e) {
+
+        var dataUrl = e.target.result;
+
+        var commaIndex = dataUrl.indexOf(',');
+
+        var base64Content = commaIndex > -1 ?
+            dataUrl.substring(commaIndex + 1) :
+            dataUrl;
+
+        // STEP 5: Call existing Script Include using GlideAjax
+
+        var ga = new GlideAjax('LicenseExcelImportAjax');
+
+        ga.addParam('sysparm_name', 'uploadAndTransform');
+        ga.addParam('sysparm_file_name', fileName);
+        ga.addParam('sysparm_file_content', base64Content);
+
+        ga.getXMLAnswer(function(response) {
+
+            spinnerEl.style.display = 'none';
+            btnEl.disabled = false;
+
+            var result;
+
+            // STEP 6: Parse server response
+
+            try {
+
+                result = JSON.parse(response);
+
+            } catch (ex) {
+
+                msgEl.className = 'iex-msg error';
+                msgEl.textContent =
+                    'Unexpected server response. Check System Logs.';
+
+                return;
+            }
+
+            // STEP 7: Handle successful import
+
+            if (result.status === 'SUCCESS') {
+
+                msgEl.className = 'iex-msg success';
+
+                msgEl.textContent =
+                    'Import complete: ' +
+                    result.created +
+                    ' License record(s) created, ' +
+                    result.failed +
+                    ' failed' +
+                    (result.ignored ?
+                        ', ' + result.ignored + ' ignored' : '') +
+                    '.';
+
+                // Close popup and refresh list after 1.5 seconds
+
+                setTimeout(function() {
+
+                    var dialog = window.top.GlideDialogWindow.get();
+
+                    if (dialog) {
+                        dialog.destroy();
+                    }
+
+                    window.top.location.reload();
+
+                }, 1500);
+
+            } else {
+
+                // STEP 8: Handle server-side errors
+
+                msgEl.className = 'iex-msg error';
+
+                msgEl.textContent =
+                    'Error: ' +
+                    (result.message ||
+                    'Import failed. Check System Logs.');
+
+            }
+
+        });
+
+    };
+
+    // STEP 9: Handle file reading errors
+
+    reader.onerror = function() {
+
+        spinnerEl.style.display = 'none';
+        btnEl.disabled = false;
+
+        msgEl.className = 'iex-msg error';
+
+        msgEl.textContent =
+            'Could not read the selected file.';
+
+    };
+
+    // Read selected Excel file
+
+    reader.readAsDataURL(file);
+
+}
+
+
+// STEP 10: Close import popup
+
+function closeImportExcelDialog() {
+
+    var dialog = window.top.GlideDialogWindow.get();
+
+    if (dialog) {
+        dialog.destroy();
+    }
+
+}
+]]></client_script>
+        <description/>
+        <direct>false</direct>
+        <endpoint>x_satr_project_a_0_license_excel_upload.do</endpoint>
+        <html><![CDATA[<?xml version="1.0" encoding="utf-8" ?>
+<j:jelly trim="false" xmlns:j="jelly:core" xmlns:g="glide" xmlns:j2="null" xmlns:g2="null">
+
+<style>
+  .iex-wrap {
+    font-family: Arial, Helvetica, sans-serif;
+    padding: 18px 20px;
+  }
+
+  .iex-box {
+    border: 2px dashed #c3c9d2;
+    border-radius: 8px;
+    padding: 22px;
+    text-align: center;
+    background: #fafbfc;
+  }
+
+  .iex-box p {
+    margin: 0 0 10px 0;
+    color: #333;
+    font-size: 13px;
+  }
+
+  .iex-box input[type=file] {
+    margin-top: 4px;
+  }
+
+  .iex-msg {
+    margin-top: 12px;
+    font-size: 13px;
+    min-height: 18px;
+  }
+
+  .iex-msg.success {
+    color: #16794c;
+    font-weight: bold;
+  }
+
+  .iex-msg.error {
+    color: #b42323;
+    font-weight: bold;
+  }
+
+  .iex-spinner {
+    display: none;
+    margin-top: 10px;
+    font-size: 12px;
+    color: #555;
+  }
+
+  .iex-actions {
+    margin-top: 20px;
+    text-align: right;
+  }
+
+  .iex-btn {
+    padding: 7px 18px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .iex-btn-primary {
+    background: #1d439a;
+    color: #fff;
+  }
+
+  .iex-btn-primary:disabled {
+    background: #93a6cf;
+    cursor: not-allowed;
+  }
+
+  .iex-btn-cancel {
+    background: #f1f1f1;
+    color: #333;
+    margin-right: 8px;
+    border-color: #ddd;
+  }
+</style>
+
+<div class="iex-wrap" id="license_excel_upload_root">
+
+  <div class="iex-box">
+    <p>
+      Select a License Excel file (.xlsx only) to import into
+      Schemes and Licences.
+    </p>
+
+    <input type="file" id="iexFile" accept=".xlsx" />
+
+    <div id="iexMsg" class="iex-msg"></div>
+
+    <div id="iexSpinner" class="iex-spinner">
+      Importing, please wait...
+    </div>
+  </div>
+
+  <div class="iex-actions">
+
+    <button type="button"
+      class="iex-btn iex-btn-cancel"
+      onclick="closeImportExcelDialog()">
+      Cancel
+    </button>
+
+    <button type="button"
+      class="iex-btn iex-btn-primary"
+      id="iexSubmitBtn"
+      onclick="submitExcelImport()">
+      Import Excel
+    </button>
+
+  </div>
+
+</div>
+
+</j:jelly>
+]]></html>
+        <name>license_excel_upload</name>
+        <processing_script/>
+        <sys_class_name>sys_ui_page</sys_class_name>
+        <sys_created_by>harshitha@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-28 16:41:46</sys_created_on>
+        <sys_id>cc89005e2bb8df1035c0fedfce91bff9</sys_id>
+        <sys_mod_count>2</sys_mod_count>
+        <sys_name>license_excel_upload</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_page_cc89005e2bb8df1035c0fedfce91bff9</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-30 09:36:48</sys_updated_on>
+    </sys_ui_page>
+</record_update>

@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_transaction</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Load importer details in e-sanch</name>
+        <order>600</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+    var transaction = current.sys_id;
+   gs.addInfoMessage("BR Triggered for transaction: " + transaction);
+
+    var gr = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+    gr.addQuery('transaction_name', current.sys_id);
+    gr.query();
+
+    while(gr.next()) {
+        gs.addInfoMessage('Inside the loop for transaction: ' + transaction);
+
+        var fullAddress = current.x_satr_project_a_0_address_ip + '';
+        fullAddress = fullAddress.trim();
+
+        var firstPart = '';
+        var secondPart = '';
+
+        if (fullAddress.length <= 70) {
+            firstPart = fullAddress;
+        } else {
+            var spaceIndex = fullAddress.lastIndexOf(' ', 70);
+            var commaIndex = fullAddress.lastIndexOf(',', 70);
+            var cutoff = Math.max(spaceIndex, commaIndex);
+            if (cutoff === -1) {
+                cutoff = 70;
+            }
+            firstPart = fullAddress.substring(0, cutoff).trim();
+            secondPart = fullAddress.substring(cutoff).trim();
+        }
+
+        gr.beneficiary_address_1 = firstPart;
+        gr.beneficiary_address_2 = secondPart;
+        gr.beneficiary_name = current.organization_name;
+        gr.beneficiary_branch = current.x_satr_project_a_0_importer_name;
+        gr.beneficiary_code = current.x_satr_project_a_0_importer_exporter_code;
+        gr.beneficiary_city = current.city;
+        gr.iec = current.x_satr_project_a_0_importer_exporter_code;
+        gr.icegate_user_id = current.x_satr_project_a_0_ice_gate_id;
+        gr.organization_name = current.organization_name;
+
+        // Safely fetch u_pin from reference
+        var org = current.organization_name.getRefRecord();
+        if (org && org.isValidRecord()) {
+            gr.beneficiary_pin = org.u_pin;
+        } else {
+            gs.warn("Organization record not found or invalid for transaction: " + transaction);
+        }
+
+        gr.update();
+        gs.info("Updated e-Sanchit Master record for transaction: " + transaction);
+    }
+
+})(current, previous);
+]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-04-23 12:14:23</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>4f49eb0e930d6250a36507dbd7373c3c</sys_id>
+        <sys_mod_count>36</sys_mod_count>
+        <sys_name>Load importer details in e-sanch</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_4f49eb0e930d6250a36507dbd7373c3c</sys_update_name>
+        <sys_updated_by>nishitha.kannan@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-07-23 07:44:01</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=4f49eb0e930d6250a36507dbd7373c3c"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>4f49eb0e930d6250a36507dbd7373c3c</id>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-04-23 12:14:23</sys_created_on>
+        <sys_id>0b9c274e930d6250a36507dbd7373cc7</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>nithin.s@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-04-23 12:14:23</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_fix">
+    <sys_script_fix action="INSERT_OR_UPDATE">
+        <before>false</before>
+        <description/>
+        <name>Update the Past Transactions Tracking</name>
+        <record_for_rollback>true</record_for_rollback>
+        <script><![CDATA[var trackingGr = new GlideRecord('x_satr_project_a_0_import_stage_tracking');
+trackingGr.addNotNullQuery('transaction_no'); 
+trackingGr.query();
+
+var updatedCount = 0;
+
+while (trackingGr.next()) {
+    // Get the string number, e.g., 'IMP096138'
+    var transactionNumber = trackingGr.getValue('transaction_no'); 
+    
+    var transactionGr = new GlideRecord('x_satr_project_a_0_transaction');
+    
+    // Explicitly query the 'number' field instead of sys_id
+    if (transactionGr.get('number', transactionNumber)) {
+        
+        // Check if the 'tracking' field is empty or doesn't match the current tracking record
+        if (transactionGr.getValue('tracking') != trackingGr.getUniqueValue()) {
+            
+            transactionGr.setValue('tracking', trackingGr.getUniqueValue());
+            
+            // Optional: Prevent Business Rules or sys_updated_on changes
+            // transactionGr.setWorkflow(false); 
+            // transactionGr.autoSysFields(false); 
+            
+            transactionGr.update();
+            updatedCount++;
+            
+            gs.info('Updated tracking field on Transaction: ' + transactionNumber + ' with Tracking Record: ' + trackingGr.getValue('number'));
+        }
+    } else {
+        gs.warn('Could not find a matching Transaction record for: ' + transactionNumber);
+    }
+}
+
+gs.info('Fix Script Completed. Total Transactions updated: ' + updatedCount);]]></script>
+        <sys_class_name>sys_script_fix</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-06-26 12:12:40</sys_created_on>
+        <sys_id>761e709893f14710a36507dbd7373cc8</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>Update the Past Transactions Tracking</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_fix_761e709893f14710a36507dbd7373cc8</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-06-26 12:12:40</sys_updated_on>
+        <unloadable>false</unloadable>
+    </sys_script_fix>
+</record_update>

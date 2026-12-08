@@ -1,0 +1,1008 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ui_page">
+    <sys_ui_page action="INSERT_OR_UPDATE">
+        <category>general</category>
+        <client_script>var transSys = g_form.getUniqueValue();&#13;
+var invoice;&#13;
+&#13;
+function loadSweetAlert(callback) {&#13;
+    if (typeof Swal !== 'undefined') {&#13;
+        callback();&#13;
+        return;&#13;
+    }&#13;
+    var script = document.createElement('script');&#13;
+    script.src = 'https://cdn.jsdelivr.net/npm/sweetalert2@11';&#13;
+    script.type = 'text/javascript';&#13;
+    script.onload = function() {&#13;
+        callback();&#13;
+    };&#13;
+    document.head.appendChild(script);&#13;
+}&#13;
+// Load Invoice JSON&#13;
+var ga = new GlideAjax('AutomatorIntegration');&#13;
+ga.addParam('sysparm_name', 'LoadInvoiceJson');&#13;
+ga.addParam('sysparm_transction', transSys);&#13;
+ga.getXMLAnswer(function(response) {&#13;
+    invoice = JSON.parse(response);&#13;
+    loadInvoices();&#13;
+    updateSummary();&#13;
+});&#13;
+&#13;
+function updateSummary() {&#13;
+    if (!invoice || !invoice.invoices) return;&#13;
+&#13;
+    document.getElementById("total-invoices").textContent = invoice.invoices.length;&#13;
+&#13;
+    let totalValue = 0;&#13;
+    let totalConfidence = 0;&#13;
+    let countWithConfidence = 0;&#13;
+&#13;
+    invoice.invoices.forEach(function(inv) {&#13;
+        if (inv.invoice_value) {&#13;
+            totalValue += parseFloat(inv.invoice_value) || 0;&#13;
+        }&#13;
+&#13;
+        if (inv.confidence_score) {&#13;
+            totalConfidence += parseFloat(inv.confidence_score * 100) || 0;&#13;
+            countWithConfidence++;&#13;
+        }&#13;
+    });&#13;
+&#13;
+    document.getElementById("total-value").textContent = totalValue.toFixed(2);&#13;
+&#13;
+    const avgConfidence = countWithConfidence &gt; 0 ? (totalConfidence / countWithConfidence).toFixed(1) : 0;&#13;
+    document.getElementById("avg-confidence").textContent = avgConfidence + "%";&#13;
+&#13;
+}&#13;
+&#13;
+function loadInvoices() {&#13;
+    var container = document.getElementById("invoice_list");&#13;
+    container.innerHTML = "";&#13;
+&#13;
+    var outOfRangeCount = 0;&#13;
+&#13;
+    if (!invoice || !invoice.invoices || invoice.invoices.length === 0) {&#13;
+        container.innerHTML = `&#13;
+      &lt;div class="invoice-card" style="text-align: center; padding: 40px;"&gt;&#13;
+        &lt;h3&gt;No Invoices Found&lt;/h3&gt;&#13;
+        &lt;p&gt;There are no invoices to display for this transaction.&lt;/p&gt;&#13;
+      &lt;/div&gt;&#13;
+    `;&#13;
+        return;&#13;
+    }&#13;
+&#13;
+	invoice.invoices.sort(function(a, b) {&#13;
+        var aNum = parseInt(a.invoice_serial_no, 10);&#13;
+        var bNum = parseInt(b.invoice_serial_no, 10);&#13;
+        if (!isNaN(aNum) &amp;&amp; !isNaN(bNum)) return aNum - bNum;&#13;
+        return String(a.invoice_serial_no || "").localeCompare(String(b.invoice_serial_no || ""));&#13;
+    });&#13;
+&#13;
+&#13;
+    invoice.invoices.forEach(function(inv, index) {&#13;
+&#13;
+        // -----------------------------------------------------&#13;
+        // ⭐ NEW CONDITION → Automator issue replacement message&#13;
+        // -----------------------------------------------------&#13;
+        if (inv.invoice_number === "Automator issue") {&#13;
+            var errorCard = document.createElement("div");&#13;
+            errorCard.className = "invoice-card";&#13;
+            errorCard.innerHTML =&#13;
+                '&lt;div style="text-align:center;padding:40px;"&gt;' +&#13;
+&#13;
+                '&lt;p style="font-size:20px;font-weight:700;color:#d32f2f;margin:0 0 10px 0;"&gt;' +&#13;
+                'Invoice : ' +&#13;
+                '&lt;span style="color:#d32f2f;"&gt;' + (inv.invoice_serial_no || "N/A") + '&lt;/span&gt;' +&#13;
+                '&lt;/p&gt;' +&#13;
+&#13;
+                '&lt;h3 style="color:#d32f2f;margin-top:5px;"&gt;' +&#13;
+                '⚠️ Invoice Processing Issue' +&#13;
+                '&lt;/h3&gt;' +&#13;
+&#13;
+                '&lt;p style="color:#d32f2f;font-size:16px;font-weight:600;line-height:1.6;"&gt;' +&#13;
+                'You might have uploaded the wrong invoice,&lt;br&gt;' +&#13;
+                'or Automator is not fetching the response.&lt;br&gt;&lt;br&gt;' +&#13;
+                '&lt;span style="font-size:14px;color:#b71c1c;"&gt;' +&#13;
+                'This invoice will NOT be submitted.' +&#13;
+                '&lt;/span&gt;' +&#13;
+                '&lt;/p&gt;' +&#13;
+&#13;
+                '&lt;/div&gt;';&#13;
+&#13;
+&#13;
+&#13;
+&#13;
+            container.appendChild(errorCard);&#13;
+            return; // Skip normal invoice rendering//&#13;
+        }&#13;
+        // -----------------------------------------------------&#13;
+        // END Automator issue condition&#13;
+        // -----------------------------------------------------&#13;
+&#13;
+        var card = document.createElement("div");&#13;
+        card.className = "invoice-card";&#13;
+&#13;
+        let statusClass = "status-pending";&#13;
+        let statusText = "Needs Review";&#13;
+&#13;
+        if (inv.confidency_score &amp;&amp; parseFloat(inv.confidency_score) &gt; 80) {&#13;
+            statusClass = "status-completed";&#13;
+            statusText = "High Confidence";&#13;
+        }&#13;
+&#13;
+        // -----------------------------------------------------&#13;
+        // 🗓️ Invoice Date validation vs today&#13;
+        // -----------------------------------------------------&#13;
+        var dateWarning = "";&#13;
+        var parsed = parseInvoiceDate(inv.invoice_date);&#13;
+        if (parsed.valid) {&#13;
+            var today = new Date();&#13;
+            var todayMid = new Date(today.getFullYear(), today.getMonth(), today.getDate());&#13;
+            var invDateMid = new Date(parsed.date.getFullYear(), parsed.date.getMonth(), parsed.date.getDate());&#13;
+            var diffDays = Math.round((invDateMid - todayMid) / 86400000);&#13;
+&#13;
+            if (Math.abs(diffDays) &gt; 7) {&#13;
+                outOfRangeCount++;&#13;
+                var direction = diffDays &gt; 0 ? "after" : "before";&#13;
+                dateWarning =&#13;
+                    '&lt;div class="date-warning"&gt;' +&#13;
+                    '⚠️ Invoice date (' + inv.invoice_date + ') is ' +&#13;
+                    Math.abs(diffDays) + ' day(s) ' + direction +&#13;
+                    ' today — outside the 7-day window.&lt;/div&gt;';&#13;
+            }&#13;
+        }&#13;
+        // -----------------------------------------------------&#13;
+&#13;
+        card.innerHTML =&#13;
+            dateWarning +&#13;
+            '&lt;div style="display: flex; align-items: center;"&gt;' +&#13;
+            '&lt;h3&gt;Invoice - ' + inv.invoice_serial_no + '&lt;/h3&gt;' +&#13;
+            '&lt;span class="status-badge ' + statusClass + '"&gt;' + statusText + '&lt;/span&gt;' +&#13;
+            '&lt;/div&gt;' +&#13;
+            '&lt;div class="invoice-grid"&gt;' +&#13;
+            field("Invoice Number", inv.invoice_number) +&#13;
+            field("Invoice Date", inv.invoice_date) +&#13;
+            field("Consignor Name", inv.consignor_name) +&#13;
+            field("Consignor Address", inv.consignor_address) +&#13;
+            field("Invoice Value", inv.invoice_value ? parseFloat(inv.invoice_value).toFixed(2) : "") +&#13;
+            field("Invoice Currency", inv.invoice_currency) +&#13;
+            field("Confidence Score", inv.confidence_score ? parseFloat(inv.confidence_score * 100).toFixed(1) + " %" : "N/A") +&#13;
+            '&lt;/div&gt;' +&#13;
+            '&lt;h4 style="margin-top:20px;color:#37474f;font-size:17px;display:flex;align-items:center;gap:8px;"&gt;' +&#13;
+            '&lt;span&gt;]]&gt;📦&lt;![CDATA[&lt;/span&gt; Item Details' +&#13;
+            '&lt;/h4&gt;' +&#13;
+            '&lt;div class="table-container"&gt;' +&#13;
+            '&lt;div class="table-wrapper"&gt;' +&#13;
+            '&lt;table&gt;' +&#13;
+            '&lt;thead&gt;&lt;tr&gt;' +&#13;
+            '&lt;th&gt;S. No.&lt;/th&gt;' +&#13;
+            '&lt;th&gt;Origin&lt;/th&gt;' +&#13;
+            '&lt;th&gt;Unit Price&lt;/th&gt;' +&#13;
+            '&lt;th&gt;Description&lt;/th&gt;' +&#13;
+            '&lt;th&gt;Qty&lt;/th&gt;' +&#13;
+            '&lt;th&gt;Value&lt;/th&gt;' +&#13;
+            '&lt;th&gt;Part Code&lt;/th&gt;' +&#13;
+            '&lt;th&gt;UOM&lt;/th&gt;' +&#13;
+            '&lt;th&gt;HSN&lt;/th&gt;' +&#13;
+            '&lt;/tr&gt;&lt;/thead&gt;' +&#13;
+            '&lt;tbody id="items_' + index + '"&gt;&lt;/tbody&gt;' +&#13;
+            '&lt;/table&gt;&lt;/div&gt;&lt;/div&gt;';&#13;
+&#13;
+        container.appendChild(card);&#13;
+&#13;
+        var tbody = card.querySelector('#items_' + index);&#13;
+        if (inv.items &amp;&amp; inv.items.length &gt; 0) {&#13;
+            inv.items.forEach(function(item, i) {&#13;
+                tbody.innerHTML +=&#13;
+                    '&lt;tr&gt;' +&#13;
+                    '&lt;td&gt;' + (i + 1) + '&lt;/td&gt;' +&#13;
+                    '&lt;td&gt;' + safe(item.cntry_of_orig) + '&lt;/td&gt;' +&#13;
+                    '&lt;td&gt;' + (item.unit_price ? parseFloat(item.unit_price).toFixed(2) : "") + '&lt;/td&gt;' +&#13;
+                    '&lt;td&gt;' + safe(item.item_description) + '&lt;/td&gt;' +&#13;
+                    '&lt;td&gt;' + safe(item.quantit0) + '&lt;/td&gt;' +&#13;
+                    '&lt;td&gt;' + (item.item_value ? parseFloat(item.item_value).toFixed(2) : "") + '&lt;/td&gt;' +&#13;
+                    '&lt;td&gt;' + safe(item.item_code) + '&lt;/td&gt;' +&#13;
+                    '&lt;td&gt;' + safe(item.uom) + '&lt;/td&gt;' +&#13;
+                    '&lt;td&gt;' + safe(item.hsn) + '&lt;/td&gt;' +&#13;
+                    '&lt;/tr&gt;';&#13;
+            });&#13;
+        } else {&#13;
+            tbody.innerHTML = '&lt;tr&gt;&lt;td colspan="9" style="text-align: center; padding: 20px;"&gt;No items found for this invoice&lt;/td&gt;&lt;/tr&gt;';&#13;
+        }&#13;
+    });&#13;
+&#13;
+    document.getElementById("out-of-range-count").textContent = outOfRangeCount;&#13;
+}&#13;
+&#13;
+// Utility helpers&#13;
+function safe(v) {&#13;
+    return v || "";&#13;
+}&#13;
+&#13;
+// Parses invoice dates. Supports:&#13;
+//   yyyy-mm-dd (2026-06-30)  - primary format&#13;
+//   yyyy/mm/dd               - ISO-style slashes&#13;
+//   dd/mm/yyyy (12/07/2026)  - user-selected primary&#13;
+//   dd-mm-yyyy&#13;
+// Returns { valid: true, date: Date } or { valid: false }&#13;
+function parseInvoiceDate(raw) {&#13;
+    var s = String(raw || "").trim();&#13;
+    if (!s) return { valid: false };&#13;
+&#13;
+    if (s.indexOf('T') &gt; -1) s = s.split('T')[0];&#13;
+    if (s.indexOf(' ') &gt; -1) s = s.split(' ')[0];&#13;
+&#13;
+    var sep = (s.indexOf('-') &gt; -1) ? '-' : (s.indexOf('/') &gt; -1 ? '/' : '');&#13;
+    if (!sep) return { valid: false };&#13;
+&#13;
+    var idx1 = s.indexOf(sep);&#13;
+    var idx2 = s.lastIndexOf(sep);&#13;
+    if (idx1 === idx2) return { valid: false }; // not 3 parts&#13;
+&#13;
+    var a = s.substring(0, idx1);&#13;
+    var b = s.substring(idx1 + 1, idx2);&#13;
+    var c = s.substring(idx2 + 1);&#13;
+&#13;
+    var d, m, y;&#13;
+    if (a.length === 4) {&#13;
+        // yyyy-mm-dd / yyyy/mm/dd&#13;
+        y = parseInt(a, 10); m = parseInt(b, 10); d = parseInt(c, 10);&#13;
+    } else {&#13;
+        // dd/mm/yyyy or dd-mm-yyyy&#13;
+        d = parseInt(a, 10); m = parseInt(b, 10); y = parseInt(c, 10);&#13;
+    }&#13;
+&#13;
+    if (isNaN(d) || isNaN(m) || isNaN(y) || d &lt; 1 || d &gt; 31 || m &lt; 1 || m &gt; 12 || y &lt; 1900) {&#13;
+        return { valid: false };&#13;
+    }&#13;
+&#13;
+    return { valid: true, date: new Date(y, m - 1, d) };&#13;
+}&#13;
+&#13;
+function field(label, value) {&#13;
+    return (&#13;
+        '&lt;div class="field-group"&gt;' +&#13;
+        '&lt;label&gt;' + label + '&lt;/label&gt;' +&#13;
+        '&lt;input type="text" readonly value="' + safe(value) + '"&gt;' +&#13;
+        '&lt;/div&gt;'&#13;
+    );&#13;
+}&#13;
+// Variable cache to preserve state between opening the inline modal and submitting&#13;
+var pendingInvoiceJson = "";&#13;
+var pendingDuplicates = [];&#13;
+&#13;
+function submitAll() {&#13;
+    document.getElementById("overlay").style.display = "block";&#13;
+    document.getElementById("loader").style.display = "block";&#13;
+&#13;
+    let progress = 0;&#13;
+    const progressBar = document.getElementById("progress");&#13;
+    const interval = setInterval(() =&gt; {&#13;
+        progress += Math.random() * 10;&#13;
+        if (progress &gt;= 90) {&#13;
+            clearInterval(interval);&#13;
+        }&#13;
+        progressBar.style.width = Math.min(progress, 90) + "%";&#13;
+    }, 200);&#13;
+&#13;
+    var updatedJson = JSON.stringify(invoice);&#13;
+    var ga = new GlideAjax('AutomatorIntegration');&#13;
+    ga.addParam('sysparm_name', 'UpdateInvoicesAndItems');&#13;
+    ga.addParam('sysparm_invoice_json', updatedJson);&#13;
+	ga.addParam("sys_transcation_sys_id",transSys);&#13;
+    ga.addParam('sysparm_intial', "true");&#13;
+&#13;
+    ga.getXMLAnswer(function(response) {&#13;
+        var result = JSON.parse(response);&#13;
+        //alert(JSON.stringify(result));&#13;
+        clearInterval(interval);&#13;
+        progressBar.style.width = "100%";&#13;
+&#13;
+        // Hide overlay loaders&#13;
+        document.getElementById("overlay").style.display = "none";&#13;
+        document.getElementById("loader").style.display = "none";&#13;
+&#13;
+        if (result.status === "SUCCESS") {&#13;
+            setTimeout(function() {&#13;
+                alert("✅ Invoices updated successfully!");&#13;
+                g_form.modified = false;&#13;
+                location.reload();&#13;
+            }, 100);&#13;
+        } else if (result.status === "DUPLICATE") {&#13;
+            // Cache variables locally for step 2 submission &#13;
+&#13;
+            pendingInvoiceJson = updatedJson;&#13;
+            pendingDuplicates = result.duplicates || [];&#13;
+            var contact=result.Contact;&#13;
+            var ga = new GlideAjax("LoadDetails");&#13;
+            ga.addParam("sysparm_name", "updateTranscation");&#13;
+            ga.addParam("sys_transcation_id", transSys);&#13;
+			ga.addParam("sys_user_id",contact);&#13;
+            ga.getXMLAnswer(function(answer) {&#13;
+                //alert(answer);&#13;
+            });&#13;
+            //alert(result.email_contant);&#13;
+&#13;
+            // Open the internal inline modal container&#13;
+            openInlineModal(pendingDuplicates);&#13;
+        } else if (result.status == "INVALID_ORGANIZATION") {&#13;
+            // Dynamically load SweetAlert and fire it once ready&#13;
+&#13;
+            // Build an HTML table to display the transaction number, invoice number, and var textHtml = '&lt;div style="max-height: 300px; overflow-y: auto; padding: 5px; else if (result.status == "INVALID_ORGANIZATION") {&#13;
+            // Dynamically load SweetAlert and fire it once ready&#13;
+            var errors = result.errors || [];&#13;
+&#13;
+            // Build a stylized stacked text block instead of a table&#13;
+            var textHtml = '&lt;div style="max-height: 300px; overflow-y: auto; padding: 5px; text-align: left;"&gt;';&#13;
+&#13;
+            errors.forEach(function(item) {&#13;
+                textHtml += '&lt;div style="background-color: #fff9f9; border-left: 4px solid #d9534f; margin-bottom: 12px; padding: 10px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);"&gt;' +&#13;
+                    '  &lt;div style="font-weight: bold; color: #333; font-size: 14px;"&gt;' +&#13;
+                    'Transaction: &lt;span style="color: #d9534f;"&gt;' + (item.Transcation_Number || "N/A") + '&lt;/span&gt;' +&#13;
+                    ' | Invoice: &lt;span style="color: #d9534f;"&gt;' + (item.Invoice_Number || "N/A") + '&lt;/span&gt;' +&#13;
+                    '  &lt;/div&gt;' +&#13;
+                    '  &lt;div style="margin-top: 5px; color: #d9534f; font-size: 13px; font-weight: 500;"&gt;' +&#13;
+                    (item.Reason || "") +&#13;
+                    '  &lt;/div&gt;' +&#13;
+                    '&lt;/div&gt;';&#13;
+            });&#13;
+&#13;
+            textHtml += '&lt;/div&gt;';&#13;
+&#13;
+            loadSweetAlert(function() {&#13;
+                Swal.fire({&#13;
+                    icon: 'warning',&#13;
+                    title: 'Invalid Organization Details',&#13;
+                    html: textHtml,&#13;
+                    width: '600px',&#13;
+                    confirmButtonText: 'OK',&#13;
+                    confirmButtonColor: '#d9534f' // Matches the alert button theme to the warning text&#13;
+                });&#13;
+            });&#13;
+        }&#13;
+&#13;
+    });&#13;
+}&#13;
+&#13;
+// Opens the built-in modal UI inside the same page&#13;
+function openInlineModal(duplicates) {&#13;
+    var tbody = document.getElementById("inlineDuplicateBody");&#13;
+    tbody.innerHTML = ""; // Clear out older residual data&#13;
+&#13;
+    duplicates.forEach(function(item) {&#13;
+        var row = "&lt;tr&gt;";&#13;
+        row += "&lt;td style='padding: 8px; border: 1px solid #ddd;'&gt;" + (item.Invoice_Number || "") + "&lt;/td&gt;";&#13;
+        row += "&lt;td style='padding: 8px; border: 1px solid #ddd;'&gt;" + (item.Transcation_Number || "") + "&lt;/td&gt;";&#13;
+        row += "&lt;td style='padding: 8px; border: 1px solid #ddd;'&gt;" + (item.Consignor_Name || "") + "&lt;/td&gt;";&#13;
+        row += "&lt;td style='padding: 8px; border: 1px solid #ddd;'&gt;" + (item.invoice_date || "") + "&lt;/td&gt;";&#13;
+        row += "&lt;td style='padding: 8px; border: 1px solid #ddd;'&gt;" + (item.invoice_value || "") + "&lt;/td&gt;";&#13;
+        //row += "&lt;td style='padding: 8px; border: 1px solid #ddd;'&gt;" + (item.Import_Name || "") + "&lt;/td&gt;";&#13;
+        row += "&lt;/tr&gt;";&#13;
+        tbody.innerHTML += row;&#13;
+    });&#13;
+&#13;
+    document.getElementById("inlineDuplicateModal").style.display = "block";&#13;
+}&#13;
+&#13;
+// Processes override when the user decides to bypass duplicates&#13;
+function continueProcessInline() {&#13;
+    document.getElementById("inlineDuplicateModal").style.display = "none";&#13;
+    document.getElementById("overlay").style.display = "block";&#13;
+    document.getElementById("loader").style.display = "block";&#13;
+&#13;
+    // 1. Log the user approval remark first&#13;
+    var remarksMessage = "User approved duplicate creation. Duplicate details: " + JSON.stringify(pendingDuplicates);&#13;
+    var logGa = new GlideAjax("LoadDetails"); // Ensure this matches your Script Include name&#13;
+    logGa.addParam("sysparm_name", "logTransactionRemarks");&#13;
+    logGa.addParam("sysparm_remarks", remarksMessage);&#13;
+    logGa.addParam("sysparm_sys_id", transSys);&#13;
+&#13;
+    logGa.getXMLAnswer(function() {&#13;
+        // 2. Once remark logging completes, execute the secondary bypass submission&#13;
+        var ga = new GlideAjax("AutomatorIntegration");&#13;
+        ga.addParam("sysparm_name", "UpdateInvoicesAndItems");&#13;
+        ga.addParam("sysparm_invoice_json", pendingInvoiceJson);&#13;
+        ga.addParam("sysparm_intial", "false");&#13;
+        ga.addParam("sys_transaction_id", transSys);&#13;
+&#13;
+        ga.getXMLAnswer(function(answer) {&#13;
+            document.getElementById("overlay").style.display = "none";&#13;
+            document.getElementById("loader").style.display = "none";&#13;
+&#13;
+            g_form.modified = false;&#13;
+            alert("✅ Invoices updated successfully!");&#13;
+&#13;
+            setTimeout(function() {&#13;
+                window.location.href = "/x_satr_project_a_0_transaction.do?sys_id=" + transSys;&#13;
+            }, 100);&#13;
+        });&#13;
+    });&#13;
+}&#13;
+&#13;
+// Closes inline layout and fires cancellation remarks logging&#13;
+function closeInlineModal() {&#13;
+    document.getElementById("inlineDuplicateModal").style.display = "none";&#13;
+&#13;
+    // Log the cancellation statement asynchronously&#13;
+    var logGa = new GlideAjax("LoadDetails");&#13;
+    logGa.addParam("sysparm_name", "logTransactionRemarks");&#13;
+    logGa.addParam("sysparm_remarks", "User kept the record creation on hold after receiving the duplicate warning alert.");&#13;
+    logGa.addParam("sysparm_sys_id", transSys);&#13;
+    logGa.getXMLAnswer();&#13;
+}&#13;
+&#13;
+// Close/Cancel button action&#13;
+function cancelInvoice() {&#13;
+    var modal = window.top.document.querySelector(".glide-modal");&#13;
+    if (modal) {&#13;
+        modal.style.opacity = "0";&#13;
+        setTimeout(() =&gt; window.top.GlideDialogWindow.get().destroy(), 250);&#13;
+    } else {&#13;
+        // FALLBACK: If it's a standalone page view, safely redirect back to the parent Transaction record&#13;
+        window.location.href = "/x_satr_project_a_0_transaction.do?sys_id=" + transSys;&#13;
+    }&#13;
+}</client_script>
+        <description/>
+        <direct>false</direct>
+        <endpoint>x_satr_project_a_0_transaction_invoice_details.do</endpoint>
+        <html><![CDATA[<j:jelly xmlns:j="jelly:core" xmlns:g="glide">
+<!-- Add this near the top of your UI Page HTML section -->
+    <style>
+        :root {
+            --primary-blue: #2196F3;
+            --primary-dark: #1976D2;
+            --primary-light: #BBDEFB;
+            --accent-blue: #03A9F4;
+            --text-dark: #263238;
+            --text-medium: #455A64;
+            --text-light: #78909C;
+            --background: #f8fbff;
+            --card-bg: #ffffff;
+            --success: #4CAF50;
+            --warning: #FF9800;
+            --error: #F44336;
+        }
+
+        body {
+            font-family: "Segoe UI", Roboto, -apple-system, BlinkMacSystemFont, sans-serif;
+            background: linear-gradient(135deg, #e3f2fd 0%, #f8fbff 100%);
+            margin: 0;
+            padding: 20px;
+            min-height: 100vh;
+        }
+
+        .container {
+            padding: 30px;
+            background: var(--card-bg);
+            border-radius: 16px;
+            box-shadow: 0 8px 32px rgba(33, 150, 243, 0.1);
+            max-width: 1200px;
+            margin: auto;
+            position: relative;
+            animation: fadeIn 0.6s ease;
+            border: 1px solid rgba(33, 150, 243, 0.1);
+        }
+
+        h2 {
+            color: var(--text-dark);
+            margin-bottom: 25px;
+            font-size: 28px;
+            border-left: 6px solid var(--primary-blue);
+            padding-left: 15px;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--primary-blue) 0%, var(--accent-blue) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            display: inline-block;
+        }
+
+        .header-info {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+
+        .summary-card {
+            background: linear-gradient(135deg, var(--primary-blue) 0%, var(--accent-blue) 100%);
+            color: white;
+            padding: 15px 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(33, 150, 243, 0.3);
+            flex: 1;
+            min-width: 200px;
+        }
+
+        .summary-card h3 {
+            margin: 0 0 8px 0;
+            font-size: 16px;
+            font-weight: 600;
+            opacity: 0.9;
+        }
+
+        .summary-card p {
+            margin: 0;
+            font-size: 24px;
+            font-weight: 700;
+        }
+
+        #invoice_list {
+            max-height: 500px;
+            overflow-y: auto;
+            padding-right: 10px;
+            margin-top: 20px;
+        }
+
+        /* Custom scrollbar */
+        #invoice_list::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        #invoice_list::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 10px;
+        }
+
+        #invoice_list::-webkit-scrollbar-thumb {
+            background: linear-gradient(to bottom, var(--primary-blue), var(--accent-blue));
+            border-radius: 10px;
+        }
+
+        #invoice_list::-webkit-scrollbar-thumb:hover {
+            background: linear-gradient(to bottom, var(--primary-dark), var(--primary-blue));
+        }
+
+        .invoice-card {
+            border-radius: 14px;
+            padding: 25px;
+            margin-bottom: 25px;
+            background: var(--card-bg);
+            border-left: 6px solid var(--primary-blue);
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.06);
+            animation: slideUp 0.4s ease;
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .invoice-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 25px rgba(33, 150, 243, 0.15);
+        }
+
+        .invoice-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 4px;
+            background: linear-gradient(90deg, var(--primary-blue) 0%, var(--accent-blue) 100%);
+        }
+
+        .invoice-card h3 {
+            margin-top: 0;
+            color: var(--text-dark);
+            font-size: 22px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .invoice-card h3::before {
+            content: ']]>📄<![CDATA[';
+            font-size: 24px;
+        }
+
+        .invoice-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+            gap: 20px;
+            margin-top: 15px;
+        }
+
+        .field-group {
+            display: flex;
+            flex-direction: column;
+        }
+
+        label {
+            font-weight: 600;
+            color: var(--text-medium);
+            display: block;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+
+        input[type="text"] {
+            width: 100%;
+            padding: 12px 15px;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            background: #fafafa;
+            font-size: 15px;
+            transition: all 0.3s ease;
+        }
+
+        input[type="text"]:focus {
+            outline: none;
+            border-color: var(--primary-blue);
+            background: white;
+            box-shadow: 0 0 0 3px rgba(33, 150, 243, 0.1);
+        }
+
+        /* Table styling */
+        .table-container {
+            margin-top: 20px;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        table th {
+            background: linear-gradient(135deg, var(--primary-blue) 0%, var(--accent-blue) 100%);
+            color: white;
+            padding: 14px 12px;
+            font-size: 14px;
+            text-align: left;
+            font-weight: 600;
+            position: sticky;
+            top: 0;
+        }
+
+        table td {
+            padding: 12px;
+            background: #ffffff;
+            border-bottom: 1px solid #f0f0f0;
+            color: var(--text-medium);
+        }
+
+        table tr:hover td {
+            background: #f5f9ff;
+        }
+
+        .table-wrapper {
+            max-height: 250px;
+            overflow-y: auto;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+        }
+
+        /* Floating bottom buttons */
+        .actions {
+            position: sticky;
+            bottom: 0;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 20px 0;
+            text-align: right;
+            border-top: 1px solid #eceff1;
+            backdrop-filter: blur(10px);
+            margin-top: 30px;
+            display: flex;
+            justify-content: flex-end;
+            gap: 15px;
+        }
+
+        .btn {
+            padding: 12px 28px;
+            border: none;
+            border-radius: 10px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn:focus {
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(33, 150, 243, 0.3);
+        }
+
+        .btn-submit {
+            background: linear-gradient(135deg, var(--primary-blue) 0%, var(--accent-blue) 100%);
+            color: white;
+            box-shadow: 0 4px 12px rgba(33, 150, 243, 0.3);
+        }
+
+        .btn-submit:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 18px rgba(33, 150, 243, 0.4);
+        }
+
+        .btn-submit:active {
+            transform: translateY(0);
+        }
+
+        .btn-cancel {
+            background: #f5f5f5;
+            color: var(--text-medium);
+            border: 1px solid #e0e0e0;
+        }
+
+        .btn-cancel:hover {
+            background: #eeeeee;
+        }
+
+        /* Overlay and loader */
+        #overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            backdrop-filter: blur(6px);
+            background: rgba(0, 0, 0, 0.4);
+            display: none;
+            z-index: 1000;
+            animation: fadeIn 0.3s ease;
+        }
+
+        #loader {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            display: none;
+            text-align: center;
+            z-index: 1002;
+            background: white;
+            padding: 30px;
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+            animation: fadeIn 0.3s ease;
+        }
+
+        .loader-content {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .spinner {
+            width: 60px;
+            height: 60px;
+            border: 5px solid var(--primary-light);
+            border-top: 5px solid var(--primary-blue);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        #loader p {
+            color: var(--text-dark);
+            margin: 0;
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        .progress-bar {
+            width: 200px;
+            height: 6px;
+            background: #f0f0f0;
+            border-radius: 3px;
+            overflow: hidden;
+        }
+
+        .progress {
+            height: 100%;
+            background: linear-gradient(90deg, var(--primary-blue) 0%, var(--accent-blue) 100%);
+            width: 0%;
+            transition: width 0.5s ease;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes slideUp {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        /* Status indicators */
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            margin-left: auto;
+        }
+
+        .status-pending {
+            background: #fff3e0;
+            color: #ef6c00;
+        }
+
+        .status-completed {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+
+        .date-warning {
+            background: #ffebee;
+            border-left: 4px solid #f44336;
+            color: #c62828;
+            padding: 10px 14px;
+            border-radius: 6px;
+            margin-bottom: 16px;
+            font-weight: 600;
+            font-size: 14px;
+        }
+
+        /* Responsive adjustments */
+        @media (max-width: 768px) {
+            .container {
+                padding: 20px;
+            }
+
+            .invoice-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .header-info {
+                flex-direction: column;
+            }
+
+            .summary-card {
+                width: 100%;
+            }
+
+            .actions {
+                flex-direction: column-reverse;
+            }
+
+            .btn {
+                width: 100%;
+                justify-content: center;
+            }
+        }
+    </style>
+
+    <!-- Overlay -->
+    <div id="overlay"></div>
+
+    <!-- Loader -->
+    <div id="loader">
+        <div class="loader-content">
+            <div class="spinner"></div>
+            <p>Processing invoices... Please wait</p>
+            <div class="progress-bar">
+                <div class="progress" id="progress"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <h2>Invoice Summary</h2>
+
+        <div class="header-info">
+            <div class="summary-card">
+                <h3>Total Invoices</h3>
+                <p id="total-invoices">0</p>
+            </div>
+            <div class="summary-card">
+                <h3>Total Value</h3>
+                <p id="total-value">$0.00</p>
+            </div>
+            <div class="summary-card">
+                <h3>Average Confidence</h3>
+                <p id="avg-confidence">0%</p>
+            </div>
+            <div class="summary-card" style="background: linear-gradient(135deg, #FF8A65 0%, #FF5722 100%);">
+                <h3>Out-of-Range Invoices</h3>
+                <p id="out-of-range-count">0</p>
+            </div>
+        </div>
+
+        <div id="invoice_list"></div>
+
+        <div class="actions">
+            <button class="btn btn-cancel" onclick="cancelInvoice()">
+                <span>✕</span> Close
+            </button>
+            <button class="btn btn-submit" onclick="submitAll()">
+                <span>✓</span> Submit All Invoices
+            </button>
+        </div>
+    </div>
+
+    <!-- Inline Modal Overlay and Container -->
+    <div id="inlineDuplicateModal" style="display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; overflow: auto; background-color: rgba(0,0,0,0.4); padding-top: 60px;">
+        <div style="background-color: #fefefe; margin: 5% auto; padding: 20px; border: 1px solid #888; width: 60%; border-radius: 6px; box-shadow: 0 4px 8px rgba(0,0,0,0.2);">
+            <h2 style="color:#c62828; margin-top: 0;">Duplicate Invoices Found</h2>
+            <p>These invoices already exist for the same organization.</p>
+
+            <div class="table-container" style="max-height: 300px; overflow-y: auto;">
+                <table class="table table-bordered" style="width:100%; border-collapse:collapse; margin-top:15px;">
+                    <thead>
+                        <tr style="background:#f5f5f5;">
+                            <th style="padding: 10px; border: 1px solid #ddd;">Invoice Number</th>
+                            <th style="padding: 10px; border: 1px solid #ddd;">Transaction</th>
+                            <th style="padding: 10px; border: 1px solid #ddd;">Consignor</th>
+                            <th style="padding: 10px; border: 1px solid #ddd;">Invoice Date</th>
+                            <th style="padding: 10px; border: 1px solid #ddd;">Invoice Value</th>
+							<!--<th style="padding: 10px; border: 1px solid #ddd;">Importer Name</th>-->
+                        </tr>
+                    </thead>
+                    <tbody id="inlineDuplicateBody">
+                        <!-- Dynamic Rows Will Load Here -->
+                    </tbody>
+                </table>
+            </div>
+            <!-- Inside your modal container -->
+            <div class="modal-footer-buttons" style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 15px;">
+                <!-- Cancel button is always available -->
+                <button type="button" class="btn btn-default" onclick="closeInlineModal()">Cancel</button>
+
+                <!-- Continue button only renders if the user has the specific admin role -->
+                <j:if test="${gs.hasRole('x_satr_project_a_0.admin')}">
+                    <button type="button" class="btn btn-primary" onclick="continueProcessInline()">Continue</button>
+                </j:if>
+            </div>
+        </div>
+    </div>
+</j:jelly>]]></html>
+        <name>transaction_invoice_details</name>
+        <processing_script/>
+        <sys_class_name>sys_ui_page</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-09-16 12:36:01</sys_created_on>
+        <sys_id>1e9923492b047a1035c0fedfce91bf86</sys_id>
+        <sys_mod_count>126</sys_mod_count>
+        <sys_name>transaction_invoice_details</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_page_1e9923492b047a1035c0fedfce91bf86</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-20 07:09:36</sys_updated_on>
+    </sys_ui_page>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>1e9923492b047a1035c0fedfce91bf86</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-09-16 12:36:01</sys_created_on>
+        <sys_id>17a923492b047a1035c0fedfce91bffb</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-09-16 12:36:01</sys_updated_on>
+        <table>sys_ui_page</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

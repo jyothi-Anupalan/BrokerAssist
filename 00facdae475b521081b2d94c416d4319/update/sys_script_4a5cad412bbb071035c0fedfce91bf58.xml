@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>true</action_delete>
+        <action_insert>false</action_insert>
+        <action_query>false</action_query>
+        <action_update>false</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_instruction</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_instruction">instruction_type=Schemes &amp; SCRIPS^EQ<item display_value="Schemes &amp; SCRIPS" endquery="false" field="instruction_type" goto="false" newquery="false" operator="=" or="false" value="Schemes &amp; SCRIPS"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Before Deletting the controls</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /* null when async */) {
+
+    var bcd_amount = 0;
+    var items = current.getValue('item');
+
+    if (!items) {
+        gs.addErrorMessage('Please select at least one item.');
+        current.setAbortAction(true);
+        return;
+    }
+
+    var itemIds = items.split(',');
+
+    for (var i = 0; i < itemIds.length; i++) {
+
+        var item = new GlideRecord('x_satr_project_a_0_item_details');
+
+        if (item.get(itemIds[i])) {
+
+            var foregoneDuty =
+                parseFloat(item.getValue('foregone_duty')) || 0;
+
+            bcd_amount += foregoneDuty;
+
+        } else {
+
+            gs.addErrorMessage(
+                'Selected item could not be found.'
+            );
+
+            current.setAbortAction(true);
+            return;
+        }
+    }
+
+    /*if (bcd_amount <= 0) {
+        gs.addErrorMessage(
+            'BCD amount / Foregone Duty must be greater than zero.'
+        );
+
+        current.setAbortAction(true);
+        return;
+    }*/
+
+    var gr = new GlideRecord('x_satr_project_a_0_import_items');
+
+    if (!gr.get(current.getValue('licence_item_sl_no'))) {
+
+        gs.addErrorMessage(
+            'Import Item record could not be found.'
+        );
+
+        current.setAbortAction(true);
+        return;
+    }
+
+    var balanceDuty =
+        parseFloat(gr.getValue('balance_duty_inr')) || 0;
+
+    var utilizedDuty =
+        parseFloat(gr.getValue('utilized_duty_value_inr')) || 0;
+
+    if (utilizedDuty < bcd_amount) {
+
+        gs.addErrorMessage(
+            'Insufficient utilized duty. Available: ' +
+            utilizedDuty.toFixed(2) +
+            ', Required: ' +
+            bcd_amount.toFixed(2)
+        );
+
+        current.setAbortAction(true);
+        return;
+    }
+
+    gr.setValue(
+        'balance_duty_inr',
+        balanceDuty + bcd_amount
+    );
+
+    gr.setValue(
+        'utilized_duty_value_inr',
+        utilizedDuty - bcd_amount
+    );
+
+    gr.update();
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-06 09:35:30</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>4a5cad412bbb071035c0fedfce91bf58</sys_id>
+        <sys_mod_count>6</sys_mod_count>
+        <sys_name>Before Deletting the controls</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_4a5cad412bbb071035c0fedfce91bf58</sys_update_name>
+        <sys_updated_by>madhuri@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-12-07 08:06:29</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=4a5cad412bbb071035c0fedfce91bf58"/>
+</record_update>

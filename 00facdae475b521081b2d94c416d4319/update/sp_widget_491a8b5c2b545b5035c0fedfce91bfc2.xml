@@ -1,0 +1,2741 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller($scope, $window, $document, $http, $timeout, spUtil) {
+
+    var c = this;
+
+    // ============================================================
+    // SVB MASTER
+    // The filter bar (same as the SVB DashBoard) narrows the rows on
+    // the server: score cards, report cards, flag chips and the
+    // table all follow it. Export exports the rows on screen.
+    // ============================================================
+
+    // ============================================================
+    // FILTER BAR - same UI and behaviour as the SVB DashBoard
+    //   Row 1: Importer | Location | Consignor Name | Status
+    //   Row 2: SVB Reference | Bond No | Ref Dt | Clear Filter
+    //   Importer, Location, Consignor Name, SVB Reference, Bond No ->
+    //   searchable / type-ahead; all except Importer follow the
+    //   Importer (a value that no longer belongs is cleared)
+    //   Status -> dropdown (choices of status)
+    //   Ref Dt -> range, Custom Dt opens From / To
+    // ============================================================
+
+    function emptyFilters() {
+        return {
+            importer: '', location: '', supplier: '', status: '', svbRef: '',
+            bondNo: '', refDate: '', refFrom: '', refTo: ''
+        };
+    }
+
+    c.filters = emptyFilters();
+
+    // Ref Dt ranges - same list as Trx Dt (Cycle Time Analysis)
+    c.refDateRanges = [
+        { value: 'today',         label: 'Today' },
+        { value: 'yesterday',     label: 'Yesterday' },
+        { value: 'this_week',     label: 'This Week' },
+        { value: 'last_week',     label: 'Last Week' },
+        { value: 'this_month',    label: 'This Month' },
+        { value: 'last_month',    label: 'Last Month' },
+        { value: 'last_3_months', label: 'Last 3 Months' },
+        { value: 'custom',        label: 'Custom Dt' }
+    ];
+
+    var CHOICES = { importer: 'importerChoices', location: 'locationChoices', supplier: 'supplierChoices', svbRef: 'svbRefChoices', bondNo: 'bondChoices' };
+
+    function hasChoice(choices, value) {
+        for (var i = 0; i < (choices || []).length; i++) {
+            if (choices[i].value === value) return true;
+        }
+        return false;
+    }
+
+    function labelOf(choices, value) {
+        for (var i = 0; i < (choices || []).length; i++) {
+            if (choices[i].value === value) return choices[i].label;
+        }
+        return '';
+    }
+
+    // <input type="date"> Date -> yyyy-MM-dd from the local parts
+    function toDateString(v) {
+        if (!v) return '';
+        if (angular.isDate(v)) {
+            return v.getFullYear() + '-' + ('0' + (v.getMonth() + 1)).slice(-2) + '-' + ('0' + v.getDate()).slice(-2);
+        }
+        return String(v).split('T')[0];
+    }
+
+    function payload() {
+        var p = angular.copy(c.filters);
+        p.refFrom = toDateString(c.filters.refFrom);
+        p.refTo = toDateString(c.filters.refTo);
+        return p;
+    }
+
+    // reload the widget with the filters (lists, cards, reports, table)
+    var reloadTimer = null;
+
+    function reload(delay) {
+        if (reloadTimer) $timeout.cancel(reloadTimer);
+        reloadTimer = $timeout(function() {
+            c.data.svbFilters = payload();
+            c.server.update().then(function() {
+                // a value that no longer belongs to the Importer -> clear it
+                var changed = false;
+                ['location', 'supplier', 'svbRef', 'bondNo'].forEach(function(k) {
+                    if (c.filters[k] && !hasChoice(c.data[CHOICES[k]], c.filters[k])) {
+                        c.filters[k] = '';
+                        changed = true;
+                    }
+                });
+                syncText();
+                if (changed) reload(0);
+            });
+        }, delay === undefined ? 0 : delay);
+    }
+
+    c.onFilterChange = function() {
+        c.page = 1;
+        reload(0);
+    };
+
+    c.onSearchInput = function() {
+        c.page = 1;
+        reload(400);
+    };
+
+    // ---- Ref Dt ----
+    c.onRefDateChange = function() {
+        if (c.filters.refDate !== 'custom') {
+            c.filters.refFrom = '';
+            c.filters.refTo = '';
+            c.onFilterChange();
+        }
+    };
+
+    c.onRefPickerChange = function() {
+        if (c.filters.refFrom && c.filters.refTo) {
+            c.onFilterChange();
+        }
+    };
+
+    // ---- type-ahead fields ----
+    c.searchText = { importer: '', location: '', supplier: '', svbRef: '', bondNo: '' };
+    c.dropdownOpen = { importer: false, location: false, supplier: false, svbRef: false, bondNo: false };
+
+    function syncText() {
+        for (var k in CHOICES) c.searchText[k] = labelOf(c.data[CHOICES[k]], c.filters[k]);
+    }
+
+    c.filteredChoices = function(key) {
+        var list = c.data[CHOICES[key]] || [];
+        var q = (c.searchText[key] || '').toLowerCase().trim();
+        // the selected value's own label shows the full list
+        if (!q || q === labelOf(list, c.filters[key]).toLowerCase()) return list;
+        return list.filter(function(o) {
+            return (o.label || '').toLowerCase().indexOf(q) !== -1;
+        });
+    };
+
+    c.openDropdown = function(key) {
+        c.dropdownOpen[key] = true;
+    };
+
+    c.selectChoice = function(key, item) {
+        if (!item) return;
+        c.filters[key] = item.value;
+        c.searchText[key] = item.label;
+        c.dropdownOpen[key] = false;
+        c.onFilterChange();
+    };
+
+    c.closeDropdownDelayed = function(key) {
+        $timeout(function() {
+            c.dropdownOpen[key] = false;
+            // text cleared without a pick -> clear this filter
+            if (!c.searchText[key] && c.filters[key]) {
+                c.filters[key] = '';
+                c.onFilterChange();
+                return;
+            }
+            syncText();
+        }, 150);
+    };
+
+    c.clearFilter = function() {
+        c.filters = emptyFilters();
+        c.searchText = { importer: '', location: '', supplier: '', svbRef: '', bondNo: '' };
+        c.onFilterChange();
+    };
+
+    // live data: re-read (with the chosen filters) when an SVB Master
+    // record is added / changed / deleted
+    spUtil.recordWatch($scope, 'x_satr_project_a_0_relationship_master', '', function() {
+        reload(300);
+    });
+
+    // a consignor's Country changed in the Organization Directory
+    spUtil.recordWatch($scope, 'x_satr_project_a_0_organization_directory', '', function() {
+        reload(300);
+    });
+
+    // row click -> the SVB Master record's form on this portal
+    // (same form page as the New button), in a new tab
+    c.openRecord = function(r) {
+        if (!r || !r.sysId) return;
+        $window.open('?id=form&table=x_satr_project_a_0_relationship_master&sys_id=' + r.sysId, '_blank');
+    };
+
+    // flag chip: '' = All
+    c.flag = '';
+
+    c.setFlag = function(code) {
+        c.flag = code;
+        c.page = 1;
+    };
+
+    function has(text, part) {
+        return String(text || '').toLowerCase().indexOf(String(part).toLowerCase()) > -1;
+    }
+
+    // rows from the server already follow the filter bar; the flag
+    // chip narrows them further
+    c.rows = function() {
+        return (c.data.master || []).filter(function(r) {
+            if (c.flag && !r.flags.some(function(x) { return x.code === c.flag; })) return false;
+            return true;
+        });
+    };
+
+    c.exportCsv = function() {
+        var cols = [
+            ['#', 'no'], ['Importer', 'organization'], ['SVB reference', 'svbRef'],
+            ['Ref date', 'refDate'], ['Age', 'age'], ['Consignor', 'consignorText'],
+            ['Loading', 'loading'], ['Loading base', 'loadingBase'], ['Load rate', 'loadRate'],
+            ['Status', 'status'], ['Source', 'source'], ['Flags', 'flagText']
+        ];
+
+        function cell(v) {
+            v = (v === null || v === undefined) ? '' : String(v);
+            return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+        }
+
+        var lines = [cols.map(function(col) { return cell(col[0]); }).join(',')];
+        c.rows().forEach(function(r) {
+            var row = angular.extend({}, r, {
+                consignorText: r.consignor || '(blank)',
+                flagText: r.flags.map(function(x) { return x.code; }).join(' ')
+            });
+            lines.push(cols.map(function(col) { return cell(row[col[1]]); }).join(','));
+        });
+
+        var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'svb_master' + (c.flag ? '_' + c.flag : '') + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    };
+
+
+    // ============================================================
+    // PAGINATION (same bar as the Itemised Ledger)
+    // pages the rows that match the chips + dashboard filters
+    // ============================================================
+
+    c.page = 1;
+    c.pageSize = 20;
+    var PAGE_WINDOW = 10;
+
+    c.totalPages = function() {
+        return Math.max(1, Math.ceil(c.rows().length / c.pageSize));
+    };
+
+    c.pagedRows = function() {
+        var all = c.rows();
+        if (c.page > c.totalPages()) c.page = c.totalPages();
+        var start = (c.page - 1) * c.pageSize;
+        return all.slice(start, start + c.pageSize);
+    };
+
+    c.pageNumbers = function() {
+        var total = c.totalPages();
+        var start = Math.max(1, c.page - Math.floor(PAGE_WINDOW / 2));
+        var end = Math.min(total, start + PAGE_WINDOW - 1);
+        start = Math.max(1, end - PAGE_WINDOW + 1);
+        var nums = [];
+        for (var i = start; i <= end; i++) nums.push(i);
+        return nums;
+    };
+
+    c.goToPage = function(n) {
+        if (n < 1 || n > c.totalPages()) return;
+        c.page = n;
+    };
+
+    c.prevPage = function() { c.goToPage(c.page - 1); };
+    c.nextPage = function() { c.goToPage(c.page + 1); };
+
+    c.rowStart = function() {
+        return c.rows().length ? (c.page - 1) * c.pageSize + 1 : 0;
+    };
+
+    c.rowEnd = function() {
+        return Math.min(c.page * c.pageSize, c.rows().length);
+    };
+
+
+    // ============================================================
+    // EXPORT MENU (Excel Export / CSV Export) - same as the
+    // Itemised Ledger. Excel: platform list export of the SVB
+    // Master records matching the chips + filters. CSV: the
+    // existing CSV export (rows on screen, with flags).
+    // ============================================================
+
+    c.exportMenuOpen = false;
+    c.exporting = false;
+
+    c.toggleExportMenu = function($event) {
+        if ($event) {
+            $event.stopPropagation();
+        }
+        c.exportMenuOpen = !c.exportMenuOpen;
+    };
+
+    function closeExportMenu() {
+        if (c.exportMenuOpen) {
+            $scope.$applyAsync(function() {
+                c.exportMenuOpen = false;
+            });
+        }
+    }
+
+    $document.on('click', closeExportMenu);
+
+    $scope.$on('$destroy', function() {
+        $document.off('click', closeExportMenu);
+    });
+
+    function fileTimestamp() {
+        var now = new Date();
+        function pad(n) {
+            return (n < 10 ? '0' : '') + n;
+        }
+        return '(' +
+            pad(now.getDate()) + '-' +
+            pad(now.getMonth() + 1) + '-' +
+            now.getFullYear() + '_' +
+            pad(now.getHours()) + '_' +
+            pad(now.getMinutes()) + '_' +
+            pad(now.getSeconds()) +
+            ')';
+    }
+
+    c.exportData = function(format) {
+
+        c.exportMenuOpen = false;
+
+        if (format === 'csv') {
+            c.exportCsv();
+            return;
+        }
+
+        if (c.exporting) {
+            return;
+        }
+
+        // only the rows that match the chips + filters
+        var rows = c.rows();
+        var query = 'sys_idIN' + rows.map(function(r) { return r.sysId; }).join(',');
+
+        var exportUrl =
+            '/' + c.data.exportTable + '_list.do' +
+            '?sysparm_query=' + encodeURIComponent(query) +
+            '&sysparm_fields=' + (c.data.exportFields || '') +
+            '&XLSX';
+
+        c.exporting = true;
+
+        $http.get(exportUrl, {
+            responseType: 'arraybuffer'
+        }).then(function(response) {
+
+            var blob = new Blob([response.data], {
+                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            });
+
+            var fileName = 'SVB_Master_' + fileTimestamp() + '.xlsx';
+
+            if ($window.navigator && $window.navigator.msSaveOrOpenBlob) {
+                $window.navigator.msSaveOrOpenBlob(blob, fileName);
+                c.exporting = false;
+                return;
+            }
+
+            var downloadUrl = $window.URL.createObjectURL(blob);
+            var link = $window.document.createElement('a');
+            link.style.display = 'none';
+            link.href = downloadUrl;
+            link.download = fileName;
+            $window.document.body.appendChild(link);
+            link.click();
+
+            $timeout(function() {
+                c.exporting = false;
+                $window.document.body.removeChild(link);
+                $window.URL.revokeObjectURL(downloadUrl);
+            }, 100);
+
+        }, function(error) {
+            c.exporting = false;
+            spUtil.addErrorMessage('Export failed. Please try again.');
+            console.error('SVB Master export failed:', error);
+        });
+    };
+
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   RELATED PARTY MASTER (SVB MASTER)
+   Deferred Duty dashboard look (Deferred Duty Infocard):
+     font  -apple-system / Segoe UI / Lato / Roboto
+     ink #1B2A47 | grey #6C7A8E | line #DBDFE7 / #E9ECF1
+     soft #F3F5F8 | primary #0B5FBA | info #1D6BC6
+     ok #1F8A5B | warn #C77700 | crit #C0392B
+   ========================================================= */
+
+.svm-wrap {
+    width: 100% !important;
+    padding: 12px 3px 10px 3px !important;
+    box-sizing: border-box !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+    color: #1B2A47 !important;
+}
+
+.svm-wrap *,
+.svm-wrap button,
+.svm-wrap input,
+.svm-wrap table {
+    box-sizing: border-box;
+    font-family: inherit !important;
+}
+
+/* ---------- page title ---------- */
+
+.svm-page-header {
+    margin: 0 0 14px 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+}
+
+.svm-page-title {
+    margin: 0 !important;
+    font-size: 22px !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    color: #1B2A47 !important;
+}
+
+/* ---------- KPI strip (= .ddt-kpi-strip / .ddt-kpi-card) ---------- */
+
+.svm-kpi-strip {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+    margin-bottom: 16px !important;
+}
+
+.svm-kpi-card {
+    min-width: 0 !important;
+    padding: 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-left: 3px solid #1B2A47 !important;
+    border-radius: 4px !important;
+}
+
+.svm-kpi-label {
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    color: #6C7A8E !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.4px !important;
+}
+
+.svm-kpi-value {
+    margin-top: 4px !important;
+    font-size: 22px !important;
+    font-weight: 700 !important;
+    line-height: 1.15 !important;
+    color: #1B2A47 !important;
+}
+
+.svm-kpi-sub {
+    margin-top: 3px !important;
+    font-size: 11.5px !important;
+    color: #6C7A8E !important;
+}
+
+.svm-tone-info    { border-left-color: #1D6BC6 !important; }
+.svm-tone-info    .svm-kpi-value { color: #1D6BC6 !important; }
+.svm-tone-ok      { border-left-color: #1F8A5B !important; }
+.svm-tone-ok      .svm-kpi-value { color: #1F8A5B !important; }
+.svm-tone-warn    { border-left-color: #C77700 !important; }
+.svm-tone-warn    .svm-kpi-value { color: #C77700 !important; }
+.svm-tone-neutral { border-left-color: #6C7A8E !important; }
+.svm-tone-neutral .svm-kpi-value { color: #1B2A47 !important; }
+
+/* ---------- chart cards (= .ddt-chart-card + .ddt-hbar-*) ---------- */
+
+.svm-charts-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+    margin-bottom: 16px !important;
+}
+
+.svm-chart-card {
+    min-width: 0 !important;
+    height: 330px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-top: 3px solid #1D6BC6 !important;
+    border-radius: 4px !important;
+}
+
+.svm-chart-head {
+    flex: 0 0 auto !important;
+    display: flex !important;
+    align-items: baseline !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    margin-bottom: 10px !important;
+}
+
+.svm-chart-title {
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    color: #1B2A47 !important;
+    white-space: nowrap !important;
+}
+
+.svm-chart-note {
+    font-size: 11.5px !important;
+    color: #6C7A8E !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+.svm-chart-body {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+    padding-right: 2px !important;
+}
+
+.svm-hbar-row {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+}
+
+.svm-hbar-label {
+    flex: 0 0 150px !important;
+    width: 150px !important;
+    font-size: 11px !important;
+    color: #1B2A47 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+.svm-hbar-track {
+    flex: 1 1 auto !important;
+    height: 16px !important;
+    background: #F3F5F8 !important;
+    border-radius: 3px !important;
+    overflow: hidden !important;
+}
+
+.svm-hbar-fill {
+    height: 100% !important;
+    background: #0B5FBA !important;
+    border-radius: 3px !important;
+    transition: width 0.3s ease !important;
+}
+
+.svm-hbar-value {
+    flex: 0 0 70px !important;
+    font-size: 11px !important;
+    color: #6C7A8E !important;
+    text-align: right !important;
+    white-space: nowrap !important;
+}
+
+.svm-hbar-value b {
+    font-weight: 700 !important;
+    color: #1B2A47 !important;
+}
+
+.svm-chart-empty {
+    font-size: 11.5px !important;
+    color: #6C7A8E !important;
+}
+
+/* ---------- table card ---------- */
+
+.svm-table-card {
+    min-width: 0 !important;
+    padding: 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-top: 3px solid #1D6BC6 !important;
+    border-radius: 4px !important;
+}
+
+.svm-table-head {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    margin-bottom: 10px !important;
+}
+
+.svm-table-titles {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    min-width: 0 !important;
+}
+
+.svm-head-right {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+}
+
+/* buttons (DD: radius 3, primary #0B5FBA) */
+.svm-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    height: 30px !important;
+    margin: 0 !important;
+    padding: 0 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 3px !important;
+    color: #1B2A47 !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+    text-decoration: none !important;
+    cursor: pointer !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+.svm-btn:hover,
+.svm-btn.open {
+    background: #F3F5F8 !important;
+    border-color: #C9D0DB !important;
+    color: #1B2A47 !important;
+    text-decoration: none !important;
+}
+
+.svm-btn[disabled] {
+    opacity: 0.5 !important;
+    cursor: default !important;
+}
+
+.svm-btn-primary,
+.svm-btn-primary:focus {
+    background: #0B5FBA !important;
+    border-color: #0B5FBA !important;
+    color: #FFFFFF !important;
+    font-weight: 700 !important;
+}
+
+.svm-btn-primary:hover {
+    background: #094C96 !important;
+    border-color: #094C96 !important;
+    color: #FFFFFF !important;
+}
+
+.svm-btn-icon {
+    width: 14px !important;
+    height: 14px !important;
+}
+
+.svm-btn-caret {
+    width: 10px !important;
+    height: 10px !important;
+    transition: transform 0.15s ease !important;
+}
+
+.svm-btn.open .svm-btn-caret {
+    transform: rotate(180deg) !important;
+}
+
+/* export menu */
+.pm-export {
+    position: relative !important;
+}
+
+.pm-export-menu {
+    position: absolute !important;
+    top: calc(100% + 6px) !important;
+    right: 0 !important;
+    z-index: 20 !important;
+    width: 240px !important;
+    padding: 6px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 4px !important;
+    box-shadow: 0 10px 28px rgba(27, 42, 71, 0.16) !important;
+}
+
+.pm-export-menu-head {
+    margin-bottom: 4px !important;
+    padding: 6px 8px 8px 8px !important;
+    border-bottom: 1px solid #E9ECF1 !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    color: #6C7A8E !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.4px !important;
+}
+
+.pm-export-item {
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    padding: 8px !important;
+    border-radius: 3px !important;
+    color: #1B2A47 !important;
+    text-decoration: none !important;
+}
+
+.pm-export-item:hover,
+.pm-export-item:focus {
+    background: #F3F5F8 !important;
+    color: #1B2A47 !important;
+    text-decoration: none !important;
+}
+
+.pm-file-badge {
+    flex: 0 0 34px !important;
+    height: 34px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border-radius: 3px !important;
+    font-size: 10px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.3px !important;
+}
+
+.pm-file-xls { background: #E8F5EE !important; color: #1F8A5B !important; }
+.pm-file-csv { background: #EAF2FC !important; color: #1D6BC6 !important; }
+
+.pm-export-text {
+    display: flex !important;
+    flex-direction: column !important;
+    min-width: 0 !important;
+}
+
+.pm-export-title {
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    line-height: 1.3 !important;
+    color: #1B2A47 !important;
+}
+
+.pm-export-sub {
+    font-size: 11px !important;
+    line-height: 1.4 !important;
+    color: #6C7A8E !important;
+}
+
+/* table */
+.svm-table-scroll {
+    max-height: 640px !important;
+    overflow: auto !important;
+    border: 1px solid #E9ECF1 !important;
+    border-radius: 4px !important;
+}
+
+.svm-table {
+    width: 100% !important;
+    margin: 0 !important;
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+    background: #FFFFFF !important;
+}
+
+.svm-table th {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 1 !important;
+    padding: 9px 12px !important;
+    background: #F3F5F8 !important;
+    border: 0 !important;
+    border-bottom: 1px solid #DBDFE7 !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    color: #6C7A8E !important;
+    text-align: left !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.4px !important;
+    white-space: nowrap !important;
+}
+
+.svm-table td {
+    padding: 9px 12px !important;
+    border: 0 !important;
+    border-bottom: 1px solid #E9ECF1 !important;
+    font-size: 12px !important;
+    line-height: 18px !important;
+    color: #1B2A47 !important;
+    vertical-align: middle !important;
+}
+
+.svm-table tbody tr:last-child td {
+    border-bottom: 0 !important;
+}
+
+.svm-table tbody tr:hover td {
+    background: #F3F5F8 !important;
+}
+
+.svm-col-no { width: 48px !important; }
+
+.svm-table td.svm-no {
+    color: #6C7A8E !important;
+}
+
+.svm-ref {
+    font-weight: 600 !important;
+    color: #0B5FBA !important;
+    white-space: nowrap !important;
+}
+
+.svm-main {
+    color: #1B2A47 !important;
+    white-space: nowrap !important;
+}
+
+.svm-main.svm-false,
+.svm-muted {
+    color: #6C7A8E !important;
+}
+
+.svm-muted {
+    font-size: 11.5px !important;
+    line-height: 16px !important;
+    white-space: nowrap !important;
+}
+
+.svm-flags {
+    white-space: nowrap !important;
+}
+
+.svm-flag {
+    margin-right: 4px !important;
+    cursor: help !important;
+}
+
+.svm-table td.svm-empty {
+    padding: 22px 12px !important;
+    text-align: center !important;
+    color: #6C7A8E !important;
+}
+
+/* pills (= .ddt-pill tones) */
+.svm-pill {
+    display: inline-block !important;
+    padding: 2px 8px !important;
+    border-radius: 3px !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    line-height: 16px !important;
+    letter-spacing: 0.2px !important;
+    white-space: nowrap !important;
+}
+
+.svm-pill-blue    { background: #EAF2FC !important; color: #1D6BC6 !important; }
+.svm-pill-green   { background: #E8F5EE !important; color: #1F8A5B !important; }
+.svm-pill-amber   { background: #FDF3E2 !important; color: #C77700 !important; }
+.svm-pill-red     { background: #FCEDEB !important; color: #C0392B !important; }
+.svm-pill-grey,
+.svm-pill-neutral { background: #F3F5F8 !important; color: #6C7A8E !important; }
+
+/* pager */
+.svm-pager {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    margin-top: 10px !important;
+}
+
+.svm-pager-info {
+    font-size: 11.5px !important;
+    color: #6C7A8E !important;
+}
+
+.svm-pager-btns {
+    display: inline-flex !important;
+    flex-wrap: wrap !important;
+    gap: 4px !important;
+}
+
+.svm-page {
+    min-width: 28px !important;
+    height: 28px !important;
+    padding: 0 8px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 3px !important;
+    color: #1B2A47 !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    cursor: pointer !important;
+}
+
+.svm-page:hover:not(:disabled):not(.svm-page-on) {
+    background: #F3F5F8 !important;
+}
+
+.svm-page:disabled {
+    color: #C3CAD6 !important;
+    border-color: #E9ECF1 !important;
+    cursor: not-allowed !important;
+}
+
+.svm-page.svm-page-on {
+    background: #0B5FBA !important;
+    border-color: #0B5FBA !important;
+    color: #FFFFFF !important;
+}
+
+/* ---------- responsive ---------- */
+
+@media (max-width: 1000px) {
+    .svm-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    .svm-charts-grid { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+@media (max-width: 560px) {
+    .svm-kpi-strip { grid-template-columns: minmax(0, 1fr) !important; }
+    .svm-table-head { flex-wrap: wrap !important; }
+    .svm-hbar-label { flex-basis: 110px !important; width: 110px !important; }
+}
+
+/* =========================================================
+   SVB MASTER TABLE = TRANSACTIONS TABLE LOOK
+   (.shp-tx-card / .shp-tx-table, Shipments widget
+   b58ffa932b6b4b1035c0fedfce91bf66) - table card only
+   ========================================================= */
+
+.svm-table-card {
+    padding: 13px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 2px rgba(15, 20, 25, 0.05), 0 1px 3px rgba(15, 20, 25, 0.04) !important;
+}
+
+.svm-table-card,
+.svm-table-card * {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+/* title bar = .shp-tx-bar / .shp-tx-title / .shp-tx-count */
+.svm-table-card .svm-table-head {
+    margin-bottom: 9px !important;
+}
+
+.svm-table-card .svm-chart-title {
+    font-size: 12.5px !important;
+    font-weight: 650 !important;
+    color: #0F1419 !important;
+}
+
+.svm-table-card .svm-table-titles .svm-pill {
+    padding: 0 !important;
+    background: transparent !important;
+    font-size: 11.5px !important;
+    font-weight: 400 !important;
+    letter-spacing: 0 !important;
+    color: #8A94A6 !important;
+}
+
+/* buttons = .shp-tx-btn / .shp-tx-btn.on */
+.svm-table-card .svm-btn {
+    height: auto !important;
+    padding: 6px 11px !important;
+    background: #F7F9FC !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 7px !important;
+    color: #2B333D !important;
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+}
+
+.svm-table-card .svm-btn:hover,
+.svm-table-card .svm-btn.open {
+    background: #F7F9FC !important;
+    border-color: #8A94A6 !important;
+}
+
+.svm-table-card .svm-btn-primary,
+.svm-table-card .svm-btn-primary:hover,
+.svm-table-card .svm-btn-primary:focus {
+    background: #2F6FD0 !important;
+    border-color: #2F6FD0 !important;
+    color: #FFFFFF !important;
+}
+
+/* table frame = .shp-tx-wrap */
+.svm-table-card .svm-table-scroll {
+    border: 1px solid #E1E6EE !important;
+    border-radius: 8px !important;
+}
+
+/* table = .shp-tx-table */
+.svm-table-card .svm-table th {
+    padding: 8px 10px !important;
+    background: #F7F9FC !important;
+    border-bottom: 1px solid #E1E6EE !important;
+    color: #5F6B7C !important;
+    font-size: 10.5px !important;
+    font-weight: 650 !important;
+    letter-spacing: 0.04em !important;
+}
+
+.svm-table-card .svm-table td {
+    padding: 7px 10px !important;
+    border-bottom: 1px solid #EDF1F6 !important;
+    color: #2B333D !important;
+    font-size: 12px !important;
+    line-height: 17px !important;
+    white-space: nowrap !important;
+}
+
+.svm-table-card .svm-table tbody tr:hover td {
+    background: #EDF1F6 !important;
+}
+
+.svm-table-card .svm-table td.svm-no { color: #8A94A6 !important; }
+
+.svm-table-card .svm-ref {
+    font-weight: 400 !important;
+    color: #2B333D !important;
+}
+
+.svm-table-card .svm-main { color: #2B333D !important; }
+
+.svm-table-card .svm-main.svm-false,
+.svm-table-card .svm-muted { color: #8A94A6 !important; }
+
+.svm-table-card .svm-muted {
+    font-size: 10.5px !important;
+    line-height: 15px !important;
+}
+
+/* pills = .shp-pill */
+.svm-table-card .svm-table .svm-pill {
+    padding: 2px 7px !important;
+    border-radius: 999px !important;
+    font-size: 10.5px !important;
+    font-weight: 600 !important;
+    line-height: 15px !important;
+    letter-spacing: 0 !important;
+}
+
+.svm-table-card .svm-pill-blue    { background: #E2EBF8 !important; color: #2F6FD0 !important; }
+.svm-table-card .svm-pill-green   { background: #DDF0EF !important; color: #0B8F8A !important; }
+.svm-table-card .svm-pill-amber   { background: #FBF3E4 !important; color: #9A6408 !important; }
+.svm-table-card .svm-pill-red     { background: #FCF0EE !important; color: #B7332B !important; }
+.svm-table-card .svm-pill-grey    { background: #EDF1F6 !important; color: #5F6B7C !important; }
+
+.svm-table-card .svm-table td.svm-empty {
+    padding: 18px 0 !important;
+    color: #8A94A6 !important;
+}
+
+/* pager = .shp-tx-pager */
+.svm-table-card .svm-pager {
+    justify-content: flex-end !important;
+    gap: 9px !important;
+    margin-top: 9px !important;
+}
+
+.svm-table-card .svm-pager-info {
+    font-size: 12px !important;
+    color: #5F6B7C !important;
+}
+
+.svm-table-card .svm-page {
+    min-width: 0 !important;
+    height: auto !important;
+    padding: 4px 9px !important;
+    background: #F7F9FC !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 6px !important;
+    color: #2B333D !important;
+    font-size: 12px !important;
+    font-weight: 400 !important;
+}
+
+.svm-table-card .svm-page:disabled {
+    opacity: 0.4 !important;
+    color: #2B333D !important;
+    border-color: #E1E6EE !important;
+}
+
+.svm-table-card .svm-page.svm-page-on {
+    background: #2F6FD0 !important;
+    border-color: #2F6FD0 !important;
+    color: #FFFFFF !important;
+}
+
+/* consignor address: one line, full text on hover */
+.svm-table-card .svm-addr {
+    display: inline-block !important;
+    max-width: 280px !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    vertical-align: middle !important;
+}
+
+/* =========================================================
+   SVB MASTER TABLE = IMPORT EXPORT TRACKER OVERVIEW TABLE
+   (Transactions, widget b58ffa932b6b4b1035c0fedfce91bf66):
+   one line per row, "—" for empty cells, pills as on that
+   widget (.shp-pill after its Deferred Duty overrides),
+   Previous / Page x of y / Next
+   ========================================================= */
+
+.svm-table-card .svm-faint { color: #8A94A6 !important; }
+
+.svm-table-card .svm-col-no { width: 56px !important; }
+
+.svm-table-card .svm-table .svm-pill {
+    display: inline-block !important;
+    padding: 2px 8px !important;
+    border-radius: 3px !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    line-height: 16px !important;
+    letter-spacing: 0.2px !important;
+}
+
+.svm-table-card .svm-pill-blue  { background: #EAF2FC !important; color: #1D6BC6 !important; }
+.svm-table-card .svm-pill-green { background: #E8F5EE !important; color: #1F8A5B !important; }
+.svm-table-card .svm-pill-amber { background: #FDF3E2 !important; color: #C77700 !important; }
+.svm-table-card .svm-pill-red   { background: #FCEDEB !important; color: #C0392B !important; }
+.svm-table-card .svm-pill-grey  { background: #F3F5F8 !important; color: #6C7A8E !important; }
+
+.svm-table-card .svm-pager {
+    justify-content: flex-end !important;
+    gap: 9px !important;
+    margin-top: 9px !important;
+    font-size: 12px !important;
+    color: #5F6B7C !important;
+}
+
+.svm-table-card .svm-pager-info {
+    font-size: 12px !important;
+    color: #5F6B7C !important;
+}
+
+.svm-table-card .svm-page {
+    padding: 4px 9px !important;
+    background: #F7F9FC !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 6px !important;
+    color: #2B333D !important;
+    font-size: 12px !important;
+    font-weight: 400 !important;
+}
+
+.svm-table-card .svm-page:disabled {
+    opacity: 0.4 !important;
+    cursor: default !important;
+}
+
+/* subtitle under the page title */
+.svm-page-sub {
+    margin: 4px 0 0 0 !important;
+    font-size: 12.5px !important;
+    line-height: 1.5 !important;
+    color: #6C7A8E !important;
+}
+
+/* =========================================================
+   PAGINATION - same as the Itemised Ledger
+   (.ill-pagination in widget e63d32aa2bd7c71035c0fedfce91bf25)
+   ========================================================= */
+
+.svm-table-card .ill-pagination,
+.svm-table-card .ill-pagination * {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.svm-table-card .ill-pagination {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    margin: 0 -14px -13px -14px !important;
+    padding: 12px 16px !important;
+    border-top: 1px solid #E4E7EC !important;
+    background: #FFFFFF !important;
+    border-radius: 0 0 10px 10px !important;
+}
+
+.svm-table-card .ill-page-numbers {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 4px !important;
+}
+
+.svm-table-card .ill-page-arrow,
+.svm-table-card .ill-page-num {
+    height: 28px !important;
+    min-width: 28px !important;
+    padding: 0 8px !important;
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 5px !important;
+    background: #FFFFFF !important;
+    color: #43536E !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    cursor: pointer !important;
+    box-sizing: border-box !important;
+    transition: background 0.15s ease !important;
+}
+
+.svm-table-card .ill-page-arrow:hover:not(:disabled),
+.svm-table-card .ill-page-num:hover:not(.ill-page-num-active) {
+    background: #EAF2FC !important;
+}
+
+.svm-table-card .ill-page-arrow:disabled {
+    color: #C3CAD6 !important;
+    border-color: #EDF0F4 !important;
+    cursor: not-allowed !important;
+}
+
+.svm-table-card .ill-page-num-active {
+    background: #EAF2FC !important;
+    border-color: #1D6BC6 !important;
+    color: #1D6BC6 !important;
+}
+
+.svm-table-card .ill-page-info {
+    margin-left: 8px !important;
+    color: #6C7A8E !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    white-space: nowrap !important;
+}
+
+/* =========================================================
+   FILTER BAR - same look as the SVB DashBoard filter
+   (white card, 40px fields, searchable dropdowns, Bond
+   Validity with Custom Dt From / To, blue Clear Filter)
+   ========================================================= */
+
+.svf-bar {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    column-gap: 12px !important;
+    row-gap: 12px !important;
+    margin: 0 0 16px 0 !important;
+    padding: 14px 16px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 6px !important;
+    box-shadow: none !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.svf-field {
+    position: relative !important;
+    min-width: 0 !important;
+}
+
+.svf-control {
+    width: 100% !important;
+    height: 40px !important;
+    margin: 0 !important;
+    padding: 6px 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #CFD6DF !important;
+    border-radius: 5px !important;
+    color: #43536E !important;
+    font-family: inherit !important;
+    font-size: 14px !important;
+    font-weight: 400 !important;
+    box-shadow: none !important;
+    outline: none !important;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.svf-control:hover {
+    border-color: #B8C1CC !important;
+}
+
+.svf-control:focus {
+    border-color: #2F80ED !important;
+    box-shadow: 0 0 0 2px rgba(47, 128, 237, 0.08) !important;
+}
+
+.svf-control::placeholder {
+    color: #344054 !important;
+    opacity: 1 !important;
+}
+
+.svf-search::placeholder {
+    color: #667085 !important;
+}
+
+.svf-typeahead .svf-control {
+    padding-right: 30px !important;
+    cursor: pointer !important;
+}
+
+.svf-typeahead::after {
+    content: "" !important;
+    position: absolute !important;
+    top: 50% !important;
+    right: 12px !important;
+    width: 10px !important;
+    height: 6px !important;
+    margin-top: -3px !important;
+    pointer-events: none !important;
+    background-repeat: no-repeat !important;
+    background-size: contain !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23667085' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+}
+
+.svf-dropdown {
+    position: absolute !important;
+    top: 100% !important;
+    left: 0 !important;
+    right: auto !important;
+    z-index: 1000 !important;
+    min-width: 100% !important;
+    width: max-content !important;
+    max-width: 460px !important;
+    max-height: 220px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow-y: auto !important;
+    list-style: none !important;
+    background: #FFFFFF !important;
+    border: 1px solid #000000 !important;
+    border-top: none !important;
+    border-radius: 0 !important;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1) !important;
+}
+
+.svf-dropdown li {
+    padding: 6px 12px !important;
+    background: #FFFFFF !important;
+    color: #344054 !important;
+    font-size: 14px !important;
+    cursor: pointer !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+.svf-dropdown li:hover,
+.svf-dropdown li.on {
+    background: #2F80ED !important;
+    color: #FFFFFF !important;
+}
+
+.svf-dropdown li.svf-none {
+    color: #98A2B3 !important;
+    cursor: default !important;
+}
+
+.svf-dropdown li.svf-none:hover {
+    background: #FFFFFF !important;
+    color: #98A2B3 !important;
+}
+
+.svf-select {
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
+    padding-right: 30px !important;
+    cursor: pointer !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23667085' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 12px center !important;
+    background-size: 10px 6px !important;
+}
+
+.svf-select.svf-empty,
+.svf-select option {
+    color: #344054 !important;
+}
+
+.svf-calendar {
+    position: absolute !important;
+    top: calc(100% + 4px) !important;
+    left: 0 !important;
+    z-index: 1000 !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    padding: 8px 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DFE5EC !important;
+    border-radius: 5px !important;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;
+    white-space: nowrap !important;
+}
+
+.svf-calendar label {
+    margin: 0 !important;
+    font-size: 11px !important;
+    font-weight: 400 !important;
+    color: #6C7A8E !important;
+}
+
+.svf-calendar .svf-date {
+    width: auto !important;
+    height: 30px !important;
+    padding: 4px 6px !important;
+    font-size: 12px !important;
+}
+
+.svf-clear {
+    width: 100% !important;
+    height: 40px !important;
+    margin: 0 !important;
+    padding: 6px 14px !important;
+    background: #1F6FEB !important;
+    border: 1px solid #1F6FEB !important;
+    border-radius: 5px !important;
+    color: #FFFFFF !important;
+    font-family: inherit !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    cursor: pointer !important;
+    outline: none !important;
+    transition: background-color 0.15s ease, border-color 0.15s ease !important;
+}
+
+.svf-clear:hover {
+    background: #175DCC !important;
+    border-color: #175DCC !important;
+}
+
+@media (max-width: 900px) {
+    .svf-bar { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
+
+
+/* =========================================================
+   SAME UI AS THE IMPORT EXPORT TRACKER
+   (widget 657fecba93a70710a36507dbd7373cdd: page heading +
+   breadcrumb, filter card, Cycle Time style fields and
+   dropdowns). Table = its Transactions table look (above).
+   ========================================================= */
+
+.svm-wrap {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+/* ---- page heading + breadcrumb (.ctd-breadcrumb-header) ---- */
+.svm-page-header {
+    margin: 0 0 4px 8px !important;
+    padding: 14px 0 !important;
+    background: #FFFFFF !important;
+}
+
+.svm-page-title {
+    margin: 0 !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 28px !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    letter-spacing: -0.3px !important;
+    color: #1B2A47 !important;
+}
+
+.svm-breadcrumb {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    margin-top: 5px !important;
+    padding-bottom: 6px !important;
+    font-size: 14px !important;
+    color: #6C7A8E !important;
+}
+
+.svm-breadcrumb-link {
+    color: #1D6BC6 !important;
+    text-decoration: none !important;
+}
+
+a.svm-breadcrumb-link:hover {
+    text-decoration: underline !important;
+}
+
+.svm-breadcrumb-plain {
+    color: #1D6BC6 !important;
+}
+
+.svm-breadcrumb-sep {
+    margin: 0 8px !important;
+    color: #6C7A8E !important;
+}
+
+.svm-breadcrumb-current {
+    font-weight: 600 !important;
+    color: #1B2A47 !important;
+}
+
+.svm-page-sub {
+    margin: 2px 0 0 0 !important;
+    font-size: 12.5px !important;
+    color: #6C7A8E !important;
+}
+
+/* ---- filter card (.ctd-filter-card / .ctd-filter-row) ---- */
+.svf-bar {
+    margin: 10px 0 14px 0 !important;
+    padding: 10px !important;
+    column-gap: 10px !important;
+    row-gap: 10px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DFE5EC !important;
+    border-radius: 8px !important;
+    box-shadow: none !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+/* fields (.ctd-ta-input / .ctd-native-select) */
+.svf-control {
+    height: 38px !important;
+    padding: 6px 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #CFD6DF !important;
+    border-radius: 5px !important;
+    color: #43536E !important;
+    font-size: 13.5px !important;
+    font-weight: 400 !important;
+    box-shadow: none !important;
+}
+
+.svf-control:hover {
+    border-color: #B8C1CC !important;
+}
+
+.svf-control:focus {
+    border-color: #2F80ED !important;
+    box-shadow: 0 0 0 2px rgba(47, 128, 237, 0.08) !important;
+}
+
+.svf-control::placeholder,
+.svf-search::placeholder {
+    color: #43536E !important;
+    opacity: 1 !important;
+}
+
+.svf-typeahead .svf-control {
+    padding-right: 30px !important;
+}
+
+/* dark chevron like the tracker's boxes */
+.svf-typeahead::after {
+    right: 14px !important;
+    width: 7px !important;
+    height: 7px !important;
+    margin-top: -6px !important;
+    background: none !important;
+    border-right: 1.6px solid #1F2937 !important;
+    border-bottom: 1.6px solid #1F2937 !important;
+    transform: rotate(45deg) !important;
+}
+
+/* Bond Validity: native select, same as the tracker's selects */
+.svf-select {
+    -webkit-appearance: auto !important;
+    -moz-appearance: auto !important;
+    appearance: auto !important;
+    background-image: none !important;
+    padding-right: 12px !important;
+    cursor: pointer !important;
+}
+
+.svf-select.svf-empty,
+.svf-select option {
+    color: #43536E !important;
+}
+
+/* dropdown lists (.ctd-ta-dropdown) */
+.svf-dropdown {
+    top: 100% !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: auto !important;
+    min-width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 1px solid #000000 !important;
+    border-top: none !important;
+    border-radius: 0 !important;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1) !important;
+}
+
+.svf-dropdown li {
+    padding: 6px 12px !important;
+    border-radius: 0 !important;
+    color: #344054 !important;
+    font-size: 13.5px !important;
+}
+
+.svf-dropdown li:hover,
+.svf-dropdown li.on {
+    background: #2F80ED !important;
+    color: #FFFFFF !important;
+}
+
+/* Custom Dt pop-over (.ctd-calendar) */
+.svf-calendar {
+    border: 1px solid #DFE5EC !important;
+    border-radius: 5px !important;
+}
+
+.svf-calendar .svf-date {
+    border: 1px solid #CFD6DF !important;
+    border-radius: 5px !important;
+}
+
+/* Clear Filter (.ctd-clear-btn) */
+.svf-clear {
+    height: 38px !important;
+    padding: 6px 14px !important;
+    background: #1F6FEB !important;
+    border: 1px solid #1F6FEB !important;
+    border-radius: 5px !important;
+    color: #FFFFFF !important;
+    font-size: 13.5px !important;
+    font-weight: 600 !important;
+}
+
+.svf-clear:hover {
+    background: #175DCC !important;
+    border-color: #175DCC !important;
+}
+
+.svf-clear:active {
+    background: #1457BD !important;
+}
+
+/* rows open their record */
+.svm-table-card .svm-table tbody tr.svm-row-link {
+    cursor: pointer !important;
+}
+
+
+/* =========================================================
+   HEADING + FONT - same as the Duty Spend Analysis
+   (.ddt-breadcrumb-header / .ddt-page-title / .ddt-breadcrumb)
+   ========================================================= */
+
+.svm-wrap .svm-page-header {
+    margin: 0 0 4px 8px !important;
+    padding: 14px 0 !important;
+    background: #FFFFFF !important;
+}
+
+.svm-wrap .svm-page-title {
+    margin: 0 !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 28px !important;
+    font-weight: 700 !important;
+    letter-spacing: -0.3px !important;
+    color: #1B2A47 !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+}
+
+.svm-wrap .svm-breadcrumb {
+    display: flex !important;
+    align-items: center !important;
+    font-size: 14px !important;
+    color: #6C7A8E !important;
+    margin-top: 5px !important;
+    padding-bottom: 6px !important;
+}
+
+.svm-wrap,
+.svm-wrap *:not(.fa):not(.glyphicon):not([class^="fa-"]):not([class*=" fa-"]):not([class*="icon-"]) {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id/>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>SVB Master</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.Customer Support,x_satr_project_a_0.KAM,x_satr_project_a_0.agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.special agent,x_satr_project_a_0.admin,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+    input = input || {};
+
+    // ============================================================
+    // FILTER BAR (same as the SVB DashBoard filter)
+    //   Row 1: Importer | Location | Consignor Name | Status
+    //   Row 2: SVB Reference | Bond No | Ref Dt | Clear Filter
+    // input.svbFilters = the chosen values (kept in data.svbFilters)
+    // ============================================================
+    var SVBF_IN = input.svbFilters || {};
+    data.svbFilters = SVBF_IN;
+
+    // ---- filter lists (live), same as the SVB DashBoard ----
+    var MASTER = 'x_satr_project_a_0_relationship_master';
+    var selImporter = SVBF_IN.importer || '';
+
+    function byLabel(a, b) {
+        return a.label.toLowerCase().localeCompare(b.label.toLowerCase());
+    }
+
+    // Importer -> same as the Cycle Time filter: the importers
+    // assigned to the logged-in user (sys_user.u_organization).
+    // value = the Organization record used on the transaction /
+    // SVB Master (matched by name if the user field points to a
+    // different table)
+    data.importerChoices = [];
+    var me = new GlideRecord('sys_user');
+    var meFound = me.get(gs.getUserID());
+    function idList(v) {
+        return String(v || '').split(',')
+            .map(function(x) { return x.replace(/^\s+|\s+$/g, ''); })
+            .filter(function(x) { return x; });
+    }
+    // referenced table of a field, from its dictionary entry
+    // (same as the Cycle Time filter; works for list fields too)
+    function refTable(table, element) {
+        var dg = new GlideRecord('sys_dictionary');
+        dg.addQuery('name', table);
+        dg.addQuery('element', element);
+        dg.query();
+        return dg.next() ? (dg.getValue('reference') || '') : '';
+    }
+
+    // display field of a table (dictionary display = true)
+    function displayField(table) {
+        var dg = new GlideRecord('sys_dictionary');
+        dg.addQuery('name', table);
+        dg.addQuery('display', true);
+        dg.query();
+        if (dg.next() && dg.getValue('element')) return dg.getValue('element');
+        var probe = new GlideRecord(table);
+        return probe.isValidField('organization_name') ? 'organization_name' : 'name';
+    }
+
+    var userOrgIds = meFound ? idList(me.getValue('u_organization')) : [];
+    var userOrgTable = userOrgIds.length ? refTable('sys_user', 'u_organization') : '';
+    if (userOrgTable) {
+        var trxOrgTable = refTable('x_satr_project_a_0_transaction', 'organization_name') || userOrgTable;
+        var trxOrgField = trxOrgTable !== userOrgTable ? displayField(trxOrgTable) : '';
+        var seenImp = {};
+        var og = new GlideRecord(userOrgTable);
+        og.addQuery('sys_id', 'IN', userOrgIds.join(','));
+        og.query();
+        while (og.next()) {
+            var orgName = og.getDisplayValue();
+            var orgId = og.getUniqueValue();
+            if (trxOrgTable && trxOrgTable !== userOrgTable) {
+                orgId = '';
+                var tg = new GlideRecord(trxOrgTable);
+                tg.addQuery(trxOrgField, orgName);
+                tg.setLimit(1);
+                tg.query();
+                if (tg.next()) orgId = tg.getUniqueValue();
+            }
+            if (!orgId || !orgName || seenImp[orgId]) continue;
+            seenImp[orgId] = true;
+            data.importerChoices.push({ value: orgId, label: orgName });
+        }
+    }
+    data.importerChoices.sort(byLabel);
+
+    // Supplier -> consignor of the SVB records (Organization
+    // Directory); follows the Importer like SVB ref
+    // consignor name: the Organization Directory record the consignor
+    // points to (organization_name), else the field's display value
+    var ORG_TABLE = 'x_satr_project_a_0_organization_directory';
+    function consignorName(id, display) {
+        var od = new GlideRecord(ORG_TABLE);
+        if (od.get(id)) {
+            var n = od.getValue('organization_name') || od.getDisplayValue();
+            if (n) return n;
+        }
+        return (display && display !== id) ? display : '';
+    }
+
+    data.supplierChoices = [];
+    var seenSup = {};
+    var ms = new GlideRecord(MASTER);
+    ms.addNotNullQuery('consignor');
+    if (selImporter) ms.addQuery('importer', selImporter);
+    ms.query();
+    while (ms.next()) {
+        var supId = ms.getValue('consignor');
+        if (seenSup[supId]) continue;
+        seenSup[supId] = true;
+        var supName = consignorName(supId, ms.getDisplayValue('consignor'));
+        if (!supName) continue;
+        data.supplierChoices.push({ value: supId, label: supName });
+    }
+    data.supplierChoices.sort(byLabel);
+
+    // Location -> same as the Cycle Time filter: the logged-in
+    // user's branches (sys_user.u_branches, x_satr_project_a_0_branches,
+    // "alias - name"); when an Importer is selected, only the
+    // branches on that importer's active transactions
+    // (transaction.x_satr_project_a_0_importer_name)
+    data.locationChoices = [];
+    var userBranches = meFound ? idList(me.getValue('u_branches')).join(',') : '';
+    if (userBranches) {
+        var branchIds = userBranches;
+        if (selImporter) {
+            var ib = [];
+            var tb = new GlideAggregate('x_satr_project_a_0_transaction');
+            tb.addQuery('active', true);
+            tb.addQuery('x_satr_project_a_0_importer_name', 'IN', userBranches);
+            tb.addQuery('organization_name', selImporter);
+            tb.addNotNullQuery('x_satr_project_a_0_importer_name');
+            tb.groupBy('x_satr_project_a_0_importer_name');
+            tb.query();
+            while (tb.next()) ib.push(tb.getValue('x_satr_project_a_0_importer_name'));
+            branchIds = ib.join(',');
+        }
+        if (branchIds) {
+            var br = new GlideRecord('x_satr_project_a_0_branches');
+            br.addQuery('sys_id', 'IN', branchIds);
+            br.query();
+            while (br.next()) {
+                var alias = br.getValue('branch_alias') || '';
+                var bname = br.getValue('branch_name') || '';
+                data.locationChoices.push({
+                    value: br.getUniqueValue(),
+                    label: (alias && bname) ? alias + ' - ' + bname : (bname || alias)
+                });
+            }
+            data.locationChoices.sort(byLabel);
+        }
+    }
+
+    // Bond No -> Active bonds (x_satr_project_a_0_bond): Bond No,
+    // else EDI Bond Number, BG No, Certificate Number; follows the
+    // Importer (organization_name)
+    data.bondChoices = [];
+    var seenBond = {};
+    var bd = new GlideRecord('x_satr_project_a_0_bond');
+    if (bd.isValidField('active')) bd.addQuery('active', true);
+    if (selImporter) bd.addQuery('organization_name', selImporter);
+    bd.query();
+    while (bd.next()) {
+        var bLabel = bd.getValue('bond_no') || bd.getValue('edi_bond_number') || bd.getValue('bg_no') || bd.getValue('certificate_number') || '';
+        if (!bLabel || seenBond[bLabel]) continue;
+        seenBond[bLabel] = true;
+        data.bondChoices.push({ value: bd.getUniqueValue(), label: bLabel });
+    }
+    data.bondChoices.sort(byLabel);
+
+    // SVB Reference -> svb_ref of the SVB records; follows the
+    // Importer. value = the SVB record's sys_id (the value the
+    // invoice's SVB Reference No. holds); the same ref is listed once
+    data.svbRefChoices = [];
+    var seenRef = {};
+    var mr = new GlideRecord(MASTER);
+    mr.addNotNullQuery('svb_ref');
+    if (selImporter) mr.addQuery('importer', selImporter);
+    mr.query();
+    while (mr.next()) {
+        var refText = mr.getValue('svb_ref');
+        if (seenRef[refText]) continue;
+        seenRef[refText] = true;
+        data.svbRefChoices.push({ value: mr.getUniqueValue(), label: refText });
+    }
+    data.svbRefChoices.sort(byLabel);
+
+    // Status -> choices of the SVB Master Status field (status)
+    data.statusChoices = [];
+    var sc = new GlideRecord('sys_choice');
+    sc.addQuery('name', MASTER);
+    sc.addQuery('element', 'status');
+    sc.addQuery('inactive', false);
+    sc.orderBy('sequence');
+    sc.query();
+    var seenSt = {};
+    while (sc.next()) {
+        var sv = sc.getValue('value');
+        if (!sv || seenSt[sv]) continue;
+        seenSt[sv] = true;
+        data.statusChoices.push({ value: sv, label: sc.getValue('label') || sv });
+    }
+    if (!data.statusChoices.length) {
+        // no choice list found -> the values used on the SVB Master
+        var sa = new GlideAggregate(MASTER);
+        sa.addNotNullQuery('status');
+        sa.groupBy('status');
+        sa.query();
+        while (sa.next()) data.statusChoices.push({ value: sa.getValue('status'), label: sa.getDisplayValue('status') || sa.getValue('status') });
+    }
+
+    data.importerCount = data.importerChoices.length;
+    data.svbRefCount = data.svbRefChoices.length;
+    data.locationCount = data.locationChoices.length;
+    data.supplierCount = data.supplierChoices.length;
+    data.bondCount = data.bondChoices.length;
+
+
+    // ============================================================
+    // SVB MASTER - one row per master record
+    // Backend: SVB Master table (x_satr_project_a_0_relationship_master)
+    //   importer -> Organization      svb_ref -> SVB reference
+    //   date_reference -> Ref date    consignor -> Consignor
+    //   svb (SVB Loading) -> Loading  load_on -> Loading base
+    //   load_rate -> Load rate        status -> Status (F / P)
+    //   bond_no / bond_type / bond_registered_port -> flag M5
+    // ============================================================
+
+    var MASTER_TABLE = 'x_satr_project_a_0_relationship_master';
+    var REVIEW_YEARS = 3;
+
+
+    // ============================================================
+    // FLAGS - name on the filter chips, text shown on hover.
+    // tone = badge colour
+    // ============================================================
+
+    data.flagInfo = {
+        M1: { tone: 'red',   name: 'Loading, no rate',        text: 'Loading = true but no Load Rate %' },
+        M2: { tone: 'red',   name: 'Loading, no base',        text: 'Loading = true but no loading base' },
+        M3: { tone: 'amber', name: 'Duplicate',               text: 'Duplicate of an earlier row (same organization, reference, date and consignor)' },
+        M4: { tone: 'blue',  name: 'Blank consignor overlap', text: 'Blank-consignor row overlaps the named-consignor rows of the same order' },
+        M5: { tone: 'blue',  name: 'Bond fields blank',       text: 'Bond number, port and type are blank on the master row' },
+        M6: { tone: 'amber', name: 'Provisional order old',   text: 'Provisional order older than the 3-yr review cycle with no final order' },
+        M7: { tone: 'blue',  name: 'Review age',              text: 'Final order older than the 3-yr review cycle; the master holds no last-review date' }
+    };
+
+    var STATUS = { F: { label: 'Final (F)', tone: 'green' }, P: { label: 'Provisional (P)', tone: 'amber' } };
+    var SOURCE = { master: { label: 'MASTER', tone: 'blue' } };
+
+    // age of the order in years from the reference date (yyyy-MM-dd)
+    var now = new Date().getTime();
+
+    function ageYears(yyyymmdd) {
+        if (!yyyymmdd) return null;
+        var p = yyyymmdd.split(' ')[0].split('-');
+        if (p.length !== 3) return null;
+        var t = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10)).getTime();
+        return Math.floor((now - t) / (365.25 * 24 * 3600 * 1000) * 10) / 10;
+    }
+
+    function toDdMmYyyy(yyyymmdd) {
+        if (!yyyymmdd) return '';
+        var p = yyyymmdd.split(' ')[0].split('-');
+        return p.length === 3 ? p[2] + '-' + p[1] + '-' + p[0] : yyyymmdd;
+    }
+
+    function rate(v) {
+        v = (v || '').toString().trim();
+        if (!v) return '';
+        return v.indexOf('%') > -1 ? v : v + '%';
+    }
+
+
+    // ---- read the master records ----
+    var raw = [];
+    var gr = new GlideRecord(MASTER_TABLE);
+    gr.orderBy('importer');
+    gr.orderBy('svb_ref');
+    gr.orderBy('date_reference');
+    gr.query();
+    while (gr.next()) {
+        var dateVal = gr.getValue('date_reference') || '';
+        raw.push({
+            sysId: gr.getUniqueValue(),
+            importerId: gr.getValue('importer') || '',
+            organization: gr.getDisplayValue('importer') || '',
+            svbRef: gr.getValue('svb_ref') || '',
+            dateVal: dateVal,
+            consignorId: gr.getValue('consignor') || '',
+            consignor: gr.getDisplayValue('consignor') || '',
+            loading: gr.getValue('svb') == '1' || gr.getValue('svb') == 'true',
+            loadingBase: gr.getValue('load_on') ? gr.getDisplayValue('load_on') : '',
+            loadRate: rate(gr.getValue('load_rate')),
+            statusCode: gr.getValue('status') || '',
+            statusText: gr.getDisplayValue('status') || '',
+            bondBlank: !gr.getValue('bond_no') && !gr.getValue('bond_type') && !gr.getValue('bond_registered_port'),
+            // filled below from the Organization Directory (u_country)
+            consignorCountryId: '',
+            consignorCountry: '',
+            // Valuation Method (method)
+            methodId: gr.getValue('method') || '',
+            methodText: gr.getValue('method') ? gr.getDisplayValue('method') : ''
+        });
+    }
+
+    // ---- Consignor Country + Address ----
+    // Dot-walk: SVB Master consignor -> Organization Directory
+    // (x_satr_project_a_0_organization_directory) -> Country (u_country)
+    // and Address (u_address).
+    // One lookup per consignor: the record the consignor field points to;
+    // if that is not an Organization Directory record, the Organization
+    // Directory record with the same Organization Name (organization_name).
+    var ORG_TABLE = 'x_satr_project_a_0_organization_directory';
+    var orgOf = {};   // consignor sys_id -> { countryId, country, address }
+
+    function readOrg(org) {
+        return {
+            countryId: org.getValue('u_country') || '',
+            country: org.getValue('u_country') ? org.getDisplayValue('u_country') : '',
+            address: org.getValue('u_address') || ''
+        };
+    }
+
+    function orgFor(consignorId, consignorName) {
+        if (orgOf.hasOwnProperty(consignorId)) return orgOf[consignorId];
+
+        var found = null;
+        var org = new GlideRecord(ORG_TABLE);
+        if (org.get(consignorId)) {
+            found = readOrg(org);
+        } else if (consignorName) {
+            var byName = new GlideRecord(ORG_TABLE);
+            byName.addQuery('organization_name', consignorName);
+            byName.orderByDesc('u_country');
+            byName.setLimit(1);
+            byName.query();
+            if (byName.next()) found = readOrg(byName);
+        }
+
+        orgOf[consignorId] = found;
+        return found;
+    }
+
+    raw.forEach(function(r) {
+        r.consignorAddress = '';
+        if (!r.consignorId) return;
+        var o = orgFor(r.consignorId, r.consignor);
+        if (o) {
+            r.consignorCountryId = o.countryId;
+            r.consignorCountry = o.country;
+            r.consignorAddress = o.address;
+        }
+    });
+
+    // ---- lookups for the flags ----
+    function orderKey(r) { return r.importerId + '|' + r.svbRef + '|' + r.dateVal; }
+    function refKey(r)   { return r.importerId + '|' + r.svbRef; }
+
+    var namedOrders = {};   // order has at least one named-consignor row
+    var finalRefs = {};     // reference has a Final order
+    raw.forEach(function(r) {
+        if (r.consignorId) namedOrders[orderKey(r)] = true;
+        if (r.statusCode === 'F') finalRefs[refKey(r)] = true;
+    });
+
+    var seen = {};
+
+    data.master = raw.map(function(r, i) {
+        var age = ageYears(r.dateVal);
+        var codes = [];
+
+        if (r.loading && !r.loadRate) codes.push('M1');
+        if (r.loading && !r.loadingBase) codes.push('M2');
+
+        var dupKey = orderKey(r) + '|' + r.consignorId;
+        if (seen[dupKey]) codes.push('M3');
+        seen[dupKey] = true;
+
+        if (!r.consignorId && namedOrders[orderKey(r)]) codes.push('M4');
+        if (r.bondBlank) codes.push('M5');
+        if (r.statusCode === 'P' && age !== null && age > REVIEW_YEARS && !finalRefs[refKey(r)]) codes.push('M6');
+        if (r.statusCode === 'F' && age !== null && age > REVIEW_YEARS) codes.push('M7');
+
+        var st = STATUS[r.statusCode] || { label: r.statusText || '—', tone: 'grey' };
+
+        return {
+            no: i + 1,
+            sysId: r.sysId,
+            organization: r.organization,
+            svbRef: r.svbRef,
+            refDate: toDdMmYyyy(r.dateVal),
+            age: age === null ? '' : age.toFixed(1) + ' yrs',
+            consignor: r.consignor,
+            consignorAddress: r.consignorAddress,
+            consignorCountry: r.consignorCountry,
+            loading: r.loading,
+            loadingNote: (r.loadingBase || 'no base') + ' · ' + (r.loadRate || 'no rate'),
+            loadingBase: r.loadingBase,
+            loadRate: r.loadRate,
+            status: st.label,
+            statusTone: st.tone,
+            source: SOURCE.master.label,
+            sourceTone: SOURCE.master.tone,
+            flags: codes.map(function(f) {
+                return { code: f, tone: data.flagInfo[f].tone, text: f + ' ' + data.flagInfo[f].name + ': ' + data.flagInfo[f].text };
+            })
+        };
+    });
+
+
+    // ============================================================
+    // APPLY THE FILTER BAR to the SVB Master rows (score cards,
+    // report cards, flag chips and the table all use these rows;
+    // the flags are worked out on all rows first, so they do not
+    // change when a filter is chosen)
+    //   Importer       -> importer
+    //   Consignor Name -> consignor
+    //   Status         -> status (choice)
+    //   SVB Reference  -> svb_ref
+    //   Ref Dt         -> date_reference inside the chosen range
+    //   Location       -> SVB refs used on the invoices
+    //                    (svb_reference_no) of the transactions with
+    //                    that Location (x_satr_project_a_0_importer_name)
+    //   Bond No        -> importers holding that bond
+    //                    (x_satr_project_a_0_bond: Bond No / EDI Bond
+    //                    Number / BG No / Certificate Number)
+    // ============================================================
+    (function(f) {
+        if (!(f.importer || f.supplier || f.status || f.svbRef || f.location || f.bondNo || f.refDate)) return;
+
+        var wantRef = '';
+        if (f.svbRef) {
+            var rr = new GlideRecord(MASTER_TABLE);
+            wantRef = rr.get(f.svbRef) ? (rr.getValue('svb_ref') || '-') : '-';
+        }
+
+        // Location -> SVB refs on that location's transactions' invoices
+        var refSet = null;
+        if (f.location) {
+            refSet = {};
+            var trxIds = [];
+            var ft = new GlideRecord('x_satr_project_a_0_transaction');
+            if (f.importer) ft.addQuery('organization_name', f.importer);
+            ft.addQuery('x_satr_project_a_0_importer_name', f.location);
+            ft.query();
+            while (ft.next()) trxIds.push(ft.getUniqueValue());
+            if (trxIds.length) {
+                var fi = new GlideRecord('x_satr_project_a_0_invoice_details');
+                fi.addQuery('transaction_number', 'IN', trxIds.join(','));
+                fi.addNotNullQuery('svb_reference_no');
+                fi.query();
+                while (fi.next()) {
+                    var rt = fi.getValue('svb_reference_no.svb_ref') || '';
+                    if (rt) refSet[rt] = true;
+                }
+            }
+        }
+
+        // Bond No -> importers holding that bond
+        var bondImporters = null;
+        if (f.bondNo) {
+            function bondLabel(g) {
+                return g.getValue('bond_no') || g.getValue('edi_bond_number') || g.getValue('bg_no') || g.getValue('certificate_number') || '';
+            }
+            var fb = new GlideRecord('x_satr_project_a_0_bond');
+            var wantBond = fb.get(f.bondNo) ? bondLabel(fb) : '-';
+            bondImporters = {};
+            var fb2 = new GlideRecord('x_satr_project_a_0_bond');
+            if (fb2.isValidField('active')) fb2.addQuery('active', true);
+            fb2.query();
+            while (fb2.next()) {
+                if (bondLabel(fb2) !== wantBond) continue;
+                if (fb2.getValue('organization_name')) bondImporters[fb2.getValue('organization_name')] = true;
+            }
+        }
+
+        // Ref Dt -> date range (same ranges as Trx Dt), yyyy-MM-dd
+        var lo = '', hi = '';
+        if (f.refDate) {
+            var now = new GlideDateTime();
+            function shift(days) {
+                var g = new GlideDateTime(now);
+                g.addDaysLocalTime(days);
+                return g.getLocalDate().getValue();
+            }
+            var today = shift(0);
+            var dow = now.getDayOfWeekLocalTime();   // 1 = Monday ... 7 = Sunday
+            var y = parseInt(today.substr(0, 4), 10), m = parseInt(today.substr(5, 2), 10);
+            function ym(yy, mm) { return yy + '-' + (mm < 10 ? '0' : '') + mm; }
+            function lastDay(yy, mm) { return new Date(yy, mm, 0).getDate(); }
+            var pm = m === 1 ? 12 : m - 1, py = m === 1 ? y - 1 : y;
+            switch (f.refDate) {
+                case 'today':         lo = today; hi = today; break;
+                case 'yesterday':     lo = shift(-1); hi = shift(-1); break;
+                case 'this_week':     lo = shift(1 - dow); hi = today; break;
+                case 'last_week':     lo = shift(1 - dow - 7); hi = shift(-dow); break;
+                case 'this_month':    lo = ym(y, m) + '-01'; hi = today; break;
+                case 'last_month':    lo = ym(py, pm) + '-01'; hi = ym(py, pm) + '-' + lastDay(py, pm); break;
+                case 'last_3_months':
+                    var g3 = new GlideDateTime(now);
+                    g3.addMonthsLocalTime(-3);
+                    lo = g3.getLocalDate().getValue(); hi = today; break;
+                case 'custom':        lo = f.refFrom || ''; hi = f.refTo || ''; break;
+            }
+        }
+
+        var keepRaw = [], keepRows = [];
+        raw.forEach(function(r, i) {
+            if (f.importer && r.importerId !== f.importer) return;
+            if (f.supplier && r.consignorId !== f.supplier) return;
+            if (f.status && r.statusCode !== f.status) return;
+            if (wantRef && r.svbRef !== wantRef) return;
+            if (refSet && !refSet[r.svbRef]) return;
+            if (bondImporters && !bondImporters[r.importerId]) return;
+            if (lo || hi) {
+                var d = String(r.dateVal || '').split(' ')[0];
+                if (!d || (lo && d < lo) || (hi && d > hi)) return;
+            }
+            keepRaw.push(r);
+            keepRows.push(data.master[i]);
+        });
+        keepRows.forEach(function(row, i) { row.no = i + 1; });
+        raw = keepRaw;
+        data.master = keepRows;
+    })(SVBF_IN);
+
+    // SCORE CARDS (above the table) - live from the SVB Master table
+    //   SVB records       -> number of SVB Master records
+    //   Consignors        -> unique consignors          (consignor)
+    //   Countries         -> unique consignor countries (consignor.u_country)
+    //   Valuation methods -> unique valuation methods   (method)
+    // Unique = counted once, however many records share it (by record id).
+    function uniqueCount(field) {
+        var seen = {}, n = 0;
+        raw.forEach(function(r) {
+            var v = r[field];
+            if (v && !seen[v]) { seen[v] = true; n++; }
+        });
+        return n;
+    }
+
+    data.cards = [
+        { label: 'SVB records',       value: raw.length,                     sub: 'SVB Master records' },
+        { label: 'Consignors',        value: uniqueCount('consignorId'),        sub: 'Distinct consignor names' },
+        { label: 'Countries',         value: uniqueCount('consignorCountryId'), sub: 'Distinct consignor countries' },
+        { label: 'Valuation methods', value: uniqueCount('methodId'),           sub: 'Methods in use' }
+    ];
+
+    // REPORT CARDS (between the score cards and the table)
+    //   Consignor Country -> consignor organizations per country
+    //                        (Organization Directory u_country; each
+    //                        organization counted once; no country = Unknown)
+    //   Valuation Method  -> records per valuation method (blank = Unknown)
+    // uniqueBy: count each value of that field once (e.g. one organization)
+    function breakdown(field, uniqueBy) {
+        var counts = {}, order = [], seen = {}, total = 0;
+        raw.forEach(function(r) {
+            if (uniqueBy) {
+                var id = r[uniqueBy];
+                if (!id || seen[id]) return;
+                seen[id] = true;
+            }
+            var name = String(r[field] || '').trim() || 'Unknown';
+            if (!counts.hasOwnProperty(name)) { counts[name] = 0; order.push(name); }
+            counts[name]++;
+            total++;
+        });
+        total = total || 1;
+        var rows = order.map(function(name) {
+            return { name: name, count: counts[name], pct: Math.round(counts[name] * 100 / total) };
+        });
+        rows.sort(function(a, b) { return b.count - a.count || a.name.localeCompare(b.name); });
+        var max = rows.length ? rows[0].count : 1;
+        rows.forEach(function(r) { r.width = Math.max(2, Math.round(r.count * 100 / max)); });
+        return rows;
+    }
+
+    // Valuation Method card: every rule of the Valuation Method (method)
+    // reference table, with the number of SVB Master records that use it
+    // (rules with no records show 0). Counted by the rule record, live.
+    function methodBreakdown() {
+        var counts = {}, blank = 0;
+        raw.forEach(function(r) {
+            if (r.methodId) counts[r.methodId] = (counts[r.methodId] || 0) + 1;
+            else blank++;
+        });
+
+        var rows = [], listed = {};
+        var probe = new GlideRecord(MASTER_TABLE);
+        probe.initialize();
+        var ruleTable = probe.getElement('method').getReferenceTable();
+
+        if (ruleTable) {
+            var rule = new GlideRecord(ruleTable);
+            rule.query();
+            while (rule.next()) {
+                var id = rule.getUniqueValue();
+                listed[id] = true;
+                rows.push({ name: rule.getDisplayValue() || id, count: counts[id] || 0 });
+            }
+        }
+
+        // rules used on a record but not returned above
+        raw.forEach(function(r) {
+            if (r.methodId && !listed[r.methodId]) {
+                listed[r.methodId] = true;
+                rows.push({ name: r.methodText || r.methodId, count: counts[r.methodId] });
+            }
+        });
+
+        if (blank) rows.push({ name: 'Unknown', count: blank });
+
+        // only rules that SVB Master records use (no 0 rows)
+        rows = rows.filter(function(x) { return x.count > 0; });
+
+        var total = raw.length || 1;
+        rows.sort(function(a, b) { return b.count - a.count || a.name.localeCompare(b.name); });
+        var max = rows.length && rows[0].count ? rows[0].count : 1;
+        rows.forEach(function(x) {
+            x.pct = Math.round(x.count * 100 / total);
+            x.width = x.count ? Math.max(2, Math.round(x.count * 100 / max)) : 0;
+        });
+        return rows;
+    }
+
+    data.reports = [
+        { title: 'Consignor Country', note: 'organizations per country',    head: 'Country',          rows: breakdown('consignorCountry', 'consignorId'), open: false },
+        { title: 'Valuation Method',  note: 'records per valuation method', head: 'Valuation method', rows: methodBreakdown(),             open: false }
+    ];
+
+    // Excel export: platform list export of the SVB Master table
+    data.exportTable = MASTER_TABLE;
+    data.exportFields = [
+        'importer', 'svb_ref', 'date_reference', 'consignor', 'relation', 'method',
+        'svb', 'load_on', 'load_rate', 'status', 'registration_port',
+        'bond_type', 'bond_no', 'bond_registered_port', 'active'
+    ].join(',');
+
+    // filter chips: All + one per flag with its row count
+    data.flagChips = Object.keys(data.flagInfo).sort().map(function(code) {
+        var n = data.master.filter(function(r) {
+            return r.flags.some(function(x) { return x.code === code; });
+        }).length;
+        return { code: code, label: code + ' ' + data.flagInfo[code].name, count: n };
+    });
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-29 05:00:55</sys_created_on>
+        <sys_id>491a8b5c2b545b5035c0fedfce91bfc2</sys_id>
+        <sys_mod_count>31</sys_mod_count>
+        <sys_name>SVB Master</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_491a8b5c2b545b5035c0fedfce91bfc2</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-21 08:43:35</sys_updated_on>
+        <template><![CDATA[<!-- =====================================================
+     RELATED PARTY MASTER (SVB MASTER)
+     Same look as the Deferred Duty dashboard:
+     KPI strip -> chart cards -> table card
+     ===================================================== -->
+
+<div class="svm-wrap">
+
+    <!-- PAGE TITLE -->
+    <div class="svm-page-header">
+        <h1 class="svm-page-title">Related Party Master</h1>
+        <div class="svm-breadcrumb">
+            <a href="?id=landing_anupalan" class="svm-breadcrumb-link">Home</a>
+            <span class="svm-breadcrumb-sep">›</span>
+            <span class="svm-breadcrumb-current">Related Party Master</span>
+        </div>
+        <p class="svm-page-sub">Special Valuation Branch (SVB) orders for related-party imports &mdash; consignors, their countries and the valuation rules applied, live from the SVB Master.</p>
+    </div>
+
+    <!-- FILTER BAR (same as the SVB DashBoard)
+         Row 1: Importer | Location | Consignor Name | Status
+         Row 2: SVB Reference | Bond No | Ref Dt | Clear Filter -->
+    <section class="svf-bar" aria-label="Filters">
+
+        <!-- Importer -->
+        <div class="svf-field svf-typeahead">
+            <input type="text"
+                   class="svf-control"
+                   placeholder="Importer ({{data.importerCount || 0}})"
+                   autocomplete="off"
+                   ng-model="c.searchText.importer"
+                   ng-focus="c.openDropdown('importer')"
+                   ng-click="c.openDropdown('importer')"
+                   ng-change="c.openDropdown('importer')"
+                   ng-blur="c.closeDropdownDelayed('importer')">
+            <ul class="svf-dropdown" ng-if="c.dropdownOpen.importer">
+                <li ng-repeat="o in c.filteredChoices('importer')"
+                    ng-class="{ 'on': o.value === c.filters.importer }"
+                    ng-mousedown="c.selectChoice('importer', o)">{{o.label}}</li>
+                <li class="svf-none" ng-if="!c.filteredChoices('importer').length">No match</li>
+            </ul>
+        </div>
+
+        <!-- Location (follows the Importer) -->
+        <div class="svf-field svf-typeahead">
+            <input type="text"
+                   class="svf-control"
+                   placeholder="Location ({{data.locationCount || 0}})"
+                   autocomplete="off"
+                   ng-model="c.searchText.location"
+                   ng-focus="c.openDropdown('location')"
+                   ng-click="c.openDropdown('location')"
+                   ng-change="c.openDropdown('location')"
+                   ng-blur="c.closeDropdownDelayed('location')">
+            <ul class="svf-dropdown" ng-if="c.dropdownOpen.location">
+                <li ng-repeat="o in c.filteredChoices('location')"
+                    ng-class="{ 'on': o.value === c.filters.location }"
+                    ng-mousedown="c.selectChoice('location', o)">{{o.label}}</li>
+                <li class="svf-none" ng-if="!c.filteredChoices('location').length">No match</li>
+            </ul>
+        </div>
+
+        <!-- Consignor Name (follows the Importer) -->
+        <div class="svf-field svf-typeahead">
+            <input type="text"
+                   class="svf-control"
+                   placeholder="Consignor Name ({{data.supplierCount || 0}})"
+                   autocomplete="off"
+                   ng-model="c.searchText.supplier"
+                   ng-focus="c.openDropdown('supplier')"
+                   ng-click="c.openDropdown('supplier')"
+                   ng-change="c.openDropdown('supplier')"
+                   ng-blur="c.closeDropdownDelayed('supplier')">
+            <ul class="svf-dropdown" ng-if="c.dropdownOpen.supplier">
+                <li ng-repeat="o in c.filteredChoices('supplier')"
+                    ng-class="{ 'on': o.value === c.filters.supplier }"
+                    ng-mousedown="c.selectChoice('supplier', o)">{{o.label}}</li>
+                <li class="svf-none" ng-if="!c.filteredChoices('supplier').length">No match</li>
+            </ul>
+        </div>
+
+        <!-- Status (choice field: status) -->
+        <div class="svf-field">
+            <select class="svf-control svf-select"
+                    ng-class="{ 'svf-empty': !c.filters.status }"
+                    ng-model="c.filters.status"
+                    ng-change="c.onFilterChange()">
+                <option value="" disabled hidden>Status ({{(data.statusChoices || []).length}})</option>
+                <option ng-repeat="s in data.statusChoices" value="{{s.value}}">{{s.label}}</option>
+            </select>
+        </div>
+
+        <!-- SVB Reference (follows the Importer) -->
+        <div class="svf-field svf-typeahead">
+            <input type="text"
+                   class="svf-control"
+                   placeholder="SVB Reference ({{data.svbRefCount || 0}})"
+                   autocomplete="off"
+                   ng-model="c.searchText.svbRef"
+                   ng-focus="c.openDropdown('svbRef')"
+                   ng-click="c.openDropdown('svbRef')"
+                   ng-change="c.openDropdown('svbRef')"
+                   ng-blur="c.closeDropdownDelayed('svbRef')">
+            <ul class="svf-dropdown" ng-if="c.dropdownOpen.svbRef">
+                <li ng-repeat="o in c.filteredChoices('svbRef')"
+                    ng-class="{ 'on': o.value === c.filters.svbRef }"
+                    ng-mousedown="c.selectChoice('svbRef', o)">{{o.label}}</li>
+                <li class="svf-none" ng-if="!c.filteredChoices('svbRef').length">No match</li>
+            </ul>
+        </div>
+
+        <!-- Bond No (follows the Importer) -->
+        <div class="svf-field svf-typeahead">
+            <input type="text"
+                   class="svf-control"
+                   placeholder="Bond No ({{data.bondCount || 0}})"
+                   autocomplete="off"
+                   ng-model="c.searchText.bondNo"
+                   ng-focus="c.openDropdown('bondNo')"
+                   ng-click="c.openDropdown('bondNo')"
+                   ng-change="c.openDropdown('bondNo')"
+                   ng-blur="c.closeDropdownDelayed('bondNo')">
+            <ul class="svf-dropdown" ng-if="c.dropdownOpen.bondNo">
+                <li ng-repeat="o in c.filteredChoices('bondNo')"
+                    ng-class="{ 'on': o.value === c.filters.bondNo }"
+                    ng-mousedown="c.selectChoice('bondNo', o)">{{o.label}}</li>
+                <li class="svf-none" ng-if="!c.filteredChoices('bondNo').length">No match</li>
+            </ul>
+        </div>
+
+        <!-- Ref Dt (date_reference) -->
+        <div class="svf-field">
+            <select class="svf-control svf-select"
+                    ng-class="{ 'svf-empty': !c.filters.refDate }"
+                    ng-model="c.filters.refDate"
+                    ng-change="c.onRefDateChange()">
+                <option value="" disabled hidden>Ref Dt</option>
+                <option ng-repeat="r in c.refDateRanges" value="{{r.value}}">{{r.label}}</option>
+            </select>
+            <div class="svf-calendar" ng-if="c.filters.refDate === 'custom'">
+                <label>From</label>
+                <input type="date" class="svf-control svf-date" ng-model="c.filters.refFrom" ng-change="c.onRefPickerChange()">
+                <label>To</label>
+                <input type="date" class="svf-control svf-date" ng-model="c.filters.refTo" ng-change="c.onRefPickerChange()">
+            </div>
+        </div>
+
+        <!-- Clear Filter -->
+        <div class="svf-field">
+            <button type="button" class="svf-clear" ng-click="c.clearFilter()">Clear Filter</button>
+        </div>
+
+    </section>
+
+    <!-- KPI STRIP (score cards) -->
+    <div class="svm-kpi-strip">
+        <div class="svm-kpi-card"
+             ng-repeat="k in data.cards"
+             ng-class="'svm-tone-' + ['info', 'ok', 'warn', 'neutral'][$index % 4]">
+            <div class="svm-kpi-label">{{k.label}}</div>
+            <div class="svm-kpi-value">{{k.value}}</div>
+            <div class="svm-kpi-sub">{{k.sub}}</div>
+        </div>
+    </div>
+
+    <!-- CHART CARDS (Consignor Country | Valuation Method) -->
+    <div class="svm-charts-grid">
+        <section class="svm-chart-card" ng-repeat="rp in data.reports">
+            <header class="svm-chart-head">
+                <span class="svm-chart-title">{{rp.title}}</span>
+                <span class="svm-chart-note">{{rp.note}}</span>
+            </header>
+            <div class="svm-chart-body">
+                <div class="svm-hbar-row" ng-repeat="r in rp.rows">
+                    <div class="svm-hbar-label" title="{{r.name}}">{{r.name}}</div>
+                    <div class="svm-hbar-track">
+                        <div class="svm-hbar-fill" ng-style="{ width: r.width + '%' }"></div>
+                    </div>
+                    <div class="svm-hbar-value"><b>{{r.count}}</b> &middot; {{r.pct}}%</div>
+                </div>
+                <div class="svm-chart-empty" ng-if="!rp.rows.length">No records</div>
+            </div>
+        </section>
+    </div>
+
+    <!-- TABLE CARD (SVB Master) -->
+    <section class="svm-table-card">
+
+        <header class="svm-table-head">
+            <div class="svm-table-titles">
+                <span class="svm-chart-title">SVB Master</span>
+                <span class="svm-pill svm-pill-neutral">{{c.rows().length}} record{{c.rows().length == 1 ? '' : 's'}}</span>
+            </div>
+
+            <div class="svm-head-right">
+                <!-- EXPORT -->
+                <div class="pm-export">
+
+                    <button
+                        type="button"
+                        class="svm-btn"
+                        ng-class="{ 'open': c.exportMenuOpen }"
+                        ng-disabled="c.exporting || !c.rows().length"
+                        ng-click="c.toggleExportMenu($event)">
+
+                        <svg class="svm-btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M8 1.5v8.2M4.6 6.6 8 10l3.4-3.4M2.5 11.5v2h11v-2"
+                                  fill="none" stroke="currentColor" stroke-width="1.6"
+                                  stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+
+                        <span ng-if="!c.exporting">Export</span>
+                        <span ng-if="c.exporting">Exporting…</span>
+
+                        <svg class="svm-btn-caret" viewBox="0 0 10 10" aria-hidden="true">
+                            <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor"
+                                  stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+
+                    </button>
+
+                    <div
+                        class="pm-export-menu"
+                        ng-if="c.exportMenuOpen"
+                        ng-click="$event.stopPropagation()">
+
+                        <div class="pm-export-menu-head">
+                            Export {{c.rows().length}} row(s) as
+                        </div>
+
+                        <a href="" class="pm-export-item" ng-click="c.exportData('excel')">
+                            <span class="pm-file-badge pm-file-xls">XLS</span>
+                            <span class="pm-export-text">
+                                <span class="pm-export-title">Excel Export</span>
+                                <span class="pm-export-sub">Excel workbook (.xlsx)</span>
+                            </span>
+                        </a>
+
+                        <a href="" class="pm-export-item" ng-click="c.exportData('csv')">
+                            <span class="pm-file-badge pm-file-csv">CSV</span>
+                            <span class="pm-export-text">
+                                <span class="pm-export-title">CSV Export</span>
+                                <span class="pm-export-sub">Comma-separated values (.csv)</span>
+                            </span>
+                        </a>
+
+                    </div>
+
+                </div>
+
+                <!-- NEW - new SVB Master record -->
+                <a class="svm-btn svm-btn-primary"
+                   ng-href="?id=form&table=x_satr_project_a_0_relationship_master&sys_id=-1"
+                   title="New SVB Master record">
+                    <svg class="svm-btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M8 3v10M3 8h10" fill="none" stroke="currentColor"
+                              stroke-width="1.6" stroke-linecap="round"/>
+                    </svg>
+                    <span>New</span>
+                </a>
+            </div>
+        </header>
+
+        <div class="svm-table-scroll">
+            <table class="svm-table">
+                <thead>
+                    <tr>
+                        <th class="svm-col-no">S.No</th>
+                        <th>Importer</th>
+                        <th>SVB reference</th>
+                        <th>Ref date</th>
+                        <th>Consignor</th>
+                        <th>Consignor address</th>
+                        <th>Country</th>
+                        <th>Loading</th>
+                        <th>Status</th>
+                        <th>Source</th>
+                        <th>Flags</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr ng-repeat="r in c.pagedRows()" class="svm-row-link" ng-click="c.openRecord(r)" title="Open this SVB Master record">
+                        <td class="svm-no">{{r.no}}</td>
+                        <td><span ng-if="r.organization">{{r.organization}}</span><span class="svm-faint" ng-if="!r.organization">&mdash;</span></td>
+                        <td><span class="svm-ref" ng-if="r.svbRef">{{r.svbRef}}</span><span class="svm-faint" ng-if="!r.svbRef">&mdash;</span></td>
+                        <td>
+                            <span ng-if="r.refDate">{{r.refDate}}</span><span class="svm-faint" ng-if="r.refDate && r.age"> &middot; {{r.age}}</span><span class="svm-faint" ng-if="!r.refDate">&mdash;</span>
+                        </td>
+                        <td>
+                            <span ng-if="r.consignor">{{r.consignor}}</span>
+                            <span class="svm-faint" ng-if="!r.consignor">&mdash;</span>
+                        </td>
+                        <td>
+                            <span class="svm-addr" ng-if="r.consignorAddress" title="{{r.consignorAddress}}">{{r.consignorAddress}}</span>
+                            <span class="svm-faint" ng-if="!r.consignorAddress">&mdash;</span>
+                        </td>
+                        <td>
+                            <span ng-if="r.consignorCountry">{{r.consignorCountry}}</span>
+                            <span class="svm-faint" ng-if="!r.consignorCountry">&mdash;</span>
+                        </td>
+                        <td>
+                            <span ng-class="{ 'svm-faint': !r.loading }">{{r.loading}}</span><span class="svm-faint"> &middot; {{r.loadingNote}}</span>
+                        </td>
+                        <td><span class="svm-pill" ng-class="'svm-pill-' + r.statusTone">{{r.status}}</span></td>
+                        <td><span class="svm-pill" ng-class="'svm-pill-' + r.sourceTone">{{r.source}}</span></td>
+                        <td class="svm-flags">
+                            <span class="svm-pill svm-flag"
+                                  ng-repeat="fl in r.flags"
+                                  ng-class="'svm-pill-' + fl.tone"
+                                  title="{{fl.text}}">{{fl.code}}</span>
+                        </td>
+                    </tr>
+                    <tr ng-if="!c.rows().length">
+                        <td colspan="11" class="svm-empty">No master rows match the filters.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- PAGINATION (same as the Itemised Ledger) -->
+        <div class="ill-pagination">
+
+            <button type="button"
+                    class="ill-page-arrow"
+                    ng-click="c.goToPage(1)"
+                    ng-disabled="c.page === 1">&laquo;</button>
+
+            <button type="button"
+                    class="ill-page-arrow"
+                    ng-click="c.prevPage()"
+                    ng-disabled="c.page === 1">&lsaquo;</button>
+
+            <div class="ill-page-numbers">
+                <button type="button"
+                        class="ill-page-num"
+                        ng-repeat="pageNum in c.pageNumbers()"
+                        ng-class="{'ill-page-num-active': pageNum === c.page}"
+                        ng-click="c.goToPage(pageNum)">{{pageNum}}</button>
+            </div>
+
+            <button type="button"
+                    class="ill-page-arrow"
+                    ng-click="c.nextPage()"
+                    ng-disabled="c.page === c.totalPages()">&rsaquo;</button>
+
+            <button type="button"
+                    class="ill-page-arrow"
+                    ng-click="c.goToPage(c.totalPages())"
+                    ng-disabled="c.page === c.totalPages()">&raquo;</button>
+
+            <span class="ill-page-info">Rows {{c.rowStart()}} - {{c.rowEnd()}} of {{c.rows().length}}</span>
+
+        </div>
+
+    </section>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

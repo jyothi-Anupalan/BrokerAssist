@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="metric_definition">
+    <metric_definition action="INSERT_OR_UPDATE">
+        <active>false</active>
+        <description/>
+        <field>doc_intel_status</field>
+        <name>E-Sanchit Doc Intel Processing Duration</name>
+        <number>MTRC0010003</number>
+        <order>100</order>
+        <script><![CDATA[(function executeRule(current, previous, definition, mi) {
+    // STOP CONDITION: Trigger only when your automated script changes status to 'fetched'
+    if (current.u_doc_intel_status != 'fetched' || previous.u_doc_intel_status == 'fetched') {
+        return; 
+    }
+
+    var miHelper = new MetricInstance(definition, current);
+    
+    // Prevent duplicate logs if the transaction record updates multiple times in the background
+    if (miHelper.metricExists()) {
+        return; 
+    }
+
+    // START TRIGGER LOGIC: Query the related E-Sanchit table for the earliest Document Type
+    var esanchitGr = new GlideRecord('x_satr_project_a_0_esanchit'); 
+    esanchitGr.addQuery('u_transaction', current.sys_id); // Links child records to parent transaction
+    esanchitGr.addNotNullQuery('u_document_type'); // Targets the document type assignment
+    esanchitGr.orderBy('sys_created_on'); // Grabs the original baseline start time
+    esanchitGr.setLimit(1);
+    esanchitGr.query();
+
+    if (esanchitGr.next()) {
+        // Build the official Metric Instance history row
+        var gr = miHelper.getNewRecord();
+        
+        // Start Time = When Document Type was first created/changed on the E-Sanchit table
+        gr.start = esanchitGr.sys_created_on; 
+        
+        // Stop Time = Right now (the exact second your script set the status to Fetched)
+        gr.end = gs.nowDateTime(); 
+        
+        // Automatically calculate the precise duration gap
+        gr.duration = gs.dateDiff(gr.start.getDisplayValue(), gr.end.getDisplayValue());
+        gr.value = "Fetched Automatically";
+        gr.calculation_complete = true;
+        gr.insert();
+    }
+})(current, previous, definition, metric);]]></script>
+        <sys_class_name>metric_definition</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-15 10:04:05</sys_created_on>
+        <sys_id>1d24d25a93468350a36507dbd7373c14</sys_id>
+        <sys_mod_count>1</sys_mod_count>
+        <sys_name>E-Sanchit Doc Intel Processing Duration</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>metric_definition_1d24d25a93468350a36507dbd7373c14</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-15 10:11:38</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <timeline>false</timeline>
+        <type>field_value_duration</type>
+    </metric_definition>
+</record_update>

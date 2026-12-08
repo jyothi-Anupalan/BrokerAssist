@@ -1,0 +1,710 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($scope, $rootScope, $timeout) {
+  var c = this;
+	
+
+  // Initialize variables
+  c.showFilters = false;
+  c.data.selectedTable = c.data.selectedTable ||'x_satr_project_a_0_license'; 
+  // Date range options
+  c.regno= [
+     //{ value: '', label: 'Regn Dt.' },
+    { value: 'today', label: 'Today' },
+    { value: 'yesterday', label: 'Yesterday' },
+    { value: 'this_week', label: 'This Week' },
+    { value: 'last_week', label: 'Last Week' },
+    { value: 'this_month', label: 'This Month' },
+    { value: 'last_month', label: 'Last Month' },
+    { value: 'last_3_months', label: 'Last 3 Months' },
+    { value: 'custom', label: 'Custom Date' }
+  ];
+c.importvalidity = [
+     //{ value: '', label: 'Import Validity' },
+    { value: 'today', label: 'Today' },
+    { value: 'yesterday', label: 'Yesterday' },
+    { value: 'this_week', label: 'This Week' },
+    { value: 'last_week', label: 'Last Week' },
+    { value: 'this_month', label: 'This Month' },
+    { value: 'last_month', label: 'Last Month' },
+    { value: 'last_3_months', label: 'Last 3 Months' },
+    { value: 'custom', label: 'Custom Date' }
+  ];
+ c.licenceDate =  [
+     //{ value: '', label: 'Licence Dt.' },
+    { value: 'today', label: 'Today' },
+    { value: 'yesterday', label: 'Yesterday' },
+    { value: 'this_week', label: 'This Week' },
+    { value: 'last_week', label: 'Last Week' },
+    { value: 'this_month', label: 'This Month' },
+    { value: 'last_month', label: 'Last Month' },
+    { value: 'last_3_months', label: 'Last 3 Months' },
+    { value: 'custom', label: 'Custom Date' }
+  ];
+ 
+
+  // Toggle filter visibility
+  c.toggleFilters = function() {
+    c.showFilters = !c.showFilters;
+  };
+
+  // Handle table change
+  c.onTableChange = function() {
+    c.server.update({ table: 'x_satr_project_a_0_license' }).then(function(response) {
+      c.data.bill_of_entry_options = response.data.bill_of_entry_choices || [];
+      c.data.modeoftransport1 = response.data.mode_of_transport_choices || [];
+      c.applyFilters();
+    });
+  };
+
+// Handle date range change for reg no
+c.onDateRegDateChange = function() {
+    if (c.data.regno !== 'custom') {
+        c.data.dateDue3 = '';
+        c.data.dateDue4 = '';
+        c.applyFilters();
+    }
+};
+
+// Handle date range change for import validity
+c.onDateimportRangeChange = function() {
+    if (c.data.importvalidity !== 'custom') {
+        c.data.dateDue5 = '';
+        c.data.dateDue6 = '';
+        c.applyFilters();
+    }
+};
+
+// Handle date range change for licencedate
+c.onlicencedateChange = function() {
+    if (c.data.licencedate !== 'custom') {
+        c.data.dateDue1 = '';
+        c.data.dateDue2 = '';
+        c.applyFilters();
+    }
+};
+
+// Unified Custom Date Picker Handler
+c.onDatePickerChange = function() {
+    if (c.data.dateDue1 || c.data.dateDue2 || c.data.dateDue3 || c.data.dateDue4 || c.data.dateDue5 || c.data.dateDue6) {
+        c.applyFilters();
+    }
+};
+	
+	
+	function getLocalDate(dateObj) {
+			if (!dateObj) return '';
+			var d = new Date(dateObj);
+			var year = d.getFullYear();
+			var month = ('0' + (d.getMonth() + 1)).slice(-2);
+			var day = ('0' + d.getDate()).slice(-2);
+			return year + '-' + month + '-' + day;
+	}
+	
+  // Apply filters (debounced)
+  c.applyFilters = function() {
+  if (c.applyFiltersTimeout)
+    $timeout.cancel(c.applyFiltersTimeout);
+
+  c.applyFiltersTimeout = $timeout(function() {
+    c.server.update({
+      table: c.data.selectedTable,
+            organization_name: c.data.organization_name,
+            scheme_type: c.data.scheme_type,
+            licence_no: c.data.licence_no,
+            edi_regn_no: c.data.edi_regn_no,
+            port_of_regn: c.data.port_of_regn,
+
+            regno: c.data.regno,
+            licencedate: c.data.licencedate,
+            importvalidity: c.data.importvalidity,
+
+            // FIX: Convert the dates to strict local strings before sending to the server
+            dateDue1: getLocalDate(c.data.dateDue1),
+            dateDue2: getLocalDate(c.data.dateDue2),
+            dateDue3: getLocalDate(c.data.dateDue3),
+            dateDue4: getLocalDate(c.data.dateDue4),
+            dateDue5: getLocalDate(c.data.dateDue5),
+            dateDue6: getLocalDate(c.data.dateDue6)
+		
+		}).then(function() {
+      $rootScope.$broadcast(
+        'data_table.setFilter',
+        c.data.dataTableWidget.filter
+      );
+    });
+  }, 400);
+		// Clear all filters
+// Clear all filters
+c.clearFilters = function() {
+    // 1. Clear Text Fields
+    c.data.organization_name = '';
+    c.data.scheme_type = '';
+    c.data.licence_no = '';
+    c.data.edi_regn_no = '';
+    c.data.port_of_regn = '';
+
+    // 2. Clear Date Dropdowns
+    c.data.licencedate = '';
+    c.data.regno = '';
+    c.data.importvalidity = '';
+
+    // 3. Clear all Custom "From" and "To" Dates
+    c.data.dateDue1 = '';
+    c.data.dateDue2 = '';
+    c.data.dateDue3 = '';
+    c.data.dateDue4 = '';
+    c.data.dateDue5 = '';
+    c.data.dateDue6 = '';
+
+    // 4. Fire the update
+    c.applyFilters();
+};
+};
+
+
+  
+
+};
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.filters-container {
+  padding: 9px;
+  background: #f8f9fa;
+  border-radius: 6px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+  margin-bottom: 12px;
+  transition: all 0.3s ease;
+}
+
+.filters-container.expanded {
+  background: #f1f5f9;
+}
+
+.filter-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 4px;
+  color: #4a90e2;
+  font-weight: 500;
+  margin-bottom: 6px;
+  width: fit-content;
+  font-size: 14px;
+}
+
+.filter-toggle:hover {
+  background-color: #e1e8ed;
+}
+
+.filter-toggle svg {
+  transition: transform 0.3s ease;
+}
+
+.filters-container.expanded .filter-toggle svg {
+  transform: rotate(180deg);
+}
+
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.filter-select,
+.filter-date {
+  flex: 1 1 120px;
+  min-width: 110px;
+  max-width: 150px;
+  padding: 6px 10px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  height: 34px;
+  font-size: 13px;
+  background-color: white;
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+}
+
+.filter-select:focus,
+.filter-date:focus {
+  border-color: #4a90e2;
+  box-shadow: 0 0 0 2px rgba(74,144,226,0.2);
+  outline: none;
+}
+
+
+/* ⭐ FIX — No extra spacing for custom date */
+.date-range-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-width: unset;
+  max-width: none;
+}
+
+/* Force the From/To blocks onto one horizontal line */
+.date-row {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important; 
+    align-items: center;
+    gap: 4px; 
+}
+
+/* Keep the label and the date box perfectly aligned */
+.date-field {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center;
+    gap: 5px;
+}
+
+/* Make the text normal weight and center it */
+.date-field label {
+    margin: 0 !important;
+    white-space: nowrap;
+    font-weight: normal;
+    padding-top: 2px;
+}
+
+.calendar-container {
+  flex: 0 0 auto;
+}
+
+
+.filter-btn {
+  flex: 0 0 auto;
+  background-color: #4a90e2;
+  color: white;
+  border: none;
+  padding: 6px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  height: 34px;
+  transition: all 0.2s ease;
+}
+
+.filter-btn:hover {
+  background-color: #3a7bc8;
+}
+
+.btn-clear {
+  flex: 0 0 auto;
+  background: none;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #6c757d;
+  transition: all 0.2s ease;
+  padding: 0;
+}
+
+.btn-clear:hover {
+  background-color: #f1f1f1;
+  color: #dc3545;
+  border-color: #dc3545;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.7;
+  padding: 2px;
+  border-radius: 2px;
+  background-color: #f1f1f1;
+}
+
+@media (max-width: 768px) {
+  .filters {
+    gap: 6px;
+  }
+
+  .filter-select,
+  .filter-date,
+  .date-range-picker {
+    min-width: 100%;
+    max-width: 100%;
+  }
+
+  .filter-btn {
+    flex: 1 1 auto;
+  }
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>schemes_and_licences</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Schemes and Licences</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.Customer Support,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.agent,x_satr_project_a_0.special agent</roles>
+        <script><![CDATA[(function () {
+  data = data || {};
+  input = input || {};
+  options = options || {};
+
+  var tableName = 'x_satr_project_a_0_license';
+
+  /* ================= DATA TABLE CONFIG ================= */
+
+  data.dataTableWidget = {
+    table: tableName,
+    filter: buildFilter(),
+    view: options.view || '',
+    show_new: (options.show_new !== undefined) ? options.show_new : true,
+    show_breadcrumbs: true,
+    show_keywords: true,
+    enable_filter: true
+  };
+
+  /* ================= CHOICE LISTS ================= */
+
+  data.bill_of_entry_choices = getChoices(tableName, 'type_of_bill_of_entry');
+  data.mode_of_transport_choices = getChoices(
+    tableName,
+    'x_satr_project_a_0_mode_of_transport_air_sea'
+  );
+	
+
+  /* ================= FILTER BUILDER ================= */
+
+  function buildFilter() {
+    var filter = '';
+		
+		
+    if (input.organization_name) {
+      if (filter) filter += '^';
+      filter += 'organization_nameLIKE' + input.organization_name;
+			//filter += 'organization_nameDISPLAYVALUELIKE' + input.licence_holder;
+    }
+		 if (input.scheme_type) {
+      if (filter) filter += '^';
+      filter += 'scheme_typeLIKE' + input.licence_type;
+    }
+
+    if (input.licence_no) {
+      if (filter) filter += '^';
+      filter += 'license_noCONTAINS' + input.licence_no;
+    }
+
+    if (input.port_of_regn) {
+								//gs.addErrorMessage(input.port_of_regn);
+
+      if (filter) filter += '^';
+      filter += 'port_of_lic_registrationLIKE' + input.port_of_regn;
+    }
+
+    if (input.edi_regn_no) {
+      if (filter) filter += '^';
+      filter += 'edi_registration_noLIKE' + input.edi_regn_no;
+    }
+
+    /* ========= TEXT FILTERS ========= */
+
+    if (input.port_of_landing) {
+      if (filter) filter += '^';
+      filter += 'x_satr_project_a_0_port_of_shipmentLIKE' + input.port_of_landing;
+    }
+
+    
+    /* ========= LICENCE DATE ========= */
+		if (input.licencedate && input.licencedate !== 'custom') {
+				var licensedateFilter = getlicencedateFilter(input.licencedate);
+				if (licensedateFilter) {
+						if (filter) filter += '^';
+						filter += licensedateFilter;
+				}
+		} else if (input.dateDue1 && input.dateDue2) {
+				if (filter) filter += '^';
+				var fromDate1 = input.dateDue1.split('T')[0];
+				var toDate2 = input.dateDue2.split('T')[0];
+				filter += 'license_dateBETWEENjavascript:gs.dateGenerate("' + fromDate1 + '","00:00:00")@javascript:gs.dateGenerate("' + toDate2 + '","23:59:59")';
+		}
+
+		/* ========= REGN DATE ========= */
+		if (input.regno && input.regno !== 'custom') {
+				var rangeFilter = getregnoFilter(input.regno);
+				if (rangeFilter) {
+						if (filter) filter += '^';
+						filter += rangeFilter;
+				}
+		} else if (input.dateDue3 && input.dateDue4) {
+				if (filter) filter += '^';
+				var fromDate3 = input.dateDue3.split('T')[0];
+				var toDate4 = input.dateDue4.split('T')[0];
+				filter += 'edi_registration_dateBETWEENjavascript:gs.dateGenerate("' + fromDate3 + '","00:00:00")@javascript:gs.dateGenerate("' + toDate4 + '","23:59:59")';
+		}
+
+		/* ========= IMPORT VALIDITY ========= */
+		if (input.importvalidity && input.importvalidity !== 'custom') {
+				var rangeFilters = getimportvalidityFilter(input.importvalidity);
+				if (rangeFilters) {
+						if (filter) filter += '^';
+						filter += rangeFilters;
+				}
+		} else if (input.dateDue5 && input.dateDue6) {
+				if (filter) filter += '^';
+				var fromDate5 = input.dateDue5.split('T')[0];
+				var toDate6 = input.dateDue6.split('T')[0];
+				filter += 'import_validityBETWEENjavascript:gs.dateGenerate("' + fromDate5 + '","00:00:00")@javascript:gs.dateGenerate("' + toDate6 + '","23:59:59")';
+		}
+
+    return filter || options.filter || '';
+  }
+
+  /* ================= CHOICE FETCH ================= */
+
+  function getChoices(table, element) {
+    var choices = [];
+    var gr = new GlideRecord('sys_choice');
+    gr.addQuery('name', table);
+    gr.addQuery('element', element);
+    gr.orderBy('sequence');
+    gr.query();
+
+    while (gr.next()) {
+      choices.push({
+        label: gr.getValue('label'),
+        value: gr.getValue('value')
+      });
+    }
+    return choices;
+  }
+
+  /* ================= DATE HELPERS ================= */
+  function getlicencedateFilter(range) {
+    switch (range) {
+      case 'today':
+        return 'license_dateONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()';
+      case 'yesterday':
+        return 'license_dateONYesterday@javascript:gs.beginningOfYesterday()@javascript:gs.endOfYesterday()';
+      case 'this_week':
+        return 'license_dateONThis week@javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()';
+      case 'last_week':
+        return 'license_dateONLast week@javascript:gs.beginningOfLastWeek()@javascript:gs.endOfLastWeek()';
+      case 'this_month':
+        return 'license_dateONThis month@javascript:gs.beginningOfThisMonth()@javascript:gs.endOfThisMonth()';
+      case 'last_month':
+        return 'license_dateONLast month@javascript:gs.beginningOfLastMonth()@javascript:gs.endOfLastMonth()';
+      case 'last_3_months':
+        return 'license_dateONLast 3 months@javascript:gs.beginningOfLast3Months()@javascript:gs.endOfLast3Months()';
+      default:
+        return '';
+    }
+  }
+
+  function getregnoFilter(range) {
+    switch (range) {
+      case 'today':
+        return 'edi_registration_dateONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()';
+      case 'yesterday':
+        return 'edi_registration_dateONYesterday@javascript:gs.beginningOfYesterday()@javascript:gs.endOfYesterday()';
+      case 'this_week':
+        return 'edi_registration_dateONThis week@javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()';
+      case 'last_week':
+        return 'edi_registration_dateONLast week@javascript:gs.beginningOfLastWeek()@javascript:gs.endOfLastWeek()';
+      case 'this_month':
+        return 'edi_registration_dateONThis month@javascript:gs.beginningOfThisMonth()@javascript:gs.endOfThisMonth()';
+      case 'last_month':
+        return 'edi_registration_dateONLast month@javascript:gs.beginningOfLastMonth()@javascript:gs.endOfLastMonth()';
+      case 'last_3_months':
+        return 'edi_registration_dateONLast 3 months@javascript:gs.beginningOfLast3Months()@javascript:gs.endOfLast3Months()';
+      default:
+        return '';
+    }
+  }
+
+  function getimportvalidityFilter(range) {
+    switch (range) {
+      case 'today':
+        return 'import_validityONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()';
+      case 'yesterday':
+        return 'import_validityONYesterday@javascript:gs.beginningOfYesterday()@javascript:gs.endOfYesterday()';
+      case 'this_week':
+        return 'import_validityONThis week@javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()';
+      case 'last_week':
+        return 'import_validityONLast week@javascript:gs.beginningOfLastWeek()@javascript:gs.endOfLastWeek()';
+      case 'this_month':
+        return 'import_validityONThis month@javascript:gs.beginningOfThisMonth()@javascript:gs.endOfThisMonth()';
+      case 'last_month':
+        return 'import_validityONLast month@javascript:gs.beginningOfLastMonth()@javascript:gs.endOfLastMonth()';
+      case 'last_3_months':
+        return 'import_validityONLast 3 months@javascript:gs.beginningOfLast3Months()@javascript:gs.endOfLast3Months()';
+      default:
+        return '';
+    }
+  }
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2025-12-23 12:55:19</sys_created_on>
+        <sys_id>71e994fc93ca7250a36507dbd7373ce1</sys_id>
+        <sys_mod_count>125</sys_mod_count>
+        <sys_name>Schemes and Licences</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_71e994fc93ca7250a36507dbd7373ce1</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-06 06:46:13</sys_updated_on>
+        <template><![CDATA[<div>
+  <div class="filters-container" ng-class="{'expanded': c.showFilters}">
+    
+    <div class="filter-toggle" ng-click="c.toggleFilters()">
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"
+           fill="currentColor" viewBox="0 0 16 16">
+        <path d="M6 10.5a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 0 1h-3a.5.5 0 0 1-.5-.5zm-2-3a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7a.5.5 0 0 1-.5-.5zm-2-3a.5.5 0 0 1 .5-.5h11a.5.5 0 0 1 0 1h-11a.5.5 0 0 1-.5-.5z"/>
+      </svg>
+      <span>Filters</span>
+    </div>
+
+    <div class="filters" ng-show="c.showFilters">
+      
+      
+       <input type="text"
+             ng-model="c.data.organization_name"
+             ng-change="c.applyFilters()"
+             placeholder="Licence Holder"
+             class="form-control filter-select">
+      
+      <input type="text"
+             ng-model="c.data.scheme_type"
+             ng-change="c.applyFilters()"
+             placeholder="Licence Type"
+             class="form-control filter-select">
+
+      <input type="text"
+             ng-model="c.data.licence_no"
+             ng-change="c.applyFilters()"
+             placeholder="Licence No"
+             class="form-control filter-select">
+
+      <input type="text"
+             ng-model="c.data.edi_regn_no"
+             ng-change="c.applyFilters()"
+             placeholder="EDI Regn No"
+             class="form-control filter-select">
+
+
+      <!-- Licence Date -->
+      <div class="date-range-picker">
+        <select ng-model="c.data.licencedate"
+                class="form-control filter-select"
+                ng-change="c.onlicencedateChange()">
+          <option value="" disabled hidden>Licence Date</option>
+          <option ng-repeat="range in c.licenceDate" value="{{range.value}}">
+            {{range.label}}
+          </option>
+        </select>
+
+        <div class="calendar-container" ng-show="c.data.licencedate === 'custom'">
+        <div class="date-row">
+            <div class="date-field">
+                <label>From</label>
+                <input type="date" ng-model="c.data.dateDue1" class="form-control filter-date" ng-change="c.onDatePickerChange()" />
+            </div>
+            <div class="date-field">
+                <label>To</label>
+                <input type="date" ng-model="c.data.dateDue2" class="form-control filter-date" ng-change="c.onDatePickerChange()" />
+            </div>
+        </div>
+    </div>
+      </div>
+
+
+      <!-- Regn Date -->
+      <div class="date-range-picker">
+        <select ng-model="c.data.regno"
+                class="form-control filter-select"
+                ng-change="c.onDateRegDateChange()">
+          <option value="" disabled hidden>Regn Dt</option>
+          <option ng-repeat="range in c.regno" value="{{range.value}}">
+            {{range.label}}
+          </option>
+        </select>
+
+        <div class="calendar-container" ng-show="c.data.regno === 'custom'">
+        <div class="date-row">
+            <div class="date-field">
+                <label>From</label>
+                <input type="date" ng-model="c.data.dateDue3" class="form-control filter-date" ng-change="c.onDatePickerChange()" />
+            </div>
+            <div class="date-field">
+                <label>To</label>
+                <input type="date" ng-model="c.data.dateDue4" class="form-control filter-date" ng-change="c.onDatePickerChange()" />
+            </div>
+        </div>
+    </div>
+      </div>
+
+
+      <!-- Import Validity -->
+      <div class="date-range-picker">
+        <select ng-model="c.data.importvalidity"
+                class="form-control filter-select"
+                ng-change="c.onDateimportRangeChange()">
+          <option value="" disabled hidden>Import Validity</option>
+          <option ng-repeat="range in c.importvalidity" value="{{range.value}}">
+            {{range.label}}
+          </option>
+        </select>
+
+        <div class="calendar-container" ng-show="c.data.importvalidity === 'custom'">
+        <div class="date-row">
+            <div class="date-field">
+                <label>From</label>
+                <input type="date" ng-model="c.data.dateDue5" class="form-control filter-date" ng-change="c.onDatePickerChange()" />
+            </div>
+            <div class="date-field">
+                <label>To</label>
+                <input type="date" ng-model="c.data.dateDue6" class="form-control filter-date" ng-change="c.onDatePickerChange()" />
+            </div>
+        </div>
+    </div>
+      </div>
+
+
+      <input type="text"
+             ng-model="c.data.port_of_regn"
+             ng-change="c.applyFilters()"
+             placeholder="Port of Regn"
+             class="form-control filter-select">
+
+      <button class="btn btn-primary filter-btn" ng-click="c.applyFilters()">
+        Apply
+      </button>
+
+      <button class="btn btn-clear" ng-click="c.clearFilters()" title="Clear all">
+        ✕
+      </button>
+
+    </div>
+  </div>
+
+  <sp-widget widget="c.dataTableWidget"></sp-widget>
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

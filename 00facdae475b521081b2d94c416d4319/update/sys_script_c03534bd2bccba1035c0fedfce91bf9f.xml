@@ -1,0 +1,453 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_export_annexure</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_export_annexure">unit_in_rupeesVALCHANGES^ORsb_typeCHANGESTOsez_shipping_bill^ORsb_typeCHANGESTOsez_exbond^ORsb_typeCHANGESTOsez_dta_bill_of_export^EQ<item endquery="false" field="unit_in_rupees" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item display_value="SEZ-Shipping Bill" endquery="false" field="sb_type" goto="false" newquery="false" operator="CHANGESTO" or="true" value="sez_shipping_bill"/>
+            <item display_value="SEZ-Exbond" endquery="false" field="sb_type" goto="false" newquery="false" operator="CHANGESTO" or="true" value="sez_exbond"/>
+            <item display_value="SEZ-DTA Bill of Export" endquery="false" field="sb_type" goto="false" newquery="false" operator="CHANGESTO" or="true" value="sez_dta_bill_of_export"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>CalcforItemDetailsTrans</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous) {
+	//gs.addErrorMessage("hello");
+
+        // var invoiceGr = new GlideRecord('x_satr_project_a_0_export_invoice');
+        // invoiceGr.addQuery('export_transaction', invoiceGr.sys_id);
+        // invoiceGr.query();
+
+        // while (invoiceGr.next()) {
+
+        //     var invoiceValue = parseFloat(invoiceGr.invoice_value) || 0;
+        //     var packingFOB = parseFloat(invoiceGr.packing_fob_value) || 0;
+
+        //     /* -------- Adjusted Invoice Value -------- */
+        //     var adjustedInvoiceValue = invoiceValue + packingFOB;
+
+        //     var freight = parseFloat(invoiceGr.freight_amount) || 0;
+        //     var insurance = parseFloat(invoiceGr.insurance_amount) || 0;
+        //     var commissionAmount = parseFloat(invoiceGr.commission_amount) || 0;
+        //     var commissionRate = parseFloat(invoiceGr.commission_rate) || 0;
+
+        //     /* -------- Export Rate -------- */
+        //     var exportRateValue = 0;
+
+        //     if (invoiceGr.invoice_currency && invoiceGr.invoice_currency.u_rate_export) {
+        //         exportRateValue = parseFloat(invoiceGr.invoice_currency.u_rate_export) || 0;
+        //     }
+
+        //     if (exportRateValue <= 0) {
+        //         exportRateValue = parseFloat(invoiceGr.unit_in_rupees) || 0;
+        //     }
+
+        //     if (exportRateValue <= 0) {
+        //         continue;
+        //     }
+
+        //     /* -------- Item Loop -------- */
+        //     var itemGr = new GlideRecord('x_satr_project_a_0_export_item_details');
+        //     itemGr.addQuery('invoice_no', invoiceGr.sys_id);
+        //     itemGr.query();
+
+        //     while (itemGr.next()) {
+
+        //         var product = parseFloat(itemGr.product_value) || 0;
+
+        //         /* -------- Proportional Freight & Insurance -------- */
+        //         var itemFreight = 0;
+        //         if (adjustedInvoiceValue > 0) {
+        //             itemFreight = (freight / adjustedInvoiceValue) * product;
+        //         }
+
+        //         var itemInsurance = 0;
+        //         if (adjustedInvoiceValue > 0) {
+        //             itemInsurance = (insurance / adjustedInvoiceValue) * product;
+        //         }
+
+        //         /* -------- FOB before commission -------- */
+        //         var baseFOB = (product * exportRateValue) - itemFreight - itemInsurance;
+        //         var fob = baseFOB;
+
+        //         if (fob < 0) {
+        //             fob = 0;
+        //         }
+
+        //         /* -------- Commission Logic (EXACT MATCH) -------- */
+        //         var actualCommission = 0;
+        //         if (adjustedInvoiceValue > 0) {
+        //             actualCommission =
+        //                 (commissionAmount / adjustedInvoiceValue) *
+        //                 (product * exportRateValue);
+        //         }
+
+        //         var maxAllowed = fob * 0.125;
+
+        //         if (actualCommission > maxAllowed || commissionRate > 12.5) {
+        //             var diff = actualCommission - maxAllowed;
+        //             if (diff > 0) {
+        //                 fob = fob - diff;
+        //             }
+        //         }
+
+        //         if (fob < 0) {
+        //             fob = 0;
+        //         }
+
+        //         fob = parseFloat(fob.toFixed(2));
+
+        //         /* -------- PMV -------- */
+        //         var totalPMV = 0;
+        //         if (fob > 0 && itemGr.calc_method) {
+        //             totalPMV = fob * (parseFloat(itemGr.calc_method) / 100);
+        //         }
+
+        //         /* -------- PMV per Unit -------- */
+        //         var quantity = parseFloat(itemGr.quantity) || 0;
+        //         var unitPerQty = parseFloat(itemGr.no_of_unit_per_quantity) || 1;
+        //         var pmvUnit = 0;
+
+        //         if (quantity > 0) {
+        //             pmvUnit = totalPMV / (quantity / unitPerQty);
+        //         }
+
+        //         /* -------- RODTEP & Drawback -------- */
+        //         var rodtep = 0;
+        //         if (fob > 0 && itemGr.rate) {
+        //             rodtep = fob * (parseFloat(itemGr.rate) / 100);
+        //         }
+
+        //         var drawback = 0;
+        //         if (fob > 0 && itemGr.drawback_rate) {
+        //             drawback = fob * (parseFloat(itemGr.drawback_rate) / 100);
+        //         }
+
+        //         /* -------- Tax -------- */
+        //         var taxableValue = product * exportRateValue;
+
+        //         // var igstRate = parseFloat(itemGr.igst_rate) || 0;
+        //         // var cessRate = parseFloat(itemGr.comp_cess) || 0;
+
+        //         // var igstAmt = 0;
+        //         // if (igstRate > 1) {
+        //         //     igstAmt = taxableValue * (igstRate / 100);
+        //         // } else {
+        //         //     igstAmt = taxableValue * igstRate;
+        //         // }
+
+        //         // var cessAmt = 0;
+        //         // if (cessRate > 1) {
+        //         //     cessAmt = taxableValue * (cessRate / 100);
+        //         // } else {
+        //         //     cessAmt = taxableValue * cessRate;
+        //         // }
+
+        //         /* -------- Save -------- */
+        //         itemGr.fob_value = fob;
+        //         itemGr.present_market_value_in_inr = totalPMV.toFixed(4);
+        //         itemGr.pmv_unit = pmvUnit.toFixed(4);
+        //         itemGr.rodtep_amount_inr = rodtep.toFixed(4);
+        //         itemGr.drawback_amount = drawback.toFixed(4);
+        //         itemGr.taxable_value_inr = taxableValue.toFixed(4);
+        //         // itemGr.igst_amt_inr = igstAmt.toFixed(4);
+        //         // itemGr.comp_cess_amt_inr = cessAmt.toFixed(4);
+
+        //         itemGr.update();
+        //     }
+        // }
+
+        var invoiceGr = new GlideRecord('x_satr_project_a_0_export_invoice');
+        invoiceGr.addQuery('export_transaction', current.sys_id);
+        invoiceGr.query();
+
+        while (invoiceGr.next()) {
+
+            // var invoiceValue = parseFloat(invoiceGr.invoice_value) || 0; // Total (incl packing)
+            // var packingCharges = parseFloat(invoiceGr.packing_fob_value) || 0;
+            // var freight = parseFloat(invoiceGr.freight_amount) || 0;
+            // var insurance = parseFloat(invoiceGr.insurance_amount) || 0;
+            // var commissionAmount = parseFloat(invoiceGr.commission_amount) || 0;
+
+            // /* ---------------- Export Rate ---------------- */
+            // var Type=invoiceGr.exchange_rate;
+            // //gs.addInfoMessage(Type);
+            // var exportRateValue = 0;
+            // if(Type=="non_standard")
+            //{
+            // 	gs.addErrorMessage("Hey I am Non_standard");
+            // 	exportRateValue=parseFloat(invoiceGr.unit_in_rupees)||0;
+            //}
+            // else
+            //{
+            // 	exportRateValue = parseFloat(invoiceGr.invoice_currency.u_rate_export) || 0;
+            //}
+
+            // // if (invoiceGr.invoice_currency && invoiceGr.invoice_currency.u_rate_export) {
+            // //     exportRateValue = parseFloat(invoiceGr.invoice_currency.u_rate_export) || 0;
+            // // }
+            // // if (exportRateValue <= 0) {
+            // //     exportRateValue = parseFloat(invoiceGr.unit_in_rupees) || 0;
+            // // }
+
+            // // if (exportRateValue <= 0) {
+            // //     continue;
+            // // }
+
+            // /* -------- Global Calcs for this Invoice (MATCH SI) -------- */
+            // // 1. Costs in Invoice Currency
+            // var totalCostsInvCurr = parseFloat(((freight + insurance) / exportRateValue).toFixed(2));
+
+            // // 2. Pure Goods Value for Ratio Denominator
+            // var goodsValueOnly = invoiceValue - packingCharges;
+
+            // /* ---------------- Item Loop ---------------- */
+            // var itemGr = new GlideRecord('x_satr_project_a_0_export_item_details');
+            // itemGr.addQuery('invoice_no', invoiceGr.sys_id);
+            // itemGr.query();
+
+            // while (itemGr.next()) {
+            //     var product = parseFloat(itemGr.product_value) || 0;
+            //     var goodsRatio = 0;
+
+            //     if (goodsValueOnly > 0) {
+            //         goodsRatio = product / goodsValueOnly;
+            //     }
+
+            //     /* -------- Proportional Math (MATCH SI) -------- */
+            //     var itemPackingShare = goodsRatio * packingCharges;
+            //     var itemFreightShare = goodsRatio * totalCostsInvCurr;
+
+            //     /* -------- Final FOB Calculation -------- */
+            //     // Formula: (Product + PackingShare - FreightShare) * Rate
+            //     var fob = (product + itemPackingShare - itemFreightShare) * exportRateValue;
+
+            //     if (fob < 0) fob = 0;
+
+            //     /* -------- Commission Logic (MATCH SI) -------- */
+            //     var actualCommission = (invoiceValue > 0) ? (commissionAmount / invoiceValue) * (product * exportRateValue) : 0;
+            //     var maxAllowed = fob * 0.125; // 12.5% capping
+
+            //     if (actualCommission > maxAllowed) {
+            //         var diff = actualCommission - maxAllowed;
+            //         fob = Math.max(fob - diff, 0);
+            //     }
+
+            //     fob = parseFloat(fob.toFixed(2));
+
+            //     /* -------- Derivative Values -------- */
+            //     var totalPMV = 0;
+            //     if (fob > 0 && itemGr.calc_method) {
+            //         totalPMV = fob * (parseFloat(itemGr.calc_method) / 100);
+            //     }
+
+            //     var quantity = parseFloat(itemGr.quantity) || 0;
+            //     var unitPerQty = parseFloat(itemGr.no_of_unit_per_quantity) || 1;
+            //     var pmvUnit = 0;
+            //     if (quantity > 0) {
+            //         pmvUnit = totalPMV / (quantity / unitPerQty);
+            //     }
+
+            //     var rodtep = 0;
+            //     if (fob > 0 && itemGr.rate) {
+            //         rodtep = fob * (parseFloat(itemGr.rate) / 100);
+            //     }
+
+            //     var drawback = 0;
+            //     if (fob > 0 && itemGr.drawback_rate) {
+            //         drawback = fob * (parseFloat(itemGr.drawback_rate) / 100);
+            //     }
+
+            //   //  var taxableValue = product * exportRateValue;
+
+            //     /* -------- Save -------- */
+            //     itemGr.fob_value = fob;
+            //     itemGr.present_market_value_in_inr = totalPMV.toFixed(4);
+            //     itemGr.pmv_unit = pmvUnit.toFixed(4);
+            //     itemGr.rodtep_amount_inr = rodtep.toFixed(4);
+            //     itemGr.drawback_amount = drawback.toFixed(4);
+            // 	//gs.addInfoMessage("Fob",fob);
+            //  //   itemGr.taxable_value_inr = taxableValue.toFixed(4);
+			//gs.addInfoMessage("1");
+            var invoiceValue = parseFloat(invoiceGr.product_value) || 0;
+            var packingCharges = parseFloat(invoiceGr.packing_fob_value) || 0;
+            //var freight = parseFloat(invoiceGr.freight_amount) || 0;
+            // This removes everything except numbers and decimals before parsing
+            var freightRaw = invoiceGr.freight_amount.toString().replace(/[^0-9.]/g, '');
+			//gs.addInfoMessage("2");
+            var freight = parseFloat(freightRaw) || 0;
+            //gs.addErrorMessage(freight);
+            // 1. Convert to string
+            // 2. Remove anything that isn't a digit or a decimal point
+            // 3. Parse the result
+            var insuranceRaw = invoiceGr.insurance_amount.toString().replace(/[^0-9.]/g, '');
+            var insurance = parseFloat(insuranceRaw) || 0;
+			//gs.addInfoMessage("3");
+
+            var commissionRaw = invoiceGr.commission_amount.toString().replace(/[^0-9.]/g, '');
+            var commissionAmount = parseFloat(commissionRaw) || 0;
+            // var insurance = parseFloat(invoiceGr.insurance_amount) || 0;
+            // var commissionAmount = parseFloat(invoiceGr.commission_amount) || 0;
+			//gs.addInfoMessage("4");
+
+            // --- 2. Export Rate Logic ---
+            var exportRateValue = 0;
+			if (current.exchange_rate == 'non_standard') {
+				
+                exportRateValue = parseFloat(invoiceGr.export_transaction.unit_in_rupees) || 0;
+				//gs.addInfoMessage(exportRateValue);
+            }
+            else{
+				
+                exportRateValue = parseFloat(invoiceGr.invoice_currency.u_rate_export) || 0;
+					//gs.addInfoMessage(exportRateValue);
+
+            } 
+//gs.addInfoMessage(exportRateValue);
+            if (exportRateValue <= 0) return;
+
+            // --- 3. Normalization (KEEP AS NUMBERS) ---
+            // OLD:
+            // var normFreight = (invoiceGr.freight_currency && invoiceGr.freight_currency.u_rate_export != exportRateValue) ? (freight / exportRateValue) : freight;
+            // var normInsurance = (invoiceGr.insurance_currency && invoiceGr.insurance_currency.u_rate_export != exportRateValue) ? (insurance / exportRateValue) : insurance;
+
+            // NEW:
+            // Convert freight from Freight Currency -> INR -> Invoice Currency
+            var normFreight = freight;
+            var freightRate = parseFloat(invoiceGr.freight_currency.u_rate_export) || 0;
+
+            if (freight > 0 && freightRate > 0 && freightRate != exportRateValue) {
+                normFreight = (freight * freightRate) / exportRateValue;
+            }
+
+            // Convert insurance from Insurance Currency -> INR -> Invoice Currency
+            var normInsurance = insurance;
+            var insuranceRate = parseFloat(invoiceGr.insurance_currency.u_rate_export) || 0;
+
+            if (insurance > 0 && insuranceRate > 0 && insuranceRate != exportRateValue) {
+                normInsurance = (insurance * insuranceRate) / exportRateValue;
+            }
+
+            //	gs.addErrorMessage("Normal Freight"+normFreight+"normIsurance"+normInsurance);
+
+            // --- 4. Total FOB Calculation (Header Level) ---
+            var total_invoice_value = invoiceValue + packingCharges;
+            var fob = total_invoice_value - (normFreight + normInsurance);
+            //	gs.addErrorMessage(fob)
+            var maxAllowed = fob * 0.125;
+
+            if (commissionAmount > maxAllowed) {
+                var excessComm = commissionAmount - maxAllowed;
+                fob = Math.max(fob - excessComm, 0);
+            }
+
+            // CRITICAL: Round Header FOB to match Checklist Display (USD 3317.45)
+            fob = parseFloat(fob.toFixed(2));
+            //	gs.addErrorMessage(fob); 
+            gs.info(">>> DEBUG: Final Header FOB (Rounded): " + fob);
+
+            // --- 5. Item Level Updates ---
+            var itemGr = new GlideRecord('x_satr_project_a_0_export_item_details');
+            itemGr.addQuery('invoice_no', invoiceGr.sys_id);
+            itemGr.orderBy("item_serial_number");
+            itemGr.query();
+
+            while (itemGr.next()) {
+                var product = parseFloat(itemGr.item_value) || 0;
+
+                // Use 6 decimal places for ratio to prevent precision loss during multiplication
+                var product_ratio = (invoiceValue > 0) ? parseFloat((product / invoiceValue).toFixed(8)) : 0;
+
+                // Calculation: (FOB USD * Ratio) * Exchange Rate
+                var itemFinalFob_fc = (fob * product_ratio).toFixed(3);
+                itemGr.fob_fc = itemFinalFob_fc;
+                var itemFinalFob = (itemFinalFob_fc * exportRateValue).toFixed(3);
+
+
+                gs.info(">>> DEBUG ITEM [" + itemGr.getDisplayValue() + "]: Ratio: " + product_ratio + " | Result: " + itemFinalFob);
+
+                // --- 6. PMV, Rodtep, Drawback Calculations ---
+                var totalPMV = 0;
+                if (itemFinalFob > 0 && itemGr.calc_method) {
+                    totalPMV = itemFinalFob * (parseFloat(itemGr.calc_method) / 100);
+                }
+
+                var quantity = parseFloat(itemGr.quantity) || 0;
+                var unitPerQty = parseFloat(itemGr.no_of_unit_per_quantity) || 1;
+                var pmvUnit = (quantity > 0) ? (totalPMV / (quantity / unitPerQty)) : 0;
+                //gs.addErrorMessage(itemGr.quantit0+"Item"+itemGr.cap_value);
+
+                var rodtep = (itemFinalFob > 0 && itemGr.rate && itemGr.quantit0 && itemGr.cap_value == "0.00") ? (itemFinalFob * (parseFloat(itemGr.rate) / 100)) : itemGr.rodtep_amount_inr;
+                var drawback = (itemFinalFob > 0 && itemGr.drawback_rate) ? (itemFinalFob * (parseFloat(itemGr.drawback_rate) / 100)) : 0;
+
+                /* --- Save to Item Record --- */
+				//gs.addErrorMessage(itemFinalFob);
+                itemGr.fob_value = itemFinalFob;
+                itemGr.present_market_value_in_inr = totalPMV.toFixed(4);
+                itemGr.pmv_unit = pmvUnit.toFixed(4);
+                itemGr.rodtep_amount_inr = (parseFloat(rodtep) || 0).toFixed(4);
+                itemGr.drawback_amount = (parseFloat(drawback) || 0).toFixed(4);
+
+                // This check detects the "Forbidden" issue
+                // if (!itemGr.update()) {
+                //     gs.error(">>> FORBIDDEN ERROR: User " + gs.getUserName() + " cannot write to Item Table. Check ACLs.");
+            // }
+
+
+                itemGr.update();
+        }
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-09-18 07:23:31</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>c03534bd2bccba1035c0fedfce91bf9f</sys_id>
+        <sys_mod_count>55</sys_mod_count>
+        <sys_name>CalcforItemDetailsTrans</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_c03534bd2bccba1035c0fedfce91bf9f</sys_update_name>
+        <sys_updated_by>madhuri@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-10-29 06:02:00</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=c03534bd2bccba1035c0fedfce91bf9f"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>c03534bd2bccba1035c0fedfce91bf9f</id>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-09-18 07:23:31</sys_created_on>
+        <sys_id>1955fcbd2bccba1035c0fedfce91bff1</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-09-18 07:23:31</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

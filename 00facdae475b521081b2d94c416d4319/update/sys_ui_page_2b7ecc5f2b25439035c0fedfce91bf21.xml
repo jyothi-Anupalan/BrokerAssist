@@ -1,0 +1,6111 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ui_page">
+    <sys_ui_page action="INSERT_OR_UPDATE">
+        <category>general</category>
+        <client_script><![CDATA[var transSys = g_form.getUniqueValue();
+var invoice = null;
+
+var igmData = null;
+
+var igmLoaded = false;
+var invoiceLoaded = false;
+
+// Product Master automatic check
+var productMasterCheckStarted = false;
+// ============================================================================
+// PRODUCT MASTER STATUS
+// ============================================================================
+
+function updateProductMasterStatus(status, message) {
+
+    var statusEl =
+        document.getElementById("productMasterStatus");
+
+    var textEl =
+        document.getElementById("productMasterStatusText");
+
+    var iconEl =
+        document.getElementById("productMasterStatusIcon");
+
+
+    if (!statusEl || !textEl) {
+        return;
+    }
+
+
+    statusEl.classList.remove(
+        "checking",
+        "mapped",
+        "not-mapped"
+    );
+
+
+    statusEl.classList.add(status);
+
+
+     
+}
+
+
+// ============================================================================
+// AUTOMATIC PRODUCT MASTER CHECK
+// ============================================================================
+
+function checkProductMasterAutomatically() {
+	//alert("STEP 1 - Product Master function started");
+
+    if (productMasterCheckStarted) {
+        return;
+    }
+
+    productMasterCheckStarted = true;
+
+
+    updateProductMasterStatus(
+        "checking",
+        "Checking Product Master..."
+    );
+
+
+    if (
+        !invoice ||
+        !invoice.invoices ||
+        !Array.isArray(invoice.invoices) ||
+        invoice.invoices.length === 0
+    ) {
+         console.error(
+        "[PM AUTO] Invoice data is missing."
+    );
+        updateProductMasterStatus(
+            "not-mapped",
+            "Not Mapped with Product Master"
+        );
+
+        return;
+    }
+
+
+    // Make sure latest UI values are available
+    syncInvoiceFromDOM();
+
+   // alert("STEP 2 - About to call AutomatorIntegration");
+    var ga =
+        new GlideAjax(
+            "AutomatorIntegration"
+        );
+
+
+    ga.addParam(
+        "sysparm_name",
+        "checkProductMaster"
+    );
+	ga.addParam(
+    "sysparm_id",
+    transSys
+);
+
+
+    ga.addParam(
+        "sysparm_invoice_json",
+        JSON.stringify(invoice)
+    );
+
+
+    ga.getXMLAnswer(
+        function(response) {
+
+            try {
+
+                console.log(
+                    "Product Master response:",
+                    response
+                );
+
+
+                if (!response) {
+
+                    updateProductMasterStatus(
+                        "not-mapped",
+                        "Not Mapped with Product Master"
+                    );
+
+                    return;
+                }
+
+
+                var result =
+                    JSON.parse(response);
+
+
+                if (
+                    !result ||
+                    !Array.isArray(result.items)
+                ) {
+
+                    updateProductMasterStatus(
+                        "not-mapped",
+                        "Not Mapped with Product Master"
+                    );
+
+                    return;
+                }
+
+
+                var allMatched = true;
+
+
+                result.items.forEach(
+    function(pmItem) {
+
+        var invIndex = pmItem.invoice_index;
+        var itemIndex = pmItem.item_index;
+
+        var statusEl = document.getElementById(
+            'pm_status_' +
+            invIndex +
+            '_' +
+            itemIndex
+        );
+
+        if (pmItem.matched === true) {
+
+            console.log(
+                '[PM UI] MAPPED:',
+                pmItem.item_code,
+                pmItem.hsn
+            );
+
+            if (statusEl) {
+
+                statusEl.className =
+                    'pm-status mapped';
+
+                statusEl.innerHTML =
+                    '<span class="pm-status-icon">✓</span>' +
+                    '<span>Mapped</span>';
+            }
+
+        } else {
+
+            allMatched = false;
+
+            console.log(
+                '[PM UI] NOT MAPPED:',
+                pmItem.item_code,
+                pmItem.hsn
+            );
+
+            if (statusEl) {
+
+                statusEl.className =
+                    'pm-status not-mapped';
+
+                statusEl.innerHTML =
+                    '<span class="pm-status-icon">!</span>' +
+                    '<span>Not Mapped</span>';
+            }
+
+            // Keep your existing Create Product Master button
+           
+        }
+
+    }
+);
+
+                if (allMatched) {
+
+                    updateProductMasterStatus(
+                        "mapped",
+                        "Mapped with Product Master"
+                    );
+
+                } else {
+
+                    updateProductMasterStatus(
+                        "not-mapped",
+                        "Not Mapped with Product Master"
+                    );
+                }
+
+
+            } catch (e) {
+
+                console.error(
+                    "Product Master check failed:",
+                    e
+                );
+
+
+                updateProductMasterStatus(
+                    "not-mapped",
+                    "Not Mapped with Product Master"
+                );
+            }
+
+        }
+    );
+}
+// ============================================================================
+// SWEET ALERT
+// ============================================================================
+function loadSweetAlert(callback) {
+    if (typeof Swal !== 'undefined') {
+        callback();
+        return;
+    }
+
+    var script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/sweetalert2@11';
+    script.type = 'text/javascript';
+
+    script.onload = function() {
+        callback();
+    };
+
+    script.onerror = function() {
+        console.error('Failed to load SweetAlert2');
+    };
+
+    document.head.appendChild(script);
+}
+
+// ============================================================================
+// COMMON FIELD FUNCTIONS
+// ============================================================================
+function setVal(id, value) {
+
+    var el = document.getElementById(id);
+
+    if (el) {
+
+        el.value =
+            (value === null || value === undefined) ?
+            '' :
+            value;
+
+    } else {
+
+        console.error(
+            '[setVal] Element NOT FOUND:',
+            id
+        );
+    }
+}
+
+function val(id) {
+
+    var el =
+        document.getElementById(id);
+
+    return el ?
+        el.value :
+        '';
+}
+
+// ============================================================================
+// IGM LOAD
+// ============================================================================
+if (
+    typeof hasIgm !== 'undefined' &&
+    hasIgm
+) {
+
+    var gaIgm =
+        new GlideAjax(
+            'AutomatorIntegration'
+        );
+
+    gaIgm.addParam(
+        'sysparm_name',
+        'LoadIGMJson'
+    );
+
+    gaIgm.addParam(
+        'sysparm_transction',
+        transSys
+    );
+
+    gaIgm.getXMLAnswer(
+        function(response) {
+
+            if (!response) {
+
+    console.error(
+        '[IGM] No response received'
+    );
+
+    igmLoaded = true;
+    renderAllPdfs();
+
+    return;
+}
+
+            try {
+igmData =
+    JSON.parse(response);
+
+var igm =
+    igmData;
+
+          
+
+                // =====================================================
+// POPULATE IGM DETAILS FROM PARSED JSON
+// =====================================================
+
+// -----------------------------------------------------
+// MAWB / MBL
+// -----------------------------------------------------
+
+
+
+   setVal(
+    'mawb_mbl_no',
+    igm.mawb_no ||
+    (igm.fieldData && igm.fieldData.Master_Air_Waybill) ||
+    (igm.igm && igm.igm.mawb_mbl_no) ||
+    ''
+);
+
+setVal(
+    'mawb_mbl_dt',
+    igm.mawb_dt ||
+    (igm.fieldData &&
+        igm.fieldData["Executed on (Date)/SHIP Date"]) ||
+    (igm.igm && igm.igm.mawb_mbl_dt) ||
+    ''
+);
+
+
+
+// -----------------------------------------------------
+// HAWB / HBL
+// Parsed JSON uses hawb_no / hawb_dt
+// -----------------------------------------------------
+
+setVal(
+    'hawb_hbl_no',
+    igm.hawb_no ||
+    (igm.igm && igm.igm.hawb_hbl_no) ||
+    ''
+);
+
+setVal(
+    'hawb_hbl_dt',
+    igm.hawb_dt ||
+    (igm.igm && igm.igm.hawb_hbl_dt) ||
+    ''
+);
+
+
+// -----------------------------------------------------
+// AIRPORT OF DEPARTURE
+// -----------------------------------------------------
+
+setVal(
+    'airport_of_departure',
+    igm.airport_of_departure ||
+    (igm.igm && igm.igm.airport_of_departure) ||
+    ''
+);
+
+
+// -----------------------------------------------------
+// VESSEL NAME
+// -----------------------------------------------------
+
+setVal(
+    'vessel_name',
+    igm.vessel_name ||
+    (igm.igm && igm.igm.vessel_name) ||
+    ''
+);
+
+
+// -----------------------------------------------------
+// UOM PACKAGES
+// -----------------------------------------------------
+
+setVal(
+    'uom_packages',
+    igm.uom_packages ||
+    (igm.igm && igm.igm.uom_packages) ||
+    ''
+);
+
+
+// -----------------------------------------------------
+// TOTAL NUMBER OF PACKAGES
+// Parsed JSON uses total_no_of_pkgs
+// -----------------------------------------------------
+
+setVal(
+    'total_number_of_packages',
+    igm.total_no_of_pkgs ||
+    (igm.igm && igm.igm.total_number_of_packages) ||
+    ''
+);
+
+
+// -----------------------------------------------------
+// GROSS WEIGHT
+// -----------------------------------------------------
+
+setVal(
+    'gross_weight',
+    igm.gross_weight ||
+    (igm.igm && igm.igm.gross_weight) ||
+    ''
+);
+
+
+// -----------------------------------------------------
+// GROSS WEIGHT UNIT
+// -----------------------------------------------------
+
+setVal(
+    'gross_weight_unit',
+    igm.gross_weight_unit ||
+    (igm.igm && igm.igm.gross_weight_unit) ||
+    ''
+);
+                // =====================================================
+                // CONTAINERS (sea) - editable table
+                // =====================================================
+
+                renderContainers(igm.containers);
+
+                // =====================================================
+                // UPDATE IGM DATE WARNINGS
+                // =====================================================
+
+                updateIGMDateWarnings();
+				igmLoaded = true;
+                renderAllPdfs();
+
+                console.log(
+                    '[IGM DATE DEBUG]',
+                    'MAWB:',
+                    val('mawb_mbl_dt'),
+                    'HAWB:',
+                    val('hawb_hbl_dt')
+                );
+
+            } catch (e) {
+
+                console.error(
+                    '[IGM] JSON parsing error:',
+                    e,
+                    response
+                );
+				 igmLoaded = true;
+                renderAllPdfs();
+            }
+        }
+    );
+
+}  else {
+
+    console.log(
+        '[IGM] hasIgm is false or undefined'
+    );
+
+    igmLoaded = true;
+
+    renderAllPdfs();
+}
+
+// ============================================================================
+// COLLECT IGM DATA
+// ============================================================================
+function collectIGMData() {
+
+    if (
+        typeof hasIgm === 'undefined' ||
+        !hasIgm
+    ) {
+
+        return null;
+    }
+
+    if (transportMode === 'AIR') {
+
+        return {
+
+            mawb_mbl_no: val('mawb_mbl_no'),
+
+            mawb_mbl_dt: val('mawb_mbl_dt'),
+
+            hawb_hbl_no: val('hawb_hbl_no'),
+
+            hawb_hbl_dt: val('hawb_hbl_dt'),
+
+            airport_of_departure: val('airport_of_departure'),
+
+            total_number_of_packages: val('total_number_of_packages'),
+
+            gross_weight: val('gross_weight'),
+
+            gross_weight_unit: val('gross_weight_unit')
+        };
+    }
+
+    if (transportMode === 'SEA') {
+
+        return {
+
+            mawb_mbl_no: val('mawb_mbl_no'),
+
+            mawb_mbl_dt: val('mawb_mbl_dt'),
+
+            hawb_hbl_no: val('hawb_hbl_no'),
+
+            hawb_hbl_dt: val('hawb_hbl_dt'),
+
+            vessel_name: val('vessel_name'),
+
+            uom_packages: val('uom_packages'),
+
+            total_number_of_packages: val('total_number_of_packages'),
+
+            gross_weight: val('gross_weight'),
+
+            gross_weight_unit: val('gross_weight_unit')
+        };
+    }
+
+    return null;
+}
+// ============================================================================
+// RENDER IGM PDFs
+// ============================================================================
+
+function renderIGMPdfs(container) {
+
+    if (
+        !igmData ||
+        !igmData.pdfs ||
+        !Array.isArray(igmData.pdfs)
+    ) {
+        return;
+    }
+
+    // =====================================================
+    // FIRST - ALL MAWB / MBL FILES
+    // =====================================================
+
+    igmData.pdfs.forEach(
+        function(pdf) {
+
+            if (
+                pdf.document_type === 'MAWB' &&
+                pdf.pdf_url
+            ) {
+
+                appendIGMPdf(
+                    container,
+                    pdf,
+                    'MAWB'
+                );
+            }
+        }
+    );
+
+    // =====================================================
+    // SECOND - ALL HAWB / HBL FILES
+    // =====================================================
+
+    igmData.pdfs.forEach(
+        function(pdf) {
+
+            if (
+                pdf.document_type === 'HAWB' &&
+                pdf.pdf_url
+            ) {
+
+                appendIGMPdf(
+                    container,
+                    pdf,
+                    'HAWB'
+                );
+            }
+        }
+    );
+}
+// ============================================================================
+// APPEND IGM PDF
+// ============================================================================
+
+function appendIGMPdf(container, pdf, type) {
+
+    var pdfItem = document.createElement('div');
+
+    pdfItem.className = 'pdf-item';
+
+    var title =
+        pdf.file_name ||
+        (type + ' PDF');
+
+    pdfItem.innerHTML =
+        '<div class="pdf-item-header">' +
+
+        '<span>' +
+        title +
+        '</span>' +
+
+        '<a class="pdf-open-btn" ' +
+        'href="' +
+        pdf.pdf_url +
+        '" ' +
+        'target="_blank">' +
+        '↗ Open PDF' +
+        '</a>' +
+
+        '</div>' +
+
+        '<iframe ' +
+        'class="pdf-frame-multiple" ' +
+        'src="' +
+        pdf.pdf_url +
+        '" ' +
+        'title="' +
+        title +
+        '">' +
+
+        '</iframe>';
+
+    container.appendChild(pdfItem);
+}
+// ============================================================================
+// RENDER ALL PDFs
+// ============================================================================
+
+
+// =========================================================
+// RENDER ALL PDFs
+// =========================================================
+
+function renderAllPdfs() {
+
+    if (!igmLoaded || !invoiceLoaded) {
+        return;
+    }
+
+    var pdfContainer =
+        document.getElementById('pdfContainer');
+
+    if (!pdfContainer) {
+        return;
+    }
+
+    // Clear existing PDFs
+    pdfContainer.innerHTML = '';
+
+    // =====================================================
+    // 1. IGM PDFs
+    // MAWB / MBL first
+    // HAWB / HBL second
+    // =====================================================
+
+    if (
+        typeof hasIgm !== 'undefined' &&
+        hasIgm &&
+        igmData &&
+        igmData.pdfs &&
+        Array.isArray(igmData.pdfs)
+    ) {
+
+        renderIGMPdfs(pdfContainer);
+    }
+
+    // =====================================================
+    // 2. ORIGINAL INVOICE PDFs
+    // DISPLAY EACH PDF ONLY ONCE
+    // =====================================================
+
+    if (
+        invoice &&
+        invoice.pdfs &&
+        Array.isArray(invoice.pdfs)
+    ) {
+
+        var displayedPdfIds = [];
+
+        invoice.pdfs.forEach(function(pdf) {
+
+            if (!pdf.pdf_url || !pdf.sys_id) {
+                return;
+            }
+
+            // Check duplicate attachment
+            if (
+                displayedPdfIds.indexOf(pdf.sys_id) !== -1
+            ) {
+                return;
+            }
+
+            displayedPdfIds.push(pdf.sys_id);
+
+            var pdfItem =
+                document.createElement('div');
+
+            pdfItem.className =
+                'pdf-item';
+
+            var pdfTitle =
+                pdf.file_name || 'Invoice PDF';
+
+            pdfItem.innerHTML =
+
+                '<div class="pdf-item-header">' +
+
+                    '<span>' +
+                        pdfTitle +
+                    '</span>' +
+
+                    '<a class="pdf-open-btn" ' +
+                        'href="' +
+                        pdf.pdf_url +
+                        '" ' +
+                        'target="_blank">' +
+                        '↗ Open PDF' +
+                    '</a>' +
+
+                '</div>' +
+
+                '<iframe ' +
+                    'class="pdf-frame-multiple" ' +
+                    'src="' +
+                    pdf.pdf_url +
+                    '" ' +
+                    'title="' +
+                    pdfTitle +
+                '">' +
+
+                '</iframe>';
+
+            pdfContainer.appendChild(pdfItem);
+
+        });
+    }
+
+    // =====================================================
+    // 3. NOTHING AVAILABLE
+    // =====================================================
+
+    if (!pdfContainer.children.length) {
+
+        pdfContainer.innerHTML =
+
+            '<div class="empty-pdf">' +
+
+                '<div style="font-size:32px;">]]>📄<![CDATA[</div>' +
+
+                '<div style="margin-top:10px;">' +
+                    'PDF not available from parser' +
+                '</div>' +
+
+            '</div>';
+    }
+}
+
+// ============================================================================
+// INVOICE LOAD
+// ============================================================================
+var gaInvoice =
+    new GlideAjax(
+        'AutomatorIntegration'
+    );
+
+gaInvoice.addParam(
+    'sysparm_name',
+    'LoadInvoiceJson'
+);
+
+gaInvoice.addParam(
+    'sysparm_transction',
+    transSys
+);
+
+gaInvoice.getXMLAnswer(
+    function(response) {
+
+        try {
+
+            invoice =
+                JSON.parse(response);
+
+             invoiceLoaded = true;
+
+renderAllPdfs();
+
+            // =========================================================
+            // LOAD INVOICES
+            // =========================================================
+
+
+loadInvoices();
+updateSummary();
+setTimeout(function() {
+
+    autoResizeItemFields();
+	   enableItemFieldAutoResize();
+
+}, 100);
+
+setTimeout(function() {
+    checkProductMasterAutomatically();
+}, 300);
+
+        } catch (e) {
+
+            console.error(
+                '[INVOICE] JSON parsing error:',
+                e,
+                response
+            );
+			invoiceLoaded = true;
+    renderAllPdfs();
+        }
+    }
+);
+
+// ============================================================================
+// UPDATE SUMMARY
+// ============================================================================
+function updateSummary() {
+
+    if (
+        !invoice ||
+        !invoice.invoices
+    ) {
+
+        return;
+    }
+
+    var totalInvoices =
+        document.getElementById(
+            'total-invoices'
+        );
+
+    var totalValueElement =
+        document.getElementById(
+            'total-value'
+        );
+
+    var avgConfidenceElement =
+        document.getElementById(
+            'avg-confidence'
+        );
+
+    if (totalInvoices) {
+
+        totalInvoices.textContent =
+            invoice.invoices.length;
+    }
+
+    var totalValue = 0;
+
+    var totalConfidence = 0;
+
+    var countWithConfidence = 0;
+
+    invoice.invoices.forEach(
+        function(inv) {
+
+            if (inv.invoice_value) {
+
+                totalValue +=
+                    parseFloat(
+                        inv.invoice_value
+                    ) || 0;
+            }
+
+            if (inv.confidence_score) {
+
+                totalConfidence +=
+                    parseFloat(
+                        inv.confidence_score * 100
+                    ) || 0;
+
+                countWithConfidence++;
+            }
+        }
+    );
+
+    if (totalValueElement) {
+
+        totalValueElement.textContent =
+            totalValue.toFixed(2);
+    }
+
+    var avgConfidence =
+        countWithConfidence > 0 ?
+        (
+            totalConfidence /
+            countWithConfidence
+        ).toFixed(1) :
+        0;
+
+    if (avgConfidenceElement) {
+
+        avgConfidenceElement.textContent =
+            avgConfidence + '%';
+    }
+}
+
+// ============================================================================
+// IGM DATE PARSER
+// ============================================================================
+// ============================================================================
+// IGM DATE PARSER - UPDATED VERSION
+// ============================================================================
+function parseIGMDate(raw) {
+
+    if (!raw) {
+        return {
+            valid: false,
+            date: null
+        };
+    }
+
+    var value = raw.toString().trim();
+
+    if (!value) {
+        return {
+            valid: false,
+            date: null
+        };
+    }
+
+    // Remove time from ISO datetime
+    value = value.split('T')[0];
+
+    // Remove time suffix
+    value = value.replace(/\s+\d{1,2}:\d{2}(:\d{2})?.*$/, '');
+
+    var day;
+    var month;
+    var year;
+    var match;
+
+    // =====================================================
+    // 1. YYYY-MM-DD
+    // Example: 2026-09-07
+    // =====================================================
+
+    match = value.match(
+        /^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/
+    );
+
+    if (match) {
+        year = parseInt(match[1], 10);
+        month = parseInt(match[2], 10) - 1;
+        day = parseInt(match[3], 10);
+    }
+
+    // =====================================================
+    // 2. YY-MM-DD
+    // Example: 26-09-07 = 07 September 2026
+    // =====================================================
+
+    if (!match) {
+
+        match = value.match(
+            /^(\d{2})-(\d{1,2})-(\d{1,2})$/
+        );
+
+        if (match) {
+            year = 2000 + parseInt(match[1], 10);
+            month = parseInt(match[2], 10) - 1;
+            day = parseInt(match[3], 10);
+        }
+    }
+
+    // =====================================================
+    // 3. DD-MM-YYYY
+    // Example: 07-09-2026
+    // =====================================================
+
+    if (!match) {
+
+        match = value.match(
+            /^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/
+        );
+
+        if (match) {
+            day = parseInt(match[1], 10);
+            month = parseInt(match[2], 10) - 1;
+            year = parseInt(match[3], 10);
+        }
+    }
+
+    // =====================================================
+    // 4. DD-MMM-YYYY
+    // Example: 07-Sep-2026
+    // =====================================================
+
+    if (!match) {
+
+        match = value.match(
+            /^(\d{1,2})[-\/](Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-\/](\d{4})$/i
+        );
+
+        if (match) {
+
+            var months = {
+                jan: 0, feb: 1, mar: 2, apr: 3,
+                may: 4, jun: 5, jul: 6, aug: 7,
+                sep: 8, oct: 9, nov: 10, dec: 11
+            };
+
+            day = parseInt(match[1], 10);
+            month = months[match[2].toLowerCase()];
+            year = parseInt(match[3], 10);
+        }
+    }
+
+    // =====================================================
+    // 5. DD MMM YYYY
+    // Example: 07 Sep 2026
+    // =====================================================
+
+    if (!match) {
+
+        match = value.match(
+            /^(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{4})$/i
+        );
+
+        if (match) {
+
+            var months2 = {
+                jan: 0, feb: 1, mar: 2, apr: 3,
+                may: 4, jun: 5, jul: 6, aug: 7,
+                sep: 8, oct: 9, nov: 10, dec: 11
+            };
+
+            day = parseInt(match[1], 10);
+            month = months2[match[2].toLowerCase()];
+            year = parseInt(match[3], 10);
+        }
+    }
+
+    // =====================================================
+    // 6. MMM DD, YYYY
+    // Example: Sep 07, 2026
+    // =====================================================
+
+    if (!match) {
+
+        match = value.match(
+            /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2}),\s*(\d{4})$/i
+        );
+
+        if (match) {
+
+            var months3 = {
+                jan: 0, feb: 1, mar: 2, apr: 3,
+                may: 4, jun: 5, jul: 6, aug: 7,
+                sep: 8, oct: 9, nov: 10, dec: 11
+            };
+
+            month = months3[match[1].toLowerCase()];
+            day = parseInt(match[2], 10);
+            year = parseInt(match[3], 10);
+        }
+    }
+
+    // =====================================================
+    // 7. VALIDATE DATE
+    // =====================================================
+
+    if (
+        year === undefined ||
+        month === undefined ||
+        day === undefined
+    ) {
+        return {
+            valid: false,
+            date: null
+        };
+    }
+
+    var parsedDate = new Date(year, month, day);
+
+    if (
+        parsedDate.getFullYear() !== year ||
+        parsedDate.getMonth() !== month ||
+        parsedDate.getDate() !== day
+    ) {
+        return {
+            valid: false,
+            date: null
+        };
+    }
+
+    parsedDate.setHours(0, 0, 0, 0);
+
+    return {
+        valid: true,
+        date: parsedDate
+    };
+}
+
+// ============================================================================
+// PRODUCT MASTER CHECK
+// ============================================================================
+
+function matchProductMaster() {
+
+    console.log(
+        '========== PRODUCT MASTER START =========='
+    );
+
+    // =========================================================
+    // 1. Invoice check
+    // =========================================================
+
+    if (!invoice) {
+
+        console.error(
+            '[PM] Invoice object not found.'
+        );
+
+        alert(
+            'Invoice data is not loaded.'
+        );
+
+        return;
+    }
+
+    // =========================================================
+    // 2. Transaction check
+    // =========================================================
+
+    if (!transSys) {
+
+        console.error(
+            '[PM] Transaction sys_id not found.'
+        );
+
+        alert(
+            'Transaction sys_id is missing.'
+        );
+
+        return;
+    }
+
+    // =========================================================
+    // 3. Sync current UI values
+    // =========================================================
+
+    syncInvoiceFromDOM();
+
+    // =========================================================
+    // 4. JSON
+    // =========================================================
+
+    var invoiceJson;
+
+    try {
+
+        invoiceJson =
+            JSON.stringify(
+                invoice
+            );
+
+    } catch (e) {
+
+        console.error(
+            '[PM] JSON error:',
+            e
+        );
+
+        return;
+    }
+
+    // =========================================================
+    // 5. GlideAjax
+    // =========================================================
+
+    var ga =
+        new GlideAjax(
+            'AutomatorIntegration'
+        );
+
+    ga.addParam(
+        'sysparm_name',
+        'checkProductMaster'
+    );
+
+    ga.addParam(
+        'sysparm_id',
+        transSys
+    );
+
+    ga.addParam(
+        'sysparm_invoice_json',
+        invoiceJson
+    );
+
+    console.log(
+        '[PM] Sending Product Master request...'
+    );
+
+    // =========================================================
+    // 6. Response
+    // =========================================================
+
+    ga.getXMLAnswer(
+        function(response) {
+
+            alert(response);
+
+            if (!response) {
+
+                console.error(
+                    '[PM] Empty response.'
+                );
+
+                return;
+            }
+
+            var result;
+
+            try {
+
+                result =
+                    JSON.parse(
+                        response
+                    );
+
+            } catch (e) {
+
+                console.error(
+                    '[PM] Invalid response:',
+                    e,
+                    response
+                );
+
+                return;
+            }
+
+            console.log(
+                '[PM] Result:',
+                result
+            );
+
+            var items =
+                result.items || [];
+
+            console.log(
+                '[PM] Number of items:',
+                items.length
+            );
+
+            // =====================================================
+            // LOOP PRODUCT MASTER RESULTS
+            // =====================================================
+
+            items.forEach(
+                function(pmItem, pmIndex) {
+
+                    var pmItemCode =
+                        String(
+                            pmItem.item_code ||
+                            ''
+                        ).trim();
+
+                    var pmHsn =
+                        String(
+                            pmItem.hsn ||
+                            ''
+                        ).trim();
+
+                    console.log(
+                        '[PM] Result:',
+                        pmIndex,
+                        '| Item Code:',
+                        pmItemCode,
+                        '| HSN:',
+                        pmHsn,
+                        '| Matched:',
+                        pmItem.matched
+                    );
+
+                    // =================================================
+                    // FIND HSN INPUTS
+                    //
+                    // IMPORTANT:
+                    // We are NOT using .pm-hsn anymore.
+                    // We identify HSN fields using their ID.
+                    // =================================================
+
+                    var hsnElements =
+                        document.querySelectorAll(
+                            'input[id^="item_"][id$="_hsn"]'
+                        );
+
+                    var foundElement =
+                        false;
+
+                    // =================================================
+                    // LOOP UI HSN FIELDS
+                    // =================================================
+
+                    for (
+                        var j = 0; j < hsnElements.length; j++
+                    ) {
+
+                        var hsnElement =
+                            hsnElements[j];
+
+                        var id =
+                            hsnElement.id;
+
+                        var match =
+                            id.match(
+                                /^item_(\d+)_(\d+)_hsn$/
+                            );
+
+                        if (!match) {
+                            continue;
+                        }
+
+                        var invIndex =
+                            parseInt(
+                                match[1],
+                                10
+                            );
+
+                        var itemIndex =
+                            parseInt(
+                                match[2],
+                                10
+                            );
+
+                        // =================================================
+                        // FIND ITEM CODE
+                        // =================================================
+
+                        var itemCodeElement =
+                            document.getElementById(
+                                'item_' +
+                                invIndex +
+                                '_' +
+                                itemIndex +
+                                '_item_code'
+                            );
+
+                        if (!itemCodeElement) {
+
+                            continue;
+                        }
+
+                        var uiItemCode =
+                            String(
+                                itemCodeElement.value ||
+                                ''
+                            ).trim();
+
+                        var uiHsn =
+                            String(
+                                hsnElement.value ||
+                                ''
+                            ).trim();
+
+                        // =================================================
+                        // MATCH ITEM CODE + HSN
+                        // =================================================
+
+                        if (
+                            uiItemCode === pmItemCode &&
+                            uiHsn === pmHsn
+                        ) {
+
+                            foundElement =
+                                true;
+
+                            // =================================================
+                            // PRODUCT MASTER FOUND
+                            // =================================================
+
+                            if (
+                                pmItem.matched === true
+                            ) {
+
+                                console.log(
+                                    '[PM] PRODUCT MASTER FOUND',
+                                    '| Item Code:',
+                                    uiItemCode,
+                                    '| HSN:',
+                                    uiHsn
+                                );
+
+                                // -----------------------------------------
+                                // If an old create button exists,
+                                // remove it.
+                                // -----------------------------------------
+
+                                var existingButton =
+                                    document.getElementById(
+                                        'create_pm_' +
+                                        invIndex +
+                                        '_' +
+                                        itemIndex
+                                    );
+
+                                if (
+                                    existingButton
+                                ) {
+
+                                    existingButton.remove();
+                                }
+
+                            }
+
+                            // =================================================
+                            // PRODUCT MASTER NOT FOUND
+                            // =================================================
+                           else {
+
+    console.log(
+        '[PM] PRODUCT MASTER NOT FOUND',
+        '| Item Code:',
+        uiItemCode,
+        '| HSN:',
+        uiHsn
+    );
+}
+
+                            break;
+                        }
+                    }
+
+                    if (!foundElement) {
+
+                        console.warn(
+                            '[PM] No matching UI element found:',
+                            pmItemCode,
+                            pmHsn
+                        );
+                    }
+                }
+            );
+
+            console.log(
+                '========== PRODUCT MASTER END =========='
+            );
+        }
+    );
+}
+// ============================================================================
+// UPDATE IGM DATE WARNINGS
+// ============================================================================
+function updateIGMDateWarnings() {
+
+    var today =
+        new Date();
+
+    var todayMid =
+        new Date(
+            today.getFullYear(),
+            today.getMonth(),
+            today.getDate()
+        );
+
+    // =====================================================
+    // MAWB / MBL
+    // =====================================================
+
+    var mawbWarning =
+        document.getElementById(
+            'mawbDateWarning'
+        );
+
+    var mawbDateElement =
+        document.getElementById(
+            'mawb_mbl_dt'
+        );
+
+    if (
+        mawbWarning &&
+        mawbDateElement
+    ) {
+
+        var mawbValue =
+            mawbDateElement.value;
+
+        var parsedMawb =
+            parseIGMDate(
+                mawbValue
+            );
+
+        mawbWarning.style.display =
+            'none';
+
+        mawbWarning.innerHTML =
+            '';
+
+        if (parsedMawb.valid) {
+
+            var mawbDateMid =
+                new Date(
+                    parsedMawb.date.getFullYear(),
+                    parsedMawb.date.getMonth(),
+                    parsedMawb.date.getDate()
+                );
+
+            var mawbDiffDays =
+                Math.round(
+                    (
+                        mawbDateMid -
+                        todayMid
+                    ) /
+                    86400000
+                );
+
+            if (
+                Math.abs(
+                    mawbDiffDays
+                ) > 7
+            ) {
+
+                var mawbDirection =
+                    mawbDiffDays > 0 ?
+                    'after' :
+                    'before';
+
+                mawbWarning.innerHTML =
+                    '⚠️ MAWB/MBL date (' +
+                    mawbValue +
+                    ') is ' +
+                    Math.abs(
+                        mawbDiffDays
+                    ) +
+                    ' day(s) ' +
+                    mawbDirection +
+                    ' today — outside the 7-day window.';
+
+                mawbWarning.style.display =
+                    'block';
+            }
+        }
+    }
+
+    // =====================================================
+    // HAWB / HBL
+    // =====================================================
+
+    var hawbWarning =
+        document.getElementById(
+            'hawbDateWarning'
+        );
+
+    var hawbDateElement =
+        document.getElementById(
+            'hawb_hbl_dt'
+        );
+
+    if (
+        hawbWarning &&
+        hawbDateElement
+    ) {
+
+        var hawbValue =
+            hawbDateElement.value;
+
+        var parsedHawb =
+            parseIGMDate(
+                hawbValue
+            );
+
+        hawbWarning.style.display =
+            'none';
+
+        hawbWarning.innerHTML =
+            '';
+
+        if (parsedHawb.valid) {
+
+            var hawbDateMid =
+                new Date(
+                    parsedHawb.date.getFullYear(),
+                    parsedHawb.date.getMonth(),
+                    parsedHawb.date.getDate()
+                );
+
+            var hawbDiffDays =
+                Math.round(
+                    (
+                        hawbDateMid -
+                        todayMid
+                    ) /
+                    86400000
+                );
+
+            if (
+                Math.abs(
+                    hawbDiffDays
+                ) > 7
+            ) {
+
+                var hawbDirection =
+                    hawbDiffDays > 0 ?
+                    'after' :
+                    'before';
+
+                hawbWarning.innerHTML =
+                    '⚠️ HAWB/HBL date (' +
+                    hawbValue +
+                    ') is ' +
+                    Math.abs(
+                        hawbDiffDays
+                    ) +
+                    ' day(s) ' +
+                    hawbDirection +
+                    ' today — outside the 7-day window.';
+
+                hawbWarning.style.display =
+                    'block';
+            }
+        }
+    }
+}
+
+// ============================================================================
+// VALIDATE IGM DATE
+// ============================================================================
+function setupIGMDateValidation() {
+
+    document.addEventListener(
+        'input',
+        function(e) {
+
+            if (
+                e.target &&
+                (
+                    e.target.id ===
+                    'mawb_mbl_dt' ||
+                    e.target.id ===
+                    'hawb_hbl_dt'
+                )
+            ) {
+
+                validateEnteredIGMDate(
+                    e.target
+                );
+            }
+        }
+    );
+
+    document.addEventListener(
+        'change',
+        function(e) {
+
+            if (
+                e.target &&
+                (
+                    e.target.id ===
+                    'mawb_mbl_dt' ||
+                    e.target.id ===
+                    'hawb_hbl_dt'
+                )
+            ) {
+
+                validateEnteredIGMDate(
+                    e.target
+                );
+            }
+        }
+    );
+
+    document.addEventListener(
+        'blur',
+        function(e) {
+
+            if (
+                e.target &&
+                (
+                    e.target.id ===
+                    'mawb_mbl_dt' ||
+                    e.target.id ===
+                    'hawb_hbl_dt'
+                )
+            ) {
+
+                validateEnteredIGMDate(
+                    e.target
+                );
+            }
+        },
+        true
+    );
+
+    document.addEventListener(
+        'keydown',
+        function(e) {
+
+            if (
+                e.key === 'Enter' &&
+                e.target &&
+                (
+                    e.target.id ===
+                    'mawb_mbl_dt' ||
+                    e.target.id ===
+                    'hawb_hbl_dt'
+                )
+            ) {
+
+                validateEnteredIGMDate(
+                    e.target
+                );
+            }
+        }
+    );
+}
+
+// ============================================================================
+// VALIDATE MANUAL IGM DATE
+// ============================================================================
+function validateEnteredIGMDate(field) {
+
+    var warningId;
+
+    if (
+        field.id ===
+        'mawb_mbl_dt'
+    ) {
+
+        warningId =
+            'mawbDateWarning';
+
+    } else if (
+        field.id ===
+        'hawb_hbl_dt'
+    ) {
+
+        warningId =
+            'hawbDateWarning';
+
+    } else {
+
+        return;
+    }
+
+    var warning =
+        document.getElementById(
+            warningId
+        );
+
+    if (!warning) {
+        return;
+    }
+
+    var value =
+        field.value ?
+        field.value.trim() :
+        '';
+
+    if (!value) {
+
+        warning.innerHTML =
+            '';
+
+        warning.style.display =
+            'none';
+
+        return;
+    }
+
+    var parsed =
+        parseIGMDate(
+            value
+        );
+
+    if (!parsed.valid) {
+
+        warning.innerHTML =
+            '';
+
+        warning.style.display =
+            'none';
+
+        return;
+    }
+
+    updateIGMDateWarnings();
+}
+
+// ============================================================================
+// LOAD INVOICES
+// ============================================================================
+function loadInvoices() {
+
+    var container =
+        document.getElementById(
+            'invoice_list'
+        );
+
+    if (!container) {
+
+        console.error(
+            '[INVOICE] invoice_list not found'
+        );
+
+        return;
+    }
+
+    container.innerHTML =
+        '';
+
+    if (
+        !invoice ||
+        !invoice.invoices ||
+        invoice.invoices.length === 0
+    ) {
+
+        container.innerHTML =
+
+            '<div class="invoice-card" ' +
+            'style="text-align:center;padding:40px;">' +
+
+            '<h3>No Invoices Found</h3>' +
+
+            '<p>' +
+            'There are no invoices to display for this transaction.' +
+            '</p>' +
+
+            '</div>';
+
+        return;
+    }
+
+    invoice.invoices.sort(
+        function(a, b) {
+
+            var aNum =
+                parseInt(
+                    a.invoice_serial_no,
+                    10
+                );
+
+            var bNum =
+                parseInt(
+                    b.invoice_serial_no,
+                    10
+                );
+
+            if (
+                !isNaN(aNum) &&
+                !isNaN(bNum)
+            ) {
+
+                return aNum - bNum;
+            }
+
+            return String(
+                a.invoice_serial_no || ''
+            ).localeCompare(
+                String(
+                    b.invoice_serial_no || ''
+                )
+            );
+        }
+    );
+
+    invoice.invoices.forEach(
+        function(inv, index) {
+
+            // =====================================================
+            // AUTOMATOR ERROR
+            // =====================================================
+
+            if (
+                inv.invoice_number ===
+                'Automator issue'
+            ) {
+
+                var errorCard =
+                    document.createElement(
+                        'div'
+                    );
+
+                errorCard.className =
+                    'invoice-card';
+
+                errorCard.innerHTML =
+
+                    '<div style="text-align:center;padding:24px 12px;">' +
+
+                    '<p style="font-size:15px;font-weight:700;color:var(--color-danger);margin:0 0 8px 0;">' +
+
+                    'Invoice: ' +
+
+                    '<span>' +
+                    (
+                        inv.invoice_serial_no ||
+                        'N/A'
+                    ) +
+                    '</span>' +
+
+                    '</p>' +
+
+                    '<h3 style="color:var(--color-danger);justify-content:center;margin-bottom:10px;">' +
+                    '⚠️ Invoice Processing Issue' +
+                    '</h3>' +
+
+                    '<p style="color:var(--color-text-secondary);font-size:14px;font-weight:500;line-height:1.6;margin:0;">' +
+
+                    'You might have uploaded the wrong invoice,' +
+                    '<br>' +
+                    'or Automator is not fetching the response.' +
+                    '<br><br>' +
+
+                    '<span style="font-size:13px;font-weight:700;color:var(--color-danger);">' +
+                    'This invoice will NOT be submitted.' +
+                    '</span>' +
+
+                    '</p>' +
+
+                    '</div>';
+
+                container.appendChild(
+                    errorCard
+                );
+
+                return;
+            }
+
+            // =====================================================
+            // CREATE CARD
+            // =====================================================
+
+            var card =
+                document.createElement(
+                    'div'
+                );
+
+            card.className =
+                'invoice-card';
+
+            var statusClass =
+                'status-pending';
+
+            var statusText =
+                'Needs Review';
+
+            if (
+                inv.confidency_score &&
+                parseFloat(
+                    inv.confidency_score
+                ) > 80
+            ) {
+
+                statusClass =
+                    'status-completed';
+
+                statusText =
+                    'High Confidence';
+            }
+
+            // =====================================================
+            // INVOICE DATE WARNING
+            // =====================================================
+
+            var invoiceDateWarning =
+                '';
+
+            var parsedInvoice =
+                parseIGMDate(
+                    inv.invoice_date
+                );
+
+            if (parsedInvoice.valid) {
+
+                var today =
+                    new Date();
+
+                var todayMid =
+                    new Date(
+                        today.getFullYear(),
+                        today.getMonth(),
+                        today.getDate()
+                    );
+
+                var invoiceDateMid =
+                    new Date(
+                        parsedInvoice.date.getFullYear(),
+                        parsedInvoice.date.getMonth(),
+                        parsedInvoice.date.getDate()
+                    );
+
+                var invoiceDiffDays =
+                    Math.round(
+                        (
+                            invoiceDateMid -
+                            todayMid
+                        ) /
+                        86400000
+                    );
+
+                if (
+                    Math.abs(
+                        invoiceDiffDays
+                    ) > 7
+                ) {
+
+                    var invoiceDirection =
+                        invoiceDiffDays > 0 ?
+                        'after' :
+                        'before';
+
+                    invoiceDateWarning =
+
+                        '<div class="date-warning">' +
+
+                        '⚠️ Invoice date (' +
+                        inv.invoice_date +
+                        ') is ' +
+
+                        Math.abs(
+                            invoiceDiffDays
+                        ) +
+
+                        ' day(s) ' +
+
+                        invoiceDirection +
+
+                        ' today — outside the 7-day window.' +
+
+                        '</div>';
+                }
+            }
+
+            // =====================================================
+            // CARD HTML
+            // =====================================================
+
+            card.innerHTML =
+
+                invoiceDateWarning +
+
+                '<div class="invoice-card-header">' +
+
+                '<h3>' +
+                'Invoice - ' +
+                (
+                    inv.invoice_serial_no ||
+                    ''
+                ) +
+                '</h3>' +
+
+                '<span class="status-badge ' +
+                statusClass +
+                '">' +
+                statusText +
+                '</span>' +
+
+                '</div>' +
+
+                '<div class="invoice-grid">' +
+
+                field(
+                    'Invoice Number',
+                    'invoice_number',
+                    inv.invoice_number,
+                    index
+                ) +
+
+                field(
+                    'Invoice Date',
+                    'invoice_date',
+                    inv.invoice_date,
+                    index
+                ) +
+
+                field(
+                    'Consignor Name',
+                    'consignor_name',
+                    inv.consignor_name,
+                    index
+                ) +
+
+                field(
+                    'Consignor Address',
+                    'consignor_address',
+                    inv.consignor_address,
+                    index
+                ) +
+
+                field(
+                    'Invoice Value',
+                    'invoice_value',
+                    inv.invoice_value ?
+                    parseFloat(
+                        inv.invoice_value
+                    ).toFixed(2) :
+                    '',
+                    index
+                ) +
+
+                field(
+                    'Invoice Currency',
+                    'invoice_currency',
+                    inv.invoice_currency,
+                    index
+                ) +
+
+                field(
+                    'Confidence Score',
+                    'confidence_score_display',
+                    inv.confidence_score ?
+                    (
+                        parseFloat(
+                            inv.confidence_score
+                        ) * 100
+                    ).toFixed(1) +
+                    ' %' :
+                    'N/A',
+                    index,
+                    true
+                ) +
+
+                '</div>' +
+
+                '<h4 class="item-details-heading">' +
+                '<span>]]>📦<![CDATA[</span> Item Details' +
+                '</h4>' +
+
+                '<div class="table-container">' +
+
+                '<div class="table-wrapper">' +
+
+                '<table>' +
+
+                '<thead>' +
+
+                '<tr>' +
+
+                '<th>S. No.</th>' +
+                '<th>Origin</th>' +
+                '<th>Unit Price</th>' +
+                '<th>Description</th>' +
+                '<th>Qty</th>' +
+                '<th>Value</th>' +
+                '<th>Part Code</th>' +
+                '<th>UOM</th>' +
+                '<th>HSN</th>' +
+				'<th>Product Master</th>' +
+
+                '</tr>' +
+
+                '</thead>' +
+
+                '<tbody id="items_' +
+                index +
+                '"></tbody>' +
+
+                '</table>' +
+
+                '</div>' +
+
+                '</div>' +
+
+                '<div class="item-actions">' +
+                '<button type="button" class="btn btn-add-item" onclick="addItemRow(' + index + ')">' +
+                '+ Add Item' +
+                '</button>' +
+                '</div>';
+
+            container.appendChild(
+                card
+            );
+
+            // =====================================================
+            // LIVE INVOICE DATE VALIDATION
+            // =====================================================
+
+            var invoiceDateInput =
+                document.getElementById(
+                    'inv_' +
+                    index +
+                    '_invoice_date'
+                );
+
+            if (invoiceDateInput) {
+
+                invoiceDateInput.addEventListener(
+                    'input',
+                    function() {
+
+                        var parsed =
+                            parseIGMDate(
+                                this.value
+                            );
+
+                        var warning =
+                            '';
+
+                        if (parsed.valid) {
+
+                            var today =
+                                new Date();
+
+                            var todayMid =
+                                new Date(
+                                    today.getFullYear(),
+                                    today.getMonth(),
+                                    today.getDate()
+                                );
+
+                            var invoiceDateMid =
+                                new Date(
+                                    parsed.date.getFullYear(),
+                                    parsed.date.getMonth(),
+                                    parsed.date.getDate()
+                                );
+
+                            var diffDays =
+                                Math.round(
+                                    (
+                                        invoiceDateMid -
+                                        todayMid
+                                    ) /
+                                    86400000
+                                );
+
+                            if (
+                                Math.abs(
+                                    diffDays
+                                ) > 7
+                            ) {
+
+                                var direction =
+                                    diffDays > 0 ?
+                                    'after' :
+                                    'before';
+
+                                warning =
+
+                                    '⚠️ Invoice date (' +
+                                    this.value +
+                                    ') is ' +
+
+                                    Math.abs(
+                                        diffDays
+                                    ) +
+
+                                    ' day(s) ' +
+
+                                    direction +
+
+                                    ' today — outside the 7-day window.';
+                            }
+                        }
+
+                        var existingWarning =
+                            card.querySelector(
+                                '.date-warning'
+                            );
+
+                        if (existingWarning) {
+
+                            existingWarning.remove();
+                        }
+
+                        if (warning) {
+
+                            var warningDiv =
+                                document.createElement(
+                                    'div'
+                                );
+
+                            warningDiv.className =
+                                'date-warning';
+
+                            warningDiv.innerHTML =
+                                warning;
+
+                            card.insertBefore(
+                                warningDiv,
+                                card.firstChild
+                            );
+                        }
+                    }
+                );
+
+                invoiceDateInput.addEventListener(
+                    'change',
+                    function() {
+
+                        this.dispatchEvent(
+                            new Event(
+                                'input'
+                            )
+                        );
+                    }
+                );
+
+                invoiceDateInput.addEventListener(
+                    'blur',
+                    function() {
+
+                        this.dispatchEvent(
+                            new Event(
+                                'input'
+                            )
+                        );
+                    }
+                );
+            }
+
+            // =====================================================
+            // ITEM TABLE
+            // =====================================================
+
+            var tbody =
+                card.querySelector(
+                    '#items_' +
+                    index
+                );
+
+            if (
+                inv.items &&
+                inv.items.length > 0
+            ) {
+
+                inv.items.forEach(
+                    function(item, i) {
+
+                        tbody.insertAdjacentHTML(
+                            'beforeend',
+                            buildItemRow(index, i, item)
+                        );
+                    }
+                );
+
+            } else {
+
+                tbody.innerHTML =
+                    emptyItemsRow();
+            }
+        }
+    );
+}
+
+// ============================================================================
+// ITEM ROWS - add a new item at any position
+// (UI Page: Invoice Extraction, client script)
+//
+//   "+" in the S. No. cell of a row -> new item ABOVE that row
+//   "+ Add Item" under the table    -> new item at the END
+//   "✕" on a new row                 -> removes it (only new rows)
+//
+// A new item is put into invoice.invoices[x].items at that position with
+// is_new_item = true, so syncInvoiceFromDOM() and UpdateInvoicesAndItems
+// save it like any other item, in the order shown.
+// After an insert or remove the invoice's rows are drawn again and
+// renumbered: typed values are kept (syncInvoiceFromDOM first) and the
+// Product Master status of loaded rows is kept (pmStatusCache).
+// The server skips items with no Item Value, so submitAll() first asks for
+// the Item Value of new rows that have other data (checkNewItems).
+// ============================================================================
+
+// Product Master status of loaded rows, kept while rows are redrawn
+var pmStatusCache = new Map();
+
+// true when v is not empty
+function hasValue(v) {
+    return v !== undefined && v !== null && String(v).trim() !== '';
+}
+
+// Number from text with a decimal point or a decimal comma:
+//   "23,57" -> 23.57   "1.234,56" -> 1234.56   "1,234.56" -> 1234.56
+function toNumber(v) {
+    var s = String(v).replace(/[^0-9,.\-]/g, '');
+    var lastComma = s.lastIndexOf(',');
+    var lastDot = s.lastIndexOf('.');
+    if (lastComma > lastDot) {
+        s = s.replace(/\./g, '').replace(',', '.');   // comma is the decimal
+    }
+    s = s.replace(/,/g, '');                           // commas are thousands
+    return parseFloat(s);
+}
+
+// 2 decimals for display; text that is not a number is shown as it is
+function formatNumber(v) {
+    if (!hasValue(v)) {
+        return '';
+    }
+    var n = toNumber(v);
+    return isNaN(n) ? String(v) : n.toFixed(2);
+}
+
+// One <tr> of the item table
+//   synced = true when the values come from syncInvoiceFromDOM()
+//            (redraw): show them as they were on screen
+function buildItemRow(invIndex, i, item, synced) {
+
+    var isNew = item.is_new_item === true;
+    var raw = isNew || synced === true;
+
+    // Loaded rows: numbers shown with 2 decimals ("23,57" -> 23.57);
+    // typed values stay as typed
+    var quantityRaw = hasValue(item.quantit0) ? item.quantit0 : item.quantity;
+    var unitPrice = raw ? item.unit_price : formatNumber(item.unit_price);
+    var itemValue = raw ? item.item_value : formatNumber(item.item_value);
+    var quantity = raw ? quantityRaw : formatNumber(quantityRaw);
+
+    var pmCell;
+    if (isNew) {
+        pmCell =
+            '<span id="pm_status_' + invIndex + '_' + i + '" class="pm-status new-item">' +
+            '<span class="pm-status-icon">+</span>' +
+            '<span>New</span>' +
+            '</span>' +
+            '<button type="button" class="btn-remove-item" title="Remove this new item" ' +
+            'onclick="removeItemRow(' + invIndex + ',' + i + ')">✕</button>';
+    } else if (pmStatusCache.has(item)) {
+        var cached = pmStatusCache.get(item);
+        pmCell =
+            '<span id="pm_status_' + invIndex + '_' + i + '" class="' + cached.cls + '">' +
+            cached.html +
+            '</span>';
+    } else {
+        pmCell =
+            '<span id="pm_status_' + invIndex + '_' + i + '" class="pm-status checking">' +
+            '<span class="pm-status-icon">⟳</span>' +
+            '<span>Checking...</span>' +
+            '</span>';
+    }
+
+    var snoCell =
+        '<div class="sno-cell">' +
+        '<span>' + (i + 1) + '</span>' +
+        '<button type="button" class="btn-insert-item" ' +
+        'title="Insert a new item above row ' + (i + 1) + '" ' +
+        'onclick="addItemRow(' + invIndex + ',' + i + ')">+</button>' +
+        '</div>';
+
+    return '<tr id="item_row_' + invIndex + '_' + i + '">' +
+        '<td>' + snoCell + '</td>' +
+        '<td>' + itemField(invIndex, i, 'cntry_of_orig', item.cntry_of_orig) + '</td>' +
+        '<td>' + itemField(invIndex, i, 'unit_price', unitPrice) + '</td>' +
+        '<td>' + itemField(invIndex, i, 'item_description', item.item_description) + '</td>' +
+        '<td>' + itemField(invIndex, i, 'quantit0', quantity) + '</td>' +
+        '<td>' + itemField(invIndex, i, 'item_value', itemValue) + '</td>' +
+        '<td>' + itemField(invIndex, i, 'item_code', item.item_code) + '</td>' +
+        '<td>' + itemField(invIndex, i, 'uom', item.uom) + '</td>' +
+        '<td>' + itemField(invIndex, i, 'hsn', item.hsn) + '</td>' +
+        '<td>' + pmCell + '</td>' +
+        '</tr>';
+}
+
+// The row shown when an invoice has no items
+function emptyItemsRow() {
+    return '<tr>' +
+        '<td colspan="10" style="text-align:center;padding:20px;">' +
+        'No items found for this invoice' +
+        '</td>' +
+        '</tr>';
+}
+
+// Auto-resize the text fields of one row
+function resizeAndWatch(row) {
+    if (!row) {
+        return;
+    }
+    var fields = row.querySelectorAll('.item-auto-resize');
+    for (var f = 0; f < fields.length; f++) {
+        fields[f].style.height = 'auto';
+        fields[f].style.height = Math.max(fields[f].scrollHeight, 40) + 'px';
+        fields[f].addEventListener('input', function() {
+            this.style.height = 'auto';
+            this.style.height = Math.max(this.scrollHeight, 40) + 'px';
+        });
+    }
+}
+
+// Remember the Product Master status shown on the loaded rows of an invoice
+function cachePmStatus(invIndex) {
+    var inv = invoice.invoices[invIndex];
+    (inv.items || []).forEach(function(item, i) {
+        if (item.is_new_item) {
+            return;
+        }
+        var el = document.getElementById('pm_status_' + invIndex + '_' + i);
+        if (el && el.className.indexOf('checking') < 0) {
+            pmStatusCache.set(item, { cls: el.className, html: el.innerHTML });
+        }
+    });
+}
+
+// Draw all rows of an invoice again from invoice.invoices[x].items
+function renderItemRows(invIndex) {
+    var inv = invoice.invoices[invIndex];
+    var tbody = document.getElementById('items_' + invIndex);
+    if (!tbody) {
+        return;
+    }
+
+    if (!inv.items || inv.items.length === 0) {
+        tbody.innerHTML = emptyItemsRow();
+        return;
+    }
+
+    var html = '';
+    inv.items.forEach(function(item, i) {
+        html += buildItemRow(invIndex, i, item, true);
+    });
+    tbody.innerHTML = html;
+
+    for (var r = 0; r < inv.items.length; r++) {
+        resizeAndWatch(document.getElementById('item_row_' + invIndex + '_' + r));
+    }
+}
+
+// New empty item
+//   position = row index to insert at (the new item goes ABOVE that row)
+//   no position = at the end ("+ Add Item")
+function addItemRow(invIndex, position) {
+
+    if (!invoice || !invoice.invoices || !invoice.invoices[invIndex]) {
+        return;
+    }
+
+    var inv = invoice.invoices[invIndex];
+    if (!inv.items) {
+        inv.items = [];
+    }
+
+    syncInvoiceFromDOM();       // keep what was typed
+    cachePmStatus(invIndex);    // keep Mapped / Not Mapped
+
+    var newItem = {
+        is_new_item: true,
+        cntry_of_orig: '',
+        unit_price: '',
+        item_description: '',
+        quantity: '',
+        quantit0: '',
+        item_value: '',
+        item_code: '',
+        uom: '',
+        hsn: ''
+    };
+
+    var at = (position === undefined || position === null ||
+        position < 0 || position > inv.items.length) ? inv.items.length : position;
+
+    inv.items.splice(at, 0, newItem);
+    renderItemRows(invIndex);
+
+    var first = document.getElementById('item_' + invIndex + '_' + at + '_item_description');
+    if (first) {
+        first.focus();
+    }
+}
+
+// ✕ on a new row
+function removeItemRow(invIndex, itemIndex) {
+
+    var inv = invoice && invoice.invoices && invoice.invoices[invIndex];
+    if (!inv || !inv.items || !inv.items[itemIndex] || !inv.items[itemIndex].is_new_item) {
+        return;
+    }
+
+    syncInvoiceFromDOM();
+    cachePmStatus(invIndex);
+
+    inv.items.splice(itemIndex, 1);
+    renderItemRows(invIndex);
+}
+
+// Before Submit All: a new row with data but no Item Value would be
+// skipped by the server, so ask for it. Empty new rows are ignored.
+function checkNewItems() {
+
+    if (!invoice || !invoice.invoices) {
+        return true;
+    }
+
+    syncInvoiceFromDOM();
+
+    var missing = [];
+
+    invoice.invoices.forEach(function(inv) {
+        (inv.items || []).forEach(function(item, i) {
+            if (!item.is_new_item) {
+                return;
+            }
+            var hasData = item.item_description || item.item_code || item.quantit0 ||
+                item.unit_price || item.hsn || item.uom || item.cntry_of_orig;
+            if (hasData && !String(item.item_value || '').trim()) {
+                missing.push('Invoice ' + (inv.invoice_serial_no || inv.invoice_number || '') +
+                    ' - item ' + (i + 1));
+            }
+        });
+    });
+
+    if (missing.length) {
+        alert('Enter the Item Value for these new items.\n' +
+            'Items without a value are not saved.\n\n' + missing.join('\n'));
+        return false;
+    }
+
+    return true;
+}
+
+// ============================================================================
+// UTILITY
+// ============================================================================
+function safe(v) {
+
+    if (
+        v === null ||
+        v === undefined
+    ) {
+
+        return '';
+    }
+
+    return String(v)
+        .replace(
+            /&/g,
+            '&amp;'
+        )
+        .replace(
+            /</g,
+            '&lt;'
+        )
+        .replace(
+            />/g,
+            '&gt;'
+        )
+        .replace(
+            /"/g,
+            '&quot;'
+        )
+        .replace(
+            /'/g,
+            '&#39;'
+        );
+}
+
+// ============================================================================
+// INVOICE FIELD
+// ============================================================================
+function field(
+    label,
+    key,
+    value,
+    index,
+    disabled
+) {
+
+    return (
+
+        '<div class="field-group">' +
+
+        '<label>' +
+        label +
+        '</label>' +
+
+        '<input type="text" ' +
+        'id="inv_' +
+        index +
+        '_' +
+        key +
+        '"' +
+
+        (
+            disabled ?
+            ' disabled="disabled"' :
+            ''
+        ) +
+
+        ' value="' +
+        safe(value) +
+        '">' +
+
+        '</div>'
+    );
+}
+
+// ============================================================================
+// ITEM FIELD
+// ============================================================================
+
+function itemField(invIndex, itemIndex, key, value) {
+
+    value = value || '';
+
+    var id =
+        'item_' +
+        invIndex +
+        '_' +
+        itemIndex +
+        '_' +
+        key;
+
+    return (
+        '<textarea ' +
+        'class="item-auto-resize" ' +
+        'id="' + id + '" ' +
+        'rows="1" ' +
+        'spellcheck="false">' +
+        safe(value) +
+        '</textarea>'
+    );
+}
+function autoResizeItemFields() {
+
+    var fields =
+        document.querySelectorAll(
+            '.item-auto-resize'
+        );
+
+    fields.forEach(
+        function(field) {
+
+            field.style.height = 'auto';
+
+            field.style.height =
+                Math.max(
+                    field.scrollHeight,
+                    40
+                ) + 'px';
+        }
+    );
+}
+function enableItemFieldAutoResize() {
+
+    var fields =
+        document.querySelectorAll(
+            '.item-auto-resize'
+        );
+
+    fields.forEach(
+        function(field) {
+
+            field.addEventListener(
+                'input',
+                function() {
+
+                    this.style.height = 'auto';
+
+                    this.style.height =
+                        Math.max(
+                            this.scrollHeight,
+                            40
+                        ) + 'px';
+                }
+            );
+        }
+    );
+}
+
+  
+
+// ============================================================================
+// SYNC INVOICE FROM DOM
+// ============================================================================
+function syncInvoiceFromDOM() {
+
+    if (
+        !invoice ||
+        !invoice.invoices
+    ) {
+
+        return;
+    }
+
+    invoice.invoices.forEach(
+        function(inv, index) {
+
+            if (
+                inv.invoice_number ===
+                'Automator issue'
+            ) {
+
+                return;
+            }
+
+            inv.invoice_number =
+                val(
+                    'inv_' +
+                    index +
+                    '_invoice_number'
+                );
+
+            inv.invoice_date =
+                val(
+                    'inv_' +
+                    index +
+                    '_invoice_date'
+                );
+
+            inv.consignor_name =
+                val(
+                    'inv_' +
+                    index +
+                    '_consignor_name'
+                );
+
+            inv.consignor_address =
+                val(
+                    'inv_' +
+                    index +
+                    '_consignor_address'
+                );
+
+            inv.invoice_value =
+                val(
+                    'inv_' +
+                    index +
+                    '_invoice_value'
+                );
+
+            inv.invoice_currency =
+                val(
+                    'inv_' +
+                    index +
+                    '_invoice_currency'
+                );
+
+            if (
+                inv.items &&
+                inv.items.length > 0
+            ) {
+
+                inv.items.forEach(
+                    function(item, i) {
+
+                        item.cntry_of_orig =
+                            val(
+                                'item_' +
+                                index +
+                                '_' +
+                                i +
+                                '_cntry_of_orig'
+                            );
+
+                        item.unit_price =
+                            val(
+                                'item_' +
+                                index +
+                                '_' +
+                                i +
+                                '_unit_price'
+                            );
+
+                        item.item_description =
+                            val(
+                                'item_' +
+                                index +
+                                '_' +
+                                i +
+                                '_item_description'
+                            );
+
+                        item.quantit0 =
+                            val(
+                                'item_' +
+                                index +
+                                '_' +
+                                i +
+                                '_quantit0'
+                            );
+
+                        item.item_value =
+                            val(
+                                'item_' +
+                                index +
+                                '_' +
+                                i +
+                                '_item_value'
+                            );
+
+                        item.item_code =
+                            val(
+                                'item_' +
+                                index +
+                                '_' +
+                                i +
+                                '_item_code'
+                            );
+
+                        item.uom =
+                            val(
+                                'item_' +
+                                index +
+                                '_' +
+                                i +
+                                '_uom'
+                            );
+
+                        item.hsn =
+                            val(
+                                'item_' +
+                                index +
+                                '_' +
+                                i +
+                                '_hsn'
+                            );
+                    }
+                );
+            }
+        }
+    );
+}
+
+// ============================================================================
+// CONTAINERS (IGM section, sea)
+// Shown from the parsed B/L (parsed_data.json "containers"), or from the
+// saved Container records once they exist. All fields are editable.
+// The Container records are created / updated ONLY on Submit All
+// (AutomatorIntegration.saveContainers), with the values in this table.
+// ============================================================================
+var containerData = [];
+var containersSavedThisSubmit = false;
+
+var CONTAINER_FIELDS = [
+    'container_number',
+    'seal_no',
+    'type_of_container',
+    'packages_in_container',
+    'container_gross_weight',
+    'uom_gross_weight',
+    'chargable_weight'
+];
+
+function containerTableExists() {
+    return !!document.getElementById('container_rows');
+}
+
+function cleanContainerValue(v) {
+    if (v === null || v === undefined) return '';
+    v = String(v).trim();
+    return v.toLowerCase() === 'null' ? '' : v;
+}
+
+function renderContainers(list) {
+
+    if (!containerTableExists()) {
+        return;
+    }
+
+    if (list && !Array.isArray(list)) {
+        list = [list];
+    }
+
+    containerData = (list || []).map(function(c) {
+        var row = { sys_id: cleanContainerValue(c.sys_id) };
+        CONTAINER_FIELDS.forEach(function(f) {
+            row[f] = cleanContainerValue(c[f]);
+        });
+        return row;
+    });
+
+    drawContainerRows();
+}
+
+function drawContainerRows() {
+
+    var tbody = document.getElementById('container_rows');
+    if (!tbody) {
+        return;
+    }
+
+    if (!containerData.length) {
+        tbody.innerHTML =
+            '<tr><td colspan="9" class="ct-empty">' +
+            'No containers in the document - use + Add Container' +
+            '</td></tr>';
+        return;
+    }
+
+    var html = '';
+    containerData.forEach(function(c, i) {
+        html += '<tr id="container_row_' + i + '">' +
+            '<td class="ct-sno">' + (i + 1) + '</td>';
+        CONTAINER_FIELDS.forEach(function(f) {
+            html += '<td><input type="text" id="container_' + i + '_' + f + '" value="' + safe(c[f]) + '"></td>';
+        });
+        html += '<td class="ct-act">' +
+            (c.sys_id ? '' :
+                '<button type="button" class="btn-remove-item" title="Remove this container" ' +
+                'onclick="removeContainerRow(' + i + ')">✕</button>') +
+            '</td></tr>';
+    });
+
+    tbody.innerHTML = html;
+}
+
+// read the table back into containerData
+function syncContainersFromDOM() {
+    containerData.forEach(function(c, i) {
+        CONTAINER_FIELDS.forEach(function(f) {
+            var el = document.getElementById('container_' + i + '_' + f);
+            if (el) {
+                c[f] = el.value.trim();
+            }
+        });
+    });
+}
+
+function addContainerRow() {
+    syncContainersFromDOM();
+    var row = { sys_id: '' };
+    CONTAINER_FIELDS.forEach(function(f) { row[f] = ''; });
+    containerData.push(row);
+    drawContainerRows();
+    var first = document.getElementById('container_' + (containerData.length - 1) + '_container_number');
+    if (first) {
+        first.focus();
+    }
+}
+
+// only rows that are not saved yet can be removed (nothing is deleted)
+function removeContainerRow(index) {
+    syncContainersFromDOM();
+    if (containerData[index] && !containerData[index].sys_id) {
+        containerData.splice(index, 1);
+        drawContainerRows();
+    }
+}
+
+// rows to save: skip rows with no container number and no seal number
+function collectContainers() {
+    if (!containerTableExists()) {
+        return [];
+    }
+    syncContainersFromDOM();
+    return containerData.filter(function(c) {
+        return c.container_number || c.seal_no;
+    });
+}
+
+// Save the containers (Submit All), then carry on
+function saveContainersThen(callback) {
+
+    var rows = collectContainers();
+
+    if (!rows.length) {
+        containersSavedThisSubmit = true;
+        callback();
+        return;
+    }
+
+    var gaCon = new GlideAjax('AutomatorIntegration');
+    gaCon.addParam('sysparm_name', 'saveContainers');
+    gaCon.addParam('sysparm_transction', transSys);
+    gaCon.addParam('sysparm_containers', JSON.stringify(rows));
+
+    gaCon.getXMLAnswer(function(response) {
+        console.log('[CONTAINERS] Save response:', response);
+        try {
+            var r = JSON.parse(response);
+            if (r.status !== 'SUCCESS') {
+                console.error('[CONTAINERS] Save failed:', r.message);
+            }
+        } catch (e) {
+            console.error('[CONTAINERS] Response parsing error:', e, response);
+        }
+        containersSavedThisSubmit = true;
+        callback();
+    });
+}
+
+// ============================================================================
+// INVOICE SUBMIT VARIABLES
+// ============================================================================
+var pendingInvoiceJson = '';
+var pendingDuplicates = [];
+
+// ============================================================================
+// IGM DUPLICATE VARIABLES
+// ============================================================================
+var pendingIGMData = null;
+var pendingIGMDuplicates = null;
+var pendingIGMSubmitContext = null;
+
+var pendingDuplicateType = '';
+
+// ============================================================================
+// SUBMIT ALL
+// ============================================================================
+function submitAll() {
+
+    // New items need an Item Value (the server skips items without one)
+    if (!checkNewItems()) {
+        return;
+    }
+
+    // containers are saved once per Submit All (in submitInvoices)
+    containersSavedThisSubmit = false;
+
+    var overlay =
+        document.getElementById(
+            'overlay'
+        );
+
+    var loader =
+        document.getElementById(
+            'loader'
+        );
+
+    var progressBar =
+        document.getElementById(
+            'progress'
+        );
+
+    if (overlay) {
+        overlay.style.display = 'block';
+    }
+
+    if (loader) {
+        loader.style.display = 'block';
+    }
+
+    var progress = 0;
+
+    var interval =
+        setInterval(
+            function() {
+
+                progress +=
+                    Math.random() * 10;
+
+                if (progress >= 90) {
+
+                    clearInterval(
+                        interval
+                    );
+                }
+
+                if (progressBar) {
+
+                    progressBar.style.width =
+                        Math.min(
+                            progress,
+                            90
+                        ) +
+                        '%';
+                }
+
+            },
+            200
+        );
+
+    var igmData =
+        collectIGMData();
+
+    pendingIGMSubmitContext = {
+
+        interval: interval,
+
+        progressBar: progressBar,
+
+        overlay: overlay,
+
+        loader: loader
+    };
+
+    if (!igmData) {
+
+        console.log(
+            '[IGM SUBMIT] No IGM data - continuing to invoices'
+        );
+
+        submitInvoices(
+            interval,
+            progressBar,
+            overlay,
+            loader
+        );
+
+        return;
+    }
+
+    var gaIgmSubmit =
+        new GlideAjax(
+            'AutomatorIntegration'
+        );
+
+    gaIgmSubmit.addParam(
+        'sysparm_name',
+        'createIGM'
+    );
+
+    gaIgmSubmit.addParam(
+        'sysparm_data',
+        JSON.stringify(
+            igmData
+        )
+    );
+
+    gaIgmSubmit.addParam(
+        'sysparm_transction',
+        transSys
+    );
+
+    gaIgmSubmit.getXMLAnswer(
+        function(response) {
+
+            console.log(
+                '[IGM SUBMIT] Response:',
+                response
+            );
+
+            try {
+
+                var result =
+                    JSON.parse(
+                        response
+                    );
+
+                if (
+                    result.status ===
+                    'DUPLICATE_IGM'
+                ) {
+
+                    console.log(
+                        '[IGM SUBMIT] Duplicate MAWB/HAWB found'
+                    );
+
+                    clearInterval(
+                        interval
+                    );
+
+                    pendingIGMData =
+                        igmData;
+
+                    pendingIGMDuplicates =
+                        result;
+
+                    pendingDuplicateType =
+                        'IGM';
+
+                    if (overlay) {
+                        overlay.style.display =
+                            'none';
+                    }
+
+                    if (loader) {
+                        loader.style.display =
+                            'none';
+                    }
+
+                    openInlineModal(
+                        [],
+                        result
+                    );
+
+                    return;
+                }
+
+                if (
+                    result.status ===
+                    'SUCCESS'
+                ) {
+
+                    console.log(
+                        '[IGM SUBMIT] IGM updated successfully'
+                    );
+
+                    submitInvoices(
+                        interval,
+                        progressBar,
+                        overlay,
+                        loader
+                    );
+
+                    return;
+                }
+
+                console.error(
+                    '[IGM SUBMIT] IGM update failed:',
+                    result
+                );
+
+                submitInvoices(
+                    interval,
+                    progressBar,
+                    overlay,
+                    loader
+                );
+
+            } catch (e) {
+
+                console.error(
+                    '[IGM SUBMIT] Response parsing error:',
+                    e
+                );
+
+                submitInvoices(
+                    interval,
+                    progressBar,
+                    overlay,
+                    loader
+                );
+            }
+        }
+    );
+}
+
+// ============================================================================
+// SUBMIT INVOICES
+// ============================================================================
+function submitInvoices(
+    interval,
+    progressBar,
+    overlay,
+    loader
+) {
+
+    // Containers first (created / updated from the container table),
+    // then the invoices
+    if (!containersSavedThisSubmit && containerTableExists()) {
+        saveContainersThen(function() {
+            submitInvoices(interval, progressBar, overlay, loader);
+        });
+        return;
+    }
+
+    syncInvoiceFromDOM();
+
+    var updatedJson =
+        JSON.stringify(
+            invoice
+        );
+
+    var ga =
+        new GlideAjax(
+            'AutomatorIntegration'
+        );
+
+    ga.addParam(
+        'sysparm_name',
+        'UpdateInvoicesAndItems'
+    );
+
+   // alert("Transaction Sys ID = " + transSys);
+
+ga.addParam(
+    'sysparm_transcation_sys_id',
+    transSys
+);
+
+ga.addParam(
+    'sysparm_intial',
+    'true'
+);
+
+ga.addParam(
+    'sysparm_invoice_json',
+    updatedJson
+);
+
+    ga.getXMLAnswer(
+        function(response) {
+
+            try {
+
+                var result =
+                    JSON.parse(
+                        response
+                    );
+
+                clearInterval(
+                    interval
+                );
+
+                if (progressBar) {
+                    progressBar.style.width =
+                        '100%';
+                }
+
+                if (overlay) {
+                    overlay.style.display =
+                        'none';
+                }
+
+                if (loader) {
+                    loader.style.display =
+                        'none';
+                }
+
+                if (
+                    result.status ===
+                    'SUCCESS'
+                ) {
+
+                    setTimeout(
+                        function() {
+
+                            window.alert(
+                                '✅ Invoices updated successfully!'
+                            );
+
+                            g_form.modified =
+                                false;
+
+                            location.reload();
+
+                        },
+                        100
+                    );
+
+                } else if (
+                    result.status ===
+                    'DUPLICATE'
+                ) {
+
+                    pendingInvoiceJson =
+                        updatedJson;
+
+                    pendingDuplicates =
+                        result.duplicates || [];
+
+                    var contact =
+                        result.Contact;
+
+                    var gaLog =
+                        new GlideAjax(
+                            'LoadDetails'
+                        );
+
+                    gaLog.addParam(
+                        'sysparm_name',
+                        'updateTranscation'
+                    );
+
+                    gaLog.addParam(
+                        'sys_transcation_id',
+                        transSys
+                    );
+
+                    gaLog.addParam(
+                        'sys_user_id',
+                        contact
+                    );
+
+                    gaLog.getXMLAnswer(
+                        function() {}
+                    );
+
+                    openInlineModal(
+                        pendingDuplicates
+                    );
+
+                } else if (
+                    result.status ===
+                    'INVALID_ORGANIZATION'
+                ) {
+
+                    var errors =
+                        result.errors || [];
+
+                    var textHtml =
+                        '<div style="max-height:300px;overflow-y:auto;padding:4px;text-align:left;">';
+
+                    errors.forEach(
+                        function(item) {
+
+                            textHtml +=
+
+                                '<div style="background:var(--color-danger-soft);border-left:3px solid var(--color-danger);margin-bottom:10px;padding:10px 12px;border-radius:8px;">' +
+
+                                '<div style="font-weight:700;color:var(--color-text);font-size:13.5px;">' +
+
+                                'Transaction: ' +
+
+                                '<span style="color:var(--color-danger);">' +
+                                (
+                                    item.Transcation_Number ||
+                                    'N/A'
+                                ) +
+                                '</span>' +
+
+                                ' | Invoice: ' +
+
+                                '<span style="color:var(--color-danger);">' +
+                                (
+                                    item.Invoice_Number ||
+                                    'N/A'
+                                ) +
+                                '</span>' +
+
+                                '</div>' +
+
+                                '<div style="margin-top:4px;color:var(--color-danger);font-size:12.5px;font-weight:500;">' +
+
+                                (
+                                    item.Reason ||
+                                    ''
+                                ) +
+
+                                '</div>' +
+
+                                '</div>';
+                        }
+                    );
+
+                    textHtml +=
+                        '</div>';
+
+                    loadSweetAlert(
+                        function() {
+
+                            Swal.fire({
+
+                                icon: 'warning',
+
+                                title: 'Invalid Organization Details',
+
+                                html: textHtml,
+
+                                width: '600px',
+
+                                confirmButtonText: 'OK',
+
+                                confirmButtonColor: '#c0362c'
+                            });
+                        }
+                    );
+                }
+
+            } catch (e) {
+
+                console.error(
+                    '[SUBMIT ALL] Error:',
+                    e
+                );
+
+                clearInterval(
+                    interval
+                );
+
+                if (overlay) {
+                    overlay.style.display =
+                        'none';
+                }
+
+                if (loader) {
+                    loader.style.display =
+                        'none';
+                }
+            }
+        }
+    );
+}
+
+// ============================================================================
+// DUPLICATE MODAL
+// ============================================================================
+function openInlineModal(
+    duplicates,
+    igmDuplicateResult
+) {
+
+    var modal =
+        document.getElementById(
+            'inlineDuplicateModal'
+        );
+
+    if (!modal) {
+
+        console.error(
+            'inlineDuplicateModal not found'
+        );
+
+        return;
+    }
+
+    var overlay =
+        document.getElementById(
+            'overlay'
+        );
+
+    var loader =
+        document.getElementById(
+            'loader'
+        );
+
+    if (overlay) {
+        overlay.style.display =
+            'none';
+    }
+
+    if (loader) {
+        loader.style.display =
+            'none';
+    }
+
+    // =========================================================
+    // IGM DUPLICATE SECTION
+    // =========================================================
+
+    var igmSection =
+        document.getElementById(
+            'igmDuplicateSection'
+        );
+
+    if (igmSection) {
+
+        var igmHtml =
+            '';
+
+        var hasIGMDuplicate =
+            false;
+
+        // =====================================================
+        // MAWB / MBL
+        // =====================================================
+
+      /*  if (
+            igmDuplicateResult &&
+            igmDuplicateResult.mawb_duplicates &&
+            igmDuplicateResult.mawb_duplicates.length > 0
+        ) {
+
+            hasIGMDuplicate =
+                true;
+
+            igmHtml +=
+
+                '<div class="duplicate-sub-section">' +
+
+                '<h3 style="margin:0 0 10px 0;">' +
+                'Duplicate MAWB / MBL' +
+                '</h3>' +
+
+                '<div class="table-container">' +
+
+                '<div class="table-wrapper" style="max-height:220px;">' +
+
+                '<table>' +
+
+                '<thead>' +
+
+                '<tr>' +
+
+                '<th>MAWB / MBL Number</th>' +
+                '<th>Date</th>' +
+                '<th>Transaction</th>' +
+
+                '</tr>' +
+
+                '</thead>' +
+
+                '<tbody>';
+
+            igmDuplicateResult.mawb_duplicates.forEach(
+                function(item) {
+
+                    igmHtml +=
+
+                        '<tr>' +
+
+                        '<td>' +
+                        String(
+                            item.MAWB_MBL_No ||
+                            ''
+                        ) +
+                        '</td>' +
+
+                        '<td>' +
+                        String(
+                            item.Date ||
+                            ''
+                        ) +
+                        '</td>' +
+
+                        '<td>' +
+                        String(
+                            item.Transcation_Number ||
+                            ''
+                        ) +
+                        '</td>' +
+
+                        '</tr>';
+                }
+            );
+
+            igmHtml +=
+
+                '</tbody>' +
+
+                '</table>' +
+
+                '</div>' +
+
+                '</div>' +
+
+                '</div>';
+        }*/
+
+        // =====================================================
+        // HAWB / HBL
+        // =====================================================
+
+        if (
+            igmDuplicateResult &&
+            igmDuplicateResult.hawb_duplicates &&
+            igmDuplicateResult.hawb_duplicates.length > 0
+        ) {
+
+            hasIGMDuplicate =
+                true;
+
+            igmHtml +=
+
+                '<div class="duplicate-sub-section" style="margin-top:20px;">' +
+
+                '<h3 style="margin:0 0 10px 0;">' +
+                'Duplicate HAWB / HBL' +
+                '</h3>' +
+
+                '<div class="table-container">' +
+
+                '<div class="table-wrapper" style="max-height:220px;">' +
+
+                '<table>' +
+
+                '<thead>' +
+
+                '<tr>' +
+
+                '<th>HAWB / HBL Number</th>' +
+                '<th>Date</th>' +
+                '<th>Transaction</th>' +
+
+                '</tr>' +
+
+                '</thead>' +
+
+                '<tbody>';
+
+            igmDuplicateResult.hawb_duplicates.forEach(
+                function(item) {
+
+                    igmHtml +=
+
+                        '<tr>' +
+
+                        '<td>' +
+                        String(
+                            item.HAWB_HBL_No ||
+                            ''
+                        ) +
+                        '</td>' +
+
+                        '<td>' +
+                        String(
+                            item.Date ||
+                            ''
+                        ) +
+                        '</td>' +
+
+                        '<td>' +
+                        String(
+                            item.Transcation_Number ||
+                            ''
+                        ) +
+                        '</td>' +
+
+                        '</tr>';
+                }
+            );
+
+            igmHtml +=
+
+                '</tbody>' +
+
+                '</table>' +
+
+                '</div>' +
+
+                '</div>' +
+
+                '</div>';
+        }
+
+        if (hasIGMDuplicate) {
+
+            igmSection.innerHTML =
+                igmHtml;
+
+            igmSection.style.display =
+                'block';
+
+        } else {
+
+            igmSection.innerHTML =
+                '';
+
+            igmSection.style.display =
+                'none';
+        }
+    }
+
+    // =========================================================
+    // INVOICE DUPLICATES
+    // =========================================================
+
+    var tbody =
+        document.getElementById(
+            'inlineDuplicateBody'
+        );
+
+    if (tbody) {
+
+        var invoiceTableContainer =
+            tbody.closest(
+                '.table-container'
+            );
+
+        var invoiceHtml =
+            '';
+
+        if (
+            duplicates &&
+            duplicates.length > 0
+        ) {
+
+            duplicates.forEach(
+                function(item) {
+
+                    invoiceHtml +=
+
+                        '<tr>' +
+
+                        '<td>' +
+                        String(
+                            item.Invoice_Number ||
+                            ''
+                        ) +
+                        '</td>' +
+
+                        '<td>' +
+                        String(
+                            item.Transcation_Number ||
+                            ''
+                        ) +
+                        '</td>' +
+
+                        '<td>' +
+                        String(
+                            item.Consignor_Name ||
+                            ''
+                        ) +
+                        '</td>' +
+
+                        '<td>' +
+                        String(
+                            item.invoice_date ||
+                            ''
+                        ) +
+                        '</td>' +
+
+                        '<td>' +
+                        String(
+                            item.invoice_value ||
+                            ''
+                        ) +
+                        '</td>' +
+
+                        '</tr>';
+                }
+            );
+
+            tbody.innerHTML =
+                invoiceHtml;
+
+            if (invoiceTableContainer) {
+
+                invoiceTableContainer.style.display =
+                    'block';
+            }
+
+        } else {
+
+            tbody.innerHTML =
+                '';
+
+            if (invoiceTableContainer) {
+
+                invoiceTableContainer.style.display =
+                    'none';
+            }
+        }
+    }
+
+    // =========================================================
+    // MODAL TITLE
+    // =========================================================
+
+    var title =
+        modal.querySelector(
+            '.modal-card h2'
+        );
+
+    var description =
+        modal.querySelector(
+            '.modal-card > p'
+        );
+
+    if (
+        igmDuplicateResult &&
+        pendingDuplicateType ===
+        'IGM'
+    ) {
+
+        if (title) {
+
+            title.innerHTML =
+                'Duplicate IGM Records Found';
+        }
+
+        if (description) {
+
+            description.innerHTML =
+                'The following HAWB/HBL records already exist.';
+        }
+
+    } else {
+
+        if (title) {
+
+            title.innerHTML =
+                'Duplicate Invoices Found';
+        }
+
+        if (description) {
+
+            description.innerHTML =
+                'These invoices already exist for the same organization.';
+        }
+    }
+
+    modal.style.display =
+        'block';
+}
+
+// ============================================================================
+// CONTINUE DUPLICATE PROCESS
+// ============================================================================
+function continueProcessInline() {
+
+    var modal =
+        document.getElementById(
+            'inlineDuplicateModal'
+        );
+
+    var overlay =
+        document.getElementById(
+            'overlay'
+        );
+
+    var loader =
+        document.getElementById(
+            'loader'
+        );
+
+    if (modal) {
+        modal.style.display =
+            'none';
+    }
+
+    if (overlay) {
+        overlay.style.display =
+            'block';
+    }
+
+    if (loader) {
+        loader.style.display =
+            'block';
+    }
+
+    // =========================================================
+    // IGM DUPLICATE
+    // =========================================================
+
+    if (
+        pendingDuplicateType ===
+        'IGM'
+    ) {
+
+        var remarksMessage =
+
+            'User approved duplicate IGM creation. ' +
+
+            'Duplicate MAWB/MBL and HAWB/HBL details: ' +
+
+            JSON.stringify(
+                pendingIGMDuplicates
+            );
+
+        var logIGM =
+            new GlideAjax(
+                'LoadDetails'
+            );
+
+        logIGM.addParam(
+            'sysparm_name',
+            'logTransactionRemarks'
+        );
+
+        logIGM.addParam(
+            'sysparm_remarks',
+            remarksMessage
+        );
+
+        logIGM.addParam(
+            'sysparm_sys_id',
+            transSys
+        );
+
+        logIGM.getXMLAnswer(
+            function() {
+
+                var gaIGM =
+                    new GlideAjax(
+                        'AutomatorIntegration'
+                    );
+
+                gaIGM.addParam(
+                    'sysparm_name',
+                    'createIGM'
+                );
+
+                gaIGM.addParam(
+                    'sysparm_data',
+                    JSON.stringify(
+                        pendingIGMData
+                    )
+                );
+
+                gaIGM.addParam(
+                    'sysparm_transction',
+                    transSys
+                );
+
+                gaIGM.addParam(
+                    'sysparm_force_duplicate',
+                    'true'
+                );
+
+                gaIGM.getXMLAnswer(
+                    function(response) {
+
+                        console.log(
+                            '[IGM DUPLICATE CONTINUE] Response:',
+                            response
+                        );
+
+                        try {
+
+                            var result =
+                                JSON.parse(
+                                    response
+                                );
+
+                            if (
+                                result.status ===
+                                'SUCCESS'
+                            ) {
+
+                                pendingDuplicateType =
+                                    '';
+
+                                var context =
+                                    pendingIGMSubmitContext;
+
+                                if (context) {
+
+                                    submitInvoices(
+                                        context.interval,
+                                        context.progressBar,
+                                        context.overlay,
+                                        context.loader
+                                    );
+
+                                } else {
+
+                                    submitInvoices(
+                                        null,
+                                        null,
+                                        overlay,
+                                        loader
+                                    );
+                                }
+
+                                return;
+                            }
+
+                            console.error(
+                                '[IGM DUPLICATE CONTINUE] Failed:',
+                                result
+                            );
+
+                            if (overlay) {
+                                overlay.style.display =
+                                    'none';
+                            }
+
+                            if (loader) {
+                                loader.style.display =
+                                    'none';
+                            }
+
+                            window.alert(
+                                '❌ Failed to update IGM.'
+                            );
+
+                        } catch (e) {
+
+                            console.error(
+                                '[IGM DUPLICATE CONTINUE] Error:',
+                                e
+                            );
+
+                            if (overlay) {
+                                overlay.style.display =
+                                    'none';
+                            }
+
+                            if (loader) {
+                                loader.style.display =
+                                    'none';
+                            }
+                        }
+                    }
+                );
+            }
+        );
+
+        return;
+    }
+
+    // =========================================================
+    // INVOICE DUPLICATE
+    // =========================================================
+
+    var remarksMessage =
+
+        'User approved duplicate creation. ' +
+
+        'Duplicate details: ' +
+
+        JSON.stringify(
+            pendingDuplicates
+        );
+
+    var logGa =
+        new GlideAjax(
+            'LoadDetails'
+        );
+
+    logGa.addParam(
+        'sysparm_name',
+        'logTransactionRemarks'
+    );
+
+    logGa.addParam(
+        'sysparm_remarks',
+        remarksMessage
+    );
+
+    logGa.addParam(
+        'sysparm_sys_id',
+        transSys
+    );
+
+    logGa.getXMLAnswer(
+        function() {
+
+            var ga =
+                new GlideAjax(
+                    'AutomatorIntegration'
+                );
+
+            ga.addParam(
+                'sysparm_name',
+                'UpdateInvoicesAndItems'
+            );
+
+            ga.addParam(
+                'sysparm_invoice_json',
+                pendingInvoiceJson
+            );
+
+            ga.addParam(
+                'sysparm_intial',
+                'false'
+            );
+
+          ga.addParam(
+    'sysparm_transcation_sys_id',
+    transSys
+);
+
+            ga.getXMLAnswer(
+                function(response) {
+
+                    if (overlay) {
+                        overlay.style.display =
+                            'none';
+                    }
+
+                    if (loader) {
+                        loader.style.display =
+                            'none';
+                    }
+
+                    g_form.modified =
+                        false;
+
+                    window.alert(
+                        '✅ Details updated successfully!'
+                    );
+
+                    setTimeout(
+                        function() {
+
+                            window.location.href =
+                                '/x_satr_project_a_0_transaction.do?sys_id=' +
+                                transSys;
+
+                        },
+                        100
+                    );
+                }
+            );
+        }
+    );
+}
+
+// ============================================================================
+// CLOSE DUPLICATE MODAL
+// ============================================================================
+function closeInlineModal() {
+
+    var modal =
+        document.getElementById(
+            'inlineDuplicateModal'
+        );
+
+    if (modal) {
+
+        modal.style.display =
+            'none';
+    }
+
+    var logGa =
+        new GlideAjax(
+            'LoadDetails'
+        );
+
+    logGa.addParam(
+        'sysparm_name',
+        'logTransactionRemarks'
+    );
+
+    logGa.addParam(
+        'sysparm_remarks',
+        'User kept the record creation on hold after receiving the duplicate warning alert.'
+    );
+
+    logGa.addParam(
+        'sysparm_sys_id',
+        transSys
+    );
+
+    logGa.getXMLAnswer(
+        function() {
+
+            console.log(
+                'Cancel/hold remark logged'
+            );
+        }
+    );
+}
+
+// ============================================================================
+// CANCEL
+// ============================================================================
+function cancelInvoice() {
+
+    var modal =
+        window.top.document.querySelector(
+            '.glide-modal'
+        );
+
+    if (modal) {
+
+        modal.style.opacity =
+            '0';
+
+        setTimeout(
+            function() {
+
+                var dialog =
+                    window.top.GlideDialogWindow.get();
+
+                if (dialog) {
+
+                    dialog.destroy();
+                }
+
+            },
+            250
+        );
+
+    } else {
+
+        window.location.href =
+            '/x_satr_project_a_0_transaction.do?sys_id=' +
+            transSys;
+    }
+}
+
+// ============================================================================
+// INITIALIZE IGM DATE VALIDATION
+// ============================================================================
+setupIGMDateValidation();
+]]></client_script>
+        <description/>
+        <direct>false</direct>
+        <endpoint>x_satr_project_a_0_igmextraction.do</endpoint>
+        <html><![CDATA[<j:jelly trim="false" xmlns:j="jelly:core" xmlns:g="glide">
+
+  <g:evaluate var="jvar_transport_mode" expression="
+    var mode = '';
+    var sysId = RP.getWindowProperties()['sys_id'];
+
+    var gr = new GlideRecord('x_satr_project_a_0_transaction');
+
+    if (gr.get(sysId)) {
+        mode = gr.getValue('x_satr_project_a_0_mode_of_transport_air_sea');
+    }
+
+    mode;
+  " />
+
+  <g:evaluate var="jvar_has_igm" expression="
+    var hasIgm = false;
+    var sysId2 = RP.getWindowProperties()['sys_id'];
+
+    var igmGr = new GlideRecord('x_satr_project_a_0_igm_detail');
+    igmGr.addQuery('igm', sysId2);
+    igmGr.query();
+
+    while (igmGr.next()) {
+
+        var att = new GlideRecord('sys_attachment');
+
+        att.addQuery(
+            'table_name',
+            'x_satr_project_a_0_igm_detail'
+        );
+
+        att.addQuery(
+            'table_sys_id',
+            igmGr.getUniqueValue()
+        );
+
+        att.addQuery(
+            'file_name',
+            'CONTAINS',
+            '.pdf'
+        );
+
+        att.setLimit(1);
+        att.query();
+
+        if (att.next()) {
+            hasIgm = true;
+            break;
+        }
+    }
+
+    hasIgm;
+" />
+
+
+
+    <style>
+        .pm-hsn {
+            font-weight: 700;
+        }
+
+        .pm-hsn-matched {
+            color: #198754 !important;
+            font-weight: 700 !important;
+        }
+
+        .pm-hsn-unmatched {
+            color: #dc3545 !important;
+            font-weight: 700 !important;
+        }
+
+        :root {
+            /* Neutrals */
+            --color-bg: #f2f0fb;
+            --color-surface: #ffffff;
+            --color-surface-alt: #f8fafc;
+            --color-border: #e6e9f0;
+            --color-border-strong: #d3d8e3;
+            --color-text: #101828;
+            --color-text-secondary: #52596b;
+            --color-text-tertiary: #94a0b3;
+
+            /* Brand */
+            --color-primary: #1d439a;
+            --color-primary-hover: #1d439a;
+            --color-primary-soft: #e8edf7;
+            --color-accent: #1d439a;
+            --color-accent-soft: #e8edf7;
+            --color-accent-2: #1d439a;
+            --color-accent-2-soft: #e8edf7;
+            --color-accent-3: #1d439a;
+            --color-accent-3-soft: #e8edf7;
+
+            /* Gradients */
+            --gradient-brand: #1d439a;
+            --gradient-warm: #1d439a;
+            --gradient-teal: #1d439a;
+            --gradient-gold: #1d439a;
+
+            /* Semantic */
+            --color-success: #0fa968;
+            --color-success-soft: #e2fbef;
+            --color-warning: #dd8c00;
+            --color-warning-soft: #fff4dd;
+            --color-danger: #e23b5a;
+            --color-danger-soft: #ffe9ee;
+
+            /* Scale */
+            --radius-sm: 8px;
+            --radius-md: 12px;
+            --radius-lg: 16px;
+            --radius-full: 999px;
+
+            --shadow-xs: 0 1px 2px rgba(31, 15, 92, 0.06);
+            --shadow-sm: 0 4px 12px rgba(31, 15, 92, 0.10);
+            --shadow-md: 0 14px 32px rgba(31, 15, 92, 0.16);
+
+            --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            --transition-fast: 150ms ease;
+
+            /* Invoice-comparison reference palette (IGM / invoice field cards) */
+            --ref-line: #d9dee5;
+            --ref-line-strong: #d5dce4;
+            --ref-muted: #667085;
+            --ref-th-bg: #f0f3f7;
+            --ref-green: #1d439a;
+            --ref-green-dark: #1d439a;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: var(--font-sans);
+            background: var(--color-bg);
+            margin: 0;
+            padding: 14px;
+            min-height: 100vh;
+            color: var(--color-text);
+            -webkit-font-smoothing: antialiased;
+            font-size: 13px;
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Page header                                                       */
+        /* ------------------------------------------------------------------ */
+        .page-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            background: var(--gradient-brand);
+            border: 1px solid var(--color-border);
+            border-radius: var(--radius-md);
+            padding: 14px 18px;
+            margin-bottom: 14px;
+            max-width: 1200px;
+            margin-left: auto;
+            margin-right: auto;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .date-warning {
+            background: var(--color-danger-soft);
+            border-left: 4px solid var(--color-danger);
+            color: var(--color-danger);
+            padding: 10px 14px;
+            border-radius: var(--radius-sm);
+            margin-bottom: 16px;
+            font-weight: 600;
+            font-size: 13px;
+        }
+
+        .page-header-icon {
+            flex-shrink: 0;
+            width: 36px;
+            height: 36px;
+            border-radius: var(--radius-sm);
+            background: rgba(255, 255, 255, 0.22);
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 17px;
+        }
+
+        .page-header h1 {
+            margin: 0;
+            font-size: 17px;
+            font-weight: 700;
+            letter-spacing: -0.01em;
+            color: #ffffff;
+        }
+
+        .page-header p {
+            margin: 2px 0 0;
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.85);
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Section container                                                 */
+        /* ------------------------------------------------------------------ */
+        .container {
+            padding: 16px;
+            background: var(--color-surface);
+            border-radius: var(--radius-md);
+            border: 1px solid var(--ref-line);
+            box-shadow: none;
+            max-width: 1200px;
+            margin: 0 auto 14px auto;
+            position: relative;
+        }
+
+        .section-header {
+            margin-bottom: 12px;
+        }
+
+        h2 {
+            color: var(--ref-green);
+            margin: 0;
+            font-size: 14px;
+            font-weight: 700;
+            letter-spacing: 0.1px;
+            padding-left: 0;
+            border-left: 0;
+        }
+
+        .section-subtitle {
+            margin: 2px 0 0;
+            font-size: 11.5px;
+            color: var(--color-text-secondary);
+        }
+
+        .header-info {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 12px;
+            flex-wrap: wrap;
+        }
+
+        .summary-card {
+            position: relative;
+            flex: 1;
+            min-width: 130px;
+            background: var(--color-surface);
+            border: 1px solid var(--color-border);
+            border-radius: var(--radius-sm);
+            padding: 10px 10px 10px 12px;
+            box-shadow: var(--shadow-xs);
+            overflow: hidden;
+        }
+
+        .summary-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 4px;
+            background: var(--gradient-brand);
+        }
+
+        .summary-card:nth-child(2)::before {
+            background: var(--gradient-teal);
+        }
+
+        .summary-card:nth-child(3)::before {
+            background: var(--gradient-gold);
+        }
+
+        .summary-card h3 {
+            margin: 2px 0 4px 0;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: var(--color-text-tertiary);
+        }
+
+        .summary-card p {
+            margin: 0;
+            font-size: 18px;
+            font-weight: 800;
+            background: var(--gradient-brand);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .summary-card:nth-child(2) p {
+            background: var(--gradient-teal);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .summary-card:nth-child(3) p {
+            background: var(--gradient-gold);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Shipment cards (reuse .invoice-card look, own icon + colour)      */
+        /* ------------------------------------------------------------------ */
+        .card-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 24px;
+            border-radius: var(--radius-sm);
+            font-size: 12px;
+            margin-right: 4px;
+            vertical-align: middle;
+            color: #ffffff;
+            box-shadow: var(--shadow-xs);
+        }
+
+        .card-icon-master {
+            background: var(--ref-green);
+        }
+
+        .card-icon-house {
+            background: var(--ref-green-dark);
+        }
+
+        .title-master {
+            color: var(--ref-green);
+        }
+
+        .title-house {
+            color: var(--ref-green);
+        }
+
+        .shipment-card {
+            position: relative;
+            overflow: hidden;
+        }
+
+        .shipment-card::before {
+            content: none;
+        }
+
+        .shipment-card+.shipment-card::before {
+            content: none;
+        }
+
+        .shipment-card h3::before {
+            content: none;
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Invoice list                                                      */
+        /* ------------------------------------------------------------------ */
+        #invoice_list {
+            max-height: 560px;
+            overflow-y: auto;
+            padding-right: 6px;
+        }
+
+        #invoice_list::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        #invoice_list::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        #invoice_list::-webkit-scrollbar-thumb {
+            background: var(--color-border-strong);
+            border-radius: var(--radius-full);
+        }
+
+        #invoice_list::-webkit-scrollbar-thumb:hover {
+            background: var(--color-text-tertiary);
+        }
+
+        .invoice-card {
+            position: relative;
+            overflow: hidden;
+            border-radius: 10px;
+            padding: 10px;
+            margin-bottom: 10px;
+            background: var(--color-surface);
+            border: 1px solid var(--ref-line-strong);
+            box-shadow: none;
+            transition: border-color var(--transition-fast);
+        }
+
+        .invoice-card:not(.shipment-card)::before {
+            content: none;
+        }
+
+        .invoice-card:hover {
+            box-shadow: none;
+            border-color: var(--ref-green);
+            transform: none;
+        }
+
+        /* Header row rendered by the client script for each invoice card. */
+        .invoice-card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 18px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--color-border);
+        }
+
+        .invoice-card h3 {
+            margin: 0 0 8px 0;
+            color: var(--color-text);
+            font-size: 13px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .invoice-card h3::before {
+            content: none;
+        }
+
+        .invoice-grid {
+         display: flex;
+        flex-direction: column;
+        gap: 10px;
+        width: 100%;
+        }
+
+        .field-group {
+            display: flex;
+            flex-direction: column;
+            background: var(--color-surface);
+            border: 1px solid var(--ref-line-strong);
+            border-radius: 10px;
+            padding: 8px 10px 7px;
+            min-width: 0;
+        }
+
+        label {
+            font-weight: 700;
+            color: var(--ref-muted);
+            display: block;
+            margin-bottom: 3px;
+            font-size: 9.5px;
+            line-height: 1.1;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+        }
+
+        input[type="text"] {
+            width: 100%;
+            padding: 0;
+            border: 0;
+            border-radius: 0;
+            background: transparent;
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--color-text);
+            min-width: 0;
+        }
+
+        input[type="text"]:hover {
+            border-color: transparent;
+        }
+
+        input[type="text"]:focus {
+            outline: none;
+            box-shadow: 0 1px 0 var(--ref-green);
+        }
+
+        input[type="text"][disabled] {
+            background: transparent;
+            color: var(--color-text-tertiary);
+            cursor: not-allowed;
+        }
+
+        /* Item table */
+        .table-container {
+            margin-top: 18px;
+        }
+
+        .table-wrapper {
+    overflow: visible;
+    border: 1px solid var(--ref-line-strong);
+    border-radius: 15px;
+}
+
+        
+        table {
+    width: 100%;
+    min-width: 1100px;
+    border-collapse: collapse;
+    font-size: 13.5px;
+    table-layout: fixed;
+}
+
+        table th {
+            background: var(--ref-th-bg);
+            color: var(--ref-muted);
+            padding: 10px 10px;
+            font-size: 12px;
+            font-weight: 750;
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+            text-align: left;
+            position: sticky;
+            top: 0;
+            border-bottom: 1px solid var(--ref-line-strong);
+        }
+
+        table td {
+            padding: 10px;
+            background: var(--color-surface);
+            border-bottom: 0;
+            color: var(--color-text);
+            font-size: 13px;
+        }
+
+        table tr:last-child td {
+            border-bottom: none;
+        }
+
+        table tr:hover td {
+            background: var(--color-surface-alt);
+        }
+
+        table td input[type="text"] {
+            padding: 6px 8px;
+            border-color: transparent;
+            background: transparent;
+            font-size: 13.5px;
+        }
+
+        table td input[type="text"]:hover {
+            border-color: var(--color-border-strong);
+        }
+
+        table td input[type="text"]:focus {
+            border-color: var(--color-primary);
+            background: var(--color-surface);
+        }
+
+        h4.item-details-heading {
+            margin: 20px 0 0;
+            color: var(--color-text);
+            font-size: 14px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+		/* =========================================================
+   ITEM TABLE COLUMN WIDTHS
+   ========================================================= */
+
+.table-wrapper {
+    overflow-x: auto;
+    overflow-y: visible;
+}
+
+.table-wrapper table th:nth-child(1),
+.table-wrapper table td:nth-child(1) {
+    width: 60px;
+}
+
+.table-wrapper table th:nth-child(2),
+.table-wrapper table td:nth-child(2) {
+    width: 100px;
+}
+
+.table-wrapper table th:nth-child(3),
+.table-wrapper table td:nth-child(3) {
+    width: 110px;
+}
+
+.table-wrapper table th:nth-child(4),
+.table-wrapper table td:nth-child(4) {
+    width: 280px;
+}
+
+.table-wrapper table th:nth-child(5),
+.table-wrapper table td:nth-child(5) {
+    width: 80px;
+}
+
+.table-wrapper table th:nth-child(6),
+.table-wrapper table td:nth-child(6) {
+    width: 110px;
+}
+
+.table-wrapper table th:nth-child(7),
+.table-wrapper table td:nth-child(7) {
+    width: 130px;
+}
+
+.table-wrapper table th:nth-child(8),
+.table-wrapper table td:nth-child(8) {
+    width: 80px;
+}
+
+.table-wrapper table th:nth-child(9),
+.table-wrapper table td:nth-child(9) {
+    width: 100px;
+}
+
+.table-wrapper table th:nth-child(10),
+.table-wrapper table td:nth-child(10) {
+    width: 160px;
+}
+
+        /* ------------------------------------------------------------------ */
+        /* Buttons / actions                                                 */
+        /* ------------------------------------------------------------------ */
+        .actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            margin-top: 14px;
+            padding-top: 12px;
+            border-top: 1px solid var(--color-border);
+        }
+
+        .btn {
+            padding: 8px 16px;
+            border: 1px solid transparent;
+            border-radius: var(--radius-sm);
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            line-height: 1.2;
+            transition: background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
+        }
+
+        .btn:focus-visible {
+            outline: none;
+            box-shadow: 0 0 0 3px var(--color-primary-soft);
+        }
+
+        .btn-submit {
+            background: var(--gradient-brand);
+            color: #ffffff;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .btn-submit:hover {
+            box-shadow: var(--shadow-md);
+            transform: translateY(-1px);
+        }
+
+        .btn-submit:active {
+            transform: scale(0.98);
+        }
+
+        .btn-cancel {
+            background: var(--color-surface);
+            color: var(--color-text-secondary);
+            border-color: var(--color-border-strong);
+        }
+
+        .btn-cancel:hover {
+            background: var(--color-accent-soft);
+            border-color: var(--color-accent);
+            color: var(--color-accent);
+        }
+
+        .btn-cancel:active {
+            transform: scale(0.98);
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Overlay / loader                                                  */
+        /* ------------------------------------------------------------------ */
+        #overlay {
+            position: fixed;
+            inset: 0;
+            backdrop-filter: blur(3px);
+            background: rgba(16, 24, 40, 0.35);
+            display: none;
+            z-index: 1000;
+        }
+
+        #loader {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            display: none;
+            text-align: center;
+            z-index: 1002;
+            background: var(--color-surface);
+            padding: 28px 32px;
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-md);
+            border: 1px solid var(--color-border);
+        }
+
+        .loader-content {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .spinner {
+            width: 36px;
+            height: 36px;
+            border: 3px solid var(--color-primary-soft);
+            border-top: 3px solid var(--color-primary);
+            border-radius: 50%;
+            animation: spin 0.9s linear infinite;
+        }
+
+        #loader p {
+            color: var(--color-text);
+            margin: 0;
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .progress-bar {
+            width: 200px;
+            height: 4px;
+            background: var(--color-surface-alt);
+            border-radius: var(--radius-full);
+            overflow: hidden;
+        }
+
+        .progress {
+            height: 100%;
+            background: var(--color-primary);
+            width: 0%;
+            transition: width 0.4s ease;
+        }
+
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Status badges                                                     */
+        /* ------------------------------------------------------------------ */
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 10px;
+            border-radius: var(--radius-full);
+            font-size: 11.5px;
+            font-weight: 700;
+            letter-spacing: 0.02em;
+            text-transform: uppercase;
+        }
+
+        .status-badge::before {
+            content: '';
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: currentColor;
+        }
+
+        .status-pending {
+            background: var(--color-warning-soft);
+            color: var(--color-warning);
+        }
+
+        .status-completed {
+            background: var(--color-success-soft);
+            color: var(--color-success);
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Duplicate modal                                                   */
+        /* ------------------------------------------------------------------ */
+        #inlineDuplicateModal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 1000;
+            overflow: auto;
+            background: rgba(16, 24, 40, 0.45);
+            padding: 60px 20px;
+        }
+
+        .modal-card {
+            background: var(--color-surface);
+            margin: 0 auto;
+            padding: 28px;
+            max-width: 900px;
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-md);
+            border: 1px solid var(--color-border);
+        }
+
+        .modal-card h2 {
+            color: var(--color-danger);
+            margin-bottom: 4px;
+            border-left-color: var(--color-danger);
+            border-image: none;
+        }
+
+        .modal-card>p {
+            margin: 0 0 18px;
+            font-size: 13.5px;
+            color: var(--color-text-secondary);
+        }
+
+        .modal-footer-buttons {
+            display: flex;
+            justify-content: flex-end;
+            gap: 12px;
+            margin-top: 20px;
+        }
+
+        .product-master-action {
+            display: flex;
+            justify-content: flex-end;
+            margin-bottom: 12px;
+        }
+
+        .btn-product-master {
+            background: #1d439a;
+            color: #fff;
+            border: 1px solid #1d439a;
+        }
+
+        .btn-product-master:hover {
+            background: #163579;
+            border-color: #163579;
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* PDF + details split layout                                        */
+        /* ------------------------------------------------------------------ */
+        .workspace {
+            display: grid;
+            grid-template-columns: 50% 50%;
+            gap: 0;
+            max-width: 1600px;
+            margin: 0 auto 24px auto;
+            min-width: 0;
+            align-items: stretch;
+        }
+
+        .workspace>.viewer,
+        .workspace>.details {
+            min-width: 0;
+        }
+
+        .viewer {
+            background: #2e2e2e;
+            border: 1px solid var(--color-border);
+            border-right: 0;
+            border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+            min-height: calc(100vh - 150px);
+            height: calc(100vh - 150px);
+            overflow: hidden;
+            position: sticky;
+            top: 10px;
+        }
+
+        .viewer-header {
+            height: 54px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 16px;
+            background: #fff;
+            border-bottom: 1px solid var(--color-border);
+        }
+
+        .viewer-title {
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--color-text);
+        }
+
+        .viewer-subtitle {
+            font-size: 11px;
+            color: var(--color-text-secondary);
+            margin-top: 2px;
+        }
+
+        .pdf-container {
+            height: calc(100% - 54px);
+            overflow-y: auto;
+            background: #303030;
+            padding: 12px;
+        }
+
+        .pdf-item {
+            background: #fff;
+            margin-bottom: 14px;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+
+        .pdf-item-header {
+            height: 45px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 12px;
+            background: #fff;
+            border-bottom: 1px solid var(--color-border);
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        .pdf-frame-multiple {
+            width: 100%;
+            height: 650px;
+            border: 0;
+            display: block;
+            background: #303030;
+        }
+
+        .pdf-open-btn {
+            display: inline-flex;
+            align-items: center;
+            padding: 7px 11px;
+            border-radius: var(--radius-sm);
+            background: var(--color-primary);
+            color: #fff !important;
+            text-decoration: none !important;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .pdf-frame {
+            width: 100%;
+            height: calc(100% - 54px);
+            border: 0;
+            display: block;
+            background: #303030;
+        }
+
+        .empty-pdf {
+            height: calc(100% - 54px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            color: #fff;
+            text-align: center;
+            padding: 30px;
+        }
+
+        .details {
+            background: var(--color-surface-alt);
+            border: 1px solid var(--color-border);
+            border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+            height: calc(100vh - 150px);
+            min-height: calc(100vh - 150px);
+            overflow-y: auto;
+            padding: 22px;
+        }
+
+        .details::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .details::-webkit-scrollbar-thumb {
+            background: var(--color-border-strong);
+            border-radius: var(--radius-full);
+        }
+
+        .details .container {
+            max-width: none;
+            margin: 0 0 12px 0;
+            padding: 14px;
+        }
+
+        .details .container:last-child {
+            margin-bottom: 0;
+        }
+
+        .igm-section {
+            margin-bottom: 18px;
+        }
+
+        .igm-section .section-header {
+            margin-bottom: 14px;
+        }
+
+        .igm-section .invoice-card {
+            margin-bottom: 14px;
+        }
+
+        .details .header-info {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+        }
+
+        .details .summary-card {
+            min-width: 0;
+            padding: 14px;
+        }
+
+        .details .summary-card p {
+            font-size: 23px;
+        }
+
+        .details #invoice_list {
+            max-height: none;
+            overflow: visible;
+        }
+.pm-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.pm-status.checking {
+    background: #f0f3f7;
+    color: #667085;
+    border: 1px solid #d9dee5;
+}
+
+.pm-status.mapped {
+    background: #e2fbef;
+    color: #0fa968;
+    border: 1px solid #b7ebd2;
+}
+
+.pm-status.not-mapped {
+    background: #ffe9ee;
+    color: #dc3545;
+    border: 1px solid #f5c2c7;
+}
+
+.pm-status-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    font-size: 11px;
+    font-weight: 800;
+}
+        /* ------------------------------------------------------------------ */
+        /* Responsive                                                        */
+        /* ------------------------------------------------------------------ */
+        @media (max-width: 768px) {
+            body {
+                padding: 14px;
+            }
+
+            .page-header,
+            .container {
+                padding: 20px;
+            }
+
+            .invoice-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .header-info {
+                flex-direction: column;
+            }
+
+            .summary-card {
+                width: 100%;
+            }
+
+            .actions {
+                flex-direction: column-reverse;
+            }
+
+            .btn {
+                width: 100%;
+                justify-content: center;
+            }
+        }
+
+    /* =========================================================
+   LONG TEXT INSIDE ITEM TABLE
+   ========================================================= */
+
+.table-wrapper table th,
+.table-wrapper table td {
+    vertical-align: top;
+}
+
+/* Every item field stays inside its own cell */
+.table-wrapper table td textarea {
+    display: block;
+    width: 100%;
+    min-width: 0;
+
+    min-height: 40px;
+
+    padding: 6px 8px;
+
+    border: 1px solid transparent;
+    border-radius: 4px;
+
+    background: transparent;
+
+    font-family: inherit;
+    font-size: 13.5px;
+    line-height: 1.4;
+
+    color: var(--color-text);
+
+    /* Keep the complete value inside the SAME cell */
+    white-space: pre-wrap;
+
+    /* Wrap long text inside the same cell */
+    overflow-wrap: break-word;
+    word-break: normal;
+
+    /* Height is controlled by JavaScript */
+    height: auto;
+
+    resize: vertical;
+
+    box-sizing: border-box;
+}
+
+.table-wrapper table td textarea:hover {
+    border-color: var(--color-border-strong);
+}
+
+.table-wrapper table td textarea:focus {
+    outline: none;
+    border-color: var(--color-primary);
+    background: var(--color-surface);
+}
+
+        /* ================================================================ */
+        /* COMPACT SIZE - only sizes changed, colors and layout unchanged */
+        /* ================================================================ */
+        body {
+            padding: 10px;
+            font-size: 12px;
+        }
+
+        .page-header {
+            padding: 8px 14px;
+            margin-bottom: 10px;
+            gap: 10px;
+        }
+
+        .page-header-icon {
+            width: 28px;
+            height: 28px;
+            font-size: 14px;
+        }
+
+        .page-header h1 {
+            font-size: 15px;
+        }
+
+        .page-header p {
+            font-size: 11px;
+        }
+
+        .card-icon {
+            width: 20px;
+            height: 20px;
+            font-size: 11px;
+        }
+
+        .details {
+            padding: 12px;
+        }
+
+        .details .container {
+            padding: 10px;
+            margin-bottom: 10px;
+        }
+
+        .section-header {
+            margin-bottom: 8px;
+        }
+
+        h2 {
+            font-size: 13px;
+        }
+
+        .section-subtitle {
+            font-size: 11px;
+        }
+
+        .details .header-info {
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+
+        .details .summary-card {
+            padding: 8px 10px;
+        }
+
+        .details .summary-card p {
+            font-size: 16px;
+        }
+
+        .summary-card h3 {
+            font-size: 9.5px;
+            margin: 0 0 2px 0;
+        }
+
+        .invoice-card,
+        .igm-section .invoice-card {
+            padding: 8px;
+            margin-bottom: 8px;
+        }
+
+        .invoice-card-header {
+            margin-bottom: 8px;
+            padding-bottom: 8px;
+        }
+
+        .invoice-card h3 {
+            font-size: 12px;
+            margin-bottom: 6px;
+        }
+
+        .invoice-grid {
+            gap: 6px;
+        }
+
+        .field-group {
+            padding: 5px 8px;
+            border-radius: 8px;
+        }
+
+        label {
+            font-size: 9px;
+            margin-bottom: 2px;
+        }
+
+        input[type="text"] {
+            font-size: 12px;
+        }
+
+        .date-warning {
+            padding: 6px 10px;
+            margin-bottom: 8px;
+            font-size: 12px;
+        }
+
+        h4.item-details-heading {
+            margin: 10px 0 0;
+            font-size: 12px;
+        }
+
+        .table-container {
+            margin-top: 8px;
+        }
+
+        .table-wrapper {
+            border-radius: 10px;
+        }
+
+        table {
+            min-width: 1000px;
+            font-size: 12px;
+        }
+
+        table th {
+            padding: 6px 8px;
+            font-size: 10px;
+        }
+
+        table td {
+            padding: 4px 6px;
+            font-size: 12px;
+        }
+
+        .table-wrapper table td textarea {
+            min-height: 28px;
+            padding: 3px 5px;
+            font-size: 12px;
+            line-height: 1.3;
+        }
+
+        .table-wrapper table th:nth-child(1),
+        .table-wrapper table td:nth-child(1) {
+            width: 44px;
+        }
+
+        .table-wrapper table th:nth-child(2),
+        .table-wrapper table td:nth-child(2) {
+            width: 80px;
+        }
+
+        .table-wrapper table th:nth-child(3),
+        .table-wrapper table td:nth-child(3) {
+            width: 90px;
+        }
+
+        .table-wrapper table th:nth-child(4),
+        .table-wrapper table td:nth-child(4) {
+            width: 220px;
+        }
+
+        .table-wrapper table th:nth-child(5),
+        .table-wrapper table td:nth-child(5) {
+            width: 64px;
+        }
+
+        .table-wrapper table th:nth-child(6),
+        .table-wrapper table td:nth-child(6) {
+            width: 90px;
+        }
+
+        .table-wrapper table th:nth-child(7),
+        .table-wrapper table td:nth-child(7) {
+            width: 110px;
+        }
+
+        .table-wrapper table th:nth-child(8),
+        .table-wrapper table td:nth-child(8) {
+            width: 64px;
+        }
+
+        .table-wrapper table th:nth-child(9),
+        .table-wrapper table td:nth-child(9) {
+            width: 90px;
+        }
+
+        .table-wrapper table th:nth-child(10),
+        .table-wrapper table td:nth-child(10) {
+            width: 150px;
+        }
+
+        .pm-status {
+            padding: 3px 8px;
+            gap: 4px;
+            font-size: 11px;
+        }
+
+        .pm-status-icon {
+            width: 14px;
+            height: 14px;
+            font-size: 10px;
+        }
+
+        .btn {
+            padding: 6px 12px;
+            font-size: 12px;
+        }
+
+        .actions {
+            margin-top: 10px;
+            padding-top: 8px;
+        }
+
+        .viewer-header {
+            height: 44px;
+        }
+
+        .pdf-container {
+            height: calc(100% - 44px);
+            padding: 8px;
+        }
+
+        .pdf-item-header {
+            height: 38px;
+            font-size: 12px;
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Add / insert / remove item rows                                   */
+        /* ------------------------------------------------------------------ */
+        .item-actions { display: flex; justify-content: flex-start; margin-top: 8px; }
+        .btn-add-item { background: #ffffff; color: #1d439a; border: 1px dashed #1d439a; }
+        .btn-add-item:hover { background: #e8edf7; }
+        .sno-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+        .btn-insert-item { width: 20px; height: 20px; padding: 0; border: 1px dashed #1d439a;
+            border-radius: 50%; background: #ffffff; color: #1d439a; font-size: 13px; font-weight: 800;
+            line-height: 1; cursor: pointer; opacity: 0.35; }
+        .table-wrapper table tr:hover .btn-insert-item { opacity: 1; }
+        .btn-insert-item:hover { background: #e8edf7; }
+        .pm-status.new-item { background: #e8edf7; color: #1d439a; border: 1px solid #c5d0ea; }
+        .btn-remove-item { margin-left: 6px; border: 0; background: transparent; color: #dc3545;
+            font-weight: 800; font-size: 13px; line-height: 1; padding: 2px 4px; cursor: pointer; }
+        .btn-remove-item:hover { background: #ffe9ee; border-radius: 4px; }
+
+        /* ------------------------------------------------------------------ */
+        /* Container details table (IGM section, sea)                        */
+        /* ------------------------------------------------------------------ */
+        .container-card h3 { margin-bottom: 8px; }
+        .container-table-wrap { overflow-x: auto; border: 1px solid var(--ref-line-strong); border-radius: 10px; }
+        .container-table-wrap table.container-table { width: 100%; min-width: 760px; table-layout: auto; border-collapse: collapse; }
+        .container-table th { position: static; padding: 6px 8px; font-size: 10px; white-space: nowrap; }
+        .container-table td { padding: 4px 6px; vertical-align: middle; border-top: 1px solid var(--color-border); }
+        .container-table td input[type="text"] { width: 100%; min-width: 70px; padding: 4px 6px;
+            border: 1px solid transparent; border-radius: 4px; background: transparent; font-size: 12px; font-weight: 600; }
+        .container-table td input[type="text"]:hover { border-color: var(--color-border-strong); }
+        .container-table td input[type="text"]:focus { outline: none; border-color: var(--color-primary); background: var(--color-surface); box-shadow: none; }
+        .container-table .ct-sno { width: 44px; }
+        .container-table .ct-act { width: 32px; text-align: center; }
+        .container-table .ct-empty { text-align: center; padding: 14px; color: var(--color-text-secondary); }
+
+    </style>
+
+    <div id="overlay"></div>
+
+    <div id="loader">
+        <div class="loader-content">
+            <div class="spinner"></div>
+            <p>Processing… please wait</p>
+            <div class="progress-bar">
+                <div class="progress" id="progress"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        var hasIgm = "${jvar_has_igm}" === "true";
+        var transportMode = "${jvar_transport_mode}";
+    </script>
+
+    <div class="page-header">
+        <div class="page-header-icon">]]>🧾<![CDATA[</div>
+        <div>
+            <h1>Shipment &amp; Invoice Details</h1>
+            <p>Review and validate the source document, IGM and invoice information</p>
+        </div>
+    </div>
+
+    <div class="workspace">
+
+        <!-- ============================================================ -->
+        <!-- LEFT: SOURCE PDF                                             -->
+        <section class="viewer">
+
+            <div class="viewer-header">
+
+                <div>
+                    <div class="viewer-title">Source PDF</div>
+
+                    <div class="viewer-subtitle">
+                        Original shipment / transaction document
+                    </div>
+                </div>
+
+            </div>
+
+            <div id="pdfContainer" class="pdf-container">
+
+                <div class="empty-pdf">
+                    <div style="font-size:32px;">]]>📄<![CDATA[</div>
+
+                    <div style="margin-top:10px;">
+                        Loading PDF...
+                    </div>
+                </div>
+
+            </div>
+
+        </section>
+        <!-- ============================================================ -->
+        <!-- RIGHT: IGM + INVOICE DETAILS                                -->
+        <!-- ============================================================ -->
+        <section class="details">
+
+            <!-- IGM DETAILS: rendered only when an IGM record exists -->
+            <j:if test="${jvar_has_igm}">
+                <div class="container igm-section">
+                    <div class="section-header">
+                        <h2>IGM Details</h2>
+                        <p class="section-subtitle">
+                            <j:choose>
+                                <j:when test="${jvar_transport_mode == 'SEA'}">Bill of lading information extracted from the shipment documents</j:when>
+                                <j:otherwise>Airway bill information extracted from the shipment documents</j:otherwise>
+                            </j:choose>
+                        </p>
+                    </div>
+
+                    <j:if test="${jvar_transport_mode == 'AIR'}">
+                        <div class="invoice-card shipment-card">
+                            <div id="mawbDateWarning" class="date-warning" style="display:none;"></div>
+                            <h3 class="title-master">
+                                <span class="card-icon card-icon-master">✈</span>
+                                Master Airway Bill Details
+                            </h3>
+                            <div class="invoice-grid">
+                                <div class="field-group">
+                                    <label>MAWB/MBL No</label>
+                                    <input type="text" id="mawb_mbl_no" />
+                                </div>
+                                <div class="field-group">
+                                    <label>AWB/BL Dt</label>
+                                    <input type="text" id="mawb_mbl_dt" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="invoice-card shipment-card">
+                            <div id="hawbDateWarning" class="date-warning" style="display:none;"></div>
+                            <h3 class="title-house">
+                                <span class="card-icon card-icon-house">✈</span>
+                                House Airway Bill Details
+                            </h3>
+                            <div class="invoice-grid">
+                                <div class="field-group">
+                                    <label>HAWB/HBL No</label>
+                                    <input type="text" id="hawb_hbl_no" />
+                                </div>
+                                <div class="field-group">
+                                    <label>HAWB/HBL Dt</label>
+                                    <input type="text" id="hawb_hbl_dt" />
+                                </div>
+                                <div class="field-group">
+                                    <label>Airport Of Departure</label>
+                                    <input type="text" id="airport_of_departure" />
+                                </div>
+                                <div class="field-group">
+                                    <label>Total Number Of Packages</label>
+                                    <input type="text" id="total_number_of_packages" />
+                                </div>
+                                <div class="field-group">
+                                    <label>Gross Weight</label>
+                                    <input type="text" id="gross_weight" />
+                                </div>
+                                <div class="field-group">
+                                    <label>Gross Weight Unit</label>
+                                    <input type="text" id="gross_weight_unit" />
+                                </div>
+                            </div>
+                        </div>
+                    </j:if>
+
+                    <j:if test="${jvar_transport_mode == 'SEA'}">
+                        <div class="invoice-card shipment-card">
+                            <div id="mawbDateWarning" class="date-warning" style="display:none;"></div>
+                            <h3 class="title-master">
+                                <span class="card-icon card-icon-master">]]>🚢<![CDATA[</span>
+                                Master Bill of Lading Details
+                            </h3>
+                            <div class="invoice-grid">
+                                <div class="field-group">
+                                    <label>MAWB/MBL No</label>
+                                    <input type="text" id="mawb_mbl_no" />
+                                </div>
+                                <div class="field-group">
+                                    <label>AWB/BL Dt</label>
+                                    <input type="text" id="mawb_mbl_dt" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="invoice-card shipment-card">
+                            <div id="hawbDateWarning" class="date-warning" style="display:none;"></div>
+                            <h3 class="title-house">
+                                <span class="card-icon card-icon-house">]]>🚢<![CDATA[</span>
+                                Bill of Lading Details
+                            </h3>
+                            <div class="invoice-grid">
+                                <div class="field-group">
+                                    <label>HAWB/HBL No</label>
+                                    <input type="text" id="hawb_hbl_no" />
+                                </div>
+                                <div class="field-group">
+                                    <label>HAWB/HBL Dt</label>
+                                    <input type="text" id="hawb_hbl_dt" />
+                                </div>
+                                <div class="field-group">
+                                    <label>Vessel Name</label>
+                                    <input type="text" id="vessel_name" />
+                                </div>
+                                <div class="field-group">
+                                    <label>Total Number Of Packages</label>
+                                    <input type="text" id="total_number_of_packages" />
+                                </div>
+                                <div class="field-group">
+                                    <label>Gross Weight</label>
+                                    <input type="text" id="gross_weight" />
+                                </div>
+                                <div class="field-group">
+                                    <label>Package Unit (UOM)</label>
+                                    <input type="text" id="uom_packages" />
+                                </div>
+                                <div class="field-group">
+                                    <label>Gross Weight Unit</label>
+                                    <input type="text" id="gross_weight_unit" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- CONTAINER DETAILS: from the parsed B/L, editable.
+                             Saved to the Container records only on Submit All -->
+                        <div class="invoice-card shipment-card container-card">
+                            <h3 class="title-house">
+                                <span class="card-icon card-icon-house">]]>📦<![CDATA[</span>
+                                Container Details
+                            </h3>
+                            <div class="container-table-wrap">
+                                <table class="container-table">
+                                    <thead>
+                                        <tr>
+                                            <th class="ct-sno">S. No.</th>
+                                            <th>Container Number</th>
+                                            <th>Seal Number</th>
+                                            <th>Type of Container</th>
+                                            <th>Packages</th>
+                                            <th>Gross Weight</th>
+                                            <th>Gross Wt UOM</th>
+                                            <th>Chargeable Wt</th>
+                                            <th class="ct-act"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="container_rows">
+                                        <tr><td colspan="9" class="ct-empty">Loading containers...</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="item-actions">
+                                <button type="button" class="btn btn-add-item" onclick="addContainerRow()">+ Add Container</button>
+                            </div>
+                        </div>
+                    </j:if>
+                </div>
+            </j:if>
+
+            <!-- INVOICE DETAILS -->
+            <div class="container invoice-panel">
+                <div class="section-header">
+                    <h2>Invoice Summary</h2>
+                    <p class="section-subtitle">Extracted invoice and line-item details for this transaction</p>
+                </div>
+             
+                <div class="header-info">
+                    <div class="summary-card">
+                        <h3>Total Invoices</h3>
+                        <p id="total-invoices">0</p>
+                    </div>
+                    <div class="summary-card">
+                        <h3>Total Value</h3>
+                        <p id="total-value">$0.00</p>
+                    </div>
+                    <div class="summary-card">
+                        <h3>Average Confidence</h3>
+                        <p id="avg-confidence">0%</p>
+                    </div>
+                </div>
+
+                <div id="invoice_list"></div>
+
+                <div class="actions">
+                    <button class="btn btn-cancel" onclick="cancelInvoice()">
+                        <span>✕</span> Close
+                    </button>
+                    <button class="btn btn-submit" onclick="submitAll()">
+                        <span>✓</span> Submit All
+                    </button>
+                </div>
+            </div>
+
+        </section>
+    </div>
+
+    <!-- Inline Duplicate Modal -->
+    <div id="inlineDuplicateModal">
+        <div class="modal-card">
+            <h2>Duplicate Invoices Found</h2>
+            <p>These invoices already exist for the same organization.</p>
+
+            <!-- IGM DUPLICATES -->
+            <div id="igmDuplicateSection" style="display:none;margin-bottom:20px;">
+            </div>
+
+            <div class="table-container">
+                <div class="table-wrapper" style="max-height: 300px;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Invoice Number</th>
+                                <th>Transaction</th>
+                                <th>Consignor</th>
+                                <th>Invoice Date</th>
+                                <th>Invoice Value</th>
+                            </tr>
+                        </thead>
+                        <tbody id="inlineDuplicateBody">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer-buttons">
+                <button type="button" class="btn btn-cancel" onclick="closeInlineModal()">Cancel</button>
+                <j:if test="${gs.hasRole('x_satr_project_a_0.admin')}">
+                    <button type="button" class="btn btn-submit" onclick="continueProcessInline()">Continue</button>
+                </j:if>
+            </div>
+        </div>
+    </div>
+</j:jelly>
+]]></html>
+        <name>igmextraction</name>
+        <processing_script/>
+        <sys_class_name>sys_ui_page</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-06-23 06:10:32</sys_created_on>
+        <sys_id>2b7ecc5f2b25439035c0fedfce91bf21</sys_id>
+        <sys_mod_count>154</sys_mod_count>
+        <sys_name>igmextraction</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_page_2b7ecc5f2b25439035c0fedfce91bf21</sys_update_name>
+        <sys_updated_by>madhuri@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-11-25 06:38:11</sys_updated_on>
+    </sys_ui_page>
+</record_update>

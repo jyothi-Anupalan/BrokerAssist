@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>false</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>sysapproval_approver</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="sysapproval_approver">state=approved^EQ<item display_value="Approved" endquery="false" field="state" goto="false" newquery="false" operator="=" or="false" value="approved"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>product master Approved </name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /* null when async */) {
+
+    // --------------------------------------------------
+    // 1. Get Approver
+    // --------------------------------------------------
+//
+    var approverSysId = current.getValue('approver');
+
+    gs.info(
+        'Step 1: Approver Sys ID = ' + approverSysId
+    );
+
+    if (!approverSysId) {
+        gs.info('ERROR: Approver is empty');
+        return;
+    }
+
+
+    // --------------------------------------------------
+    // 2. Check snc_external role
+    // --------------------------------------------------
+
+    // var roleGR = new GlideRecord('sys_user_has_role');
+
+    // roleGR.addQuery('user', approverSysId);
+    // roleGR.addQuery('role.name', 'snc_external');
+    // roleGR.query();
+
+    // if (!roleGR.next()) {
+
+    //     gs.info(
+    //         'ERROR: Approver does NOT have snc_external role'
+    //     );
+
+    //     return;
+    // }
+
+    // gs.info(
+    //     'SUCCESS: Approver HAS snc_external role'
+    // );
+
+
+    // --------------------------------------------------
+    // 3. Get Product Master
+    // --------------------------------------------------
+
+    var documentId = current.getValue('document_id');
+
+    gs.info(
+        'Step 3: Document ID = ' + documentId
+    );
+
+    if (!documentId) {
+
+        gs.info(
+            'ERROR: Document ID is empty'
+        );
+
+        return;
+    }
+
+    var pro = new GlideRecord(
+        'x_satr_project_a_0_product_master'
+    );
+
+    pro.addQuery(
+        'sys_id',
+        documentId
+    );
+
+    pro.query();
+
+    if (!pro.next()) {
+
+        gs.info(
+            'ERROR: Product Master record NOT found'
+        );
+
+        return;
+    }
+
+    gs.info(
+        'SUCCESS: Product Master found'
+    );
+
+    gs.info(
+        'Item Code = ' + pro.getDisplayValue('item_code')
+    );
+
+    gs.info(
+        'Organization = ' + pro.getDisplayValue('organization')
+    );
+
+
+    // --------------------------------------------------
+    // 4. Find Item Details
+    // --------------------------------------------------
+
+    var gr = new GlideRecord(
+        'x_satr_project_a_0_item_details'
+    );
+
+    gr.addQuery(
+        'item_code',
+        pro.getValue('item_code')
+    );
+
+    gr.addQuery(
+        'transaction.organization_name',
+        pro.getValue('organization')
+    );
+
+    gr.addQuery(
+        'transaction.agent_state',
+        '!=',
+        '25'
+    );
+
+    gr.query();
+
+    gs.info(
+        'Item Details found = ' + gr.getRowCount()
+    );
+
+
+    // --------------------------------------------------
+    // 5. Update Item Details
+    // --------------------------------------------------
+
+    while (gr.next()) {
+
+        gs.info(
+            'Updating Item Detail: ' +
+            gr.getDisplayValue()
+        );
+
+     //   gr.setWorkflow(false);
+
+        gr.setValue(
+            'pm_found',
+            true
+        );
+		gr.setValue("aggregate_duty_rate","");
+
+        var result = gr.update();
+
+        //gr.setWorkflow(true);
+
+        if (result) {
+
+            gs.info(
+                'SUCCESS: pm_found updated for ' +
+                gr.getDisplayValue()
+            );
+
+        } else {
+
+            gs.info(
+                'ERROR: Failed to update ' +
+                gr.getDisplayValue()
+            );
+        }
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-04 09:46:30</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>5599f472934b8b10a36507dbd7373c34</sys_id>
+        <sys_mod_count>9</sys_mod_count>
+        <sys_name>product master Approved </sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_5599f472934b8b10a36507dbd7373c34</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-19 09:38:50</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=5599f472934b8b10a36507dbd7373c34"/>
+</record_update>

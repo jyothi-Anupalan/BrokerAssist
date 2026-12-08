@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>false</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_invoice_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_invoice_details">invoice_valueVALCHANGES^transaction_number.type_of_bill_of_entry=X^EQ<item endquery="false" field="invoice_value" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item display_value="Ex-Bond" endquery="false" field="transaction_number.type_of_bill_of_entry" goto="false" newquery="false" operator="=" or="false" value="X"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>If Transaction is exbond freight and ins</name>
+        <order>400</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /* null when async */) {
+
+    var P = 'x_satr_project_a_0_';
+    var intoBond = current.transaction_number.into_bond + '';
+
+    // In-bond invoice: by Sl No first, then by invoice number
+    var src = new GlideRecord(P + 'invoice_details');
+    src.addQuery('transaction_number', intoBond);
+    src.addQuery('invoice_si_no', current.getValue('invoice_si_no'));
+    src.setLimit(1);
+    src.query();
+    var found = src.next();
+    if (!found) {
+        src = new GlideRecord(P + 'invoice_details');
+        src.addQuery('transaction_number', intoBond);
+        src.addQuery('invoice_number', current.getValue('invoice_number'));
+        src.setLimit(1);
+        src.query();
+        found = src.next();
+    }
+    if (!found) {
+        gs.addErrorMessage('In-bond invoice ' + current.getValue('invoice_number') +
+            ' not found on the Into Bond - freight / insurance / misc not recalculated.');
+        return;
+    }
+
+    var inbondValue = parseFloat(src.getValue('invoice_value')) || 0;
+    var exbondValue = parseFloat(current.getValue('invoice_value')) || 0;
+    if (inbondValue <= 0) {
+        gs.addErrorMessage('In-bond invoice ' + src.getValue('invoice_number') +
+            ' has no invoice value - freight / insurance / misc not recalculated.');
+        return;
+    }
+
+    // Share of the in-bond invoice that is cleared by this ex-bond invoice
+    var share = exbondValue / inbondValue;
+
+    function portion(field) {
+        return ((parseFloat(src.getValue(field)) || 0) * share).toFixed(2);
+    }
+
+    current.setValue('freight_amoun0', portion('freight_amoun0'));
+    current.setValue('insurance_amoun0', portion('insurance_amoun0'));
+    current.setValue('miscellaneous_charges_amount', portion('miscellaneous_charges_amount'));
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-26 04:51:38</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>b5e82b1b2b4c535035c0fedfce91bf21</sys_id>
+        <sys_mod_count>6</sys_mod_count>
+        <sys_name>If Transaction is exbond freight and ins</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_b5e82b1b2b4c535035c0fedfce91bf21</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-28 08:47:01</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=b5e82b1b2b4c535035c0fedfce91bf21"/>
+</record_update>

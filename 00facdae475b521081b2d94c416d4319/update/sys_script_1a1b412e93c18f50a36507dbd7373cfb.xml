@@ -1,0 +1,498 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>false</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_e_sanchit_master</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_e_sanchit_master">document_typeVALCHANGES^EQ<item endquery="false" field="document_type" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Invoice Creation When doument type chang</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[
+(function executeRule(current, previous) {
+
+    // ============================================================
+    // GET DOCUMENT TYPE CODE
+    // ============================================================
+
+    var documentCode = '';
+
+    var documentTypeGR = current.document_type.getRefRecord();
+
+    if (documentTypeGR.isValidRecord()) {
+        documentCode = documentTypeGR.getValue('u_code');
+    }
+
+    // ============================================================
+    // UPDATE DOC INTEL STATUS
+    // When Document Type or Image Reference Number changes
+    // ============================================================
+
+    if (
+        current.document_type.changes() ||
+        current.image_ref_number.changes()
+    ) {
+
+        var transaction = new GlideRecord(
+            'x_satr_project_a_0_transaction'
+        );
+
+        if (transaction.get(current.getValue('transaction_name'))) {
+
+            var imageRefNumber = current.getValue('image_ref_number');
+
+            gs.info('Document Code: ' + documentCode);
+            gs.info('Image Reference Number: [' + imageRefNumber + ']');
+
+            if (
+                (documentCode == '380000' ||
+                 documentCode == '331000') &&
+                gs.nil(imageRefNumber)
+            ) {
+
+                transaction.setValue(
+                    'doc_intel_status',
+                    'not_yet_fetched'
+                );
+
+                transaction.update();
+
+                gs.info(
+                    'Transaction Doc Intel Status updated successfully'
+                );
+
+            } else {
+
+                gs.info(
+                    'Image Reference Number is available or document type is not applicable'
+                );
+            }
+
+        } else {
+
+            gs.error('Related Transaction record not found');
+        }
+    }
+
+    // ============================================================
+    // EXPORT INVOICE DOCUMENT TYPES
+    // ============================================================
+
+    var document = documentCode;
+
+    if (document == '380000' || document == '331000') {
+
+        gs.info('EXPORT INVOICE CREATION BR STARTED');
+
+        // --------------------------------------------------------
+        // GET TRANSACTION RECORD
+        // --------------------------------------------------------
+
+        var transGR = new GlideRecord(
+            'x_satr_project_a_0_transaction'
+        );
+
+        if (transGR.get(current.getValue('transaction_name'))) {
+
+            gs.info(
+                'Transaction found: ' +
+                transGR.getUniqueValue()
+            );
+
+            // ----------------------------------------------------
+            // GET INCOTERM FROM TRANSACTION
+            // ----------------------------------------------------
+
+            var inco = transGR.getValue('terms_of_invoice');
+
+            gs.info('Incoterm from Transaction: ' + inco);
+
+            // ----------------------------------------------------
+            // GET FREIGHT AND INSURANCE FROM TRANSACTION
+            // ----------------------------------------------------
+
+            var transactionFreight = '20';
+
+            var transactionInsurance =
+                transGR.x_satr_project_a_0_importer_name.insurance_rate;
+
+            gs.info('Transaction Freight: ' + transactionFreight);
+
+            gs.info('Transaction Insurance: ' + transactionInsurance);
+
+            // ====================================================
+            // CREATE INVOICE
+            // ====================================================
+
+            var inv_gr = new GlideRecord(
+                'x_satr_project_a_0_invoice_details'
+            );
+
+            inv_gr.initialize();
+
+            // Link Invoice to E-Sanchit record
+
+            inv_gr.setValue(
+                'e_sanchit',
+                current.getUniqueValue()
+            );
+
+            // Link Invoice to Transaction
+
+            inv_gr.setValue(
+                'transaction_number',
+                current.getValue('transaction_name')
+            );
+
+            // ====================================================
+            // FREIGHT & INSURANCE BASED ON INCOTERM
+            // ====================================================
+
+            if (inco == 'FOB') {
+
+                // FOB: Freight + Insurance
+
+                inv_gr.setValue(
+                    'freight_rate',
+                    transactionFreight
+                );
+
+                inv_gr.setValue(
+                    'insurance_rate',
+                    transactionInsurance
+                );
+
+                gs.info('FOB: Freight and Insurance populated');
+
+            } else if (inco == 'CI') {
+
+                // CI: Freight only
+
+                inv_gr.setValue(
+                    'freight_rate',
+                    transactionFreight
+                );
+
+                inv_gr.setValue('insurance_rate', '');
+
+                gs.info('CI: Freight populated, Insurance cleared');
+
+            } else if (inco == 'CF') {
+
+                // CF: Insurance only
+
+                inv_gr.setValue('freight_rate', '');
+
+                inv_gr.setValue(
+                    'insurance_rate',
+                    transactionInsurance
+                );
+
+                gs.info('CF: Insurance populated, Freight cleared');
+
+            } else {
+
+                // Other Incoterms
+
+                inv_gr.setValue('freight_rate', '');
+                inv_gr.setValue('insurance_rate', '');
+
+                gs.info(
+                    'Other Incoterm: Freight and Insurance cleared'
+                );
+            }
+
+            // ====================================================
+            // INSERT INVOICE
+            // ====================================================
+
+            var invoiceSysId = inv_gr.insert();
+
+            if (invoiceSysId) {
+
+                gs.info(
+                    'Invoice Created Successfully: ' +
+                    invoiceSysId
+                );
+
+            } else {
+
+                gs.error('Invoice creation failed');
+
+                return;
+            }
+
+            // ====================================================
+            // FIND TRANSACTION ATTACHMENT
+            // ====================================================
+
+            var sys_gr = new GlideRecord('sys_attachment');
+
+            sys_gr.addQuery(
+                'table_name',
+                'x_satr_project_a_0_transaction'
+            );
+
+            sys_gr.addQuery(
+                'table_sys_id',
+                current.getValue('transaction_name')
+            );
+
+            sys_gr.addQuery(
+                'file_name',
+                current.getValue('document_name')
+            );
+
+            sys_gr.query();
+
+            // ====================================================
+            // COPY ATTACHMENT TO INVOICE
+            // ====================================================
+
+            if (sys_gr.next()) {
+
+                gs.info(
+                    'Attachment Found: ' +
+                    sys_gr.getValue('file_name')
+                );
+
+                var gsa = new GlideSysAttachment();
+
+                var stream = gsa.getContentStream(
+                    sys_gr.getUniqueValue()
+                );
+
+                var invoiceGR = new GlideRecord(
+                    'x_satr_project_a_0_invoice_details'
+                );
+
+                if (invoiceGR.get(invoiceSysId)) {
+
+                    gsa.writeContentStream(
+                        invoiceGR,
+                        sys_gr.getValue('file_name'),
+                        sys_gr.getValue('content_type'),
+                        stream
+                    );
+
+                    gs.info('Attachment Copied to Invoice');
+
+                } else {
+
+                    gs.error(
+                        'Created Invoice could not be retrieved: ' +
+                        invoiceSysId
+                    );
+                }
+
+            } else {
+
+                gs.info(
+                    'No matching attachment found for Invoice'
+                );
+            }
+
+        } else {
+
+            gs.error(
+                'Transaction not found. Transaction ID: ' +
+                current.getValue('transaction_name')
+            );
+        }
+
+    // ============================================================
+    // IGM DOCUMENT TYPES
+    // ============================================================
+
+    } else if (
+        document == '741000' ||
+        document == '703000' ||
+        document == '740000' ||
+        document == '704000' ||
+        document == '714000' ||
+        document == '705000' ||
+        document == '710000'
+    ) {
+
+        gs.info('IGM DOCUMENT TYPE: ' + document);
+
+        // ========================================================
+        // CHECK EXISTING IGM USING TRANSACTION ONLY
+        // ========================================================
+
+        var igmGR = new GlideRecord(
+            'x_satr_project_a_0_igm_detail'
+        );
+
+        igmGR.addQuery(
+            'igm',
+            current.getValue('transaction_name')
+        );
+
+        igmGR.query();
+
+        var igmSysId = '';
+
+        // ========================================================
+        // REUSE EXISTING IGM OR CREATE NEW IGM
+        // ========================================================
+
+        if (igmGR.next()) {
+
+            // Existing IGM found for this Transaction
+
+            igmSysId = igmGR.getUniqueValue();
+
+            gs.info(
+                'Existing IGM reused for Transaction: ' +
+                igmSysId
+            );
+
+        } else {
+
+            // Create new IGM record
+
+            igmGR.initialize();
+
+            // Link Transaction
+
+            igmGR.setValue(
+                'igm',
+                current.getValue('transaction_name')
+            );
+
+            // Link E-Sanchit record
+
+            igmGR.setValue(
+                'esanchit',
+                current.getUniqueValue()
+            );
+
+            igmSysId = igmGR.insert();
+
+            gs.info('New IGM Created: ' + igmSysId);
+        }
+
+        // ========================================================
+        // FIND IGM ATTACHMENT
+        // ========================================================
+
+        var sys_gr_igm = new GlideRecord('sys_attachment');
+
+        sys_gr_igm.addQuery(
+            'table_name',
+            'x_satr_project_a_0_transaction'
+        );
+
+        sys_gr_igm.addQuery(
+            'table_sys_id',
+            current.getValue('transaction_name')
+        );
+
+        sys_gr_igm.addQuery(
+            'file_name',
+            current.getValue('document_name')
+        );
+
+        sys_gr_igm.query();
+
+        // ========================================================
+        // COPY ATTACHMENT TO EXISTING / NEW IGM
+        // ========================================================
+
+        if (sys_gr_igm.next()) {
+
+            gs.info(
+                'IGM Attachment Found: ' +
+                sys_gr_igm.getValue('file_name')
+            );
+
+            var gsa1 = new GlideSysAttachment();
+
+            var stream1 = gsa1.getContentStream(
+                sys_gr_igm.getUniqueValue()
+            );
+
+            var targetIGM = new GlideRecord(
+                'x_satr_project_a_0_igm_detail'
+            );
+
+            if (targetIGM.get(igmSysId)) {
+
+                gsa1.writeContentStream(
+                    targetIGM,
+                    sys_gr_igm.getValue('file_name'),
+                    sys_gr_igm.getValue('content_type'),
+                    stream1
+                );
+
+                gs.info(
+                    'Attachment Copied to IGM: ' +
+                    igmSysId
+                );
+
+            } else {
+
+                gs.error(
+                    'IGM record could not be retrieved: ' +
+                    igmSysId
+                );
+            }
+
+        } else {
+
+            gs.info('No matching IGM attachment found');
+        }
+
+    // ============================================================
+    // OTHER DOCUMENT TYPES
+    // ============================================================
+
+    } else {
+
+        gs.info('No matching document type: ' + document);
+    }
+
+})(current, previous);
+]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-05-27 07:02:52</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>1a1b412e93c18f50a36507dbd7373cfb</sys_id>
+        <sys_mod_count>55</sys_mod_count>
+        <sys_name>Invoice Creation When doument type chang</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_1a1b412e93c18f50a36507dbd7373cfb</sys_update_name>
+        <sys_updated_by>tharun@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-12-04 08:37:51</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=1a1b412e93c18f50a36507dbd7373cfb"/>
+</record_update>

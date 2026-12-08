@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ws_operation">
+    <sys_ws_operation action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <consumes>application/json,application/xml,text/xml</consumes>
+        <consumes_customized>false</consumes_customized>
+        <default_operation_uri/>
+        <enforce_acl/>
+        <http_method>GET</http_method>
+        <name>Download attachment</name>
+        <operation_script><![CDATA[(function process(/*RESTAPIRequest*/ request, /*RESTAPIResponse*/ response) {
+
+    var attachmentSysId = request.pathParams.sys_id;
+
+    gs.info(
+        '[Document Download] START | Attachment Sys ID: ' +
+        attachmentSysId
+    );
+
+    if (!attachmentSysId) {
+
+        response.setStatus(400);
+        response.setBody('Missing attachment sys_id');
+
+        gs.error(
+            '[Document Download] Missing attachment sys_id'
+        );
+
+        return;
+    }
+
+    var attachmentGR = new GlideRecord('sys_attachment');
+
+    if (!attachmentGR.get(attachmentSysId)) {
+
+        response.setStatus(404);
+        response.setBody('Attachment not found');
+
+        gs.error(
+            '[Document Download] Attachment not found: ' +
+            attachmentSysId
+        );
+
+        return;
+    }
+
+    var tableName = attachmentGR.getValue('table_name');
+    var tableSysId = attachmentGR.getValue('table_sys_id');
+    var fileName = attachmentGR.getValue('file_name') || '';
+    var contentType = attachmentGR.getValue('content_type') || '';
+
+    gs.info(
+        '[Document Download] Attachment found' +
+        ' | Table: ' + tableName +
+        ' | Record: ' + tableSysId +
+        ' | File: ' + fileName +
+        ' | Content Type: ' + contentType
+    );
+
+    /*
+     * ---------------------------------------------------------
+     * ALLOWED DOCUMENT VALIDATION
+     * ---------------------------------------------------------
+     *
+     * 1. Consignment Note:
+     *    Table = Transaction
+     *    File starts with Consignment-Note-
+     *
+     * 2. BE / BE Amendment:
+     *    Table = Annexure
+     *    File ends with .be or .beamd
+     *
+     */
+
+    var isTransactionDC =
+        tableName === 'x_satr_project_a_0_transaction' &&
+        fileName.indexOf('Consignment-Note-') === 0;
+
+    var lowerFileName = fileName.toLowerCase();
+
+    var isAnnexureBE =
+        tableName === 'x_satr_project_a_0_annexure' &&
+        (
+            lowerFileName.endsWith('.beamd') ||
+            lowerFileName.endsWith('.be')
+        );
+
+    if (!isTransactionDC && !isAnnexureBE) {
+
+        gs.warn(
+            '[Document Download] ACCESS DENIED' +
+            ' | Attachment: ' + attachmentSysId +
+            ' | Table: ' + tableName +
+            ' | File: ' + fileName
+        );
+
+        response.setStatus(403);
+        response.setBody('Document not allowed');
+
+        return;
+    }
+
+    /*
+     * ---------------------------------------------------------
+     * GET ATTACHMENT CONTENT
+     * ---------------------------------------------------------
+     *
+     * Do NOT restrict content_type to application/pdf.
+     *
+     * Consignment Note = application/pdf
+     * BE             = text/plain
+     * BE Amendment   = text/plain
+     * Signed BE      = application/octet-stream
+     *
+     */
+
+    var gsa = new GlideSysAttachment();
+
+    var attachmentStream =
+        gsa.getContentStream(attachmentSysId);
+
+    if (!attachmentStream) {
+
+        gs.error(
+            '[Document Download] Attachment content not found' +
+            ' | Attachment: ' + attachmentSysId
+        );
+
+        response.setStatus(404);
+        response.setBody('Attachment content not found');
+
+        return;
+    }
+
+    /*
+     * ---------------------------------------------------------
+     * DOWNLOAD RESPONSE
+     * ---------------------------------------------------------
+     *
+     * Return the actual content type stored against the
+     * attachment.
+     *
+     */
+
+    response.setStatus(200);
+
+    if (contentType) {
+        response.setContentType(contentType);
+    } else {
+        response.setContentType('application/octet-stream');
+    }
+
+    response.setHeader(
+        'Content-Disposition',
+        'attachment; filename="' + fileName + '"'
+    );
+
+    var writer = response.getStreamWriter();
+
+    writer.writeStream(attachmentStream);
+
+    gs.info(
+        '[Document Download] DOWNLOAD SUCCESS' +
+        ' | File: ' + fileName +
+        ' | Content Type: ' + contentType +
+        ' | Attachment: ' + attachmentSysId
+    );
+
+})(request, response);]]></operation_script>
+        <operation_uri>/api/x_satr_project_a_0/consignment_document_download/{sys_id}</operation_uri>
+        <produces>application/json,application/xml,text/xml</produces>
+        <produces_customized>false</produces_customized>
+        <relative_path>/{sys_id}</relative_path>
+        <request_example/>
+        <requires_acl_authorization>false</requires_acl_authorization>
+        <requires_authentication>false</requires_authentication>
+        <requires_snc_internal_role>false</requires_snc_internal_role>
+        <short_description/>
+        <support_trailing_slash>false</support_trailing_slash>
+        <sys_class_name>sys_ws_operation</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-21 18:29:50</sys_created_on>
+        <sys_id>0676121893e30710a36507dbd7373c8c</sys_id>
+        <sys_mod_count>3</sys_mod_count>
+        <sys_name>Download attachment</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ws_operation_0676121893e30710a36507dbd7373c8c</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-22 05:31:16</sys_updated_on>
+        <web_service_definition display_value="Consignment document download">10f592d493e30710a36507dbd7373cbb</web_service_definition>
+        <web_service_version/>
+    </sys_ws_operation>
+</record_update>

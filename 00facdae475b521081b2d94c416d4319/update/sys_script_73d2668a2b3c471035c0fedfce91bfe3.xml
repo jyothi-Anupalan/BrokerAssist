@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_export_controls</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>AutoPopulateTheLicenceFromControlsToItem</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+
+    // Add your code here
+     //gs.addInfoMessage("BR Started");
+
+    // Validate Item
+    if (gs.nil(current.item)) {
+        //gs.addInfoMessage("Item is Empty");
+        return;
+    }
+
+    // Validate License
+    if (gs.nil(current.licence_no)) {
+        //gs.addInfoMessage("License is Empty");
+        return;
+    }
+
+    // -----------------------------------
+    // GET LICENSE RECORD
+    // -----------------------------------
+    var licGR = new GlideRecord('x_satr_project_a_0_license');
+
+    if (!licGR.get(current.licence_no)) {
+       // gs.addInfoMessage("License Record Not Found");
+        return;
+    }
+
+    // -----------------------------------
+    // GET SCHEME TYPE DISPLAY VALUE
+    // -----------------------------------
+    var schemeType = licGR.scheme_type.getDisplayValue();
+
+    //gs.addInfoMessage("Raw Scheme Type : " + schemeType);
+
+    schemeType = (schemeType + '').toLowerCase().trim();
+
+    //gs.addInfoMessage("Converted Scheme Type : " + schemeType);
+
+    // -----------------------------------
+    // LICENSE SYS ID
+    // -----------------------------------
+    var licenseSysId = licGR.getUniqueValue();
+
+    //gs.addInfoMessage("License Sys ID : " + licenseSysId);
+
+    // -----------------------------------
+    // SPLIT ITEMS
+    // -----------------------------------
+    var itemIds = current.item.toString().split(',');
+
+    //gs.addInfoMessage("Total Items : " + itemIds.length);
+
+    // -----------------------------------
+    // LOOP ITEMS
+    // -----------------------------------
+    for (var i = 0; i < itemIds.length; i++) {
+
+        var itemId = itemIds[i].trim();
+
+       // gs.addInfoMessage("Processing Item : " + itemId);
+
+        var itemGR = new GlideRecord('x_satr_project_a_0_export_item_details');
+
+        if (!itemGR.get(itemId)) {
+           // gs.addInfoMessage("Item Not Found");
+            continue;
+        }
+
+        // ==================================================
+        // ADVANCE -> DEEC SERIAL NUMBER
+        // ==================================================
+        if (schemeType.indexOf('advance') > -1) {
+
+           // gs.addInfoMessage("Matched ADVANCE");
+
+            addToListField(itemGR, 'deec_serial_number', licenseSysId);
+        }
+
+        // ==================================================
+        // EPCG
+        // ==================================================
+        else if (schemeType.indexOf('epcg') > -1) {
+
+           // gs.addInfoMessage("Matched EPCG");
+
+            addToListField(itemGR, 'epcg_serial_number', licenseSysId);
+        }
+
+        // ==================================================
+        // DFRC
+        // ==================================================
+        else if (schemeType.indexOf('dfrc') > -1) {
+
+           // gs.addInfoMessage("Matched DFRC");
+
+            addToListField(itemGR,
+                'dfrc_licence_authorization_scrip_number',
+                licenseSysId);
+        }
+
+        // ==================================================
+        // DFIA
+        // ==================================================
+        else if (schemeType.indexOf('dfia') > -1) {
+
+          //  gs.addInfoMessage("Matched DFIA");
+
+            addToListField(itemGR, 'dfia_serial_number', licenseSysId);
+        }
+
+        else {
+
+            //gs.addInfoMessage("NO MATCH FOUND FOR : " + schemeType);
+        }
+
+        itemGR.update();
+
+        //gs.addInfoMessage("Item Updated : " + itemGR.getDisplayValue());
+    }
+
+   // gs.addInfoMessage("BR Completed");
+
+
+    // ==================================================
+    // FUNCTION TO ADD VALUE TO LIST FIELD
+    // ==================================================
+    function addToListField(gr, fieldName, valueToAdd) {
+
+        var existing = gr.getValue(fieldName);
+
+       // gs.addInfoMessage(fieldName + " Existing : " + existing);
+
+        var arr = [];
+
+        if (existing) {
+            arr = existing.split(',');
+        }
+
+        // Avoid duplicates
+        if (arr.indexOf(valueToAdd) == -1) {
+            arr.push(valueToAdd);
+        }
+
+        var finalValue = arr.join(',');
+
+        gr.setValue(fieldName, finalValue);
+
+        //gs.addInfoMessage(fieldName + " Updated : " + finalValue);
+    }
+
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2026-05-13 12:59:48</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>73d2668a2b3c471035c0fedfce91bfe3</sys_id>
+        <sys_mod_count>8</sys_mod_count>
+        <sys_name>AutoPopulateTheLicenceFromControlsToItem</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_73d2668a2b3c471035c0fedfce91bfe3</sys_update_name>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2026-05-13 13:35:23</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=73d2668a2b3c471035c0fedfce91bfe3"/>
+</record_update>

@@ -1,0 +1,320 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller =function($scope, spUtil) {
+  /* widget controller */
+  var c = this;
+  
+  // Watch for record changes
+  spUtil.recordWatch($scope, c.data.table, "sys_id=" + c.data.id, function(response) {
+    spUtil.update($scope); // Refresh the widget when record changes
+  });
+}]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.breadcrumb {
+  padding: 0;
+  background: #D4D4D4;
+  list-style: none; 
+  overflow: hidden;
+  margin-top: 20px;
+  border-radius: 4px;
+  white-space: nowrap;
+  display: inline-block;
+  width: auto;
+  font-size: 14px; /* Increased from 12px */
+}
+
+.breadcrumb&gt;li+li:before {
+  padding: 0;
+  content: "";
+}
+
+.breadcrumb li { 
+  display: inline-block;
+  vertical-align: top;
+  min-width: 140px; /* Added minimum width for each step */
+}
+
+/* Default state (inactive) */
+.breadcrumb li a {
+  color: #555;
+  text-decoration: none; 
+  padding: 10px 0 10px 40px; /* Increased padding */
+  position: relative; 
+  display: block;
+  background: #D4D4D4;
+  font-size: inherit;
+  text-align: center; /* Center the text */
+}
+
+/* Arrow styling - increased size */
+.breadcrumb li a:after { 
+  content: " "; 
+  display: block; 
+  width: 0; 
+  height: 0;
+  border-top: 40px solid transparent; /* Increased from 30px */
+  border-bottom: 40px solid transparent; /* Increased from 30px */
+  border-left: 25px solid #D4D4D4; /* Increased from 20px */
+  position: absolute;
+  top: 50%;
+  margin-top: -40px; /* Adjusted to match new size */
+  left: 100%;
+  z-index: 2; 
+}	
+
+.breadcrumb li a:before { 
+  content: " "; 
+  display: block; 
+  width: 0; 
+  height: 0;
+  border-top: 40px solid transparent; /* Increased from 30px */
+  border-bottom: 40px solid transparent; /* Increased from 30px */
+  border-left: 25px solid white; /* Increased from 20px */
+  position: absolute;
+  top: 50%;
+  margin-top: -40px; /* Adjusted to match new size */
+  margin-left: 1px;
+  left: 100%;
+  z-index: 1; 
+}	
+
+/* Active state */
+.breadcrumb li.active a {
+  background: #ffc107;
+  color: white;
+}
+.breadcrumb li.active a:after {
+  border-left: 25px solid #ffc107; /* Increased from 20px */
+}
+
+/* Completed state */
+.breadcrumb li.completed a {
+  background: #2ecc71;
+  color: white;
+}
+.breadcrumb li.completed a:after {
+  border-left: 25px solid #2ecc71; /* Increased from 20px */
+}
+
+/* Waiting state */
+.breadcrumb li.waiting a {
+  background: #D4D4D4;
+  color: #555;
+}
+.breadcrumb li.waiting a:after {
+  border-left: 25px solid #D4D4D4; /* Increased from 20px */
+}
+
+.breadcrumb li:first-child a {
+  padding-left: 20px; /* Increased from 10px */
+  border-top-left-radius: 4px;
+  border-bottom-left-radius: 4px;
+}
+
+/* Container adjustments */
+.container {
+  overflow-x: auto;
+  width: 100%;
+  -webkit-overflow-scrolling: touch;
+      margin-bottom: 15px;
+}
+.row {
+  white-space: nowrap;
+
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>process_flow2</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Process Flow2</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external</roles>
+        <script><![CDATA[(function() {
+    /* populate the 'data' object */
+    data.table = $sp.getParameter("table");
+    data.id = $sp.getParameter("sys_id");
+    
+    if(data.table == "x_satr_project_a_0_transaction") {
+        var customerStatesArray = [
+            { customerState: "Draft Request", backendValue: 18, order: 1 },
+            { customerState: "New Job Request", backendValue: 1, order: 2 },
+            { customerState: "CDF Preparation", backendValue: 2, order: 3 },
+					  { customerState: "Shipment Arrival", backendValue: 3, order: 4 },
+					  { customerState: "Submit B/E", backendValue: 5, order: 5 },
+            { customerState: "B/E Ack. ", backendValue: 6, order: 6},
+					  { customerState: "B/E Appr. Status", backendValue: 7, order:7 },
+					  { customerState: "B/E Query", backendValue: 8, order: 8 },
+					  { customerState: "B/E Query Reply", backendValue: 9, order: 9 },
+					  { customerState: "Processed B/E ", backendValue: 10, order: 10 },
+					  { customerState: "Prior to Final", backendValue: 11, order: 11},				  
+            { customerState: "Duty Payment", backendValue: 12, order: 12 },
+            { customerState: "B/E Examination Order ", backendValue: 13, order: 13 },
+            { customerState: "B/E Out of Charge ", backendValue: 14, order: 14 },
+            { customerState: "B/E Gate Pass ", backendValue: 15, order: 15 },
+            { customerState: "Delivery", backendValue: 16, order: 16 }
+        ];
+
+        var stepArray = [];
+        var activeStepFound = false;
+        
+        // Sort the array by order to ensure proper processing
+        customerStatesArray.sort(function(a, b) {
+            return a.order - b.order;
+        });
+        
+        // Check if this is a new record (sys_id = -1)
+        if (data.id == "-1") {
+            // For new records, default to "Draft Request" as active
+            for (var i = 0; i < customerStatesArray.length; i++) {
+                var state = customerStatesArray[i];
+                var stepObj = {
+                    order: state.order,
+                    id: "step_" + state.backendValue,
+                    label: state.customerState,
+                    name: state.customerState.replace(/\s+/g, '_').toLowerCase(),
+                    backendValue: state.backendValue,
+                    status: state.customerState === "Draft Request" ? "active" : "waiting"
+                };
+                stepArray.push(stepObj);
+            }
+        } else {
+            // Existing record - process as before
+            var recordGlide = new GlideRecord(data.table);
+            if (recordGlide.get(data.id)) {
+                var currentStateValue = recordGlide.customer_state.getValue(); // numeric value
+                
+                for (var i = 0; i < customerStatesArray.length; i++) {
+                    var state = customerStatesArray[i];
+                    var stepObj = {
+                        order: state.order,
+                        id: "step_" + state.backendValue,
+                        label: state.customerState,
+                        name: state.customerState.replace(/\s+/g, '_').toLowerCase(),
+                        backendValue: state.backendValue,
+                        status: "waiting" // default to waiting
+                    };
+                    
+                    if (currentStateValue == state.backendValue) {
+                        stepObj.status = "active";
+                        activeStepFound = true;
+                    } else if (!activeStepFound) {
+                        stepObj.status = "completed";
+                    }
+                    
+                    stepArray.push(stepObj);
+                }
+            }
+        }
+        
+        data.stepDetails = stepArray;
+    }
+	
+	else if(data.table == "x_satr_project_a_0_export_annexure") {
+        var customerStatesArray = [
+            { customerState: "Draft", backendValue: 0, order: 1 },
+            { customerState: "New Job Request", backendValue: 1, order: 2 },
+            { customerState: "CDF Preparation", backendValue: 2, order: 3 },
+					  { customerState: "Submit SB (.SB Submission)", backendValue: 4, order: 4 },
+					  { customerState: "SB Acknowledgement", backendValue: 5, order: 5 },
+            { customerState: "SB Query", backendValue: 6, order: 6},
+					  { customerState: "SB Amendment", backendValue: 7, order:7 },
+					  { customerState: "Goods Registeration", backendValue: 8, order: 8 }
+        ];
+
+        var stepArray = [];
+        var activeStepFound = false;
+        
+        // Sort the array by order to ensure proper processing
+        customerStatesArray.sort(function(a, b) {
+            return a.order - b.order;
+        });
+        
+        // Check if this is a new record (sys_id = -1)
+        if (data.id == "-1") {
+            // For new records, default to "Draft Request" as active
+            for (var i = 0; i < customerStatesArray.length; i++) {
+                var state = customerStatesArray[i];
+                var stepObj = {
+                    order: state.order,
+                    id: "step_" + state.backendValue,
+                    label: state.customerState,
+                    name: state.customerState.replace(/\s+/g, '_').toLowerCase(),
+                    backendValue: state.backendValue,
+                    status: state.customerState === "Draft" ? "active" : "waiting"
+                };
+                stepArray.push(stepObj);
+            }
+        } else {
+            // Existing record - process as before
+            var recordGlide = new GlideRecord(data.table);
+            if (recordGlide.get(data.id)) {
+                var currentStateValue = recordGlide.customer_state.getValue(); // numeric value
+                
+                for (var i = 0; i < customerStatesArray.length; i++) {
+                    var state = customerStatesArray[i];
+                    var stepObj = {
+                        order: state.order,
+                        id: "step_" + state.backendValue,
+                        label: state.customerState,
+                        name: state.customerState.replace(/\s+/g, '_').toLowerCase(),
+                        backendValue: state.backendValue,
+                        status: "waiting" // default to waiting
+                    };
+                    
+                    if (currentStateValue == state.backendValue) {
+                        stepObj.status = "active";
+                        activeStepFound = true;
+                    } else if (!activeStepFound) {
+                        stepObj.status = "completed";
+                    }
+                    
+                    stepArray.push(stepObj);
+                }
+            }
+        }
+        
+        data.stepDetails = stepArray;
+    }
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-31 10:28:22</sys_created_on>
+        <sys_id>cd300b9e93392210a36507dbd7373c4a</sys_id>
+        <sys_mod_count>39</sys_mod_count>
+        <sys_name>Process Flow2</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_cd300b9e93392210a36507dbd7373c4a</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-08-21 11:33:44</sys_updated_on>
+        <template><![CDATA[<div class="container">
+  <div class="row">
+    <ul class="breadcrumb">
+      <li ng-repeat="step in data.stepDetails" class="{{step.status}}"><a href="javascript:void(0);">{{step.label}}</a></li>
+    </ul>
+  </div>
+</div>]]></template>
+    </sp_widget>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>cd300b9e93392210a36507dbd7373c4a</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-31 10:28:21</sys_created_on>
+        <sys_id>18c0075e93392210a36507dbd7373ca7</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-31 10:28:21</sys_updated_on>
+        <table>sp_widget</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_invoice_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_invoice_details">applicable_for_the_invoices=true^ORinsurance_applicable_for_the_invoices=true^ORmiscellaneous_applicable_for_the_invoices=true^EQ<item endquery="false" field="applicable_for_the_invoices" goto="false" newquery="false" operator="=" or="false" value="true"/>
+            <item endquery="false" field="insurance_applicable_for_the_invoices" goto="false" newquery="false" operator="=" or="true" value="true"/>
+            <item endquery="false" field="miscellaneous_applicable_for_the_invoices" goto="false" newquery="false" operator="=" or="true" value="true"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>rateAmountCalculation- insert checkV2</name>
+        <order>300</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+
+    if (gs.getSession().getClientData('x_satr_unified_split_active') === 'true') {
+        return;
+    }
+
+    var exchangeRate = parseFloat(current.getValue('exchange_rate')) || 0;
+    var invoiceValue = (parseFloat(current.getValue('invoice_value')) || 0) * exchangeRate;   // INR
+
+    // INR per unit of a currency field: the invoice exchange rate when it
+    // is empty or the invoice currency, else the currency's import rate
+    function inrRate(currencyField) {
+        var cur = current.getValue(currencyField);
+        if (!cur || cur == current.getValue('invoice_currency')) {
+            return exchangeRate;
+        }
+        return parseFloat(current[currencyField].u_rate_import) || 0;
+    }
+
+    // ---------------------------------------------------------------
+    // Other charges: [rate field, amount field, currency field]
+    //   rate given  -> amount = invoice INR x rate % / currency rate
+    //   amount only -> added (INR) to the freight / insurance base
+    // ---------------------------------------------------------------
+    var CHARGES = [
+        ['miscellaneous_charges', 'miscellaneous_charges_amount', 'miscellaneous_charges_currenc0'],
+        ['brokerage_and_commissions', 'brokerage_and_commissions_amount', 'brokerage_and_commissions_currency'],
+        ['cost_of_packing', 'cost_of_packing_amount', 'cost_of_packing_currency'],
+        ['cost_of_goods_and_services_rate', 'cost_of_goods_and_services_amount', 'cost_of_goods_and_services_currency'],
+        ['value_of_proceeds_which_accrue_rate_in', 'value_of_proceeds_which_accrue_amount', 'value_of_proceeds_which_accrue_currency'],
+        ['other_cost_or_payment_rate', 'other_cost_or_payment_amount', 'other_cost_or_payment_currency'],
+        ['other_charges_related_to_the_carriage_of_goods', 'other_charges_related_to_the_carriage_of_goods_amount', 'other_charges_related_to_the_carriage_of_goods_currency'],
+        ['cost_of_containers', 'cost_of_containers_amount', 'cost_of_containers_currency'],
+        ['handling_charges_rate_i', 'handling_charges_amount', 'handling_charges_currency'],
+        ['documentation', 'documentation_amount', 'documentation_currency'],
+        ['royalties_and_licence_fees_rate', 'royalties_and_licence_fees', 'royalties_and_licence_fees_currency'],
+        ['cost_of_warranty_services_rate_in', 'cost_of_warranty_services_amount', 'cost_of_warranty_services_currency'],
+        ['other_charges_rate', 'other_charges_amount', 'other_charges_and_payments_currency']
+    ];
+
+    var sum = 0.00;   // charges entered as amounts, INR
+    for (var i = 0; i < CHARGES.length; i++) {
+        var rateField = CHARGES[i][0];
+        var amountField = CHARGES[i][1];
+        var currencyField = CHARGES[i][2];
+
+        var rate = parseFloat(current.getValue(rateField)) || 0;
+        var curRate = inrRate(currencyField);
+        if (rate) {
+            if (curRate) {
+                current.setValue(amountField, ((rate / 100) * invoiceValue / curRate).toFixed(2));
+            }
+        } else {
+            var amount = parseFloat(current.getValue(amountField)) || 0;
+            if (amount) {
+                sum += amount * curRate;
+            }
+        }
+    }
+
+    // Discount (in the invoice currency)
+    var discountRate = parseFloat(current.getValue('discount_rate')) || 0;
+    if (discountRate && exchangeRate) {
+        current.discount_amount = ((discountRate / 100) * invoiceValue / exchangeRate).toFixed(2);
+    }
+
+    // ---------------------------------------------------------------
+    // Freight and insurance from their rates
+    // ---------------------------------------------------------------
+    if (current.freight_rate) {
+        if (!current.freight_currency) {
+            current.freight_currency = current.invoice_currency;
+        }
+        var freightCurRate = inrRate('freight_currency');
+        if (freightCurRate) {
+            current.freight_amoun0 = (((sum + invoiceValue) * parseFloat(current.getValue('freight_rate')) / 100) / freightCurRate).toFixed(2);
+        }
+    } else if (current.freight_rate == '0') {
+        current.freight_rate = '';
+    }
+
+    if (current.insurance_rate) {
+        if (!current.insurance_currency) {
+            current.insurance_currency = current.invoice_currency;
+        }
+        var insuranceCurRate = inrRate('insurance_currency');
+        if (insuranceCurRate) {
+            current.insurance_amoun0 = (((sum + invoiceValue) * parseFloat(current.getValue('insurance_rate')) / 100) / insuranceCurRate).toFixed(2);
+        }
+    } else if (current.insurance_rate == '0') {
+        current.insurance_rate = '';
+    }
+
+    gs.info('rateAmountCalculation: invoice ' + current.getValue('invoice_number') + ' | invoice INR ' + invoiceValue.toFixed(2) +
+        ' | charges INR ' + sum.toFixed(2) + ' | freight ' + current.getValue('freight_rate') + ' % = ' + current.getValue('freight_amoun0') +
+        ' | insurance ' + current.getValue('insurance_rate') + ' % = ' + current.getValue('insurance_amoun0'));
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-10-16 07:29:59</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>7453413693a43e10a36507dbd7373c19</sys_id>
+        <sys_mod_count>11</sys_mod_count>
+        <sys_name>rateAmountCalculation- insert checkV2</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_7453413693a43e10a36507dbd7373c19</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-07 05:33:42</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=7453413693a43e10a36507dbd7373c19"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>7453413693a43e10a36507dbd7373c19</id>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-10-16 07:29:59</sys_created_on>
+        <sys_id>3853413693a43e10a36507dbd7373c1b</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>nithin.s@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-10-16 07:29:59</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

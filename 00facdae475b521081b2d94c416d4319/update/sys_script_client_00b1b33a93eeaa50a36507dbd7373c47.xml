@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>false</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description>Calculate Balance quantity </description>
+        <field>exbond_quantity</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Calculate balance inbond quantity</name>
+        <order/>
+        <script><![CDATA[// function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+//     if (isLoading) {
+//         return;
+//     }
+
+//     //Type appropriate comment here, and begin script below
+//     if (isLoading) return;
+
+//     var in_quantity = parseFloat(g_form.getValue('inbond_quantity')) || 0;
+//     var un_price = parseFloat(g_form.getValue('unit_price')) || 0;
+//     var balance = parseFloat(g_form.getValue('balance_quantity'));
+//     var ex_balance = parseFloat(g_form.getValue('exbond_balance_quantity'));
+//     var ex_quantity = parseFloat(newValue) || 0;
+
+//     if (ex_balance < ex_quantity) {
+//         g_form.setValue('exbond_quantity', '');
+//         g_form.showFieldMsg('exbond_quantity', 'Exbond Value cannot exceed balance exbond quantity - ' + ex_balance, 'error');
+// 		g_form.addInfoMessage('ex_balance '+ ex_balance);
+// 		g_form.addInfoMessage('ex_quantity '+ ex_quantity);
+//         return;
+//     }
+
+//     if (newValue) {
+
+//         g_form.setValue('balance_quantity', balance - ex_quantity);
+//         g_form.setValue('quantit0', ex_quantity);
+//         g_form.setValue('item_value', un_price * ex_quantity);
+// 		g_form.addInfoMessage('balance_quantity'+ g_form.getValue('balance_quantity'));
+//         //g_form.setValue('exbond_balance_quantity',balance - ex_quantity);
+
+//     } else {
+
+//         g_form.setValue('balance_quantity', ex_balance);
+//         g_form.setValue('quantit0', '');
+//         g_form.setValue('item_value', '');
+// 		g_form.addInfoMessage('balance_quantity'+ balance_quantity);
+//     }
+
+// }
+
+function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+    if (isLoading) return;
+
+    var ex_new = parseFloat(newValue) || 0;
+    var ex_old = parseFloat(oldValue) || 0;
+
+    var inbond_qty = parseFloat(g_form.getValue('inbond_quantity')) || 0;
+
+    // REAL remaining balance — use this for validation
+    var balance_current = parseFloat(g_form.getValue('balance_quantity')) || 0;
+
+    // Total exbond done so far
+    var total_ex_prev = inbond_qty - balance_current;
+
+    // Preview new balance (safe preview)
+    var balance_preview = inbond_qty - (total_ex_prev - ex_old + ex_new);
+
+    // ❗ VALIDATION FIXED — USE balance_preview not exbond_balance_quantity
+    if (balance_preview < 0) {
+        g_form.setValue('exbond_quantity', oldValue);
+        g_form.showFieldMsg(
+            'exbond_quantity',
+            'Exbond Quantity cannot exceed available balance (' + balance_current + ')',
+            'error'
+        );
+        return;
+    }
+
+    // Update fields
+    g_form.setValue('balance_quantity', balance_preview.toFixed(4));
+    g_form.setValue('quantit0', ex_new.toFixed(4));
+
+    var unit_price = parseFloat(g_form.getValue('unit_price')) || 0;
+    g_form.setValue('item_value', (ex_new * unit_price).toFixed(4));
+}
+
+
+
+]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-09 10:09:55</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>00b1b33a93eeaa50a36507dbd7373c47</sys_id>
+        <sys_mod_count>48</sys_mod_count>
+        <sys_name>Calculate balance inbond quantity</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_00b1b33a93eeaa50a36507dbd7373c47</sys_update_name>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-11-25 06:08:04</sys_updated_on>
+        <table>x_satr_project_a_0_item_details</table>
+        <type>onChange</type>
+        <ui_type>0</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

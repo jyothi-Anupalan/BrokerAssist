@@ -1,0 +1,1025 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.EPCGLicenseAjax</api_name>
+        <caller_access/>
+        <client_callable>true</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>EPCGLicenseAjax</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[
+var EPCGLicenseAjax = Class.create();
+
+EPCGLicenseAjax.prototype = Object.extendsObject(global.AbstractAjaxProcessor, {
+
+    // =========================================================
+    // LOAD PARSED LICENSE JSON
+    // =========================================================
+
+    loadLicenseJson: function() {
+
+        var licenseSysId = this.getParameter('sysparm_sys_id');
+
+        if (!licenseSysId) {
+            gs.error('EPCG: Missing sysparm_sys_id in loadLicenseJson');
+            return JSON.stringify({
+                status: 'ERROR',
+                message: 'Missing license sys_id'
+            });
+        }
+
+        var grAttach = new GlideRecord('sys_attachment');
+        grAttach.addQuery('table_name', 'x_satr_project_a_0_license');
+        grAttach.addQuery('table_sys_id', licenseSysId);
+        grAttach.addQuery('file_name', 'CONTAINS', '.json');
+        grAttach.orderByDesc('sys_created_on');
+        grAttach.query();
+
+        if (!grAttach.next()) {
+            gs.error('EPCG: No parsed JSON attachment found for license ' + licenseSysId);
+            return JSON.stringify({
+                status: 'ERROR',
+                message: 'No parsed license JSON attachment found for this record'
+            });
+        }
+
+        var gsa = new GlideSysAttachment();
+        var content = gsa.getContent(grAttach);
+
+        if (!content) {
+            gs.error('EPCG: Attachment content empty for license ' + licenseSysId);
+            return JSON.stringify({
+                status: 'ERROR',
+                message: 'Attachment content is empty'
+            });
+        }
+
+        gs.info('EPCG LICENSE JSON LOADED for ' + licenseSysId);
+
+        return content;
+    },
+
+
+    // =========================================================
+    // UPDATE LICENSE + IMPORT ITEMS + EXPORT ITEMS
+    // =========================================================
+
+    updateLicense: function() {
+
+        gs.info('========== EPCG UPDATE LICENSE START ==========');
+
+        var jsonString = this.getParameter('sysparm_json');
+        var licenseSysId = this.getParameter('sysparm_sys_id');
+
+        if (!licenseSysId) {
+            gs.error('EPCG: Missing sysparm_sys_id');
+            return JSON.stringify({
+                status: 'ERROR',
+                message: 'Missing license sys_id'
+            });
+        }
+
+        if (!jsonString) {
+            gs.error('EPCG: JSON is empty');
+            return JSON.stringify({
+                status: 'ERROR',
+                message: 'JSON data is empty'
+            });
+        }
+
+        var data;
+
+        try {
+            data = JSON.parse(jsonString);
+        } catch (e) {
+            gs.error('EPCG JSON PARSE ERROR = ' + e.message);
+            return JSON.stringify({
+                status: 'ERROR',
+                message: 'Invalid JSON: ' + e.message
+            });
+        }
+
+        // Support multiple JSON response structures.
+
+        var record;
+
+        if (data.invoices &&
+            Array.isArray(data.invoices) &&
+            data.invoices.length > 0) {
+
+            record = data.invoices[0];
+
+        } else if (data.records &&
+            Array.isArray(data.records) &&
+            data.records.length > 0) {
+
+            record = data.records[0];
+
+        } else {
+
+            record = data;
+        }
+
+        gs.info('EPCG RECORD = ' + JSON.stringify(record));
+
+        // =====================================================
+        // STAGE 1 - FETCH LICENSE
+        // =====================================================
+
+        var licenseGR = new GlideRecord('x_satr_project_a_0_license');
+
+        if (!licenseGR.get(licenseSysId)) {
+            gs.error('EPCG: License record not found: ' + licenseSysId);
+
+            return JSON.stringify({
+                status: 'ERROR',
+                message: 'License record not found'
+            });
+        }
+
+        // =====================================================
+        // FIELD MAPPING
+        // =====================================================
+
+        var pick = this.pick;
+        var resolveReference = this.resolveReference;
+        var setIfPresent = this.setIfPresent;
+
+        // License Number
+
+        setIfPresent(
+            licenseGR,
+            'license_no',
+            pick(record, null, 'licence_number') ||
+            pick(record, 'Authorisation_Number', 'authorisation_number')
+        );
+
+        // License Date
+
+        var licenseDateRaw =
+            pick(record, null, 'licence_date') ||
+            pick(record, null, 'date');
+
+        if (licenseDateRaw) {
+            licenseGR.setValue(
+                'license_date',
+                this.convertDate(licenseDateRaw)
+            );
+        }
+
+        // Import Validity / Validity Import - a genuine Date field.
+        // CHANGED: checks convertDate()'s OUTPUT for truthiness instead
+        // of the raw JSON text - the JSON can carry either a real date
+        // (DD/MM/YYYY or DD-MM-YYYY) or duration text like "24 Months",
+        // and only a real, successfully converted date should ever
+        // reach setValue() on this Date field.
+        //
+        // "import_validity" (UI: Import Validity) and "validity_import"
+        // (UI: Validity (Import)) are the same real-world value - which
+        // one actually holds a parseable date varies per extraction (one
+        // run put a date in import_validity and duration text in
+        // validity_import, another run did the exact opposite). So
+        // import_validity is tried first, and only when IT doesn't
+        // convert to an actual date does validity_import get tried -
+        // not only when import_validity is completely empty, which is
+        // why a run with duration text in import_validity and a real
+        // date in validity_import was never picking up that date.
+
+        var importValidityConverted = this.convertDate(
+            pick(record, 'Import_Validity', 'import_validity')
+        );
+
+        if (!importValidityConverted) {
+            importValidityConverted = this.convertDate(
+                pick(record, null, 'validity_import')
+            );
+        }
+
+        if (importValidityConverted) {
+            licenseGR.setValue('import_validity', importValidityConverted);
+        }
+
+        // Export Obligation Period - eo_period is ALSO a genuine Date
+        // field on the form. Same "try the other of the pair" logic as
+        // Import Validity above: "eo_period" (UI: EO Period) and
+        // "export_obligation_period" (UI: Export Obligation Period) are
+        // the same real-world value, and whichever one actually holds a
+        // parseable date (not duration text like "6 Years") is used.
+
+        var eoPeriodConverted = this.convertDate(
+            pick(record, 'Export_Obligation_Period', 'eo_period')
+        );
+
+        if (!eoPeriodConverted) {
+            eoPeriodConverted = this.convertDate(
+                pick(record, null, 'export_obligation_period')
+            );
+        }
+
+        if (eoPeriodConverted) {
+            licenseGR.setValue('eo_period', eoPeriodConverted);
+        }
+
+        // Organization Reference
+
+        resolveReference(
+            licenseGR,
+            'organization_name',
+            pick(record, 'Licensee_Name', 'applicant_name'),
+            'License header'
+        );
+
+        // =====================================================
+        // PORT OF LICENSE REGISTRATION
+        // FIRST CHECK 6 CHARACTERS
+        // IF NOT MATCHED, CHECK 5 CHARACTERS
+        // =====================================================
+
+        this.resolvePortReference(
+            licenseGR,
+            'port_of_lic_registration',
+            pick(record, 'Port_of_Registration', 'port_of_registration'),
+            'License header'
+        );
+
+        // Other License Fields
+
+        setIfPresent(
+            licenseGR,
+            'duty_saved_inr',
+            pick(record, 'Duty_Saved_INR', 'duty_saved_rs')
+        );
+
+        setIfPresent(
+            licenseGR,
+            'fob_value_inr',
+            pick(record, 'FOB_Value_INR', 'fob_value_rs')
+        );
+
+        setIfPresent(
+            licenseGR,
+            'fob_value_fc',
+            pick(record, 'FOB_Value_USD', 'fob_value_usd')
+        );
+
+        setIfPresent(
+            licenseGR,
+            'notification_number',
+            pick(record, 'Customs_Notification', 'custom_notification')
+        );
+
+        // =====================================================
+        // UPDATE LICENSE RECORD
+        // =====================================================
+
+        var updateResult = licenseGR.update();
+
+        if (!updateResult) {
+            gs.error('EPCG: License record update failed');
+
+            return JSON.stringify({
+                status: 'ERROR',
+                message: 'Failed to update License record'
+            });
+        }
+
+        gs.info(
+            'EPCG LICENSE UPDATED SUCCESSFULLY. SYS_ID = ' +
+            licenseSysId
+        );
+
+        // =====================================================
+        // STAGE 2 + 3 - SPLIT ITEMS BY TYPE
+        // =====================================================
+
+        var allItems = record.items || record.import_items || [];
+
+        var importItems = [];
+        var exportItems = [];
+
+        for (var ii = 0; ii < allItems.length; ii++) {
+
+            var thisItem = allItems[ii] || {};
+
+            var itemType = (
+                thisItem.Type ||
+                thisItem.type ||
+                'Import'
+            ).toString().toLowerCase();
+
+            if (itemType === 'export') {
+                exportItems.push(thisItem);
+            } else {
+                importItems.push(thisItem);
+            }
+        }
+
+        // Process Import Items
+
+        var importResult = this.processImportItems(
+            licenseSysId,
+            importItems
+        );
+
+        // Process Export Items
+
+        var exportResult = this.processExportItems(
+            licenseSysId,
+            exportItems
+        );
+
+        var allOk = importResult.success && exportResult.success;
+
+        // =====================================================
+        // RE-SAVE UPDATED JSON ATTACHMENT
+        // =====================================================
+
+        if (allOk) {
+
+            var oldJsonAttachments = new GlideRecord('sys_attachment');
+
+            oldJsonAttachments.addQuery(
+                'table_name',
+                'x_satr_project_a_0_license'
+            );
+
+            oldJsonAttachments.addQuery(
+                'table_sys_id',
+                licenseSysId
+            );
+
+            oldJsonAttachments.addQuery(
+                'file_name',
+                'parsed_data.json'
+            );
+
+            oldJsonAttachments.query();
+
+            while (oldJsonAttachments.next()) {
+                oldJsonAttachments.deleteRecord();
+            }
+
+            var gsaSave = new GlideSysAttachment();
+
+            var savedAttachmentId = gsaSave.write(
+                licenseGR,
+                'parsed_data.json',
+                'application/json',
+                jsonString
+            );
+
+            if (!savedAttachmentId) {
+                gs.warn(
+                    'EPCG: Records updated successfully, but ' +
+                    're-saving parsed_data.json failed for ' +
+                    licenseSysId
+                );
+            }
+        }
+
+        gs.info('========== EPCG UPDATE LICENSE END ==========');
+
+        // =====================================================
+        // RESPONSE
+        // =====================================================
+
+        var messageParts = ['License updated.'];
+
+        messageParts.push(
+            'Import items: ' +
+            importResult.created + ' created, ' +
+            importResult.updated + ' updated' +
+            (importResult.failed ?
+                ', ' + importResult.failed + ' failed' : '') +
+            '.'
+        );
+
+        messageParts.push(
+            'Export items: ' +
+            exportResult.created + ' created, ' +
+            exportResult.updated + ' updated' +
+            (exportResult.failed ?
+                ', ' + exportResult.failed + ' failed' : '') +
+            '.'
+        );
+
+        if (!importResult.success) {
+            messageParts.push('Import error: ' + importResult.message);
+        }
+
+        if (!exportResult.success) {
+            messageParts.push('Export error: ' + exportResult.message);
+        }
+
+        return JSON.stringify({
+            status: allOk ? 'SUCCESS' : 'ERROR',
+            sys_id: licenseSysId,
+            message: messageParts.join(' '),
+            import: importResult,
+            export: exportResult
+        });
+    },
+
+
+    // =========================================================
+    // PROCESS IMPORT ITEMS
+    // =========================================================
+
+    processImportItems: function(licenseSysId, itemsArray) {
+
+        var result = {
+            success: true,
+            created: 0,
+            updated: 0,
+            failed: 0,
+            message: ''
+        };
+
+        if (!itemsArray || !itemsArray.length) {
+            return result;
+        }
+
+        var pick = this.pick;
+        var resolveReference = this.resolveReference;
+
+        for (var i = 0; i < itemsArray.length; i++) {
+
+            var item = itemsArray[i] || {};
+
+            try {
+
+                var serialNo = pick(item, 'S_No', 's_no');
+
+                var gr = new GlideRecord(
+                    'x_satr_project_a_0_import_items'
+                );
+
+                gr.addQuery('license', licenseSysId);
+
+                if (serialNo !== undefined &&
+                    serialNo !== null &&
+                    serialNo !== '') {
+
+                    gr.addQuery(
+                        'items_serial_number',
+                        String(serialNo)
+                    );
+                }
+
+                gr.query();
+
+                var isNew = !gr.next();
+
+                if (isNew) {
+                    gr.initialize();
+                    gr.setValue('license', licenseSysId);
+                }
+
+                if (serialNo !== undefined && serialNo !== null) {
+                    gr.setValue(
+                        'items_serial_number',
+                        String(serialNo)
+                    );
+                }
+
+                gr.setValue(
+                    'item_description',
+                    pick(item, 'Item_Description', 'item_description') || ''
+                );
+
+                gr.setValue(
+                    'quantity_actual',
+                    pick(item, 'Quantity', 'quantity') || 0
+                );
+
+                gr.setValue(
+                    'duty_saved_inr',
+                    pick(item, 'Duty_Saved_INR', 'duty_saved_inr') || ''
+                );
+
+                // Unit Reference
+
+                resolveReference(
+                    gr,
+                    'unit',
+                    pick(item, 'UOM', 'uom'),
+                    'import item ' + (serialNo || i),
+                    'u_code'
+                );
+
+                // HSN Reference - matches on u_hsn_library's u_hsn_code
+                // field, not its display value.
+
+                resolveReference(
+                    gr,
+                    'hsn',
+                    pick(item, 'ITC_HS_Code', 'itc_hs_code'),
+                    'import item ' + (serialNo || i),
+                    'u_hsn_code'
+                );
+
+                var saved = isNew ? gr.insert() : gr.update();
+
+                if (!saved) {
+                    result.failed++;
+
+                    gs.error(
+                        'EPCG: failed to save import item ' +
+                        (serialNo || i)
+                    );
+
+                    continue;
+                }
+
+                if (isNew) {
+                    result.created++;
+                } else {
+                    result.updated++;
+                }
+
+            } catch (e) {
+
+                result.failed++;
+
+                gs.error(
+                    'EPCG: error processing import item ' +
+                    i + ' - ' + e.message
+                );
+            }
+        }
+
+        if (result.failed > 0) {
+            result.success = false;
+            result.message =
+                result.failed +
+                ' import item(s) failed to save - see System Logs.';
+        }
+
+        return result;
+    },
+
+
+    // =========================================================
+    // PROCESS EXPORT ITEMS
+    // =========================================================
+
+    processExportItems: function(licenseSysId, itemsArray) {
+
+        var result = {
+            success: true,
+            created: 0,
+            updated: 0,
+            failed: 0,
+            message: ''
+        };
+
+        if (!itemsArray || !itemsArray.length) {
+            return result;
+        }
+
+        var pick = this.pick;
+        var resolveReference = this.resolveReference;
+
+        for (var i = 0; i < itemsArray.length; i++) {
+
+            var item = itemsArray[i] || {};
+
+            try {
+
+                var serialNo = pick(item, 'S_No', 's_no');
+
+                var gr = new GlideRecord(
+                    'x_satr_project_a_0_export_items'
+                );
+
+                gr.addQuery('license', licenseSysId);
+
+                if (serialNo !== undefined &&
+                    serialNo !== null &&
+                    serialNo !== '') {
+
+                    gr.addQuery(
+                        'items_serial_number',
+                        String(serialNo)
+                    );
+                }
+
+                gr.query();
+
+                var isNew = !gr.next();
+
+                if (isNew) {
+                    gr.initialize();
+                    gr.setValue('license', licenseSysId);
+                }
+
+                if (serialNo !== undefined && serialNo !== null) {
+                    gr.setValue(
+                        'items_serial_number',
+                        String(serialNo)
+                    );
+                }
+
+                gr.setValue(
+                    'description',
+                    pick(item, 'Item_Description', 'item_description') || ''
+                );
+
+                gr.setValue(
+                    'quantity',
+                    pick(item, 'Quantity', 'quantity') || 0
+                );
+
+                // Unit Reference
+
+                resolveReference(
+                    gr,
+                    'unit',
+                    pick(item, 'UOM', 'uom'),
+                    'export item ' + (serialNo || i),
+                    'u_code'
+                );
+
+                // HSN Reference - matches on u_hsn_library's u_hsn_code
+                // field, not its display value.
+
+                resolveReference(
+                    gr,
+                    'hsn',
+                    pick(item, 'ITC_HS_Code', 'itc_hs_code'),
+                    'export item ' + (serialNo || i),
+                    'u_hsn_code'
+                );
+
+                var saved = isNew ? gr.insert() : gr.update();
+
+                if (!saved) {
+                    result.failed++;
+
+                    gs.error(
+                        'EPCG: failed to save export item ' +
+                        (serialNo || i)
+                    );
+
+                    continue;
+                }
+
+                if (isNew) {
+                    result.created++;
+                } else {
+                    result.updated++;
+                }
+
+            } catch (e) {
+
+                result.failed++;
+
+                gs.error(
+                    'EPCG: error processing export item ' +
+                    i + ' - ' + e.message
+                );
+            }
+        }
+
+        if (result.failed > 0) {
+            result.success = false;
+            result.message =
+                result.failed +
+                ' export item(s) failed to save - see System Logs.';
+        }
+
+        return result;
+    },
+
+
+    // =========================================================
+    // SET FIELD ONLY WHEN VALUE IS PRESENT
+    // =========================================================
+
+    setIfPresent: function(gr, fieldName, value) {
+
+        if (value === undefined ||
+            value === null ||
+            value === '') {
+
+            return;
+        }
+
+        gr.setValue(fieldName, value);
+    },
+
+
+    // =========================================================
+    // RESOLVE REFERENCE FIELD
+    // =========================================================
+
+    resolveReference: function(
+        gr,
+        fieldName,
+        displayValue,
+        contextLabel,
+        matchField
+    ) {
+
+        if (!displayValue) {
+            return;
+        }
+
+        displayValue = String(displayValue);
+
+        var referenceTable;
+
+        try {
+
+            referenceTable = gr[fieldName].getED().getReference();
+
+        } catch (e) {
+
+            gs.warn(
+                'EPCG: unable to determine reference table for ' +
+                fieldName + ' for ' + contextLabel +
+                ' - ' + e.message
+            );
+
+            return;
+        }
+
+        if (!referenceTable) {
+
+            gs.warn(
+                'EPCG: ' + fieldName +
+                ' is not a reference field - cannot resolve for ' +
+                contextLabel
+            );
+
+            return;
+        }
+
+        var displayValueLower = displayValue.toLowerCase();
+
+        var ref = new GlideRecord(referenceTable);
+        ref.query();
+
+        while (ref.next()) {
+
+            var candidateValue = matchField ?
+                ref.getValue(matchField) :
+                ref.getDisplayValue();
+
+            if (candidateValue &&
+                String(candidateValue).toLowerCase() === displayValueLower) {
+
+                gr.setValue(
+                    fieldName,
+                    ref.getUniqueValue()
+                );
+
+                gs.info(
+                    'EPCG: resolved ' + fieldName +
+                    ' via exact ' +
+                    (matchField ? matchField : 'display value') +
+                    ' match for ' + contextLabel
+                );
+
+                return;
+            }
+        }
+
+        gs.warn(
+            'EPCG: could not resolve ' + fieldName +
+            ' = "' + displayValue +
+            '" for ' + contextLabel +
+            ' (no exact ' +
+            (matchField ? matchField : 'display value') +
+            ' match found in ' + referenceTable + ')'
+        );
+    },
+
+
+    // =========================================================
+    // RESOLVE PORT OF LICENSE REGISTRATION
+    //
+    // FIRST ATTEMPT:
+    // Extract first 6 characters.
+    // Search u_custom_port_id.
+    //
+    // SECOND ATTEMPT:
+    // Only if first 6 characters are NOT found,
+    // extract first 5 characters.
+    // Search u_custom_port_id again.
+    //
+    // If neither matches, preserve existing reference.
+    // =========================================================
+
+    resolvePortReference: function(
+        gr,
+        fieldName,
+        jsonValue,
+        contextLabel
+    ) {
+
+        if (jsonValue === undefined ||
+            jsonValue === null ||
+            String(jsonValue).trim() === '') {
+
+            return;
+        }
+
+        var registrationValue = String(jsonValue).trim();
+
+        // -----------------------------------------------------
+        // FIRST ATTEMPT: FIRST 6 CHARACTERS
+        // -----------------------------------------------------
+
+        var portCode6 = registrationValue.substring(0, 6);
+
+        gs.info(
+            'EPCG: First port matching attempt - 6 characters: ' +
+            portCode6
+        );
+
+        var candidate6 = new GlideRecord('u_customs_port');
+
+        candidate6.addQuery(
+            'u_custom_port_id',
+            portCode6
+        );
+
+        candidate6.setLimit(1);
+        candidate6.query();
+
+        if (candidate6.next()) {
+
+            // 6-character match found.
+            // Update reference field.
+
+            gr.setValue(
+                fieldName,
+                candidate6.getUniqueValue()
+            );
+
+            gs.info(
+                'EPCG: SUCCESS - Port matched using 6-character code "' +
+                portCode6 + '". Reference updated for ' +
+                contextLabel
+            );
+
+        } else {
+
+            // -------------------------------------------------
+            // SECOND ATTEMPT: FIRST 5 CHARACTERS
+            // Execute ONLY when 6-character match fails.
+            // -------------------------------------------------
+
+            gs.info(
+                'EPCG: 6-character port code "' +
+                portCode6 +
+                '" not found. Trying 5-character matching.'
+            );
+
+            var portCode5 = registrationValue.substring(0, 5);
+
+            gs.info(
+                'EPCG: Second port matching attempt - 5 characters: ' +
+                portCode5
+            );
+
+            var candidate5 = new GlideRecord('u_customs_port');
+
+            candidate5.addQuery(
+                'u_custom_port_id',
+                portCode5
+            );
+
+            candidate5.setLimit(1);
+            candidate5.query();
+
+            if (candidate5.next()) {
+
+                // 5-character match found.
+                // Update reference field.
+
+                gr.setValue(
+                    fieldName,
+                    candidate5.getUniqueValue()
+                );
+
+                gs.info(
+                    'EPCG: SUCCESS - Port matched using 5-character code "' +
+                    portCode5 + '". Reference updated for ' +
+                    contextLabel
+                );
+
+            } else {
+
+                // Neither 6 nor 5 characters matched.
+                // Existing reference remains unchanged.
+
+                gs.warn(
+                    'EPCG: Port matching FAILED. ' +
+                    '6-character code = "' + portCode6 +
+                    '", 5-character code = "' + portCode5 +
+                    '". No matching record found in u_customs_port. ' +
+                    'Existing reference preserved for ' +
+                    contextLabel
+                );
+            }
+        }
+    },
+
+
+    // =========================================================
+    // DATE CONVERSION
+    //
+    // CHANGED: now also recognizes DD-MM-YYYY (hyphen) input, not only
+    // DD/MM/YYYY (slash) - "Import Validity"/"EO Period" are edited in
+    // the UI using hyphens (e.g. "10-03-2028"), which previously fell
+    // through to a raw substring(0, 10) passthrough instead of an
+    // actual conversion. Non-date text (e.g. "6 Years", "24 Months",
+    // which this JSON genuinely carries for these two fields) now
+    // returns '' instead of being passed through - callers check this
+    // return value for truthiness before calling setValue(), so '' just
+    // leaves the field untouched instead of writing garbage into it.
+    // =========================================================
+
+    convertDate: function(dateValue) {
+
+        if (!dateValue) {
+            return '';
+        }
+
+        dateValue = String(dateValue).trim();
+
+        // DD/MM/YYYY or DD-MM-YYYY (day first, 1-2 digits, year last,
+        // 4 digits) - same delimiter on both sides of the string.
+
+        var dmy = dateValue.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+
+        if (dmy) {
+            return dmy[3] + '-' + dmy[2] + '-' + dmy[1];
+        }
+
+        // Already YYYY-MM-DD (or YYYY/MM/DD) - year first, 4 digits.
+
+        var ymd = dateValue.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+
+        if (ymd) {
+            return ymd[1] + '-' + ymd[2] + '-' + ymd[3];
+        }
+
+        // ISO datetime (e.g. "2026-03-10T00:00:00") - substring(0, 10)
+        // only when it actually starts with a 4-digit year, otherwise
+        // this would blindly truncate non-date text like "24 Months".
+
+        if (/^\d{4}-\d{2}-\d{2}/.test(dateValue)) {
+            return dateValue.substring(0, 10);
+        }
+
+        return '';
+    },
+
+
+    // =========================================================
+    // PICK JSON FIELD
+    // =========================================================
+
+    pick: function(record, primaryKey, fallbackKey) {
+
+        if (primaryKey &&
+            record[primaryKey] !== undefined &&
+            record[primaryKey] !== null &&
+            record[primaryKey] !== '') {
+
+            return record[primaryKey];
+        }
+
+        if (fallbackKey &&
+            record[fallbackKey] !== undefined) {
+
+            return record[fallbackKey];
+        }
+
+        return undefined;
+    },
+
+
+    type: 'EPCGLicenseAjax'
+
+});
+]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-31 10:16:08</sys_created_on>
+        <sys_id>fa69d8252b83c31035c0fedfce91bf46</sys_id>
+        <sys_mod_count>35</sys_mod_count>
+        <sys_name>EPCGLicenseAjax</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_fa69d8252b83c31035c0fedfce91bf46</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-20 10:50:49</sys_updated_on>
+    </sys_script_include>
+</record_update>

@@ -1,0 +1,715 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="DELETE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_transaction</collection>
+        <condition>current.into_bond != '' &amp;&amp; (current.operation() == 'insert' || current.into_bond.changes() || current.invoice_exbnd.changes() || current.item_exbond.changes())</condition>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Exbond_All_In one script</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+    var P = 'x_satr_project_a_0_';
+    var exId = current.getUniqueValue();
+    var intoBondId = current.getValue('into_bond');
+    var annexure = current.getValue('annexure');
+    var invoiceIds = current.getValue('invoice_exbnd') || '';
+    var itemIds = current.getValue('item_exbond') || '';
+
+    function copyFields(source, target, fieldNames) {
+        for (var i = 0; i < fieldNames.length; i++) {
+            target.setValue(fieldNames[i], source.getValue(fieldNames[i]));
+        }
+    }
+
+    // Deletes all matching records in one go, without Business Rules
+    function removeAll(table, field, value) {
+        var gr = new GlideRecord(P + table);
+        gr.addQuery(field, value);
+        gr.setWorkflow(false);
+        gr.deleteMultiple();
+    }
+
+    // Inserts a copy without Business Rules; returns the new sys_id
+    function insertCopy(table, source, fields, values) {
+        var gr = new GlideRecord(P + table);
+        gr.initialize();
+        copyFields(source, gr, fields);
+        for (var f in values) {
+            gr.setValue(f, values[f]);
+        }
+        gr.setWorkflow(false);
+        return gr.insert();
+    }
+
+    function keys(map) {
+        var list = [];
+        for (var k in map) {
+            list.push(k);
+        }
+        return list.join(',');
+    }
+
+    var invoiceFields = [
+        'invoice_number', 'invoice_si_no', 'invoice_currency', 'exchange_rate', 'invoice_date',
+        'nature_of_transaction', 'terms_of_paymnet', 'invoice_value', 'importer_name', 'consignor_name',
+        'consignor_address', 'consignor_country', 'broker_agent_name', 'broker_agent_address',
+        'broker_agent_country', 'seller_name', 'seller_address', 'seller_country', 'third_party_name',
+        'third_party_address', 'third_party_country', 'use_consignor_as_default_amnufacturer',
+        'whether_buyer_seller_related', 'whether_relationship_examined_earlier', 'valuation_method',
+        'svb_reference_no', 'svb_date', 'custom_house', 'relationship', 'status', 'load_on', 'load_on_rate',
+        'conditions_of_restrictions_attached_to_the_sale_if_any', 'freight_currency', 'freight_amoun0',
+        'freight_rate', 'insurance_currency', 'insurance_amoun0', 'insurance_rate',
+        'applicable_for_the_invoices', 'hss_seller', 'hss', 'hss_ad_code', 'hss_rate', 'hss_amount_inr',
+        'hss_invoice_value', 'loading_currency', 'loading_amount', 'loading_rate',
+        'miscellaneous_charges_currenc0', 'miscellaneous_charges_amount', 'miscellaneous_charges',
+        'cost_of_containers_currency', 'cost_of_containers_amount', 'cost_of_containers',
+        'brokerage_and_commissions', 'brokerage_and_commissions_amount', 'brokerage_and_commissions_currency',
+        'handling_charges_currency', 'handling_charges_amount', 'handling_charges_rate_i',
+        'cost_of_packing_currency', 'cost_of_packing_amount', 'cost_of_packing', 'documentation',
+        'documentation_amount', 'documentation_currency', 'cost_of_goods_and_services_currency',
+        'cost_of_goods_and_services_amount', 'cost_of_goods_and_services_rate',
+        'royalties_and_licence_fees_currency', 'royalties_and_licence_fees', 'royalties_and_licence_fees_rate',
+        'value_of_proceeds_which_accrue_currency', 'value_of_proceeds_which_accrue_amount',
+        'value_of_proceeds_which_accrue_rate_in', 'cost_of_warranty_services_currency',
+        'cost_of_warranty_services_amount', 'cost_of_warranty_services_rate_in',
+        'other_cost_or_payment_currency', 'other_cost_or_payment_amount', 'other_cost_or_payment_rate',
+        'other_charges_and_payments_currency', 'other_charges_rate', 'other_charges_amount',
+        'whether_discount', 'discount_amount', 'discount_rate',
+        'other_charges_related_to_the_carriage_of_goods',
+        'other_charges_related_to_the_carriage_of_goods_currency',
+        'other_charges_related_to_the_carriage_of_goods_amount',
+        'if_buyer_coinsignee_and_consignor_seller_are_same'
+    ];
+
+    var esanchitFields = [
+        'document_level', 'image_ref_number', 'document_type', 'icegate_user_id', 'document_ref_number',
+        'issue_date', 'document_name', 'issuing_party_name', 'issuing_party_branch', 'issuing_party_code',
+        'issuing_party_address_1', 'issuing_party_address_2', 'issuing_party_city', 'issuing_party_pin',
+        'organization_name', 'file_type', 'place_of_issue', 'expiry_date', 'beneficiary_name',
+        'beneficiary_branch', 'beneficiary_code', 'beneficiary_address_1', 'beneficiary_address_2',
+        'beneficiary_city', 'beneficiary_pin', 'status', 'be_flag'
+    ];
+
+    var instructionFields = [
+        'document_level', 'organization', 'instruction_type', 'scheme_type', 'scheme_code', 'bond_type',
+        'notification_no', 'notification_sl_no', 'licence_no', 'licence_date', 'port_of_registration',
+        'cif_value', 'cif_balance', 'value_debited_duty'
+    ];
+
+    var singleWindowFields = ['info_type', 'info_qualifier', 'info_text', 'info_code', 'uqc'];
+
+    var igmFields = [
+        'gateway_igm_date', 'volume', 'total_number_of_packages', 'marks_nos', 'annexure', 'igm_no',
+        'airline', 'flight_number', 'net_wt', 'gateway_igm_no', 'gross_weight_unit', 'inward_date',
+        'packages_unit', 'master_airway_bill_date', 'house_airway_bill_date', 'igm_date', 'transit_vessel',
+        'house_bill_of_lading_n0', 'master_bill_of_lading_date', 'expected_time_of_arrival',
+        'master_airway_bill_no', 'gross_weight', 'house_airway_bill_no', 'voyage_no',
+        'master_bill_of_lading_no', 'house_bill_of_lading_no', 'line_no', 'line_no_lorry_no_train_no',
+        'vessel_name_agent_name', 'port_of_reporting', 'shipping_line'
+    ];
+
+    var itemFields = [
+        'exbond_balance_quantity', 'item_code', 'item_description', 'generic_description', 'uom',
+        'unit_price', 'unit_price_as_per_ce', 'hsn', 'tariff_value', 'cth', 'model', 'brand',
+        'end_use_of_the_item', 'scheme_type', 'exim_scheme', 'scheme_notification', 'notification_sl_no',
+        'lic_sn_no', 'licence_item_no', 'value_debited', 'duty_debited', 'cntry_of_orig', 'manufacture',
+        'manufacturer_grower_producer_type', 'manufacture_s_country', 'type_of_item', 'accessories_if_any',
+        'nature_of_discount', 'discount_rate', 'discount_amount', 'foregone_duty',
+        'bcd', 'bcd_sl_no', 'bcd_rate', 'bcd_amount', 'aidc', 'aidc_sl_no', 'aidc_rate', 'aidc_amount',
+        'health_cess', 'health_cess_sl_no', 'health_cess_rate', 'health_cess_amount',
+        'sws', 'social_welfare_surch_sl_no', 'social_welfare_surch_rate', 'social_welfare_surch_amount',
+        'sapta', 'sapta_sl_no', 'sapta_notn_rate', 'sapta_amount',
+        'safeguard_duty', 'safeguard_duty_sl_no', 'safeguard_duty_rate', 'safeguard_duty_amount',
+        'tariff_notn', 'currency', 'tariff_sl_no', 'tariff_quantity', 'tariff_amount', 'uo0',
+        'road_infra_cess', 'road_infra_cess_sl_no', 'road_infra_cess_rate', 'road_infra_cess_amount',
+        'education_cess', 'education_cess_sl_no', 'education_cess_rate', 'education_cess_amount',
+        'sec_higher_ed_cess', 'sec_higher_ed_cess_sl_no', 'sec_higher_ed_cess_rate', 'sec_higher_ed_cess_amount',
+        'ncd', 'ncd_sl_no', 'ncd_rate', 'ncd_amount',
+        'aggregate_duty', 'aggregate_duty_sl_no', 'aggregate_duty_rate', 'aggregate_duty_amount',
+        'customs_cvd', 'custom_cvd', 'customs_cvd_sl_no', 'item_serial_no', 'supp_sr_no',
+        'cvd_duty', 'calc_method', 'cvd_amount', 'anti_dumping', 'add', 'anti_dumping_sl_no',
+        'cth_serial_no', 'supp_sr_no_add', 'add_amount', 'add_currency', 'add_quant', 'add_quantity',
+        'add_duty', 'calc_method_add', 'anti_dumping_amount',
+        'igst', 'igst_sl_no', 'igst_duty', 'igst_amount', 'exemption', 'customs_duty', 'customs_duty_sl_no',
+        'effective_duty', 'compensation_cess_duty', 'compensation_cess_sl_no',
+        'compensation_cess_effective_duty', 'compensation_cess_amount', 'compensation_cess_exemption',
+        'unit_price_sale', 'quantity_sale', 'total_sale', 'assessable_value_inr', 'duty_payable_inr'
+    ];
+
+    // 1. Remove what an earlier save created (6 deletes, no leftovers)
+    removeAll('single_window', 'transaction', exId);
+    removeAll('item_details', 'transaction', exId);
+    removeAll('invoice_details', 'transaction_number', exId);
+    removeAll('e_sanchit_master', 'transaction_name', exId);
+    removeAll('instruction', 'transaction', exId);
+    removeAll('igm_detail', 'igm', exId);
+
+    if (!intoBondId) {
+        return;
+    }
+
+    // 1b. IGM details of the Into Bond
+    var igm = new GlideRecord(P + 'igm_detail');
+    igm.addQuery('igm', intoBondId);
+    igm.query();
+    while (igm.next()) {
+        insertCopy('igm_detail', igm, igmFields, { igm: exId });
+    }
+
+    // 2. Transaction-level instructions of the Into Bond
+    var trIns = new GlideRecord(P + 'instruction');
+    trIns.addQuery('transaction', intoBondId);
+    trIns.addQuery('document_level', 'Transaction');
+    trIns.addQuery('instruction_type', '!=', 'Bonds  & Certificates');
+    trIns.query();
+    while (trIns.next()) {
+        insertCopy('instruction', trIns, instructionFields, { transaction: exId });
+    }
+
+    // 3. Job-level e-Sanchit of the Into Bond
+    var jobES = new GlideRecord(P + 'e_sanchit_master');
+    jobES.addQuery('transaction_name', intoBondId);
+    jobES.addQuery('document_level', 'Job');
+    jobES.query();
+    while (jobES.next()) {
+        insertCopy('e_sanchit_master', jobES, esanchitFields, { transaction_name: exId });
+    }
+
+    if (!invoiceIds) {
+        return;
+    }
+
+    // 4. Selected invoices (in Sl No order)
+    var newInvoiceOf = {};   // in-bond invoice sys_id -> { id, slNo, number, date }
+    var invGR = new GlideRecord(P + 'invoice_details');
+    invGR.addQuery('sys_id', 'IN', invoiceIds);
+    invGR.addQuery('transaction_number', intoBondId);
+    invGR.orderBy('invoice_si_no');
+    invGR.query();
+    while (invGR.next()) {
+        var newInvId = insertCopy('invoice_details', invGR, invoiceFields,
+            { transaction_number: exId, annexure_number: annexure });
+        if (!newInvId) {
+            gs.error('Ex-bond: failed to copy invoice ' + invGR.getUniqueValue());
+            continue;
+        }
+        newInvoiceOf[invGR.getUniqueValue()] = {
+            id: newInvId,
+            slNo: invGR.getValue('invoice_si_no'),
+            number: invGR.getValue('invoice_number'),
+            date: invGR.getValue('invoice_date')
+        };
+    }
+    var copiedInvoices = keys(newInvoiceOf);
+    if (!copiedInvoices) {
+        return;
+    }
+
+    // 5. Invoice-level e-Sanchit and instructions (one query each)
+    var invES = new GlideRecord(P + 'e_sanchit_master');
+    invES.addQuery('invoice_serial_number', 'IN', copiedInvoices);
+    invES.addQuery('document_level', 'Invoice');
+    invES.addNullQuery('item_serial_number');
+    invES.query();
+    while (invES.next()) {
+        insertCopy('e_sanchit_master', invES, esanchitFields, {
+            transaction_name: exId,
+            invoice_serial_number: newInvoiceOf[invES.getValue('invoice_serial_number')].id
+        });
+    }
+
+    var invIns = new GlideRecord(P + 'instruction');
+    invIns.addQuery('transaction', intoBondId);
+    invIns.addQuery('invoice', 'IN', copiedInvoices);
+    invIns.addQuery('document_level', 'Invoice');
+    invIns.query();
+    while (invIns.next()) {
+        insertCopy('instruction', invIns, instructionFields, {
+            transaction: exId,
+            invoice: newInvoiceOf[invIns.getValue('invoice')].id
+        });
+    }
+
+    // 6. Previous ex-bond lines of this Into Bond: one query, newest
+    //    first, so the first one per line is the latest
+    var latest = {};   // 'invSl|itemSl' -> { inbond, balance }
+    var prevGR = new GlideRecord(P + 'item_details');
+    prevGR.addQuery('transaction.into_bond', intoBondId);
+    prevGR.addQuery('transaction', '!=', exId);
+    prevGR.orderByDesc('sys_created_on');
+    prevGR.query();
+    while (prevGR.next()) {
+        var pk = prevGR.getValue('inbond_inv_sl_no') + '|' + prevGR.getValue('inbond_item_sl_no');
+        if (!latest[pk]) {
+            latest[pk] = { inbond: prevGR.getValue('inbond_quantity'), balance: prevGR.getValue('balance_quantity') };
+        }
+    }
+
+    // 7. Items: the selected ones, or (none selected) every item of the
+    //    selected invoices with a balance - one query
+    var newItemOf = {};   // in-bond item sys_id -> { id, invoiceId, uom }
+    var itemGR = new GlideRecord(P + 'item_details');
+    itemGR.addQuery('invoice_item', 'IN', copiedInvoices);
+    if (itemIds) {
+        itemGR.addQuery('sys_id', 'IN', itemIds);
+    } else {
+        itemGR.addQuery('exbond_balance_quantity', '!=', 0);
+    }
+    itemGR.orderBy('invoice_item');
+    itemGR.orderBy('item_serial_no');
+    itemGR.query();
+    while (itemGR.next()) {
+        var inv = newInvoiceOf[itemGR.getValue('invoice_item')];
+        var itemSl = itemGR.getValue('item_serial_no');
+        var prev = latest[inv.slNo + '|' + itemSl];
+
+        var newItemId = insertCopy('item_details', itemGR, itemFields, {
+            invoice_item: inv.id,
+            transaction: exId,
+            annexure_item_details: annexure,
+            inbond_inv_sl_no: inv.slNo,
+            inbond_item_sl_no: itemSl,
+            gst_inv_sl_no: inv.slNo,
+            gst_invoice_no: inv.number,
+            gst_invoice_date: inv.date,
+            inbond_quantity: prev ? prev.inbond : itemGR.getValue('quantit0'),
+            balance_quantity: prev ? prev.balance : itemGR.getValue('quantit0')
+        });
+        newItemOf[itemGR.getUniqueValue()] = {
+            id: newItemId,
+            invoiceId: inv.id,
+            uom: itemGR.uom.getDisplayValue()
+        };
+    }
+    var copiedItems = keys(newItemOf);
+    if (!copiedItems) {
+        return;
+    }
+
+    // 8. Item-level e-Sanchit of the copied items: one query
+    var itemES = new GlideRecord(P + 'e_sanchit_master');
+    itemES.addQuery('transaction_name', intoBondId);
+    itemES.addQuery('document_level', 'Item');
+    itemES.addQuery('item_serial_number', 'IN', copiedItems);
+    itemES.query();
+    while (itemES.next()) {
+        var it = newItemOf[itemES.getValue('item_serial_number')];
+        insertCopy('e_sanchit_master', itemES, esanchitFields, {
+            transaction_name: exId,
+            invoice_serial_number: it.invoiceId,
+            item_serial_number: it.id
+        });
+    }
+
+    // 9. Single window of the copied items: one query
+    //    (measure only when the UQC is not the item's UOM, as before)
+    var sw = new GlideRecord(P + 'single_window');
+    sw.addQuery('transaction', intoBondId);
+    sw.addQuery('item_number', 'IN', copiedItems);
+    sw.query();
+    while (sw.next()) {
+        var swItem = newItemOf[sw.getValue('item_number')];
+        var values = { transaction: exId, item_number: swItem.id, invoice_number: swItem.invoiceId };
+        if (swItem.uom != sw.uqc.getDisplayValue()) {
+            values.info_measure = sw.getValue('info_measure');
+        }
+        insertCopy('single_window', sw, singleWindowFields, values);
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-22 10:55:50</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>0d0890da93041b10a36507dbd7373c2e</sys_id>
+        <sys_mod_count>1</sys_mod_count>
+        <sys_name>Exbond_All_In one script</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_0d0890da93041b10a36507dbd7373c2e</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-22 11:06:53</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="DELETE" query="documentkey=0d0890da93041b10a36507dbd7373c2e"/>
+    <sys_update_version action="INSERT_OR_UPDATE">
+        <action>DELETE</action>
+        <application display_value="Project Automation">00facdae475b521081b2d94c416d4319</application>
+        <file_path/>
+        <instance_id>7165d3cc2bf61654323ef9f66e91bf31</instance_id>
+        <instance_name>sarvatrdev</instance_name>
+        <name>sys_script_0d0890da93041b10a36507dbd7373c2e</name>
+        <payload>&lt;?xml version="1.0" encoding="UTF-8"?&gt;&lt;record_update sys_domain="global" table="sys_script"&gt;&lt;sys_script action="INSERT_OR_UPDATE"&gt;&lt;abort_action&gt;false&lt;/abort_action&gt;&lt;access&gt;package_private&lt;/access&gt;&lt;action_delete&gt;false&lt;/action_delete&gt;&lt;action_insert&gt;true&lt;/action_insert&gt;&lt;action_query&gt;false&lt;/action_query&gt;&lt;action_update&gt;true&lt;/action_update&gt;&lt;active&gt;false&lt;/active&gt;&lt;add_message&gt;false&lt;/add_message&gt;&lt;advanced&gt;true&lt;/advanced&gt;&lt;change_fields&gt;false&lt;/change_fields&gt;&lt;client_callable&gt;false&lt;/client_callable&gt;&lt;collection&gt;x_satr_project_a_0_transaction&lt;/collection&gt;&lt;condition&gt;current.into_bond != '' &amp;amp;&amp;amp; (current.operation() == 'insert' || current.into_bond.changes() || current.invoice_exbnd.changes() || current.item_exbond.changes())&lt;/condition&gt;&lt;description/&gt;&lt;execute_function&gt;false&lt;/execute_function&gt;&lt;filter_condition/&gt;&lt;is_rest&gt;false&lt;/is_rest&gt;&lt;message/&gt;&lt;name&gt;Exbond_All_In one script&lt;/name&gt;&lt;order&gt;100&lt;/order&gt;&lt;priority&gt;100&lt;/priority&gt;&lt;rest_method/&gt;&lt;rest_method_text/&gt;&lt;rest_service/&gt;&lt;rest_service_text/&gt;&lt;rest_variables/&gt;&lt;role_conditions/&gt;&lt;script&gt;&lt;![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+    var P = 'x_satr_project_a_0_';
+    var exId = current.getUniqueValue();
+    var intoBondId = current.getValue('into_bond');
+    var annexure = current.getValue('annexure');
+    var invoiceIds = current.getValue('invoice_exbnd') || '';
+    var itemIds = current.getValue('item_exbond') || '';
+
+    function copyFields(source, target, fieldNames) {
+        for (var i = 0; i &lt; fieldNames.length; i++) {
+            target.setValue(fieldNames[i], source.getValue(fieldNames[i]));
+        }
+    }
+
+    // Deletes all matching records in one go, without Business Rules
+    function removeAll(table, field, value) {
+        var gr = new GlideRecord(P + table);
+        gr.addQuery(field, value);
+        gr.setWorkflow(false);
+        gr.deleteMultiple();
+    }
+
+    // Inserts a copy without Business Rules; returns the new sys_id
+    function insertCopy(table, source, fields, values) {
+        var gr = new GlideRecord(P + table);
+        gr.initialize();
+        copyFields(source, gr, fields);
+        for (var f in values) {
+            gr.setValue(f, values[f]);
+        }
+        gr.setWorkflow(false);
+        return gr.insert();
+    }
+
+    function keys(map) {
+        var list = [];
+        for (var k in map) {
+            list.push(k);
+        }
+        return list.join(',');
+    }
+
+    var invoiceFields = [
+        'invoice_number', 'invoice_si_no', 'invoice_currency', 'exchange_rate', 'invoice_date',
+        'nature_of_transaction', 'terms_of_paymnet', 'invoice_value', 'importer_name', 'consignor_name',
+        'consignor_address', 'consignor_country', 'broker_agent_name', 'broker_agent_address',
+        'broker_agent_country', 'seller_name', 'seller_address', 'seller_country', 'third_party_name',
+        'third_party_address', 'third_party_country', 'use_consignor_as_default_amnufacturer',
+        'whether_buyer_seller_related', 'whether_relationship_examined_earlier', 'valuation_method',
+        'svb_reference_no', 'svb_date', 'custom_house', 'relationship', 'status', 'load_on', 'load_on_rate',
+        'conditions_of_restrictions_attached_to_the_sale_if_any', 'freight_currency', 'freight_amoun0',
+        'freight_rate', 'insurance_currency', 'insurance_amoun0', 'insurance_rate',
+        'applicable_for_the_invoices', 'hss_seller', 'hss', 'hss_ad_code', 'hss_rate', 'hss_amount_inr',
+        'hss_invoice_value', 'loading_currency', 'loading_amount', 'loading_rate',
+        'miscellaneous_charges_currenc0', 'miscellaneous_charges_amount', 'miscellaneous_charges',
+        'cost_of_containers_currency', 'cost_of_containers_amount', 'cost_of_containers',
+        'brokerage_and_commissions', 'brokerage_and_commissions_amount', 'brokerage_and_commissions_currency',
+        'handling_charges_currency', 'handling_charges_amount', 'handling_charges_rate_i',
+        'cost_of_packing_currency', 'cost_of_packing_amount', 'cost_of_packing', 'documentation',
+        'documentation_amount', 'documentation_currency', 'cost_of_goods_and_services_currency',
+        'cost_of_goods_and_services_amount', 'cost_of_goods_and_services_rate',
+        'royalties_and_licence_fees_currency', 'royalties_and_licence_fees', 'royalties_and_licence_fees_rate',
+        'value_of_proceeds_which_accrue_currency', 'value_of_proceeds_which_accrue_amount',
+        'value_of_proceeds_which_accrue_rate_in', 'cost_of_warranty_services_currency',
+        'cost_of_warranty_services_amount', 'cost_of_warranty_services_rate_in',
+        'other_cost_or_payment_currency', 'other_cost_or_payment_amount', 'other_cost_or_payment_rate',
+        'other_charges_and_payments_currency', 'other_charges_rate', 'other_charges_amount',
+        'whether_discount', 'discount_amount', 'discount_rate',
+        'other_charges_related_to_the_carriage_of_goods',
+        'other_charges_related_to_the_carriage_of_goods_currency',
+        'other_charges_related_to_the_carriage_of_goods_amount',
+        'if_buyer_coinsignee_and_consignor_seller_are_same'
+    ];
+
+    var esanchitFields = [
+        'document_level', 'image_ref_number', 'document_type', 'icegate_user_id', 'document_ref_number',
+        'issue_date', 'document_name', 'issuing_party_name', 'issuing_party_branch', 'issuing_party_code',
+        'issuing_party_address_1', 'issuing_party_address_2', 'issuing_party_city', 'issuing_party_pin',
+        'organization_name', 'file_type', 'place_of_issue', 'expiry_date', 'beneficiary_name',
+        'beneficiary_branch', 'beneficiary_code', 'beneficiary_address_1', 'beneficiary_address_2',
+        'beneficiary_city', 'beneficiary_pin', 'status', 'be_flag'
+    ];
+
+    var instructionFields = [
+        'document_level', 'organization', 'instruction_type', 'scheme_type', 'scheme_code', 'bond_type',
+        'notification_no', 'notification_sl_no', 'licence_no', 'licence_date', 'port_of_registration',
+        'cif_value', 'cif_balance', 'value_debited_duty'
+    ];
+
+    var singleWindowFields = ['info_type', 'info_qualifier', 'info_text', 'info_code', 'uqc'];
+
+    var igmFields = [
+        'gateway_igm_date', 'volume', 'total_number_of_packages', 'marks_nos', 'annexure', 'igm_no',
+        'airline', 'flight_number', 'net_wt', 'gateway_igm_no', 'gross_weight_unit', 'inward_date',
+        'packages_unit', 'master_airway_bill_date', 'house_airway_bill_date', 'igm_date', 'transit_vessel',
+        'house_bill_of_lading_n0', 'master_bill_of_lading_date', 'expected_time_of_arrival',
+        'master_airway_bill_no', 'gross_weight', 'house_airway_bill_no', 'voyage_no',
+        'master_bill_of_lading_no', 'house_bill_of_lading_no', 'line_no', 'line_no_lorry_no_train_no',
+        'vessel_name_agent_name', 'port_of_reporting', 'shipping_line'
+    ];
+
+    var itemFields = [
+        'exbond_balance_quantity', 'item_code', 'item_description', 'generic_description', 'uom',
+        'unit_price', 'unit_price_as_per_ce', 'hsn', 'tariff_value', 'cth', 'model', 'brand',
+        'end_use_of_the_item', 'scheme_type', 'exim_scheme', 'scheme_notification', 'notification_sl_no',
+        'lic_sn_no', 'licence_item_no', 'value_debited', 'duty_debited', 'cntry_of_orig', 'manufacture',
+        'manufacturer_grower_producer_type', 'manufacture_s_country', 'type_of_item', 'accessories_if_any',
+        'nature_of_discount', 'discount_rate', 'discount_amount', 'foregone_duty',
+        'bcd', 'bcd_sl_no', 'bcd_rate', 'bcd_amount', 'aidc', 'aidc_sl_no', 'aidc_rate', 'aidc_amount',
+        'health_cess', 'health_cess_sl_no', 'health_cess_rate', 'health_cess_amount',
+        'sws', 'social_welfare_surch_sl_no', 'social_welfare_surch_rate', 'social_welfare_surch_amount',
+        'sapta', 'sapta_sl_no', 'sapta_notn_rate', 'sapta_amount',
+        'safeguard_duty', 'safeguard_duty_sl_no', 'safeguard_duty_rate', 'safeguard_duty_amount',
+        'tariff_notn', 'currency', 'tariff_sl_no', 'tariff_quantity', 'tariff_amount', 'uo0',
+        'road_infra_cess', 'road_infra_cess_sl_no', 'road_infra_cess_rate', 'road_infra_cess_amount',
+        'education_cess', 'education_cess_sl_no', 'education_cess_rate', 'education_cess_amount',
+        'sec_higher_ed_cess', 'sec_higher_ed_cess_sl_no', 'sec_higher_ed_cess_rate', 'sec_higher_ed_cess_amount',
+        'ncd', 'ncd_sl_no', 'ncd_rate', 'ncd_amount',
+        'aggregate_duty', 'aggregate_duty_sl_no', 'aggregate_duty_rate', 'aggregate_duty_amount',
+        'customs_cvd', 'custom_cvd', 'customs_cvd_sl_no', 'item_serial_no', 'supp_sr_no',
+        'cvd_duty', 'calc_method', 'cvd_amount', 'anti_dumping', 'add', 'anti_dumping_sl_no',
+        'cth_serial_no', 'supp_sr_no_add', 'add_amount', 'add_currency', 'add_quant', 'add_quantity',
+        'add_duty', 'calc_method_add', 'anti_dumping_amount',
+        'igst', 'igst_sl_no', 'igst_duty', 'igst_amount', 'exemption', 'customs_duty', 'customs_duty_sl_no',
+        'effective_duty', 'compensation_cess_duty', 'compensation_cess_sl_no',
+        'compensation_cess_effective_duty', 'compensation_cess_amount', 'compensation_cess_exemption',
+        'unit_price_sale', 'quantity_sale', 'total_sale', 'assessable_value_inr', 'duty_payable_inr'
+    ];
+
+    // 1. Remove what an earlier save created (6 deletes, no leftovers)
+    removeAll('single_window', 'transaction', exId);
+    removeAll('item_details', 'transaction', exId);
+    removeAll('invoice_details', 'transaction_number', exId);
+    removeAll('e_sanchit_master', 'transaction_name', exId);
+    removeAll('instruction', 'transaction', exId);
+    removeAll('igm_detail', 'igm', exId);
+
+    if (!intoBondId) {
+        return;
+    }
+
+    // 1b. IGM details of the Into Bond
+    var igm = new GlideRecord(P + 'igm_detail');
+    igm.addQuery('igm', intoBondId);
+    igm.query();
+    while (igm.next()) {
+        insertCopy('igm_detail', igm, igmFields, { igm: exId });
+    }
+
+    // 2. Transaction-level instructions of the Into Bond
+    var trIns = new GlideRecord(P + 'instruction');
+    trIns.addQuery('transaction', intoBondId);
+    trIns.addQuery('document_level', 'Transaction');
+    trIns.addQuery('instruction_type', '!=', 'Bonds  &amp; Certificates');
+    trIns.query();
+    while (trIns.next()) {
+        insertCopy('instruction', trIns, instructionFields, { transaction: exId });
+    }
+
+    // 3. Job-level e-Sanchit of the Into Bond
+    var jobES = new GlideRecord(P + 'e_sanchit_master');
+    jobES.addQuery('transaction_name', intoBondId);
+    jobES.addQuery('document_level', 'Job');
+    jobES.query();
+    while (jobES.next()) {
+        insertCopy('e_sanchit_master', jobES, esanchitFields, { transaction_name: exId });
+    }
+
+    if (!invoiceIds) {
+        return;
+    }
+
+    // 4. Selected invoices (in Sl No order)
+    var newInvoiceOf = {};   // in-bond invoice sys_id -&gt; { id, slNo, number, date }
+    var invGR = new GlideRecord(P + 'invoice_details');
+    invGR.addQuery('sys_id', 'IN', invoiceIds);
+    invGR.addQuery('transaction_number', intoBondId);
+    invGR.orderBy('invoice_si_no');
+    invGR.query();
+    while (invGR.next()) {
+        var newInvId = insertCopy('invoice_details', invGR, invoiceFields,
+            { transaction_number: exId, annexure_number: annexure });
+        if (!newInvId) {
+            gs.error('Ex-bond: failed to copy invoice ' + invGR.getUniqueValue());
+            continue;
+        }
+        newInvoiceOf[invGR.getUniqueValue()] = {
+            id: newInvId,
+            slNo: invGR.getValue('invoice_si_no'),
+            number: invGR.getValue('invoice_number'),
+            date: invGR.getValue('invoice_date')
+        };
+    }
+    var copiedInvoices = keys(newInvoiceOf);
+    if (!copiedInvoices) {
+        return;
+    }
+
+    // 5. Invoice-level e-Sanchit and instructions (one query each)
+    var invES = new GlideRecord(P + 'e_sanchit_master');
+    invES.addQuery('invoice_serial_number', 'IN', copiedInvoices);
+    invES.addQuery('document_level', 'Invoice');
+    invES.addNullQuery('item_serial_number');
+    invES.query();
+    while (invES.next()) {
+        insertCopy('e_sanchit_master', invES, esanchitFields, {
+            transaction_name: exId,
+            invoice_serial_number: newInvoiceOf[invES.getValue('invoice_serial_number')].id
+        });
+    }
+
+    var invIns = new GlideRecord(P + 'instruction');
+    invIns.addQuery('transaction', intoBondId);
+    invIns.addQuery('invoice', 'IN', copiedInvoices);
+    invIns.addQuery('document_level', 'Invoice');
+    invIns.query();
+    while (invIns.next()) {
+        insertCopy('instruction', invIns, instructionFields, {
+            transaction: exId,
+            invoice: newInvoiceOf[invIns.getValue('invoice')].id
+        });
+    }
+
+    // 6. Previous ex-bond lines of this Into Bond: one query, newest
+    //    first, so the first one per line is the latest
+    var latest = {};   // 'invSl|itemSl' -&gt; { inbond, balance }
+    var prevGR = new GlideRecord(P + 'item_details');
+    prevGR.addQuery('transaction.into_bond', intoBondId);
+    prevGR.addQuery('transaction', '!=', exId);
+    prevGR.orderByDesc('sys_created_on');
+    prevGR.query();
+    while (prevGR.next()) {
+        var pk = prevGR.getValue('inbond_inv_sl_no') + '|' + prevGR.getValue('inbond_item_sl_no');
+        if (!latest[pk]) {
+            latest[pk] = { inbond: prevGR.getValue('inbond_quantity'), balance: prevGR.getValue('balance_quantity') };
+        }
+    }
+
+    // 7. Items: the selected ones, or (none selected) every item of the
+    //    selected invoices with a balance - one query
+    var newItemOf = {};   // in-bond item sys_id -&gt; { id, invoiceId, uom }
+    var itemGR = new GlideRecord(P + 'item_details');
+    itemGR.addQuery('invoice_item', 'IN', copiedInvoices);
+    if (itemIds) {
+        itemGR.addQuery('sys_id', 'IN', itemIds);
+    } else {
+        itemGR.addQuery('exbond_balance_quantity', '!=', 0);
+    }
+    itemGR.orderBy('invoice_item');
+    itemGR.orderBy('item_serial_no');
+    itemGR.query();
+    while (itemGR.next()) {
+        var inv = newInvoiceOf[itemGR.getValue('invoice_item')];
+        var itemSl = itemGR.getValue('item_serial_no');
+        var prev = latest[inv.slNo + '|' + itemSl];
+
+        var newItemId = insertCopy('item_details', itemGR, itemFields, {
+            invoice_item: inv.id,
+            transaction: exId,
+            annexure_item_details: annexure,
+            inbond_inv_sl_no: inv.slNo,
+            inbond_item_sl_no: itemSl,
+            gst_inv_sl_no: inv.slNo,
+            gst_invoice_no: inv.number,
+            gst_invoice_date: inv.date,
+            inbond_quantity: prev ? prev.inbond : itemGR.getValue('quantit0'),
+            balance_quantity: prev ? prev.balance : itemGR.getValue('quantit0')
+        });
+        newItemOf[itemGR.getUniqueValue()] = {
+            id: newItemId,
+            invoiceId: inv.id,
+            uom: itemGR.uom.getDisplayValue()
+        };
+    }
+    var copiedItems = keys(newItemOf);
+    if (!copiedItems) {
+        return;
+    }
+
+    // 8. Item-level e-Sanchit of the copied items: one query
+    var itemES = new GlideRecord(P + 'e_sanchit_master');
+    itemES.addQuery('transaction_name', intoBondId);
+    itemES.addQuery('document_level', 'Item');
+    itemES.addQuery('item_serial_number', 'IN', copiedItems);
+    itemES.query();
+    while (itemES.next()) {
+        var it = newItemOf[itemES.getValue('item_serial_number')];
+        insertCopy('e_sanchit_master', itemES, esanchitFields, {
+            transaction_name: exId,
+            invoice_serial_number: it.invoiceId,
+            item_serial_number: it.id
+        });
+    }
+
+    // 9. Single window of the copied items: one query
+    //    (measure only when the UQC is not the item's UOM, as before)
+    var sw = new GlideRecord(P + 'single_window');
+    sw.addQuery('transaction', intoBondId);
+    sw.addQuery('item_number', 'IN', copiedItems);
+    sw.query();
+    while (sw.next()) {
+        var swItem = newItemOf[sw.getValue('item_number')];
+        var values = { transaction: exId, item_number: swItem.id, invoice_number: swItem.invoiceId };
+        if (swItem.uom != sw.uqc.getDisplayValue()) {
+            values.info_measure = sw.getValue('info_measure');
+        }
+        insertCopy('single_window', sw, singleWindowFields, values);
+    }
+
+})(current, previous);]]&gt;&lt;/script&gt;&lt;sys_class_name&gt;sys_script&lt;/sys_class_name&gt;&lt;sys_created_by&gt;jyothi@anupalan.ai&lt;/sys_created_by&gt;&lt;sys_created_on&gt;2026-10-22 10:55:50&lt;/sys_created_on&gt;&lt;sys_domain&gt;global&lt;/sys_domain&gt;&lt;sys_domain_path&gt;/&lt;/sys_domain_path&gt;&lt;sys_id&gt;0d0890da93041b10a36507dbd7373c2e&lt;/sys_id&gt;&lt;sys_mod_count&gt;1&lt;/sys_mod_count&gt;&lt;sys_name&gt;Exbond_All_In one script&lt;/sys_name&gt;&lt;sys_overrides/&gt;&lt;sys_package display_value="Project Automation" source="x_satr_project_a_0"&gt;00facdae475b521081b2d94c416d4319&lt;/sys_package&gt;&lt;sys_policy/&gt;&lt;sys_scope display_value="Project Automation"&gt;00facdae475b521081b2d94c416d4319&lt;/sys_scope&gt;&lt;sys_update_name&gt;sys_script_0d0890da93041b10a36507dbd7373c2e&lt;/sys_update_name&gt;&lt;sys_updated_by&gt;jyothi@anupalan.ai&lt;/sys_updated_by&gt;&lt;sys_updated_on&gt;2026-10-22 11:06:53&lt;/sys_updated_on&gt;&lt;template/&gt;&lt;when&gt;after&lt;/when&gt;&lt;/sys_script&gt;&lt;sys_translated_text action="delete_multiple" query="documentkey=0d0890da93041b10a36507dbd7373c2e"/&gt;&lt;/record_update&gt;</payload>
+        <payload_hash>-878823851</payload_hash>
+        <record_name>Exbond_All_In one script</record_name>
+        <reverted_from/>
+        <source>0a35abc293ccd710a36507dbd7373c67</source>
+        <source_table>sys_update_set</source_table>
+        <state>backedout</state>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-22 11:06:53</sys_created_on>
+        <sys_id>97cad85293441b10a36507dbd7373c1b</sys_id>
+        <sys_mod_count>1</sys_mod_count>
+        <sys_recorded_at>1a1634addac0000001</sys_recorded_at>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-22 11:53:49</sys_updated_on>
+        <type>Business Rule</type>
+        <update_guid>d7ca9852d9441b100208c94816928c91</update_guid>
+        <update_guid_history>d7ca9852d9441b100208c94816928c91:-878823851,6548d01e88041b103f3e8e8d87e3ad24:-481757854</update_guid_history>
+    </sys_update_version>
+    <sys_metadata_delete action="INSERT_OR_UPDATE">
+        <sys_audit_delete/>
+        <sys_class_name>sys_metadata_delete</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-22 11:53:49</sys_created_on>
+        <sys_db_object display_value="" name="sys_script">sys_script</sys_db_object>
+        <sys_id>57f50047ecec42c49fbb428bc54629e1</sys_id>
+        <sys_metadata>0d0890da93041b10a36507dbd7373c2e</sys_metadata>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>Exbond_All_In one script</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_parent display_value="Transaction">a075d20947af921081b2d94c416d4305</sys_parent>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_scope_delete display_value="">00c01450667f4ed380b4cefbf83d3a89</sys_scope_delete>
+        <sys_update_name>sys_script_0d0890da93041b10a36507dbd7373c2e</sys_update_name>
+        <sys_update_version display_value="sys_script_0d0890da93041b10a36507dbd7373c2e">97cad85293441b10a36507dbd7373c1b</sys_update_version>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-22 11:53:49</sys_updated_on>
+    </sys_metadata_delete>
+</record_update>

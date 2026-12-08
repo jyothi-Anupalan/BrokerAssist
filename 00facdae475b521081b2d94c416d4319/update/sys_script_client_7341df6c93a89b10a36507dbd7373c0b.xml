@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field/>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Auto-reload on extraction complete</name>
+        <order/>
+        <script><![CDATA[function onLoad() {
+
+    if (g_form.getValue('doc_intel_status') === 'fetched') {
+        return;
+    }
+
+    var sysId = g_form.getUniqueValue();
+    var pollCount = 0;
+    var maxPolls = 12;      // 12 x 5s = 60 seconds
+    var pollIntervalMs = 5000;
+
+    var pollTimer = setInterval(function() {
+
+        pollCount++;
+
+        var ga = new GlideAjax('EPCGLicenseStatusCheck');
+        ga.addParam('sysparm_name', 'getStatus');
+        ga.addParam('sysparm_sys_id', sysId);
+
+        ga.getXMLAnswer(function(status) {
+
+            if (status === 'fetched') {
+                clearInterval(pollTimer);
+                location.reload();
+            } else if (pollCount >= maxPolls) {
+                clearInterval(pollTimer);
+            }
+        });
+
+    }, pollIntervalMs);
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>harshitha@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-11 10:28:16</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>7341df6c93a89b10a36507dbd7373c0b</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>Auto-reload on extraction complete</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_7341df6c93a89b10a36507dbd7373c0b</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-11 10:28:16</sys_updated_on>
+        <table>x_satr_project_a_0_license</table>
+        <type>onLoad</type>
+        <ui_type>0</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

@@ -1,0 +1,519 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.CertificateItemUsageCalculator</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>CertificateItemUsageCalculator</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[
+var CertificateItemUsageCalculator = Class.create();
+
+CertificateItemUsageCalculator.prototype = {
+
+    initialize: function() {},
+
+    // ==========================================
+    // CONVERT CURRENCY / DECIMAL VALUE TO NUMBER
+    // ==========================================
+
+    getNumericValue: function(value) {
+
+        if (
+            value === null ||
+            value === undefined ||
+            value === ''
+        ) {
+            return 0;
+        }
+
+        value = String(value);
+
+        if (value.indexOf(';') != -1) {
+            var parts = value.split(';');
+            value = parts[parts.length - 1];
+        }
+
+        value = value.replace(/,/g, '');
+        value = value.replace(/[^\d.-]/g, '');
+
+        var number = parseFloat(value);
+
+        return isNaN(number) ? 0 : number;
+    },
+
+
+    // ==========================================
+    // RECALCULATE ONE CERTIFICATE
+    // USING ALL ELIGIBLE TRANSACTIONS
+    // ==========================================
+
+    recalculateBond: function(bondId) {
+
+        if (!bondId) {
+            return;
+        }
+
+        var CERT_ITEM_TABLE =
+            'x_satr_project_a_0_item_details_bonds_and_certificates';
+
+        var TRANSACTION_ITEM_TABLE =
+            'x_satr_project_a_0_item_details';
+
+        var certItems = new GlideRecord(CERT_ITEM_TABLE);
+
+        certItems.addQuery('certificate_number', bondId);
+        certItems.query();
+
+        while (certItems.next()) {
+
+            var partNumber = certItems.getValue('part_number');
+
+            if (!partNumber) {
+                continue;
+            }
+
+            var drawnQuantity = 0;
+            var drawnAmount = 0;
+            var debitedAssesbleValue = 0;
+
+
+            // ==================================
+            // GET ALL INSTRUCTIONS USING
+            // THIS CERTIFICATE
+            // ==================================
+
+            var controls = new GlideRecord(
+                'x_satr_project_a_0_instruction'
+            );
+
+            controls.addQuery('bond_type', bondId);
+            controls.addQuery('transaction.agent_state', '7');
+            controls.query();
+
+            while (controls.next()) {
+
+                var transactionId =
+                    controls.getValue('transaction');
+
+                if (!transactionId) {
+                    continue;
+                }
+
+
+                // ==================================
+                // GET MATCHING TRANSACTION ITEMS
+                // ==================================
+
+                var transactionItems = new GlideRecord(
+                    TRANSACTION_ITEM_TABLE
+                );
+
+                transactionItems.addQuery(
+                    'transaction',
+                    transactionId
+                );
+
+                transactionItems.addQuery(
+                    'item_code',
+                    partNumber
+                );
+
+                transactionItems.query();
+
+                while (transactionItems.next()) {
+
+                    var quantity = this.getNumericValue(
+                        transactionItems.getValue('quantit0')
+                    );
+
+                    var dutyPayable = this.getNumericValue(
+                        transactionItems.getValue('duty_payable_inr')
+                    );
+
+                    var assessableValue = this.getNumericValue(
+                        transactionItems.getValue('assessable_value_inr')
+                    );
+
+                    drawnQuantity += quantity;
+                    drawnAmount += dutyPayable;
+                    debitedAssesbleValue += assessableValue;
+
+                    gs.info(
+                        'CERTIFICATE USAGE: Certificate=' +
+                        bondId +
+                        ', Transaction=' + transactionId +
+                        ', Part=' + partNumber +
+                        ', Quantity=' + quantity +
+                        ', Duty=' + dutyPayable +
+                        ', Assessable Value=' + assessableValue
+                    );
+                }
+            }
+
+
+            // ==================================
+            // ORIGINAL CERTIFICATE ITEM VALUES
+            // ==================================
+
+            var totalQuantity = this.getNumericValue(
+                certItems.getValue('qty')
+            );
+
+            var totalDutySaved = this.getNumericValue(
+                certItems.getValue('duty_saved')
+            );
+
+            var totalAssValue = this.getNumericValue(
+                certItems.getValue('ass_value')
+            );
+
+
+            // ==================================
+            // CALCULATE DRAWN VALUES
+            // ==================================
+
+            var newDrawnQuantity =
+                parseFloat(drawnQuantity.toFixed(4));
+
+            var newDrawnAmount =
+                parseFloat(drawnAmount.toFixed(4));
+
+            var newDebitedAssesbleValue =
+                parseFloat(debitedAssesbleValue.toFixed(4));
+
+
+            // ==================================
+            // CALCULATE BALANCE VALUES
+            // ==================================
+
+            var newBalanceQuantity =
+                parseFloat(
+                    (totalQuantity - newDrawnQuantity).toFixed(4)
+                );
+
+            var newBalanceAmount =
+                parseFloat(
+                    (totalDutySaved - newDrawnAmount).toFixed(4)
+                );
+
+            var newBalanceAssesbleValue =
+                parseFloat(
+                    (totalAssValue - newDebitedAssesbleValue).toFixed(4)
+                );
+
+
+            // ==================================
+            // ITEM LEVEL STAGE AND PERCENTAGE
+            // ==================================
+
+            var itemPercentage = 0;
+            var itemStage = 'Not Yet Started';
+
+            if (totalQuantity > 0) {
+
+                itemPercentage =
+                    (newDrawnQuantity / totalQuantity) * 100;
+
+                itemPercentage =
+                    parseFloat(itemPercentage.toFixed(2));
+
+                if (newDrawnQuantity <= 0) {
+
+                    itemStage = 'Not Yet Started';
+
+                } else if (newDrawnQuantity >= totalQuantity) {
+
+                    itemStage = 'Fully Drawn';
+
+                } else {
+
+                    itemStage = 'In Use';
+                }
+            }
+
+
+            // ==================================
+            // UPDATE CERTIFICATE ITEM RECORD
+            // ==================================
+
+            certItems.setValue(
+                'drawn_quantity',
+                newDrawnQuantity
+            );
+
+            certItems.setValue(
+                'balance_quantity',
+                newBalanceQuantity
+            );
+
+            certItems.setValue(
+                'drawn_amount',
+                newDrawnAmount
+            );
+
+            certItems.setValue(
+                'balance_amount',
+                newBalanceAmount
+            );
+
+            certItems.setValue(
+                'debited_assesble_value',
+                newDebitedAssesbleValue
+            );
+
+            certItems.setValue(
+                'balance_assesble_value',
+                newBalanceAssesbleValue
+            );
+
+            // UPDATE ITEM STAGE
+
+            certItems.setValue(
+                'stage',
+                itemStage
+            );
+
+            // UPDATE ITEM PERCENTAGE
+
+            certItems.setValue(
+                'percentage',
+                itemPercentage
+            );
+
+            certItems.update();
+
+
+            // ==================================
+            // DEBUG INFORMATION
+            // ==================================
+
+            gs.info(
+                'FINAL CERTIFICATE ITEM CALCULATION: ' +
+                'Certificate=' + bondId +
+                ', Part=' + partNumber +
+                ', Drawn Quantity=' + newDrawnQuantity +
+                ', Balance Quantity=' + newBalanceQuantity +
+                ', Stage=' + itemStage +
+                ', Percentage=' + itemPercentage
+            );
+
+        }
+
+
+        // ==========================================
+        // UPDATE CERTIFICATE LEVEL AFTER
+        // ALL ITEMS ARE RECALCULATED
+        // ==========================================
+
+        this.updateCertificateStageAndPercentage(bondId);
+
+    },
+
+
+    // ==========================================
+    // CERTIFICATE LEVEL STAGE AND PERCENTAGE
+    // ==========================================
+
+    updateCertificateStageAndPercentage: function(bondId) {
+
+        if (!bondId) {
+            return;
+        }
+
+        var CERT_ITEM_TABLE =
+            'x_satr_project_a_0_item_details_bonds_and_certificates';
+
+        var totalQuantity = 0;
+        var totalDrawnQuantity = 0;
+
+        var itemCount = 0;
+        var allItemsFullyDrawn = true;
+        var anyItemUsed = false;
+
+
+        // ==================================
+        // GET ALL ITEMS UNDER CERTIFICATE
+        // ==================================
+
+        var items = new GlideRecord(CERT_ITEM_TABLE);
+
+        items.addQuery('certificate_number', bondId);
+        items.query();
+
+        while (items.next()) {
+
+            itemCount++;
+
+            var originalQty = this.getNumericValue(
+                items.getValue('qty')
+            );
+
+            var drawnQty = this.getNumericValue(
+                items.getValue('drawn_quantity')
+            );
+
+            totalQuantity += originalQty;
+            totalDrawnQuantity += drawnQty;
+
+
+            if (drawnQty > 0) {
+                anyItemUsed = true;
+            }
+
+
+            if (
+                originalQty <= 0 ||
+                drawnQty < originalQty
+            ) {
+                allItemsFullyDrawn = false;
+            }
+
+        }
+
+
+        // ==================================
+        // CALCULATE CERTIFICATE PERCENTAGE
+        // ==================================
+
+        var percentage = 0;
+
+        if (totalQuantity > 0) {
+
+            percentage =
+                (totalDrawnQuantity / totalQuantity) * 100;
+
+            percentage =
+                parseFloat(percentage.toFixed(2));
+        }
+
+
+        // ==================================
+        // DETERMINE CERTIFICATE STAGE
+        // ==================================
+
+        var certificateStage = 'Not Yet Started';
+
+        if (itemCount > 0 && anyItemUsed) {
+
+            if (allItemsFullyDrawn) {
+
+                certificateStage = 'Fully Drawn';
+
+            } else {
+
+                certificateStage = 'In Use';
+
+            }
+        }
+
+
+        // ==================================
+        // UPDATE CERTIFICATE HEADER
+        // ==================================
+
+        var certificate = new GlideRecord(
+            'x_satr_project_a_0_bond'
+        );
+
+        if (certificate.get(bondId)) {
+
+            certificate.setValue(
+                'stage',
+                certificateStage
+            );
+
+            certificate.setValue(
+                'percentage',
+                percentage
+            );
+
+            certificate.update();
+
+        }
+
+
+        // ==================================
+        // DEBUG INFORMATION
+        // ==================================
+
+        gs.info(
+            'CERTIFICATE LEVEL CALCULATION: ' +
+            'Certificate=' + bondId +
+            ', Total Quantity=' + totalQuantity +
+            ', Total Drawn Quantity=' + totalDrawnQuantity +
+            ', Stage=' + certificateStage +
+            ', Percentage=' + percentage
+        );
+
+    },
+
+
+    // ==========================================
+    // RECALCULATE CERTIFICATES USED
+    // BY ONE TRANSACTION
+    // ==========================================
+
+    recalculateTransaction: function(transactionId) {
+
+        if (!transactionId) {
+            return;
+        }
+
+        var bondIds = [];
+
+        var controls = new GlideRecord(
+            'x_satr_project_a_0_instruction'
+        );
+
+        controls.addQuery('transaction', transactionId);
+        controls.query();
+
+        while (controls.next()) {
+
+            var bondId = controls.getValue('bond_type');
+
+            if (
+                bondId &&
+                bondIds.indexOf(bondId) == -1
+            ) {
+                bondIds.push(bondId);
+            }
+
+        }
+
+
+        // ==================================
+        // RECALCULATE EACH CERTIFICATE
+        // ==================================
+
+        for (var i = 0; i < bondIds.length; i++) {
+
+            this.recalculateBond(bondIds[i]);
+
+        }
+
+    },
+
+
+    type: 'CertificateItemUsageCalculator'
+
+};
+]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>madhuri@cargomen.com</sys_created_by>
+        <sys_created_on>2026-12-02 10:05:04</sys_created_on>
+        <sys_id>d173d7572b7c1b1035c0fedfce91bf6c</sys_id>
+        <sys_mod_count>10</sys_mod_count>
+        <sys_name>CertificateItemUsageCalculator</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_d173d7572b7c1b1035c0fedfce91bf6c</sys_update_name>
+        <sys_updated_by>madhuri@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-12-05 07:40:57</sys_updated_on>
+    </sys_script_include>
+</record_update>

@@ -1,0 +1,1468 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_header_footer">
+    <sp_header_footer action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller= function ($rootScope, $scope, snRecordWatcher, spUtil, $location, $uibModal, cabrillo, $timeout, $window, i18n, $interval) {
+
+    $scope.logoText = i18n.format(i18n.getMessage('Go to {0} Homepage'), $scope.portal.title);
+
+    // loading dots beside the bell (portal's own loading event)
+    $scope.loadingIndicator = false;
+    var offLoading = $rootScope.$on('sp_loading_indicator', function(e, value) {
+        $scope.loadingIndicator = !!value;
+    });
+    $scope.$on('$destroy', offLoading);
+    $scope.collapse = function() {
+        $rootScope.$emit('sp-navbar-collapse');
+    }
+	
+	
+
+	
+	 
+	// Add this to your AngularJS controller
+$scope.toggleMenu = function(menuToOpen) {
+    // List of all menu variables
+    var allMenus = [
+        'adminMenuOpen', 'adminMenuOpen1', 'adminMenuOpen2', 'adminMenuOpen3', 
+        'adminMenuOpen4', 'adminMenuOpen5', 'adminMenuOpen6', 'adminMenuOpen7', 'adminMenuOpen34'
+    ];
+    
+    // Close all other menus
+    allMenus.forEach(function(menu) {
+        if (menu !== menuToOpen) {
+            $scope[menu] = false;
+        }
+    });
+    
+    // Toggle the clicked menu
+    $scope[menuToOpen] = !$scope[menuToOpen];
+};
+
+// Initialize all menu states to closed
+$scope.adminMenuOpen = false;
+$scope.adminMenuOpen1 = false;
+$scope.adminMenuOpen2 = false;
+$scope.adminMenuOpen3 = false;
+$scope.adminMenuOpen4 = false;
+$scope.adminMenuOpen5 = false;
+$scope.adminMenuOpen6 = false;
+$scope.adminMenuOpen7 = false;
+$scope.adminMenuOpen34 = false;
+
+    $scope.avatarProfile = {
+        userID: $scope.user.sys_id,
+        name: $scope.user.name,
+        initials: $window.NOW.user_initials
+    };
+	
+  // Notification variables
+   // $scope.notificationCount = 0;
+    //$scope.notifications = [];
+    $scope.showNotifications = false;
+
+    if (cabrillo.isNative()) {
+        if ($window.innerWidth < 767) {
+            $scope.isViewNative = true;
+        } else {
+            $scope.isViewNativeTablet = true;
+        }
+    }
+
+    $scope.openPopUp = function() {
+        var url = "$chat_support.do?queueID=" + $scope.data.connect_support_queue_id;
+        var popup = window.open(url, "popup", "width=900, height=600");
+    };
+
+
+
+    $scope.openLogin = function () {
+        $scope.modalInstance = $uibModal.open({
+            templateUrl: 'modalLogin',
+            scope: $scope
+        });
+
+        var pageRoot = angular.element('.sp-page-root');
+        $scope.modalInstance.rendered.then(function() {
+            var $uibModalStack = $injector.get('$uibModalStack');
+            var modalObj = $uibModalStack.getTop();
+            var modal = modalObj.value.modalDomEl;
+
+            modal.attr('aria-label', modal.find('.panel-title').html());
+            modal.attr('aria-modal', 'true');
+            pageRoot.attr('aria-hidden', 'true');
+        });
+
+        $scope.modalInstance.closed.then(function() {
+            pageRoot.attr('aria-hidden', 'false');
+        });
+    };
+
+    $scope.openRegister = function () {
+        window.location.href = '/acp?id=customer_registration_global';
+    }
+
+    var mdScreenSize = isMDScreenSize();
+    $scope.showSMAvatar = isMDScreenSize();
+    $scope.showAvatar = !isMDScreenSize();
+
+    $scope.isAgentChatConfigured = g_has_agent_chat_config;
+
+    angular.element($window).on('resize', function () {
+        if(mdScreenSize !== isMDScreenSize() && (!$scope.showSMAvatar || !$scope.showAvatar)){
+            $scope.showSMAvatar = true;
+            $scope.showAvatar = true;
+        }
+    });
+
+    function isMDScreenSize() {
+        return $window.matchMedia('(max-width: 992px)').matches;
+    }
+
+    $rootScope.$on('sp.avatar_changed', function(evt, obj) {
+        $scope.userID = "";
+        $scope.newAvatarId = obj.newAvatarId;
+        $timeout(function(){
+            $scope.userID = $scope.user.sys_id;
+            $("#profile-dropdown .sub-avatar").css("background-image", 'url("' + $scope.newAvatarId + '.iix?t=small")');
+        });
+    });
+    
+    $scope.hideSidebar = false;
+    
+    if (
+        $scope.page.id === "widget_editor" ||
+        $scope.page.id === "branding_editor" ||
+        $scope.page.id === "custom_login"
+    ) {
+        $scope.hideSidebar = true;
+    }
+
+    // ---------------- no header on the login page ----------------
+    // The login page (custom_login, or the portal's own login page)
+    // shows its own logo and form, so the whole header (top banner and
+    // sidebar) is not drawn there - logged in or not.
+    var LOGIN_PAGE_IDS = ['custom_login', 'login'];
+
+    function isLoginPage() {
+        var ids = [
+            ($location.search() || {}).id,
+            $scope.page && $scope.page.id
+        ];
+        var portalLogin = $scope.portal && ($scope.portal.login_page_dv || '');
+        for (var i = 0; i < ids.length; i++) {
+            var id = String(ids[i] || '');
+            if (!id) { continue; }
+            if (LOGIN_PAGE_IDS.indexOf(id) > -1 || (portalLogin && id === portalLogin)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    $scope.hideHeader = isLoginPage();
+    if ($scope.hideHeader) { $scope.hideSidebar = true; }
+
+    $scope.$on('$locationChangeSuccess', function() {
+        $scope.hideHeader = isLoginPage();
+        if ($scope.hideHeader) { $scope.hideSidebar = true; }
+    });
+	
+$scope.hideSidebar1 = true; // Default: hide
+
+var pageId = $location.search().id;
+
+if (pageId !== 'custom_login') {
+    $scope.hideSidebar1 = false;
+}
+
+    // Notification functions
+    $scope.loadNotifications = function() {
+			//alert("Test")
+			
+			   // $scope.data.action = 'getNotifications';
+		//	alert(' $scope.data.action', $scope.data.action)
+        $scope.server.get({
+           // action:  $scope.data.action 
+        }).then(function(response) {
+            if (response.data && response.data.notifications) {
+              //  $scope.notifications = response.data.notifications;
+                //$scope.notificationCount = response.data.count;
+            }
+        });
+    };
+
+    $scope.toggleNotifications = function(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        $scope.showNotifications = !$scope.showNotifications;
+        if ($scope.showNotifications) {
+            $scope.loadNotifications();
+        }
+    };
+
+	
+	
+	    $scope.toggleNotifications1 = function(event,url) {
+        event.preventDefault();
+        event.stopPropagation();
+        $scope.showNotifications = !$scope.showNotifications;
+       window.location.href = url;
+
+    };
+   /* $scope.openNotification = function(notification, event) {
+			  if (event) {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+        
+        $scope.server.get({
+            action: 'markAsRead',
+            sys_id: notification.sys_id
+        }).then(function() {
+            $scope.loadNotifications();
+            if (notification.target_page) {
+                window.location.href = '?id=' + notification.target_page;
+            }
+        });
+    };*/
+	
+	
+	 $scope.openNotification = function(notification, event) {
+		    //   event.preventDefault();
+   //event.stopPropagation();
+		 //alert('notification: ' + JSON.stringify(notification)); 
+		 	//	 window.open("/x_satr_project_a_0_notifications.do?sys_id="+notification.sys_id, '_blank')
+		  window.open("/acp?id=form&table=x_satr_project_a_0_notifications&sys_id="+notification.sys_id,'_self');
+	 }
+	
+	
+
+    $scope.clearNotification = function(notification, event) {
+      event.preventDefault();
+       event.stopPropagation();
+			
+			  var confirmClear = confirm("Do you want to clear this notification: " + notification.number + "?");
+
+  if (!confirmClear) {
+    return; // exit if user cancels
+  }
+			
+  $scope.data.action = 'clearNotification';
+    $scope.data.sys_id = notification.sys_id;
+			 $scope.data.number = notification.number;
+        $scope.server.update().then(function() {
+           // $scope.loadNotifications();
+					            $scope.showNotifications = false;
+        });
+    };
+
+    $scope.clearAll = function(event) {
+        event.preventDefault();
+        event.stopPropagation();
+			
+						  var confirmClear = confirm("Do you want to clear all this notification ?");
+
+  if (!confirmClear) {
+    return; // exit if user cancels
+  }
+			
+			
+			  $scope.data.action = 'clearAllNotifications';
+        $scope.server.update().then(function() {
+           /* $scope.notifications = [];
+            $scope.notificationCount = 0;*/
+            $scope.showNotifications = false;
+        });
+    };
+
+    // Initialize notifications
+   // $scope.loadNotifications();
+
+    // Poll for new notifications every 60 seconds
+    var notificationPoll = $interval(function() {
+        $scope.loadNotifications();
+    }, 60000);
+
+    // Clean up interval when scope is destroyed
+    $scope.$on('$destroy', function() {
+        if (angular.isDefined(notificationPoll)) {
+            $interval.cancel(notificationPoll);
+        }
+    });
+
+    // Click outside notification dropdown to close it
+   /* angular.element(document).on('click', function(event) {
+        if (!$(event.target).closest('.notifications').length) {
+            $scope.$apply(function() {
+                $scope.showNotifications = false;
+            });
+        }
+    }); */
+
+    // Sidebar functions
+    $scope.isActive = function(viewId) {
+        var currentId = $location.search().id;
+        return currentId === viewId || (!currentId && viewId === 'landing_anupalan');
+    };
+
+    $scope.toggleSidebar = function() {
+        $scope.sidebarCollapsed = !$scope.sidebarCollapsed;
+        var mainContent = document.querySelector('.container-fluid');
+        if ($scope.sidebarCollapsed) {
+            mainContent.style.marginLeft = '60px';
+        } else {
+            mainContent.style.marginLeft = '200px';
+        }
+    };
+
+    // Initialize sidebar state
+    $scope.sidebarCollapsed = false;
+
+    // Watch for route changes to update active item
+    $scope.$on('$locationChangeSuccess', function() {
+        $scope.currentView = $location.search().id;
+    });
+	
+	$scope.toggleNotifications = function(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    $scope.showNotifications = !$scope.showNotifications;
+    if ($scope.showNotifications) {
+        $scope.loadNotifications();
+        
+        // Add slight delay to ensure class is applied before animation
+        $timeout(function() {
+            var bell = angular.element('.notifications .bell');
+            bell.addClass('ringing');
+            
+            // Remove class after animation completes
+            $timeout(function() {
+                bell.removeClass('ringing');
+            }, 500);
+        }, 50);
+    }
+};
+	
+	
+	
+	$scope.toggleNotifications = function(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    $scope.showNotifications = !$scope.showNotifications;
+    if ($scope.showNotifications) {
+        $scope.loadNotifications();
+    }
+};
+
+
+    // ============================================================
+    // ANUPALAN SHELL (sidebar + top banner) - new design
+    // Everything above this line is unchanged.
+    // ============================================================
+
+    // ---------------- sidebar menu (same pages as before) ----------------
+    // noActive: page shared by several entries (demo_page) - never
+    // highlighted, so they do not all light up together.
+
+    function link(label, page, extra) {
+        var o = { label: label, page: page, href: '?id=' + page };
+        angular.extend(o, extra || {});
+        return o;
+    }
+
+    var userSysId = ($scope.user && $scope.user.sys_id) || '';
+
+    // Same menu items, names, order and pages as the existing header;
+    // grouped under the new shell's section labels.
+    var navGroups = [
+        { label: 'Operate', items: [
+            link('Dashboard', 'landing_anupalan', { icon: 'home' }),
+            { label: 'TradeOps', icon: 'ship', children: [
+                link('IMP Transaction', 'import_transaction'),
+                link('EXP Transaction', 'export_transaction')
+            ] },
+            { label: 'Organization', icon: 'db', children: [
+                link('Product Master', 'import_product_master'),
+                link('Related Party Master', 'relation_master'),
+                link('Licence Master', 'licence_master'),
+                // link('Bond & Certificate Master', 'bond_master'),
+                link('Compliance Repository', 'compliance_repository'),
+                link('Branches', 'branches'),
+                link('Organization Details', 'kyc_details')
+            ] },
+            { label: 'Approvals', icon: 'check', children: [
+                link('Import CDF Approvals', 'approvals_acp'),
+                link('Export CDF Approvals', 'export_approvals_acp'),
+                link('Org Approvals', 'organization_approvals')
+            ] },
+            link('Requests', 'acp_requests', { icon: 'inbox' })
+        ] },
+        { label: 'Insights', items: [
+            { label: 'Reports & Ledger', icon: 'ledger', children: [
+                link('Daily Status Report', 'daily_status_report'),
+                link('Import Export Tracker', 'import_export_tracker'),
+                link('Transaction Register', 'transactions_reports'),
+                link('Item Register', 'item_register'),
+                // link('Bonds & Certificates', 'bond_tracker'),
+                // link('Pending In-bond Tracker', 'pending_in_bond_tracker'),
+							  link('Related Party Tracker', 'related_party_tracker')
+            ] },
+            // { label: 'Forms', icon: 'form', children: [
+            //     link('Standard', 'demo_page', { noActive: true }),
+            //     link('Advance', 'demo_page', { noActive: true })
+            // ] },
+            { label: 'Analytics & Insights', icon: 'chart', children: [
+                link('Duty Spend Analysis', 'duty_spend_analysis'),
+                link('Cycle Time Analysis', 'cycle_time_analysis'),
+								link('Licences, Bonds & Certificates', 'licences_reports'),
+								link('Export Entitlements & Realisation', 'export_incentive'),
+                link('Deferred Duty Tracker', 'deferred_duty_tracker')
+            ] }
+        ] },
+        { label: 'Platform', items: [
+            // { label: 'Playground', icon: 'flask', children: [
+            //     link('AI Based Classification', 'demo_page', { noActive: true })
+            // ] },
+            // { label: 'Plug In', icon: 'plug', children: [
+            //     link('e-BRC', 'demo_page', { noActive: true }),
+            //     link('DGFT', 'demo_page', { noActive: true }),
+            //     link('SAP GTS', 'demo_page', { noActive: true }),
+            //     link('Incentives Management', 'demo_page', { noActive: true }),
+            //     link('Post Clearance', 'demo_page', { noActive: true }),
+            //     link('Partner Government Agencies', 'demo_page', { noActive: true }),
+            //     link('Dashboard V2', 'dashboard_v2')
+            // ] }
+        ] }
+    ];
+
+    // Admin (tenant admins) or Profile Management (everyone else)
+    if ($scope.data && $scope.data.tenantAdmin) {
+        navGroups[2].items.push({ label: 'Admin', icon: 'shield', children: [
+            link('Profile Management', 'user_profile', { href: '?id=user_profile&sys_id=' + userSysId }),
+            link('User Management', 'user_management')
+        ] });
+    } else {
+        navGroups[2].items.push(link('Profile Management', 'user_profile',
+            { icon: 'user', href: '?id=user_profile&sys_id=' + userSysId }));
+    }
+
+    $scope.navGroups = navGroups;
+
+    function currentPageId() {
+        return $location.search().id || 'landing_anupalan';
+    }
+
+    $scope.itemIsActive = function(item) {
+        return !!item && !item.noActive && !!item.page && item.page === currentPageId();
+    };
+
+    $scope.groupHasActive = function(item) {
+        return (item.children || []).some(function(ch) { return $scope.itemIsActive(ch); });
+    };
+
+    // the parent of the current page opens on load
+    navGroups.forEach(function(g) {
+        g.items.forEach(function(it) {
+            if (it.children && $scope.groupHasActive(it)) { it.open = true; }
+        });
+    });
+
+    $scope.toggleNavItem = function(item) {
+        if ($scope.railOn) { $scope.toggleRail(false); item.open = true; return; }
+        item.open = !item.open;
+    };
+
+
+    // ---------------- breadcrumb: Home > group > page ----------------
+
+    function updateCrumbs() {
+        var id = currentPageId();
+        $scope.crumbGroup = '';
+        $scope.crumbPage = '';
+        if (id === 'landing_anupalan') { return; }
+        navGroups.forEach(function(g) {
+            g.items.forEach(function(it) {
+                (it.children || [it]).forEach(function(ch) {
+                    if (!$scope.crumbPage && !ch.noActive && ch.page === id) {
+                        $scope.crumbGroup = it.children ? it.label : '';
+                        $scope.crumbPage = ch.label;
+                    }
+                });
+            });
+        });
+        if (!$scope.crumbPage) {
+            $scope.crumbPage = ($scope.page && $scope.page.title) || '';
+        }
+    }
+    updateCrumbs();
+    $scope.$on('$locationChangeSuccess', updateCrumbs);
+
+
+    // ---------------- collapse to rail (remembered) ----------------
+    // The page content is moved right by the sidebar width, the same
+    // way the old sidebar did it (margin-left on .container-fluid).
+
+    function navWidth() {
+        if ($scope.hideHeader || $scope.hideSidebar || !($scope.user && $scope.user.logged_in)) { return 0; }
+        if ($scope.railOn) { return 64; }
+        return $window.innerWidth >= 1500 ? 288 : 264;
+    }
+
+    // The portal theme may already move the page (and this header) to
+    // the right for the old 200px sidebar. Measure where things really
+    // are and move them only by what is still needed, so the banner and
+    // the page both start exactly at the sidebar's right edge.
+    function shiftToNav(el, navW) {
+        if (!el) { return; }
+        // already in place: leave it alone (no layout work)
+        if (Math.abs(el.getBoundingClientRect().left - navW) < 1) { return; }
+        el.style.marginLeft = '';
+        var natural = parseFloat($window.getComputedStyle(el).marginLeft) || 0;
+        var left = el.getBoundingClientRect().left;
+        // may be negative: moves the page LEFT when something above
+        // (theme padding) pushes it further than the sidebar is wide
+        el.style.marginLeft = (natural + (navW - left)) + 'px';
+    }
+
+    function applyContentOffset() {
+        var navW = navWidth();
+        // The theme's CSS include pads <body> by 20rem (200px) for the
+        // old sidebar. That is wider than the collapsed rail (64px) and
+        // left a white gap, so it is switched off here - the banner and
+        // the page are positioned by the margins below instead.
+        if (document.body.style.paddingLeft !== '0px') {
+            document.body.style.paddingLeft = '0px';
+        }
+        shiftToNav(document.querySelector('.anu-top'), navW);
+        var contents = document.querySelectorAll('.container-fluid');
+        for (var i = 0; i < contents.length; i++) {
+            // the page container: outermost, not inside the header, visible
+            if (!contents[i].closest('.anu-shell') &&
+                !(contents[i].parentElement && contents[i].parentElement.closest('.container-fluid')) &&
+                contents[i].offsetParent !== null) {
+                shiftToNav(contents[i], navW);
+                break;
+            }
+        }
+    }
+
+    // Pages draw their content after the header (and the portal swaps
+    // pages without reloading), so re-check whenever the page changes.
+    var offsetTimer = null;
+    var pageObserver = null;
+    if ($window.MutationObserver) {
+        pageObserver = new $window.MutationObserver(function() {
+            if (offsetTimer) { clearTimeout(offsetTimer); }
+            offsetTimer = setTimeout(applyContentOffset, 150);
+        });
+        pageObserver.observe(document.body, { childList: true, subtree: true });
+    }
+    $scope.$on('$locationChangeSuccess', function() { $timeout(applyContentOffset, 200); });
+    $scope.$on('$destroy', function() {
+        if (pageObserver) { pageObserver.disconnect(); }
+        if (offsetTimer) { clearTimeout(offsetTimer); }
+    });
+
+    // Form pages (a record opened: URL has table + sys_id, new records
+    // use sys_id=-1) open with the sidebar collapsed, straight away, so
+    // the form gets the full width. Other pages keep what the user chose
+    // last (remembered in the browser). Expanding / collapsing on a form
+    // page works as usual but does not change that remembered choice.
+    function isFormPage() {
+        var s = $location.search();
+        return !!(s.table && s.sys_id);
+    }
+
+    function savedRail() {
+        try { return $window.localStorage.getItem('anu.rail') === '1'; } catch (e) { return false; }
+    }
+
+    $scope.railOn = isFormPage() || savedRail();
+
+    // no slide animation while the page opens
+    $scope.railNoAnim = true;
+    $timeout(function() { $scope.railNoAnim = false; }, 400);
+
+    $scope.toggleRail = function(on) {
+        $scope.railOn = (typeof on === 'boolean') ? on : !$scope.railOn;
+        if (!isFormPage()) {
+            try { $window.localStorage.setItem('anu.rail', $scope.railOn ? '1' : '0'); } catch (e) {}
+        }
+        applyContentOffset();
+    };
+
+    // portal page changes without a reload: form -> collapsed,
+    // other pages -> the user's remembered choice
+    $scope.$on('$locationChangeSuccess', function() {
+        var want = isFormPage() || savedRail();
+        if (want !== $scope.railOn) {
+            $scope.railOn = want;
+            $timeout(applyContentOffset, 0);
+            $timeout(applyContentOffset, 250);
+        }
+    });
+
+    $timeout(applyContentOffset, 0);
+    $timeout(applyContentOffset, 500);
+
+    function onShellResize() { applyContentOffset(); }
+    angular.element($window).on('resize', onShellResize);
+
+
+    // ---------------- top banner dropdowns ----------------
+
+    $scope.openTopMenu = '';
+
+    $scope.toggleTopMenu = function(name, event) {
+        if (event) { event.stopPropagation(); }
+        $scope.showNotifications = false;
+        $scope.openTopMenu = ($scope.openTopMenu === name) ? '' : name;
+    };
+
+    function onDocClick(e) {
+        var t = e.target;
+        if (t && t.closest && (t.closest('.anu-menu') || t.closest('.anu-menu-wrap > button'))) { return; }
+        if ($scope.openTopMenu || $scope.showNotifications) {
+            $scope.$evalAsync(function() {
+                $scope.openTopMenu = '';
+                $scope.showNotifications = false;
+            });
+        }
+    }
+    document.addEventListener('click', onDocClick);
+
+    function onKey(e) {
+        if (e.key === 'Escape' && ($scope.openTopMenu || $scope.showNotifications)) {
+            $scope.$evalAsync(function() {
+                $scope.openTopMenu = '';
+                $scope.showNotifications = false;
+            });
+        }
+    }
+    document.addEventListener('keydown', onKey);
+
+    $scope.$on('$destroy', function() {
+        document.removeEventListener('click', onDocClick);
+        document.removeEventListener('keydown', onKey);
+        angular.element($window).off('resize', onShellResize);
+    });
+
+
+    // the bell closes the other banner menus
+    var toggleNotificationsBase = $scope.toggleNotifications;
+    $scope.toggleNotifications = function(event) {
+        $scope.openTopMenu = '';
+        toggleNotificationsBase(event);
+    };
+
+
+    // ---------------- theme: light -> dark -> auto (remembered) ----------------
+
+    var THEMES = ['light', 'dark', 'auto'];
+    var themeMq = $window.matchMedia ? $window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+    $scope.theme = 'light';
+    try {
+        var savedTheme = $window.localStorage.getItem('anu.theme');
+        if (THEMES.indexOf(savedTheme) > -1) { $scope.theme = savedTheme; }
+    } catch (e) {}
+
+    function applyShellTheme() {
+        $scope.themeApplied = $scope.theme === 'auto'? ((themeMq && themeMq.matches) ? 'dark' : 'light')
+            : $scope.theme;
+    }
+    applyShellTheme();
+
+    $scope.themeLabel = function() {
+        return $scope.theme.charAt(0).toUpperCase() + $scope.theme.slice(1);
+    };
+
+    $scope.cycleTheme = function(event) {
+        if (event) { event.stopPropagation(); }
+        $scope.theme = THEMES[(THEMES.indexOf($scope.theme) + 1) % THEMES.length];
+        try { $window.localStorage.setItem('anu.theme', $scope.theme); } catch (e) {}
+        applyShellTheme();
+    };
+
+    if (themeMq && themeMq.addEventListener) {
+        themeMq.addEventListener('change', function() {
+            if ($scope.theme === 'auto') { $scope.$evalAsync(applyShellTheme); }
+        });
+    }
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =====================================================================
+   ANUPALAN SHELL - SIDEBAR + TOP BANNER
+   Design: Anupalan_Shell_Sidebar_Topbar_Mockup_v3_adaptive
+   Tokens are set on .anu-shell (not :root) so page content is not
+   affected. Light by default; Theme in the user menu switches to
+   Dark or Auto (follows the device).
+   ===================================================================== */
+
+/* ---------------- 1. TOKENS ---------------- */
+
+.anu-shell {
+  --canvas:#EEF1F6; --surface:#FFFFFF; --surface-2:#F6F8FB;
+  --hair:#D9DEE8; --hair-soft:#E8ECF3;
+  --ink:#172033; --ink-2:#48546A; --muted:#76829A;
+  --primary:#0B5FBA; --primary-ink:#0A4C94;
+  --crit:#C0392B; --crit-bg:#FBE9E7;
+
+  --shell-top:#FFFFFF; --shell-nav:#F6F8FB; --shell-line:#D9DEE8;
+  --shell-ink:#172033; --shell-ink-2:#48546A; --shell-muted:#76829A;
+  --shell-hover:rgba(23,32,51,.05);
+  --shell-field:#F1F4F9; --shell-field-hover:#E8ECF3; --shell-kbd:#E3E8F0;
+  --shell-scroll:rgba(23,32,51,.2);
+  --shell-logout-bg:rgba(192,57,43,.1); --shell-logout-ink:#C0392B;
+  --shell-accent:#3F8F2B; --shell-accent-hover:#357A24; --shell-active-bg:rgba(63,143,43,.12);
+  --shell-btn:#82D562; --shell-btn-hover:#6FC24E; --shell-on-accent:#0F212E;
+  --shell-badge:#E5533D;
+  --logo-ink:#1B3247;
+  --menu-bg:#FFFFFF; --menu-ink:#172033; --menu-hair:#E8ECF3; --menu-hover:#F1F4F9;
+
+  --nav-w:264px; --rail-w:64px; --top-h:64px;
+  --font:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+
+  font-family:var(--font);
+  font-size:14px;
+  line-height:1.45;
+  color:var(--shell-ink);
+}
+
+.anu-shell[data-theme="dark"] {
+  --ink:#F3F7FA; --ink-2:#A3B5C1; --muted:#8AA0AF;
+  --primary:#82D562; --primary-ink:#A5E48C;
+  --crit:#EF7A6D; --crit-bg:#40262A;
+  --menu-bg:#152C3B; --menu-ink:#F3F7FA; --menu-hair:#2D424F; --menu-hover:#1C3949;
+  --shell-top:#0F212E; --shell-nav:#152C3B; --shell-line:#2D424F;
+  --shell-ink:#FFFFFF; --shell-ink-2:#A3B5C1; --shell-muted:#8AA0AF;
+  --shell-hover:rgba(255,255,255,.06);
+  --shell-active-bg:rgba(130,213,98,.14);
+  --shell-accent:#82D562; --shell-accent-hover:#6FC24E; --shell-on-accent:#0F212E;
+  --shell-btn:#82D562; --shell-btn-hover:#6FC24E;
+  --shell-field:rgba(255,255,255,.08); --shell-field-hover:rgba(255,255,255,.12); --shell-kbd:rgba(255,255,255,.1);
+  --shell-scroll:rgba(255,255,255,.15);
+  --shell-logout-bg:rgba(229,83,61,.12); --shell-logout-ink:#F59A8C;
+  --logo-ink:#FFFFFF;
+}
+
+@media (min-width:1500px) {
+  .anu-shell { --nav-w:288px; }
+}
+
+
+/* ---------------- 2. BASICS ---------------- */
+
+.anu-shell *, .anu-shell *::before, .anu-shell *::after { box-sizing:border-box; }
+.anu-shell a { color:inherit; text-decoration:none; }
+.anu-shell button { font:inherit; cursor:pointer; padding:0; margin:0; }
+/* plain buttons: no browser box (single class, so the colour rules below win) */
+.anu-collapse, .anu-icon-btn, .anu-user, .anu-item, .anu-clear-all, .anu-note-x, .anu-btn-new, .anu-menu &gt; button { background:transparent; border:0; color:inherit; }
+.anu-shell :focus-visible { outline:2px solid var(--shell-accent); outline-offset:2px; border-radius:6px; }
+.anu-ico { width:20px; height:20px; flex:none; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; }
+/* sidebar item icons: drawn with a CSS mask in the text colour */
+.anu-mi { display:inline-block; background-color:currentColor; -webkit-mask-size:contain; mask-size:contain; -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat; -webkit-mask-position:center; mask-position:center; }
+.anu-mi-home { -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 10.5 12 3l9 7.5'/%3E%3Cpath d='M5 9.5V20h14V9.5'/%3E%3Cpath d='M10 20v-6h4v6'/%3E%3C/svg%3E"); mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 10.5 12 3l9 7.5'/%3E%3Cpath d='M5 9.5V20h14V9.5'/%3E%3Cpath d='M10 20v-6h4v6'/%3E%3C/svg%3E"); }
+.anu-mi-ship { -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 17c1.5 1.5 3 1.5 4.5 0s3-1.5 4.5 0 3 1.5 4.5 0 3-1.5 4.5 0'/%3E%3Cpath d='M5 14 4 9h16l-1 5'/%3E%3Cpath d='M12 9V4h4'/%3E%3C/svg%3E"); mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 17c1.5 1.5 3 1.5 4.5 0s3-1.5 4.5 0 3 1.5 4.5 0 3-1.5 4.5 0'/%3E%3Cpath d='M5 14 4 9h16l-1 5'/%3E%3Cpath d='M12 9V4h4'/%3E%3C/svg%3E"); }
+.anu-mi-db { -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cellipse cx='12' cy='5.5' rx='8' ry='3'/%3E%3Cpath d='M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13'/%3E%3Cpath d='M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'/%3E%3C/svg%3E"); mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cellipse cx='12' cy='5.5' rx='8' ry='3'/%3E%3Cpath d='M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13'/%3E%3Cpath d='M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'/%3E%3C/svg%3E"); }
+.anu-mi-check { -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m8 12.5 2.8 2.8L16 9.5'/%3E%3C/svg%3E"); mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m8 12.5 2.8 2.8L16 9.5'/%3E%3C/svg%3E"); }
+.anu-mi-inbox { -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 13V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7'/%3E%3Cpath d='M4 13h4.5l1 2.5h5l1-2.5H20v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z'/%3E%3C/svg%3E"); mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 13V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7'/%3E%3Cpath d='M4 13h4.5l1 2.5h5l1-2.5H20v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z'/%3E%3C/svg%3E"); }
+.anu-mi-ledger { -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h12v18l-3-2-3 2-3-2-3 2z'/%3E%3Cpath d='M9 8h6M9 12h6'/%3E%3C/svg%3E"); mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h12v18l-3-2-3 2-3-2-3 2z'/%3E%3Cpath d='M9 8h6M9 12h6'/%3E%3C/svg%3E"); }
+.anu-mi-form { -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='16' height='18' rx='2'/%3E%3Cpath d='M8 8h8M8 12h8M8 16h4'/%3E%3C/svg%3E"); mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='16' height='18' rx='2'/%3E%3Cpath d='M8 8h8M8 12h8M8 16h4'/%3E%3C/svg%3E"); }
+.anu-mi-chart { -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20V4'/%3E%3Cpath d='M4 20h16'/%3E%3Cpath d='m8 15 3-4 3 2 5-6'/%3E%3C/svg%3E"); mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20V4'/%3E%3Cpath d='M4 20h16'/%3E%3Cpath d='m8 15 3-4 3 2 5-6'/%3E%3C/svg%3E"); }
+.anu-mi-flask { -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3h6'/%3E%3Cpath d='M10 3v6L4.5 18.5A1.5 1.5 0 0 0 5.8 21h12.4a1.5 1.5 0 0 0 1.3-2.5L14 9V3'/%3E%3Cpath d='M7.5 15h9'/%3E%3C/svg%3E"); mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3h6'/%3E%3Cpath d='M10 3v6L4.5 18.5A1.5 1.5 0 0 0 5.8 21h12.4a1.5 1.5 0 0 0 1.3-2.5L14 9V3'/%3E%3Cpath d='M7.5 15h9'/%3E%3C/svg%3E"); }
+.anu-mi-plug { -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3v5M15 3v5'/%3E%3Cpath d='M6 8h12v3a6 6 0 0 1-12 0z'/%3E%3Cpath d='M12 17v4'/%3E%3C/svg%3E"); mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3v5M15 3v5'/%3E%3Cpath d='M6 8h12v3a6 6 0 0 1-12 0z'/%3E%3Cpath d='M12 17v4'/%3E%3C/svg%3E"); }
+.anu-mi-shield { -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 4.5 6v5.5c0 4.5 3.2 8 7.5 9.5 4.3-1.5 7.5-5 7.5-9.5V6z'/%3E%3Cpath d='m9 12 2.2 2.2L15.5 10'/%3E%3C/svg%3E"); mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 4.5 6v5.5c0 4.5 3.2 8 7.5 9.5 4.3-1.5 7.5-5 7.5-9.5V6z'/%3E%3Cpath d='m9 12 2.2 2.2L15.5 10'/%3E%3C/svg%3E"); }
+.anu-mi-user { -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21c1-4 4.2-6 8-6s7 2 8 6'/%3E%3C/svg%3E"); mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21c1-4 4.2-6 8-6s7 2 8 6'/%3E%3C/svg%3E"); }
+
+
+/* ---------------- 3. TOP BANNER ---------------- */
+
+.anu-top {
+  height:var(--top-h);
+  margin-left:var(--nav-w);
+  display:flex; align-items:center; gap:14px;
+  padding:0 24px 0 20px;
+  background:var(--shell-top); color:var(--shell-ink);
+  border-bottom:1px solid var(--shell-line);
+  position:relative; z-index:1020;
+}
+.anu-shell.is-rail .anu-top { margin-left:var(--rail-w); }
+.anu-shell.no-nav .anu-top { margin-left:0; }
+/* (the script corrects the banner and page offset for the portal theme) */
+
+.anu-crumbs { display:flex; align-items:center; gap:8px; min-width:0; flex:0 1 auto; overflow:hidden; color:var(--shell-muted); font-size:13px; white-space:nowrap; }
+.anu-crumbs a:hover { color:var(--shell-ink); }
+.anu-crumbs .anu-sep { width:14px; height:14px; opacity:.6; }
+.anu-crumbs [aria-current] { color:var(--shell-ink); font-weight:500; overflow:hidden; text-overflow:ellipsis; }
+
+.anu-top-brand { display:flex; align-items:center; height:100%; }
+.anu-top-brand img { max-height:40px; max-width:180px; }
+
+.anu-top-spacer { flex:1; }
+
+/* one control height so everything in the banner lines up */
+.anu-ctl { height:36px; border-radius:8px; display:inline-flex; align-items:center; gap:8px; white-space:nowrap; flex:none; }
+
+.anu-search-field { flex:0 1 340px; min-width:150px; display:flex; align-items:center; }
+.anu-search-widget { flex:1; min-width:0; position:relative; }
+.anu-search-widget &gt; *, .anu-search-widget .typeaheadSearch { padding:0 !important; margin:0 !important; }
+
+.anu-btn-new { padding:0 18px !important; justify-content:center !important; background:var(--shell-btn); color:var(--shell-on-accent); font-weight:500; font-size:13px; }
+.anu-btn-new:hover { background:var(--shell-btn-hover); }
+.anu-btn-new .anu-ico { width:17px; height:17px; stroke-width:2.2; }
+.anu-chev-s { width:16px !important; height:16px !important; }
+
+.anu-icon-btn { width:36px; position:relative; justify-content:center; color:var(--shell-ink-2); }
+.anu-icon-btn:hover { background:var(--shell-hover); color:var(--shell-ink); }
+.anu-badge {
+  position:absolute; top:-3px; right:-3px; min-width:18px; height:18px; padding:0 5px; border-radius:9px;
+  background:var(--shell-badge); color:#fff; font-size:11px; font-weight:600; line-height:18px; text-align:center;
+  box-shadow:0 0 0 2px var(--shell-top); font-variant-numeric:tabular-nums;
+}
+
+.anu-link { padding:0 12px; font-size:13px; font-weight:500; color:var(--shell-ink-2); }
+.anu-link:hover { background:var(--shell-hover); color:var(--shell-ink); }
+
+.anu-user { padding:0 8px 0 4px; gap:10px; }
+.anu-user:hover { background:var(--shell-hover); }
+.anu-avatar { width:30px; height:30px; border-radius:50%; background:#24465A; color:#fff; display:grid; place-items:center; font-size:12px; font-weight:600; flex:none; }
+.anu-user-txt { display:flex; flex-direction:column; align-items:flex-start; line-height:1.2; text-align:left; }
+.anu-user-txt b { font-size:13px; font-weight:500; }
+.anu-user-txt small { font-size:11px; color:var(--shell-muted); }
+.anu-user .anu-chev-s { color:var(--shell-muted); }
+
+.anu-portal-menu { display:flex; align-items:center; }
+
+/* dropdown menus (shared) */
+.anu-menu-wrap { position:relative; }
+.anu-menu {
+  position:absolute; top:calc(100% + 8px); right:0; min-width:220px; z-index:1050;
+  background:var(--menu-bg); color:var(--menu-ink); border:1px solid var(--menu-hair); border-radius:10px;
+  box-shadow:0 12px 32px rgba(10,16,30,.28); padding:6px; display:none;
+}
+.anu-menu.is-open { display:block; }
+.anu-menu a, .anu-menu &gt; button { display:flex; width:100%; align-items:center; gap:10px; padding:8px 10px; border-radius:6px; font-size:13px; text-align:left; color:var(--menu-ink); }
+.anu-menu a:hover, .anu-menu &gt; button:hover { background:var(--menu-hover); text-decoration:none; }
+.anu-menu .anu-ico { width:17px; height:17px; color:var(--muted); }
+.anu-menu hr { border:0; border-top:1px solid var(--menu-hair); margin:6px 0; }
+.anu-hint { margin-left:auto; font-size:11px; color:var(--muted); }
+.anu-who { padding:8px 10px 10px; }
+.anu-who b { display:block; font-size:13px; }
+.anu-who span { font-size:12px; color:var(--muted); }
+.anu-menu .anu-danger, .anu-menu .anu-danger .anu-ico { color:var(--crit); }
+
+/* notifications */
+.anu-menu.anu-notif { width:380px; padding:0; }
+.anu-notif-head { display:flex; align-items:center; gap:8px; padding:12px 14px; border-bottom:1px solid var(--menu-hair); }
+.anu-notif-head b { font-size:13px; font-weight:600; }
+.anu-n { font-variant-numeric:tabular-nums; font-size:11px; padding:1px 6px; border-radius:8px; background:var(--crit-bg); color:var(--crit); }
+.anu-clear-all { margin-left:auto !important; font-size:12px !important; font-weight:500; color:var(--primary) !important; }
+.anu-clear-all:hover { text-decoration:underline; }
+.anu-notif-list { max-height:420px; overflow-y:auto; padding:6px; }
+.anu-note { display:flex; align-items:flex-start; gap:6px; padding:10px; border-radius:6px; border-left:3px solid var(--crit); }
+.anu-note + .anu-note { margin-top:2px; }
+.anu-note:hover { background:var(--menu-hover); }
+.anu-menu .anu-note a { display:block; flex:1; padding:0; min-width:0; }
+.anu-menu .anu-note a:hover { background:none; }
+.anu-note b { display:block; font-size:13px; font-weight:500; }
+.anu-note span { font-size:12px; color:var(--muted); }
+.anu-note-x { width:24px; height:24px; border-radius:6px; display:grid !important; place-items:center; color:var(--muted); flex:none; }
+.anu-note-x:hover { background:var(--menu-hair); color:var(--crit); }
+.anu-note-x .anu-ico { width:14px; height:14px; }
+.anu-empty { padding:24px 10px; text-align:center; color:var(--muted); font-size:13px; }
+
+
+/* ---------------- 4. SIDEBAR ---------------- */
+
+.anu-nav {
+  position:fixed; top:0; left:0; bottom:0; width:var(--nav-w);
+  display:flex; flex-direction:column; min-height:0;
+  background:var(--shell-nav); color:var(--shell-ink-2);
+  border-right:1px solid var(--shell-line);
+  z-index:1030;
+  transition:width .18s ease;
+}
+.anu-shell.is-rail .anu-nav { width:var(--rail-w); }
+
+.anu-brand {
+  background:var(--shell-top); height:var(--top-h); flex:none;
+  display:flex; align-items:center; gap:10px; padding:0 14px 0 18px;
+  border-bottom:1px solid var(--shell-line); overflow:hidden;
+}
+.anu-brand a { display:flex; align-items:center; min-width:0; }
+.anu-brand-logo { display:block; flex:none; height:46px; width:234px; min-width:234px; background:var(--logo-ink); -webkit-mask-position:left center; mask-position:left center; -webkit-mask-size:contain; mask-size:contain; -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat; }
+.anu-shell[data-theme="dark"] .anu-top-brand img { filter:brightness(0) invert(1); }
+@media (min-width:1500px) {
+  .anu-brand-logo { height:46px; width:258px; min-width:258px; }
+}
+
+.anu-collapse { margin-left:auto !important; width:30px; height:30px; border-radius:6px; display:grid !important; place-items:center; color:var(--shell-muted); flex:none; }
+.anu-collapse:hover { background:var(--shell-hover); color:var(--shell-ink); }
+.anu-collapse .anu-ico { width:18px; height:18px; transition:transform .18s; }
+.anu-shell.is-rail .anu-collapse .anu-ico { transform:rotate(180deg); }
+
+.anu-scroll { flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; padding:10px 10px 16px; scrollbar-width:thin; scrollbar-color:var(--shell-scroll) transparent; }
+
+.anu-group-label { padding:16px 12px 6px; font-size:12px; color:var(--shell-muted); font-weight:500; white-space:nowrap; }
+.anu-scroll &gt; div:first-child .anu-group-label { padding-top:6px; }
+
+.anu-item {
+  position:relative; display:flex !important; align-items:center; gap:12px; width:100%; height:40px; padding:0 12px !important;
+  border-radius:8px; color:var(--shell-ink-2) !important; font-size:14px; font-weight:500; white-space:nowrap; text-align:left;
+}
+.anu-item:hover { background:var(--shell-hover); color:var(--shell-ink) !important; text-decoration:none; }
+.anu-lbl { flex:1; overflow:hidden; text-overflow:ellipsis; }
+.anu-chev { width:16px !important; height:16px !important; color:var(--shell-muted); transition:transform .15s; }
+.anu-item[aria-expanded="true"] .anu-chev { transform:rotate(90deg); }
+
+/* parent that contains the current page */
+.anu-item.has-active { color:var(--shell-ink) !important; }
+.anu-item.has-active .anu-ico:first-child { color:var(--shell-accent); }
+
+/* current page: accent bar + tint */
+.anu-item[aria-current="page"] { background:var(--shell-active-bg); color:var(--shell-ink) !important; }
+.anu-item[aria-current="page"]::before { content:""; position:absolute; left:-10px; top:6px; bottom:6px; width:3px; border-radius:0 3px 3px 0; background:var(--shell-accent); }
+
+/* children: indented, guide line, no chevrons */
+.anu-sub { list-style:none; margin:2px 0 6px; padding:0 0 0 29px; position:relative; }
+.anu-sub::before { content:""; position:absolute; left:21px; top:4px; bottom:4px; width:1px; background:var(--shell-line); }
+.anu-sub .anu-item { height:36px; font-size:13px; font-weight:400; padding:0 10px !important; color:var(--shell-muted) !important; display:block !important; line-height:36px; overflow:hidden; text-overflow:ellipsis; }
+.anu-sub .anu-item:hover { color:var(--shell-ink) !important; }
+.anu-sub .anu-item[aria-current="page"] { color:var(--shell-ink) !important; font-weight:500; }
+.anu-sub .anu-item[aria-current="page"]::before { left:-8px; top:8px; bottom:8px; }
+
+/* pinned footer */
+.anu-nav-foot { flex:none; padding:10px; border-top:1px solid var(--shell-line); }
+.anu-foot-user { display:flex; align-items:center; gap:10px; padding:8px 12px 10px; white-space:nowrap; overflow:hidden; }
+.anu-foot-user .anu-avatar { width:28px; height:28px; font-size:11px; }
+.anu-foot-user div { line-height:1.2; min-width:0; }
+.anu-foot-user b { display:block; font-size:13px; color:var(--shell-ink); font-weight:500; overflow:hidden; text-overflow:ellipsis; }
+.anu-foot-user small { font-size:11px; color:var(--shell-muted); }
+.anu-logout:hover { color:var(--shell-logout-ink) !important; background:var(--shell-logout-bg); }
+
+/* rail mode (64px, icons only, tooltips) */
+.anu-shell.is-rail .anu-brand { padding:0; justify-content:center; }
+.anu-shell.is-rail .anu-brand a { width:42px; overflow:hidden; justify-content:flex-start; }
+.anu-shell.is-rail .anu-brand-logo { width:300px; max-width:none; height:46px; flex:none; -webkit-mask-size:auto 100%; mask-size:auto 100%; }
+/* collapsed: only the logo symbol shows (the name is cut off by the 36px box) */
+.anu-shell.is-rail .anu-group-label span,
+.anu-shell.is-rail .anu-item .anu-lbl,
+.anu-shell.is-rail .anu-item .anu-chev,
+.anu-shell.is-rail .anu-sub,
+.anu-shell.is-rail .anu-foot-user div { display:none !important; }
+.anu-shell.is-rail .anu-collapse { position:absolute; left:calc(var(--rail-w) - 14px); top:17px; background:var(--shell-nav); border:1px solid var(--shell-line); width:28px; height:28px; border-radius:50%; z-index:5; }
+/* collapsed: the sidebar button is hidden so the logo stays visible;
+   the &gt;&gt; button in the banner (in front of Home) expands it again */
+.anu-shell.is-rail .anu-brand .anu-collapse { display:none !important; }
+.anu-collapse-top { position:static !important; margin:0 0 0 -20px !important; width:28px; height:28px; border-radius:0 4px 4px 0 !important; border:1px solid var(--shell-line) !important; border-left:0 !important; background:var(--shell-nav) !important; }
+.anu-shell.is-rail .anu-group-label { padding:10px 0 4px; height:14px; }
+.anu-shell.is-rail .anu-group-label::after { content:""; display:block; margin:6px 14px 0; border-top:1px solid var(--shell-line); }
+.anu-shell.is-rail .anu-scroll &gt; div:first-child .anu-group-label { display:none; }
+.anu-shell.is-rail .anu-item { justify-content:center; padding:0 !important; }
+.anu-shell.is-rail .anu-item.has-active { background:var(--shell-active-bg); color:var(--shell-ink) !important; }
+.anu-shell.is-rail .anu-foot-user { justify-content:center; padding:6px 0 10px; }
+.anu-shell.is-rail [data-tip]:hover::after {
+  content:attr(data-tip); position:fixed; left:calc(var(--rail-w) + 8px); transform:translateY(-4px);
+  background:#0A1823; color:#fff; border:1px solid var(--shell-line); font-size:12px; font-weight:500; padding:6px 10px; border-radius:6px; white-space:nowrap;
+  box-shadow:0 6px 18px rgba(0,0,0,.35); pointer-events:none; z-index:1080;
+}
+
+
+/* ---------------- 5. NARROWER SCREENS ---------------- */
+
+@media (max-width:1400px) { .anu-user-txt, .anu-user .anu-chev-s { display:none; } .anu-user { padding:0 4px; } }
+@media (max-width:1200px) { .anu-btn-new .anu-txt { display:none; } }
+/* loading dots beside the bell - accent colour follows the light / dark theme */
+.anu-loading { display:inline-flex; align-items:center; gap:4px; height:20px; padding:0 4px; flex:none; visibility:hidden; }
+/* space is always kept, so the New transaction button never moves */
+.anu-loading.is-on { visibility:visible; }
+.anu-loading i { display:block; width:6px; height:6px; border-radius:50%; background:var(--shell-accent); animation:anu-dot 1s infinite ease-in-out both; }
+.anu-loading i:nth-child(2) { animation-delay:.15s; }
+.anu-loading i:nth-child(3) { animation-delay:.3s; }
+@keyframes anu-dot { 0%, 80%, 100% { opacity:.25; transform:scale(.7); } 40% { opacity:1; transform:scale(1); } }
+@media (prefers-reduced-motion:reduce) { .anu-loading i { animation:none; opacity:.7; } }
+
+@media (prefers-reduced-motion:reduce) { .anu-nav, .anu-collapse .anu-ico, .anu-chev { transition:none; } }
+/* the collapse / expand button sits in the banner in front of Home, so the
+   logo can use the full width of the sidebar */
+.anu-brand .anu-collapse { display:none !important; }
+.anu-brand { padding:0 12px 0 16px; }
+/* page opening: the sidebar takes its state at once, no slide */
+.anu-shell.anu-no-anim .anu-nav, .anu-shell.anu-no-anim .anu-collapse .anu-ico { transition:none !important; }
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>  stock_header_anupalan</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name> Anupalan Stock Header </name>
+        <option_schema/>
+        <public>true</public>
+        <roles/>
+        <script><![CDATA[(function() {
+    // Initialize data object
+    //data = {};
+	
+	//gs.addInfoMessage("Test")
+	
+	
+var tenantAdmin = gs.getUser().hasRole('x_satr_project_a_0.tenant_admin');
+data.tenantAdmin =tenantAdmin
+
+	// ------------------------------------------------------------
+	// SHELL (new header): user title and company / location shown
+	// under the user's name (only when filled in). Read-only.
+	// ------------------------------------------------------------
+	data.shellUser = { title: '', place: '' };
+	try {
+		var shellUserGr = new GlideRecord('sys_user');
+		if (shellUserGr.get(gs.getUserID())) {
+			data.shellUser.title = shellUserGr.getDisplayValue('title') || '';
+			var shellPlace = [];
+			if (shellUserGr.getDisplayValue('company')) { shellPlace.push(shellUserGr.getDisplayValue('company')); }
+			if (shellUserGr.getDisplayValue('location')) { shellPlace.push(shellUserGr.getDisplayValue('location')); }
+			data.shellUser.place = shellPlace.join(' · ');
+
+		}
+	} catch (shellErr) {
+		gs.warn('Anupalan header shell: ' + shellErr);
+	}
+	
+	
+if (input && input.action =="clearNotification") {
+  var gr = new GlideRecord('x_satr_project_a_0_notifications');
+  if (gr.get(input.sys_id)) {
+		//gs.addInfoMessage('input.sys_id: ' + input.sys_id); 
+    gr.active = false; // or gr.active = false; gr.update(); depending on need
+    gr.update();
+    data.message = 'Deleted notification Number: ' + input.number;
+		gs.addInfoMessage(data.message);
+  } else {
+    data.message = 'Notification not found';
+  } 
+}
+	
+	
+	
+		
+if (input && input.action =="clearAllNotifications") {
+//	gs.addInfoMessage('input.action: ' + input.action); 
+  var gr1 = new GlideRecord('x_satr_project_a_0_notifications');
+	  gr1.addQuery('active', true); // Only clear active ones
+  gr1.query();
+
+  var count = 0;
+  while (gr1.next()) {
+   gr1.active = false;
+    gr1.update();
+    count++;
+  } 
+	data.message = count + " notifications cleared.";
+	gs.addInfoMessage(data.message);
+}
+    
+    // Basic portal configuration
+    data.connect_support_queue_id = $sp.getValue('sp_chat_queue');
+    data.login_page = $sp.getValue('login_page');
+    data.profileBtnMsg = gs.getMessage("User options");
+    data.toggleMsg = gs.getMessage("Toggle navigation");
+    
+    // Menu handling
+    var menu = $sp.getValue("sp_rectangle_menu");
+    data.menu = $sp.getWidgetFromInstance(menu);
+    
+    if (data.menu && data.menu.data) {
+        data.menu.data.replace = true;
+        data.hasLogin = false;
+        
+        if (data.menu.data.menu.items) {
+            data.hasMenuItems = data.menu.data.menu.items.length > 0;
+            for (var i in data.menu.data.menu.items) {
+                var item = data.menu.data.menu.items[i];
+                if (item.type == 'page' && item.sp_page == data.login_page) {
+                    data.hasLogin = true;
+                }
+            }
+        }
+    }
+
+	
+	
+data.notifications = [];
+data.count = 0;
+	
+	
+	 var notifGr = new GlideRecord('x_satr_project_a_0_notifications');
+               notifGr.addQuery('user', gs.getUserID()); // Changed from getUserName() to getUserID()
+                notifGr.addQuery('active', true);
+	
+                notifGr.orderByDesc('sys_created_on');
+                notifGr.query();
+                while (notifGr.next()) {
+							
+									var obj={};
+                    data.notifications.push({
+                        sys_id: notifGr.getUniqueValue(),
+                        number: notifGr.getDisplayValue('number'),
+                        message: notifGr.getDisplayValue('description'),
+											  url:notifGr.getDisplayValue('url'),
+                        time: notifGr.getDisplayValue('sys_created_on'), // Using getValue instead of getDisplayValue
+                       // target_page: notifGr.getValue('target_page')
+                    });
+                }
+	  data.count = data.notifications.length;
+	
+	
+	//gs.addInfoMessage(" data.notifications "+ data.notifications);
+	//gs.addInfoMessage("data.count "+ data.count);
+
+
+	
+
+
+    // Handle input actions first
+    if (input && input.action) {
+			gs.addInfoMessage('input '+input)
+        switch(input.action) {
+           /* case 'getNotifications':
+                var notifGr = new GlideRecord('x_satr_project_a_0_notifications');
+                notifGr.addQuery('user', gs.getUserID()); // Changed from getUserName() to getUserID()
+                notifGr.addQuery('active', true);
+                notifGr.orderByDesc('sys_created_on');
+                notifGr.query();
+                
+                var notifications = [];
+                while (notifGr.next()) {
+                    notifications.push({
+                        sys_id: notifGr.getUniqueValue(),
+                        number: notifGr.getDisplayValue('number'),
+                        message: notifGr.getDisplayValue('description'),
+                        time: notifGr.getValue('sys_created_on'), // Using getValue instead of getDisplayValue
+                        target_page: notifGr.getValue('target_page')
+                    });
+                }
+                return {notifications: notifications, count: notifications.length};*/
+                
+            case 'markAsRead':
+                var notifGr1 = new GlideRecord('x_satr_project_a_0_notifications');
+                if (notifGr1.get(input.sys_id)) {
+                    notifGr1.setValue('active', false);
+                    notifGr1.update();
+                }
+                return {success: true};
+                
+            case 'clearNotification':
+                var notifGr2 = new GlideRecord('x_satr_project_a_0_notifications');
+                if (notifGr2.get(input.sys_id)) {
+                    notifGr2.setValue('active', false);
+                    notifGr2.update();
+                }
+                return {success: true};
+                
+            case 'clearAllNotifications':
+                var notifGr3 = new GlideRecord('x_satr_project_a_0_notifications');
+                notifGr3.addQuery('user', gs.getUserID());
+                notifGr3.addQuery('active', true);
+                notifGr3.query();
+                
+                while (notifGr3.next()) {
+                    notifGr3.setValue('active', false);
+                    notifGr3.update();
+                }
+                return {success: true};
+        }
+    }
+    
+    // Default data initialization (only runs when no input action)
+   // data.notifications = [];
+    //data.count = 0;
+    
+    // Widget references
+    data.loginWidget = $sp.getWidgetFromInstance('login-modal');
+    data.typeaheadSearch = $sp.getWidget('copy_of_typeahead_search');
+})();]]></script>
+        <servicenow>false</servicenow>
+        <static>false</static>
+        <sys_class_name>sp_header_footer</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-04 06:14:33</sys_created_on>
+        <sys_id>210da26f2b316e1035c0fedfce91bfbb</sys_id>
+        <sys_mod_count>783</sys_mod_count>
+        <sys_name> Anupalan Stock Header </sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_header_footer_210da26f2b316e1035c0fedfce91bfbb</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-05 10:03:40</sys_updated_on>
+        <template><![CDATA[<!-- =====================================================
+     ANUPALAN SHELL - SIDEBAR + TOP BANNER
+     Design: Anupalan_Shell_Sidebar_Topbar_Mockup_v3_adaptive
+     Same pages, notifications, New Transaction, search and
+     profile / logout as before - only the look changed.
+     ===================================================== -->
+
+<link rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@500&amp;display=swap">
+
+<div class="anu-shell"
+     ng-if="!hideHeader"
+     ng-class="{'is-rail': railOn, 'no-nav': hideSidebar || !user.logged_in, 'anu-no-anim': railNoAnim}"
+     data-theme="{{themeApplied}}">
+
+  <!-- icon sprite (Lucide-style, 24px grid) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="anu-i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/></symbol>
+      <symbol id="anu-i-ship" viewBox="0 0 24 24"><path d="M3 17c1.5 1.5 3 1.5 4.5 0s3-1.5 4.5 0 3 1.5 4.5 0 3-1.5 4.5 0"/><path d="M5 14 4 9h16l-1 5"/><path d="M12 9V4h4"/></symbol>
+      <symbol id="anu-i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+      <symbol id="anu-i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16 9.5"/></symbol>
+      <symbol id="anu-i-inbox" viewBox="0 0 24 24"><path d="M4 13V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7"/><path d="M4 13h4.5l1 2.5h5l1-2.5H20v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="anu-i-ledger" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
+      <symbol id="anu-i-form" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/></symbol>
+      <symbol id="anu-i-chart" viewBox="0 0 24 24"><path d="M4 20V4"/><path d="M4 20h16"/><path d="m8 15 3-4 3 2 5-6"/></symbol>
+      <symbol id="anu-i-flask" viewBox="0 0 24 24"><path d="M9 3h6"/><path d="M10 3v6L4.5 18.5A1.5 1.5 0 0 0 5.8 21h12.4a1.5 1.5 0 0 0 1.3-2.5L14 9V3"/><path d="M7.5 15h9"/></symbol>
+      <symbol id="anu-i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></symbol>
+      <symbol id="anu-i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.5 3.2 8 7.5 9.5 4.3-1.5 7.5-5 7.5-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></symbol>
+      <symbol id="anu-i-out" viewBox="0 0 24 24"><path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3"/><path d="M16 8l4 4-4 4M20 12H9"/></symbol>
+      <symbol id="anu-i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
+      <symbol id="anu-i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+      <symbol id="anu-i-chev-d" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="anu-i-left" viewBox="0 0 24 24"><path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/></symbol>
+      <symbol id="anu-i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="anu-i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/></symbol>
+      <symbol id="anu-i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.2-6 8-6s7 2 8 6"/></symbol>
+      <symbol id="anu-i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
+      <symbol id="anu-i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+      <symbol id="anu-i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+      <symbol id="anu-i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    </defs>
+  </svg>
+
+
+  <!-- =================== SIDEBAR =================== -->
+  <nav class="anu-nav" aria-label="Primary" ng-if="!hideSidebar && user.logged_in">
+
+    <div class="anu-brand">
+      <a href="?id=landing_anupalan" aria-label="{{logoText}}" title="{{logoText}}">
+        <span class="anu-brand-logo" role="img" aria-label="{{portal.title}}"
+              ng-style="{'-webkit-mask-image': 'url(' + portal.logo + ')', 'mask-image': 'url(' + portal.logo + ')'}"></span>
+      </a>
+      <button type="button" class="anu-collapse" ng-click="toggleRail()"
+              aria-label="{{railOn ? 'Expand sidebar' : 'Collapse sidebar'}}" aria-pressed="{{railOn}}">
+        <svg class="anu-ico"><use href="#anu-i-left" xlink:href="#anu-i-left"/></svg>
+      </button>
+    </div>
+
+    <div class="anu-scroll">
+      <div ng-repeat="group in navGroups">
+
+        <div class="anu-group-label"><span>{{group.label}}</span></div>
+
+        <div ng-repeat="item in group.items">
+
+          <!-- plain link -->
+          <a ng-if="!item.children"
+             class="anu-item"
+             ng-href="{{item.href}}"
+             data-tip="{{item.label}}"
+             ng-attr-aria-current="{{itemIsActive(item) ? 'page' : undefined}}">
+            <span class="anu-ico anu-mi" ng-class="'anu-mi-' + item.icon"></span>
+            <span class="anu-lbl">{{item.label}}</span>
+          </a>
+
+          <!-- parent with children -->
+          <button ng-if="item.children"
+                  type="button"
+                  class="anu-item"
+                  ng-class="{'has-active': groupHasActive(item)}"
+                  ng-click="toggleNavItem(item)"
+                  aria-expanded="{{!!item.open}}"
+                  data-tip="{{item.label}}">
+            <span class="anu-ico anu-mi" ng-class="'anu-mi-' + item.icon"></span>
+            <span class="anu-lbl">{{item.label}}</span>
+            <svg class="anu-ico anu-chev"><use href="#anu-i-chev" xlink:href="#anu-i-chev"/></svg>
+          </button>
+
+          <ul ng-if="item.children" class="anu-sub" ng-show="item.open">
+            <li ng-repeat="child in item.children">
+              <a class="anu-item"
+                 ng-href="{{child.href}}"
+                 title="{{child.label}}"
+                 ng-attr-aria-current="{{itemIsActive(child) ? 'page' : undefined}}">{{child.label}}</a>
+            </li>
+          </ul>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- pinned footer: never scrolls away -->
+    <div class="anu-nav-foot">
+      <div class="anu-foot-user">
+        <span class="anu-avatar">{{avatarProfile.initials}}</span>
+        <div><b>{{user.name}}</b><small ng-if="data.shellUser.place">{{data.shellUser.place}}</small></div>
+      </div>
+      <a class="anu-item anu-logout" ng-href="{{portal.logoutUrl}}" data-tip="Logout">
+        <svg class="anu-ico"><use href="#anu-i-out" xlink:href="#anu-i-out"/></svg>
+        <span class="anu-lbl">Logout</span>
+      </a>
+    </div>
+
+  </nav>
+
+
+  <!-- =================== TOP BANNER =================== -->
+  <header class="anu-top" role="banner">
+
+    <!-- collapsed sidebar: expand button in front of Home -->
+    <button type="button" class="anu-collapse anu-collapse-top" ng-click="toggleRail()"
+            ng-if="user.logged_in && !hideSidebar"
+            aria-label="{{railOn ? 'Expand sidebar' : 'Collapse sidebar'}}" aria-pressed="{{railOn}}">
+      <svg class="anu-ico"><use href="#anu-i-left" xlink:href="#anu-i-left"/></svg>
+    </button>
+
+    <!-- breadcrumb (moved into the banner) -->
+    <nav class="anu-crumbs" aria-label="Breadcrumb" ng-if="user.logged_in">
+      <a href="?id=landing_anupalan">Home</a>
+      <svg class="anu-ico anu-sep" ng-if="crumbGroup"><use href="#anu-i-chev" xlink:href="#anu-i-chev"/></svg>
+      <span ng-if="crumbGroup">{{crumbGroup}}</span>
+      <svg class="anu-ico anu-sep" ng-if="crumbPage"><use href="#anu-i-chev" xlink:href="#anu-i-chev"/></svg>
+      <span ng-if="crumbPage" aria-current="page">{{crumbPage}}</span>
+    </nav>
+
+    <a class="anu-top-brand" ng-if="!user.logged_in || hideSidebar" href="?id={{::portal.homepage_dv}}">
+      <img ng-if="portal.logo" ng-src="{{portal.logo}}" alt="{{portal.title}}">
+      <span ng-if="!portal.logo">{{portal.title}}</span>
+    </a>
+
+    <div class="anu-top-spacer"></div>
+
+    <!-- search (the existing typeahead search widget) -->
+    <div class="anu-search-field" ng-if="user.logged_in || data.hasLogin">
+      <div class="anu-search-widget">
+        <sp-widget widget="data.typeaheadSearch"></sp-widget>
+      </div>
+    </div>
+
+    <!-- loading dots (shown while the portal is loading something) -->
+    <span class="anu-loading" ng-class="{'is-on': loadingIndicator}" role="status" aria-label="Loading">
+      <i></i><i></i><i></i>
+    </span>
+
+    <!-- New transaction -->
+    <div class="anu-menu-wrap" ng-if="user.logged_in || data.hasLogin">
+      <button type="button" class="anu-ctl anu-btn-new"
+              ng-click="toggleTopMenu('new', $event)"
+              aria-haspopup="menu" aria-expanded="{{openTopMenu === 'new'}}">
+        <svg class="anu-ico"><use href="#anu-i-plus" xlink:href="#anu-i-plus"/></svg>
+        <span class="anu-txt">New transaction</span>
+      </button>
+      <div class="anu-menu" ng-class="{'is-open': openTopMenu === 'new'}" role="menu">
+        <a role="menuitem" href="?id=form&table=x_satr_project_a_0_transaction&sys_id=-1&view=mobile&type=import">
+          <svg class="anu-ico"><use href="#anu-i-file" xlink:href="#anu-i-file"/></svg>IMP Transaction
+        </a>
+        <a role="menuitem" href="?id=form&table=x_satr_project_a_0_export_annexure&sys_id=-1&view=mobile&type=export">
+          <svg class="anu-ico"><use href="#anu-i-file" xlink:href="#anu-i-file"/></svg>EXP Transaction
+        </a>
+      </div>
+    </div>
+
+    <!-- Notifications -->
+    <div class="anu-menu-wrap" ng-if="user.logged_in || data.hasLogin">
+      <button type="button" class="anu-ctl anu-icon-btn"
+              ng-click="toggleNotifications($event)"
+              aria-haspopup="true" aria-expanded="{{showNotifications}}"
+              aria-label="Notifications, {{data.count}} unread">
+        <svg class="anu-ico"><use href="#anu-i-bell" xlink:href="#anu-i-bell"/></svg>
+        <span class="anu-badge" ng-if="data.count > 0" aria-hidden="true">{{data.count > 99 ? '99+' : data.count}}</span>
+      </button>
+      <div class="anu-menu anu-notif" ng-class="{'is-open': showNotifications}" ng-click="$event.stopPropagation()">
+        <div class="anu-notif-head">
+          <b>Notifications</b>
+          <span class="anu-n" ng-if="data.count > 0">{{data.count}}</span>
+          <button type="button" class="anu-clear-all" ng-if="data.count > 0" ng-click="clearAll($event)">Clear all</button>
+        </div>
+        <div class="anu-notif-list">
+          <div class="anu-note" ng-repeat="notification in data.notifications">
+            <a href="" ng-click="toggleNotifications1($event, notification.url)">
+              <b>{{notification.message}}</b>
+              <span>{{notification.number}} &middot; {{notification.time}}</span>
+            </a>
+            <button type="button" class="anu-note-x" title="Clear"
+                    ng-click="clearNotification(notification, $event)">
+              <svg class="anu-ico"><use href="#anu-i-x" xlink:href="#anu-i-x"/></svg>
+            </button>
+          </div>
+          <div class="anu-empty" ng-if="data.count == 0">No new notifications</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- portal menu / language selector (unchanged) -->
+    <div class="anu-portal-menu" ng-if="data.hasMenuItems">
+      <sp-widget widget="::data.menu"></sp-widget>
+    </div>
+    <sp-widget widget="::data.langSelector"></sp-widget>
+
+    <!-- not logged in -->
+    <a class="anu-ctl anu-link" ng-if="(!user.logged_in && page.id != portal.login_page_dv && !data.hasLogin)"
+       href ng-click="openRegister()">${Register}</a>
+    <a class="anu-ctl anu-link" ng-if="(!user.logged_in && page.id != portal.login_page_dv && !data.hasLogin)"
+       href="/acp?id=custom_login">${Login}</a>
+
+    <!-- User -->
+    <div class="anu-menu-wrap" ng-if="user.logged_in">
+      <button type="button" class="anu-ctl anu-user"
+              ng-click="toggleTopMenu('user', $event)"
+              aria-haspopup="menu" aria-expanded="{{openTopMenu === 'user'}}"
+              aria-label="{{::data.profileBtnMsg}}: {{::user.name}}">
+        <span class="anu-avatar">{{avatarProfile.initials}}</span>
+        <span class="anu-user-txt"><b>{{user.name}}</b><small ng-if="data.shellUser.title">{{data.shellUser.title}}</small></span>
+        <svg class="anu-ico anu-chev-s"><use href="#anu-i-chev-d" xlink:href="#anu-i-chev-d"/></svg>
+      </button>
+      <div class="anu-menu" ng-class="{'is-open': openTopMenu === 'user'}" role="menu">
+        <div class="anu-who"><b>{{user.name}}</b><span ng-if="data.shellUser.place">{{data.shellUser.place}}</span></div>
+        <hr>
+        <a role="menuitem" ng-href="?id=user_profile&sys_id={{::user.sys_id}}">
+          <svg class="anu-ico"><use href="#anu-i-user" xlink:href="#anu-i-user"/></svg>${Profile}
+        </a>
+        <a role="menuitem" href ng-if="::(data.connect_support_queue_id && !isAgentChatConfigured)" ng-click="openPopUp()">
+          <svg class="anu-ico"><use href="#anu-i-chat" xlink:href="#anu-i-chat"/></svg>${Live Chat}
+        </a>
+        <button type="button" role="menuitem" ng-click="cycleTheme($event)">
+          <svg class="anu-ico"><use href="#anu-i-moon" xlink:href="#anu-i-moon"/></svg>Theme<span class="anu-hint">{{themeLabel()}}</span>
+        </button>
+        <hr>
+        <a class="anu-danger" role="menuitem" ng-if="::!(isViewNative || isViewNativeTablet)" href="/logout.do" ng-click="collapse()">
+          <svg class="anu-ico"><use href="#anu-i-out" xlink:href="#anu-i-out"/></svg>${Logout}
+        </a>
+      </div>
+    </div>
+
+  </header>
+
+</div>
+]]></template>
+    </sp_header_footer>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>210da26f2b316e1035c0fedfce91bfbb</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-04 06:14:48</sys_created_on>
+        <sys_id>c11d666f2b316e1035c0fedfce91bfb1</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-04 06:14:48</sys_updated_on>
+        <table>sp_header_footer</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

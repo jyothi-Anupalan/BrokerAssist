@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>public</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.ExbondSelectionAjax</api_name>
+        <caller_access/>
+        <client_callable>true</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>ExbondSelectionAjax</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[// =====================================================================
+// Script Include: ExbondSelectionAjax
+//   API Name:        x_satr_project_a_0.ExbondSelectionAjax
+//   Client callable: TRUE
+//   Accessible from: This application scope only
+//
+// Used by the UI Macro "exbond_selection" (Ex-Bond tab of the
+// transaction form).
+//
+// getInbondLines - the In-Bond invoices / items for the table
+//     sysparm_into_bond   : In-Bond transaction sys_id
+//     sysparm_transaction : this Ex-Bond transaction sys_id (optional)
+//   returns JSON
+//     { ok, message, into_bond_number,
+//       invoices: [ { sys_id, display, sl, number, date, currency, value,
+//                     items: [ { sys_id, display, sl, code, description,
+//                                qty, uom, balance, ex_item, current_qty, av } ] } ] }
+//   balance     = in-bond exbond_balance_quantity (in-bond quantity when empty)
+//   ex_item     = sys_id of the ex-bond item already created from this
+//                 in-bond item on THIS transaction ('' = not created yet)
+//   current_qty = its exbond_quantity (0 when not created yet)
+//   Maximum the user may enter = balance + current_qty
+//
+// updateExbondQuantities - writes the Ex-Bond quantities to the ex-bond
+// items AFTER they were created. Each item is found on this transaction
+// by in-bond invoice number + item code + in-bond item S. No. (the S. No.
+// keeps two lines with the same item code apart).
+//     sysparm_transaction : Ex-Bond transaction sys_id
+//     sysparm_quantities  : JSON [ { inv_number, inv_sl, item_sl, item_code, qty }, ... ]
+//   Sets exbond_quantity and quantity_sale and saves the item WITH its
+//   rules (AV / original AV and the in-bond balance follow).
+//   returns JSON { ok, message, updated, unchanged, not_found: [ 'inv/item code', ... ] }
+// =====================================================================
+var ExbondSelectionAjax = Class.create();
+ExbondSelectionAjax.prototype = Object.extendsObject(global.AbstractAjaxProcessor, {
+
+    getInbondLines: function() {
+        var P = 'x_satr_project_a_0_';
+        var intoBond = this.getParameter('sysparm_into_bond') || '';
+        var exId = this.getParameter('sysparm_transaction') || '';
+        var result = { ok: false, message: '', into_bond_number: '', invoices: [] };
+
+        function num(value) {
+            return parseFloat(value) || 0;
+        }
+
+        if (!intoBond) {
+            result.message = 'Select the INBOND Trx No first.';
+            return JSON.stringify(result);
+        }
+
+        var trx = new GlideRecord(P + 'transaction');
+        if (!trx.get(intoBond)) {
+            result.message = 'In-Bond transaction not found.';
+            return JSON.stringify(result);
+        }
+        result.into_bond_number = trx.getDisplayValue();
+
+        // Invoices of the In-Bond transaction
+        var byInvoice = {};
+        var inv = new GlideRecord(P + 'invoice_details');
+        inv.addQuery('transaction_number', intoBond);
+        inv.orderBy('invoice_si_no');
+        inv.query();
+        while (inv.next()) {
+            var invoice = {
+                sys_id: inv.getUniqueValue(),
+                display: inv.getDisplayValue(),
+                sl: inv.getValue('invoice_si_no') || '',
+                number: inv.getValue('invoice_number') || '',
+                date: inv.getDisplayValue('invoice_date') || '',
+                currency: inv.getDisplayValue('invoice_currency') || '',
+                value: inv.getValue('invoice_value') || '',
+                items: []
+            };
+            byInvoice[invoice.sys_id] = invoice;
+            result.invoices.push(invoice);
+        }
+
+        // Ex-bond items already created on THIS transaction, by in-bond 'invSl|itemSl'
+        var exItem = {};
+        if (exId) {
+            var ex = new GlideRecord(P + 'item_details');
+            ex.addQuery('transaction', exId);
+            ex.query();
+            while (ex.next()) {
+                exItem[ex.getValue('inbond_inv_sl_no') + '|' + ex.getValue('inbond_item_sl_no')] = {
+                    id: ex.getUniqueValue(),
+                    qty: num(ex.getValue('exbond_quantity'))
+                };
+            }
+        }
+
+        // Their items
+        var it = new GlideRecord(P + 'item_details');
+        it.addQuery('invoice_item.transaction_number', intoBond);
+        it.orderBy('item_serial_no');
+        it.query();
+        while (it.next()) {
+            var owner = byInvoice[it.getValue('invoice_item')];
+            if (!owner) {
+                continue;
+            }
+            var qty = num(it.getValue('quantit0'));
+            var balanceText = it.getValue('exbond_balance_quantity');
+            var description = it.getValue('item_description') || '';
+            var created = exItem[owner.sl + '|' + (it.getValue('item_serial_no') || '')];
+            owner.items.push({
+                sys_id: it.getUniqueValue(),
+                display: it.getDisplayValue(),
+                sl: it.getValue('item_serial_no') || '',
+                code: it.getValue('item_code') || '',
+                description: description.length > 90 ? description.substring(0, 90) + '...' : description,
+                qty: qty,
+                uom: it.getDisplayValue('uom') || '',
+                balance: (balanceText === null || balanceText === '') ? qty : num(balanceText),
+                ex_item: created ? created.id : '',
+                current_qty: created ? created.qty : 0,
+                av: it.getValue('assessable_value_inr') || ''
+            });
+        }
+
+        result.ok = true;
+        return JSON.stringify(result);
+    },
+
+    updateExbondQuantities: function() {
+        var P = 'x_satr_project_a_0_';
+        var exId = this.getParameter('sysparm_transaction') || '';
+        var result = { ok: false, message: '', updated: 0, unchanged: 0, not_found: [] };
+        var list;
+
+        try {
+            list = JSON.parse(this.getParameter('sysparm_quantities') || '[]');
+        } catch (e) {
+            result.message = 'Quantities could not be read.';
+            return JSON.stringify(result);
+        }
+
+        var trx = new GlideRecord(P + 'transaction');
+        if (!exId || !trx.get(exId)) {
+            result.message = 'Save the transaction first.';
+            return JSON.stringify(result);
+        }
+        if (!trx.canWrite()) {
+            result.message = 'You can not change this transaction.';
+            return JSON.stringify(result);
+        }
+
+        for (var i = 0; i < list.length; i++) {
+            var row = list[i] || {};
+            var qty = parseFloat(row.qty) || 0;
+            if (qty <= 0) {
+                continue;
+            }
+
+            // The ex-bond item of THIS transaction: invoice number + item code
+            // (+ in-bond item S. No. so two lines with the same code stay apart)
+            var item = new GlideRecord(P + 'item_details');
+            item.addQuery('transaction', exId);
+            item.addQuery('invoice_item.invoice_number', row.inv_number || '');
+            item.addQuery('item_code', row.item_code || '');
+            if (row.inv_sl) {
+                item.addQuery('inbond_inv_sl_no', row.inv_sl);
+            }
+            if (row.item_sl) {
+                item.addQuery('inbond_item_sl_no', row.item_sl);
+            }
+            item.setLimit(1);
+            item.query();
+            if (!item.next()) {
+                result.not_found.push((row.inv_number || '') + ' / ' + (row.item_code || ''));
+                continue;
+            }
+
+            if (parseFloat(item.getValue('exbond_quantity')) === qty &&
+                parseFloat(item.getValue('quantity_sale')) === qty) {
+                result.unchanged++;
+                continue;
+            }
+            item.setValue('exbond_quantity', qty);
+            item.setValue('quantity_sale', qty);
+            item.update();   // with rules: AV / original AV / in-bond balance follow
+            result.updated++;
+            gs.info('Ex-bond quantity: ' + trx.getDisplayValue() + ' | invoice ' + row.inv_number +
+                ' | item ' + row.item_code + ' (' + row.inv_sl + '/' + row.item_sl + ') -> ' + qty);
+        }
+
+        result.ok = true;
+        if (result.not_found.length) {
+            result.message = 'Not found on this Ex-Bond (save the transaction first): ' + result.not_found.join(', ');
+        }
+        return JSON.stringify(result);
+    },
+
+    type: 'ExbondSelectionAjax'
+});]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-28 08:04:25</sys_created_on>
+        <sys_id>dbc3924a93f0df10a36507dbd7373c9f</sys_id>
+        <sys_mod_count>2</sys_mod_count>
+        <sys_name>ExbondSelectionAjax</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_dbc3924a93f0df10a36507dbd7373c9f</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-30 07:22:51</sys_updated_on>
+    </sys_script_include>
+</record_update>

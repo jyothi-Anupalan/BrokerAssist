@@ -1,0 +1,4765 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>public</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.AutomatorIntegration</api_name>
+        <caller_access/>
+        <client_callable>true</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>AutomatorIntegration</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var AutomatorIntegration = Class.create();
+AutomatorIntegration.prototype = Object.extendsObject(global.AbstractAjaxProcessor, {
+
+    checkProductMaster: function() {
+
+        var response = {
+            success: false,
+            items: [],
+            message: ""
+        };
+
+        try {
+
+            // =====================================================
+            // 1. GET PARAMETERS FROM UI PAGE
+            // =====================================================
+
+            var invoiceJson = this.getParameter(
+                "sysparm_invoice_json"
+            );
+
+            var tran = this.getParameter(
+                "sysparm_id"
+            );
+
+            gs.info(
+                "[PRODUCT MASTER] ======================================="
+            );
+
+            gs.info(
+                "[PRODUCT MASTER] Product Master check started"
+            );
+
+            gs.info(
+                "[PRODUCT MASTER] Transaction: " + tran
+            );
+
+            gs.info(
+                "[PRODUCT MASTER] Invoice JSON received: " +
+                (invoiceJson ? "YES" : "NO")
+            );
+
+
+            // =====================================================
+            // 2. VALIDATE INVOICE JSON
+            // =====================================================
+
+            if (!invoiceJson) {
+
+                gs.error(
+                    "[PRODUCT MASTER] Invoice JSON is empty"
+                );
+
+                response.message =
+                    "Invoice JSON is empty.";
+
+                return new global.JSON().encode(
+                    response
+                );
+            }
+
+
+            gs.info(
+                "[PRODUCT MASTER] Invoice JSON length: " +
+                invoiceJson.length
+            );
+
+
+            // =====================================================
+            // 3. PARSE INVOICE JSON
+            // =====================================================
+
+            var invoiceData;
+
+            try {
+
+                var parser = new global.JSON();
+
+                invoiceData =
+                    parser.decode(invoiceJson);
+
+                gs.info(
+                    "[PRODUCT MASTER] Invoice JSON parsed successfully"
+                );
+
+            } catch (e) {
+
+                gs.error(
+                    "[PRODUCT MASTER] JSON parse error: " +
+                    e.message
+                );
+
+                response.message =
+                    "Invalid invoice JSON: " +
+                    e.message;
+
+                return new global.JSON().encode(
+                    response
+                );
+            }
+
+
+            // =====================================================
+            // 4. CHECK invoices[]
+            // =====================================================
+
+            if (!invoiceData.invoices) {
+
+                gs.error(
+                    "[PRODUCT MASTER] invoices array not found"
+                );
+
+                response.message =
+                    "Invoices array not found.";
+
+                return new global.JSON().encode(
+                    response
+                );
+            }
+
+
+            gs.info(
+                "[PRODUCT MASTER] Number of invoices: " +
+                invoiceData.invoices.length
+            );
+
+
+            // =====================================================
+            // 5. GET ORGANIZATION FROM TRANSACTION
+            // =====================================================
+
+            var org = "";
+
+            if (tran) {
+
+                var tr = new GlideRecord(
+                    "x_satr_project_a_0_transaction"
+                );
+
+                if (tr.get(tran)) {
+
+                    gs.info(
+                        "[PRODUCT MASTER] Transaction found"
+                    );
+
+                    if (
+                        tr.isValidField(
+                            "organization_name"
+                        )
+                    ) {
+
+                        org =
+                            tr.organization_name
+                            .getValue();
+
+                    } else {
+
+                        gs.error(
+                            "[PRODUCT MASTER] organization_name field not found on transaction"
+                        );
+                    }
+
+                    gs.info(
+                        "[PRODUCT MASTER] Organization: " +
+                        org
+                    );
+
+                } else {
+
+                    gs.error(
+                        "[PRODUCT MASTER] Transaction not found: " +
+                        tran
+                    );
+                }
+
+            } else {
+
+                gs.error(
+                    "[PRODUCT MASTER] Transaction sys_id is empty"
+                );
+            }
+
+
+            // =====================================================
+            // 6. LOOP THROUGH INVOICES
+            // =====================================================
+
+            for (
+                var i = 0; i < invoiceData.invoices.length; i++
+            ) {
+
+                var inv =
+                    invoiceData.invoices[i];
+
+
+                gs.info(
+                    "[PRODUCT MASTER] ---------------------------------------"
+                );
+
+                gs.info(
+                    "[PRODUCT MASTER] Processing invoice: " +
+                    (i + 1)
+                );
+
+
+                // =================================================
+                // 7. GET ITEMS FROM invoice.items
+                // =================================================
+
+                var items = [];
+
+                if (inv.items) {
+
+                    items = inv.items;
+
+                    gs.info(
+                        "[PRODUCT MASTER] inv.items found"
+                    );
+
+                    gs.info(
+                        "[PRODUCT MASTER] Number of items: " +
+                        items.length
+                    );
+
+                } else {
+
+                    gs.info(
+                        "[PRODUCT MASTER] No inv.items found"
+                    );
+                }
+
+
+                // =================================================
+                // 8. LOOP THROUGH INVOICE ITEMS
+                // =================================================
+
+                for (
+                    var j = 0; j < items.length; j++
+                ) {
+
+                    var item =
+                        items[j];
+
+
+                    // =============================================
+                    // GET ITEM CODE
+                    // =============================================
+
+                    var itemCode = "";
+
+                    if (item.item_code) {
+
+                        itemCode =
+                            item.item_code
+                            .toString()
+                            .trim();
+                    }
+
+
+                    // =============================================
+                    // GET HSN
+                    // =============================================
+
+                    var hsn = "";
+
+                    if (item.hsn) {
+
+                        hsn =
+                            item.hsn
+                            .toString()
+                            .trim();
+                    }
+                    // =============================================
+                    // GET HSN SYS_ID
+                    // =============================================
+
+                    var hsnSysId = "";
+
+                    if (hsn) {
+
+                        var hsnGr = new GlideRecord("u_hsn_library");
+
+                        hsnGr.addQuery(
+                            "u_hsn_code",
+                            hsn
+                        );
+
+                        hsnGr.setLimit(1);
+                        hsnGr.query();
+
+                        if (hsnGr.next()) {
+
+                            hsnSysId =
+                                hsnGr.getUniqueValue();
+
+                            gs.info(
+                                "[PRODUCT MASTER] HSN FOUND | Code: " +
+                                hsn +
+                                " | Sys ID: " +
+                                hsnSysId
+                            );
+
+                        } else {
+
+                            gs.info(
+                                "[PRODUCT MASTER] HSN NOT FOUND | Code: " +
+                                hsn
+                            );
+                        }
+                    }
+
+
+                    gs.info(
+                        "[PRODUCT MASTER] Checking item " +
+                        (j + 1) +
+                        " | Item Code = " +
+                        itemCode +
+                        " | HSN = " +
+                        hsn +
+                        " | Organization = " +
+                        org
+                    );
+
+
+                    // =============================================
+                    // CREATE RESULT OBJECT
+                    // =============================================
+
+                    var itemResult = {
+
+                        // These two values are ONLY used by the UI Page
+                        // to identify the exact invoice item row.
+                        invoice_index: i,
+                        item_index: j,
+
+                        item_code: itemCode,
+
+                        hsn: hsn,
+
+                        organization_name: org,
+
+                        matched: false,
+
+                        product_master_sys_id: "",
+
+                        message: ""
+                    };
+
+
+                    // =============================================
+                    // IF ITEM CODE IS EMPTY
+                    // =============================================
+
+                    if (!itemCode) {
+
+                        itemResult.message =
+                            "Item code is empty.";
+
+                        gs.info(
+                            "[PRODUCT MASTER] Item code is empty"
+                        );
+
+                        response.items.push(
+                            itemResult
+                        );
+
+                        continue;
+                    }
+
+
+                    // =============================================
+                    // 9. QUERY PRODUCT MASTER
+                    // =============================================
+
+                    var pm = new GlideRecord(
+                        "x_satr_project_a_0_product_master"
+                    );
+
+
+                    // Item Code
+                    pm.addQuery(
+                        "item_code",
+                        itemCode
+                    );
+
+
+                    //     // HSN - Reference field
+                    //     if (hsnSysId) {
+
+                    //    pm.addQuery(
+                    //    "harmonized_system_hs_code",
+                    //      hsnSysId
+                    //      );
+                    //      }
+
+
+                    // Organization
+                    pm.addQuery(
+                        "organization",
+                        org
+                    );
+
+
+                    //pm.setLimit(1);
+
+                    pm.query();
+
+
+                    // =============================================
+                    // 10. CHECK MATCH
+                    // =============================================
+
+                    if (pm.next()) {
+
+                        itemResult.matched =
+                            true;
+
+                        itemResult.product_master_sys_id =
+                            pm.getUniqueValue();
+
+                        itemResult.message =
+                            "Product Master matched.";
+
+
+                        gs.info(
+                            "[PRODUCT MASTER] MATCH FOUND"
+                        );
+
+                        gs.info(
+                            "[PRODUCT MASTER] Item Code: " +
+                            itemCode
+                        );
+
+                        gs.info(
+                            "[PRODUCT MASTER] HSN: " +
+                            hsn
+                        );
+
+                        gs.info(
+                            "[PRODUCT MASTER] Organization: " +
+                            org
+                        );
+
+                        gs.info(
+                            "[PRODUCT MASTER] Product Master Sys ID: " +
+                            pm.getUniqueValue()
+                        );
+
+
+                    } else {
+
+                        itemResult.matched =
+                            false;
+
+                        itemResult.message =
+                            "Product Master not found.";
+
+
+                        gs.info(
+                            "[PRODUCT MASTER] NO MATCH"
+                        );
+
+                        gs.info(
+                            "[PRODUCT MASTER] Item Code: " +
+                            itemCode
+                        );
+
+                        gs.info(
+                            "[PRODUCT MASTER] HSN: " +
+                            hsn
+                        );
+
+                        gs.info(
+                            "[PRODUCT MASTER] Organization: " +
+                            org
+                        );
+                    }
+
+
+                    // =============================================
+                    // ADD RESULT
+                    // =============================================
+
+                    response.items.push(
+                        itemResult
+                    );
+
+                }
+
+            }
+
+
+            // =====================================================
+            // 11. FINAL RESPONSE
+            // =====================================================
+
+            response.success = true;
+
+            response.message =
+                "Product Master check completed.";
+
+
+            gs.info(
+                "[PRODUCT MASTER] Total matched items: " +
+                response.items.length
+            );
+
+
+        } catch (e) {
+
+            gs.error(
+                "[PRODUCT MASTER] ERROR: " +
+                e.message
+            );
+
+            response.success = false;
+
+            response.message =
+                e.message;
+        }
+
+
+        // =========================================================
+        // 12. RETURN JSON RESPONSE
+        // =========================================================
+
+        var responseParser =
+            new global.JSON();
+
+        var finalResponse =
+            responseParser.encode(
+                response
+            );
+
+
+        gs.info(
+            "[PRODUCT MASTER] Final response: " +
+            finalResponse
+        );
+
+
+        gs.info(
+            "[PRODUCT MASTER] ======================================="
+        );
+
+
+        return finalResponse;
+    },
+
+
+    createIGM: function() {
+
+        try {
+
+            var inputData = JSON.parse(
+                this.getParameter('sysparm_data')
+            );
+
+            var transcationId1 =
+                this.getParameter('sysparm_transction');
+
+            var forceDuplicate =
+                this.getParameter('sysparm_force_duplicate') === 'true';
+
+            gs.info(
+                '[AutomatorIntegration] Input Data: ' +
+                JSON.stringify(inputData)
+            );
+
+            gs.info(
+                '[AutomatorIntegration] Transaction ID: ' +
+                transcationId1
+            );
+
+            /*
+             * ================================================================
+             * DUPLICATE MAWB / MBL AND HAWB / HBL CHECK
+             * ================================================================
+             *
+             * First Submit:
+             *      Check duplicates
+             *
+             * Continue:
+             *      sysparm_force_duplicate = true
+             *      Skip duplicate check and update IGM
+             *
+             * ================================================================
+             */
+
+            if (!forceDuplicate) {
+
+                var mawbDuplicates = [];
+                var hawbDuplicates = [];
+
+                /*
+                 * ------------------------------------------------------------
+                 * MAWB / MBL DUPLICATE CHECK
+                 * ------------------------------------------------------------
+                 */
+
+                /*var mawbNo = inputData.mawb_mbl_no ?
+                    inputData.mawb_mbl_no.toString().trim() : '';
+
+                if (mawbNo) {
+
+                    var mawbGR = new GlideRecord(
+                        'x_satr_project_a_0_igm_detail'
+                    );
+
+                    mawbGR.addQuery(
+                        'mawb_mbl_no',
+                        mawbNo
+                    );
+
+
+                    mawbGR.addQuery(
+                        'igm',
+                        '!=',
+                        transcationId1
+                    );
+
+                    mawbGR.query();
+
+                    while (mawbGR.next()) {
+
+                        mawbDuplicates.push({
+                            Type: 'MAWB/MBL',
+
+                            MAWB_MBL_No: mawbGR.getDisplayValue(
+                                'mawb_mbl_no'
+                            ),
+
+                            Date: mawbGR.getDisplayValue(
+                                'mawb_mbl_dt'
+                            ),
+
+                            Transcation_Number: mawbGR.igm ?
+                                mawbGR.igm.getDisplayValue(
+                                    'number'
+                                ) : '',
+
+                            Sys_ID: mawbGR.getUniqueValue()
+                        });
+                    }
+                }*/
+
+                /*
+                 * ------------------------------------------------------------
+                 * HAWB / HBL DUPLICATE CHECK
+                 * ------------------------------------------------------------
+                 */
+
+                var hawbNo = inputData.hawb_hbl_no ?
+                    inputData.hawb_hbl_no.toString().trim() : '';
+
+                if (hawbNo) {
+
+                    var hawbGR = new GlideRecord(
+                        'x_satr_project_a_0_igm_detail'
+                    );
+
+                    hawbGR.addQuery(
+                        'hawb_hbl_no',
+                        hawbNo
+                    );
+
+                    /*
+                     * Exclude current transaction
+                     */
+                    hawbGR.addQuery(
+                        'igm',
+                        '!=',
+                        transcationId1
+                    );
+
+                    hawbGR.query();
+
+                    while (hawbGR.next()) {
+
+                        hawbDuplicates.push({
+                            Type: 'HAWB/HBL',
+
+                            HAWB_HBL_No: hawbGR.getDisplayValue(
+                                'hawb_hbl_no'
+                            ),
+
+                            Date: hawbGR.getDisplayValue(
+                                'hawb_hbl_dt'
+                            ),
+
+                            Transcation_Number: hawbGR.igm ?
+                                hawbGR.igm.getDisplayValue(
+                                    'number'
+                                ) : '',
+
+                            Sys_ID: hawbGR.getUniqueValue()
+                        });
+                    }
+                }
+
+                /*
+                 * ------------------------------------------------------------
+                 * IF DUPLICATES FOUND
+                 * ------------------------------------------------------------
+                 */
+
+                /*
+                 * ------------------------------------------------------------
+                 * IF DUPLICATES FOUND
+                 * ------------------------------------------------------------
+                 */
+
+                if (
+                    hawbDuplicates.length > 0
+                ) {
+
+                    gs.info(
+                        '[AutomatorIntegration] IGM duplicates found. ' +
+                        'MAWB: ' + mawbDuplicates.length +
+                        ', HAWB: ' + hawbDuplicates.length
+                    );
+
+                    // =========================================================
+                    // GET TRANSACTION RECORD
+                    // =========================================================
+
+                    var transGR =
+                        new GlideRecord('x_satr_project_a_0_transaction');
+
+                    var duplicateEmail = '';
+
+                    if (transGR.get(transcationId1)) {
+
+                        // =====================================================
+                        // GET PRIMARY CONTACT EMAIL
+                        // =====================================================
+
+                        if (
+                            transGR.x_satr_project_a_0_importer_name &&
+                            transGR.x_satr_project_a_0_importer_name.primary_contact &&
+                            transGR.x_satr_project_a_0_importer_name.primary_contact.email
+                        ) {
+
+                            duplicateEmail =
+                                transGR.x_satr_project_a_0_importer_name
+                                .primary_contact.email
+                                .toString();
+                        }
+
+                        gs.info(
+                            '[AutomatorIntegration] Duplicate IGM email: ' +
+                            duplicateEmail
+                        );
+
+                        // =====================================================
+                        // FIRE DUPLICATE IGM EVENT
+                        // =====================================================
+
+                        gs.eventQueue(
+                            'x_satr_project_a_0.igm duplicate registr',
+                            transGR,
+                            JSON.stringify({
+                                mawb_duplicates: mawbDuplicates,
+                                hawb_duplicates: hawbDuplicates
+                            }),
+                            duplicateEmail
+                        );
+
+                        gs.info(
+                            '[AutomatorIntegration] Duplicate IGM event queued.'
+                        );
+
+                    } else {
+
+                        gs.warn(
+                            '[AutomatorIntegration] Transaction not found: ' +
+                            transcationId1
+                        );
+                    }
+
+                    // =========================================================
+                    // RETURN SAME RESPONSE TO CLIENT
+                    // =========================================================
+
+                    return JSON.stringify({
+
+                        status: 'DUPLICATE_IGM',
+
+                        mawb_duplicates: mawbDuplicates,
+
+                        hawb_duplicates: hawbDuplicates
+                    });
+                }
+            }
+
+
+            /*
+             * ================================================================
+             * GET GROSS WEIGHT UNIT SYS ID
+             * ================================================================
+             */
+
+            var grossWtUnit =
+                inputData.gross_weight_unit;
+
+            var unitSysId = '';
+
+            if (grossWtUnit) {
+
+                var grossWtUnitCode =
+                    grossWtUnit.toString().toUpperCase();
+
+                /*
+                 * Convert KG to KGS
+                 */
+                if (grossWtUnitCode === 'KG') {
+                    grossWtUnitCode = 'KGS';
+                }
+
+                var grossGr =
+                    new GlideRecord(
+                        'u_unit_of_measurement'
+                    );
+
+                grossGr.addQuery(
+                    'u_code',
+                    grossWtUnitCode
+                );
+
+                grossGr.query();
+
+                if (grossGr.next()) {
+
+                    gs.info(
+                        '[AutomatorIntegration] Unit found: ' +
+                        grossGr.u_code
+                    );
+
+                    /*
+                     * KGA -> KGS special handling
+                     */
+                    if (
+                        grossGr.u_code.toString() ===
+                        'KGA'
+                    ) {
+
+                        var kgsGr =
+                            new GlideRecord(
+                                'u_unit_of_measurement'
+                            );
+
+                        kgsGr.addQuery(
+                            'u_code',
+                            'KGS'
+                        );
+
+                        kgsGr.query();
+
+                        if (kgsGr.next()) {
+
+                            unitSysId =
+                                kgsGr.getUniqueValue();
+                        }
+
+                    } else {
+
+                        unitSysId =
+                            grossGr.getUniqueValue();
+                    }
+
+                } else {
+
+                    gs.warn(
+                        '[AutomatorIntegration] Unit not found: ' +
+                        grossWtUnitCode
+                    );
+                }
+            }
+
+            /*
+             * ================================================================
+             * GET IGM RECORD
+             * ================================================================
+             */
+
+            var state = false;
+
+            var igm =
+                new GlideRecord(
+                    'x_satr_project_a_0_igm_detail'
+                );
+
+            igm.addQuery(
+                'igm',
+                transcationId1
+            );
+
+            igm.query();
+
+            if (!igm.hasNext()) {
+
+                gs.warn(
+                    '[AutomatorIntegration] No IGM record found for transaction: ' +
+                    transcationId1
+                );
+
+                return JSON.stringify({
+                    status: 'FAILED',
+                    message: 'No IGM record found for transaction'
+                });
+            }
+
+            /*
+             * ================================================================
+             * UPDATE IGM
+             * ================================================================
+             */
+
+            while (igm.next()) {
+
+                /*
+                 * Direct mapping based on incoming JSON
+                 */
+
+                igm.mawb_mbl_no =
+                    inputData.mawb_mbl_no;
+
+                igm.mawb_mbl_dt =
+                    inputData.mawb_mbl_dt;
+
+                igm.hawb_hbl_no =
+                    inputData.hawb_hbl_no;
+
+                igm.hawb_hbl_dt =
+                    inputData.hawb_hbl_dt;
+
+                igm.airport_of_departure =
+                    inputData.airport_of_departure;
+
+                igm.total_number_of_packages =
+                    inputData.total_number_of_packages;
+
+                igm.gross_weight =
+                    inputData.gross_weight;
+
+                /*
+                 * Set reference field only when unit was found
+                 */
+
+                if (unitSysId) {
+
+                    igm.gross_weight_unit =
+                        unitSysId;
+                }
+
+                var updateResult =
+                    igm.update();
+
+                if (updateResult) {
+
+                    state = true;
+
+                    gs.info(
+                        '[AutomatorIntegration] IGM updated successfully. Sys ID: ' +
+                        igm.getUniqueValue()
+                    );
+
+                } else {
+
+                    gs.error(
+                        '[AutomatorIntegration] Failed to update IGM. Sys ID: ' +
+                        igm.getUniqueValue()
+                    );
+                }
+            }
+
+            /*
+             * ================================================================
+             * RETURN RESULT
+             * ================================================================
+             */
+
+            return JSON.stringify({
+                status: state ? 'SUCCESS' : 'FAILED',
+                state: state
+            });
+
+        } catch (e) {
+
+            gs.error(
+                '[AutomatorIntegration] createIGM Error: ' +
+                e.message
+            );
+
+            return JSON.stringify({
+                status: 'FAILED',
+                message: e.message
+            });
+        }
+    },
+    LoadIGMJson: function() {
+        var transcationId1 = this.getParameter("sysparm_transction");
+        var igm = new GlideRecord("x_satr_project_a_0_igm_detail");
+        igm.addQuery("igm", transcationId1);
+        igm.query();
+        var mergedIgm = {
+            pdfs: []
+        };
+        while (igm.next()) {
+
+            // =====================================================
+            // RESTORE IGM DETAILS FROM IGM TABLE
+            // =====================================================
+
+            if (!mergedIgm.fieldData) {
+                mergedIgm.fieldData = {};
+            }
+
+            if (!mergedIgm.fieldData.Master_Air_Waybill) {
+                mergedIgm.fieldData.Master_Air_Waybill =
+                    igm.getValue('mawb_mbl_no');
+            }
+
+            if (!mergedIgm.fieldData["Executed on (Date)/SHIP Date"]) {
+                mergedIgm.fieldData["Executed on (Date)/SHIP Date"] =
+                    igm.getValue('mawb_mbl_dt');
+            }
+
+
+            if (!mergedIgm.igm) {
+                mergedIgm.igm = {};
+            }
+
+            if (!mergedIgm.igm.hawb_hbl_no) {
+                mergedIgm.igm.hawb_hbl_no =
+                    igm.getValue('hawb_hbl_no');
+            }
+
+            if (!mergedIgm.igm.hawb_hbl_dt) {
+                mergedIgm.igm.hawb_hbl_dt =
+                    igm.getValue('hawb_hbl_dt');
+            }
+
+            if (!mergedIgm.igm.airport_of_departure) {
+                mergedIgm.igm.airport_of_departure =
+                    igm.getValue('airport_of_departure');
+            }
+
+            if (!mergedIgm.igm.vessel_name) {
+                mergedIgm.igm.vessel_name =
+                    igm.getValue('vessel_name');
+            }
+
+            if (!mergedIgm.igm.uom_packages) {
+                mergedIgm.igm.uom_packages =
+                    igm.getValue('uom_packages');
+            }
+
+            if (!mergedIgm.igm.total_number_of_packages) {
+                mergedIgm.igm.total_number_of_packages =
+                    igm.getValue('total_number_of_packages');
+            }
+
+            if (!mergedIgm.igm.gross_weight) {
+                mergedIgm.igm.gross_weight =
+                    igm.getValue('gross_weight');
+            }
+
+            if (!mergedIgm.igm.gross_weight_unit) {
+                mergedIgm.igm.gross_weight_unit =
+                    igm.getValue('gross_weight_unit');
+            }
+
+
+            // =====================================================
+            // GET IGM PDF ATTACHMENTS
+            // =====================================================
+
+            var pdfAttach =
+                new GlideRecord('sys_attachment');
+
+            pdfAttach.addQuery(
+                'table_name',
+                'x_satr_project_a_0_igm_detail'
+            );
+
+            pdfAttach.addQuery(
+                'table_sys_id',
+                igm.getUniqueValue()
+            );
+
+            pdfAttach.addQuery(
+                'file_name',
+                'CONTAINS',
+                '.pdf'
+            );
+
+            pdfAttach.query();
+
+            while (pdfAttach.next()) {
+
+                var fileName =
+                    pdfAttach.getValue('file_name') || '';
+
+                var lowerName =
+                    fileName.toLowerCase();
+
+                var documentType = 'IGM';
+
+                if (
+                    lowerName.indexOf('mawb') !== -1 ||
+                    lowerName.indexOf('mbl') !== -1 ||
+                    lowerName.indexOf('master') !== -1
+                ) {
+
+                    documentType = 'MAWB';
+
+                } else if (
+                    lowerName.indexOf('hawb') !== -1 ||
+                    lowerName.indexOf('hbl') !== -1 ||
+                    lowerName.indexOf('house') !== -1
+                ) {
+
+                    documentType = 'HAWB';
+                }
+
+                mergedIgm.pdfs.push({
+
+                    sys_id: pdfAttach.getUniqueValue(),
+
+                    file_name: fileName,
+
+                    document_type: documentType,
+
+                    pdf_url: gs.getProperty('glide.servlet.uri') +
+                        'sys_attachment.do?view=true&sys_id=' +
+                        pdfAttach.getUniqueValue()
+                });
+            }
+
+
+            // =====================================================
+            // GET IGM JSON ATTACHMENT
+            // =====================================================
+
+            var grAttach =
+                new GlideRecord('sys_attachment');
+
+            grAttach.addQuery(
+                'table_name',
+                'x_satr_project_a_0_igm_detail'
+            );
+
+            grAttach.addQuery(
+                'table_sys_id',
+                igm.sys_id
+            );
+
+            grAttach.addQuery(
+                'file_name',
+                'CONTAINS',
+                '.json'
+            );
+
+            grAttach.query();
+
+            while (grAttach.next()) {
+
+                var gsa =
+                    new GlideSysAttachment();
+
+                var content =
+                    gsa.getContent(grAttach);
+
+                try {
+
+                    var igmjson =
+                        JSON.parse(content);
+
+                    for (var key in igmjson) {
+                        mergedIgm[key] =
+                            igmjson[key];
+                    }
+
+                } catch (e) {
+
+                    gs.error(
+                        'Error parsing JSON for ' +
+                        grAttach.getValue('file_name') +
+                        ': ' +
+                        e.message
+                    );
+                }
+            }
+        }
+
+        // =====================================================
+        // CONTAINERS
+        // Once Submit All has saved the containers, show the saved
+        // Container records (x_satr_project_a_0_containers) instead of
+        // the parsed JSON, so edits made on the UI page are kept.
+        // Before that, mergedIgm.containers comes from parsed_data.json.
+        // =====================================================
+        var savedContainers = [];
+        var conGr = new GlideRecord('x_satr_project_a_0_containers');
+        conGr.addQuery('transaction', transcationId1);
+        conGr.orderBy('sys_created_on');
+        conGr.query();
+        while (conGr.next()) {
+            savedContainers.push({
+                sys_id: conGr.getUniqueValue(),
+                container_number: conGr.getValue('container_number') || '',
+                seal_no: conGr.getValue('seal_number') || '',
+                type_of_container: conGr.getDisplayValue('container_type') || '',
+                packages_in_container: conGr.getValue('pkgs_stuffed') || '',
+                container_gross_weight: conGr.getValue('gross_wt') || '',
+                uom_gross_weight: conGr.getDisplayValue('uom') || '',
+                chargable_weight: conGr.getValue('volumetric_wt') || ''
+            });
+        }
+        if (savedContainers.length) {
+            mergedIgm.containers = savedContainers;
+        } else if (!Array.isArray(mergedIgm.containers)) {
+            mergedIgm.containers = mergedIgm.containers ? [mergedIgm.containers] : [];
+        }
+
+        //   gs.addErrorMessage("Merged JSON" + JSON.stringify(mergedIgm));
+        return JSON.stringify(mergedIgm);
+
+    },
+
+    
+LoadInvoiceJson: function() {
+
+    var transactionId =
+        this.getParameter('sysparm_transction');
+
+    var grinvoice =
+        new GlideRecord(
+            'x_satr_project_a_0_invoice_details'
+        );
+
+    grinvoice.addQuery(
+        'transaction_number',
+        transactionId
+    );
+
+    grinvoice.query();
+
+    // =====================================================
+    // INITIAL RESPONSE
+    // =====================================================
+
+    var mergedInvoices = {
+        invoices: [],
+        pdfs: []
+    };
+
+    // Store attachment sys_ids to avoid duplicates
+    var addedPdfIds = [];
+
+    // =====================================================
+    // LOOP THROUGH INVOICE DETAIL RECORDS
+    // =====================================================
+
+    while (grinvoice.next()) {
+
+        var invoiceRecordId =
+            grinvoice.getUniqueValue();
+
+        // =================================================
+        // 1. GET ORIGINAL PDF ATTACHMENTS
+        // =================================================
+
+        var pdfAttach =
+            new GlideRecord('sys_attachment');
+
+        pdfAttach.addQuery(
+            'table_name',
+            'x_satr_project_a_0_invoice_details'
+        );
+
+        pdfAttach.addQuery(
+            'table_sys_id',
+            invoiceRecordId
+        );
+
+        pdfAttach.addQuery(
+            'file_name',
+            'ENDSWITH',
+            '.pdf'
+        );
+
+        pdfAttach.query();
+
+        while (pdfAttach.next()) {
+
+            var pdfSysId =
+                pdfAttach.getUniqueValue();
+
+            // Avoid adding the same PDF attachment twice
+            if (addedPdfIds.indexOf(pdfSysId) === -1) {
+
+                addedPdfIds.push(pdfSysId);
+
+                var pdfUrl =
+                    gs.getProperty('glide.servlet.uri') +
+                    'sys_attachment.do?view=true&sys_id=' +
+                    pdfSysId;
+
+                mergedInvoices.pdfs.push({
+
+                    sys_id: pdfSysId,
+
+                    file_name:
+                        pdfAttach.getValue('file_name'),
+
+                    pdf_url: pdfUrl
+
+                });
+            }
+        }
+
+        // =================================================
+        // 2. GET JSON ATTACHMENTS
+        // =================================================
+
+        var grAttach =
+            new GlideRecord('sys_attachment');
+
+        grAttach.addQuery(
+            'table_name',
+            'x_satr_project_a_0_invoice_details'
+        );
+
+        grAttach.addQuery(
+            'table_sys_id',
+            invoiceRecordId
+        );
+
+        grAttach.addQuery(
+            'file_name',
+            'CONTAINS',
+            '.json'
+        );
+
+        grAttach.query();
+
+        while (grAttach.next()) {
+
+            var gsa =
+                new GlideSysAttachment();
+
+            var content =
+                gsa.getContent(grAttach);
+
+            try {
+
+                var jsonObj =
+                    JSON.parse(content);
+
+                // =========================================
+                // NEW MULTIPLE-INVOICE RESPONSE
+                // =========================================
+
+                if (
+                    jsonObj.invoices &&
+                    Array.isArray(jsonObj.invoices)
+                ) {
+
+                    for (
+                        var i = 0;
+                        i < jsonObj.invoices.length;
+                        i++
+                    ) {
+
+                        var invoice =
+                            jsonObj.invoices[i];
+
+                        invoice.invoice_serial_no =
+                            i + 1;
+
+                        // FIRST INVOICE
+                        // Use existing invoice record
+
+                        if (i === 0) {
+
+                            invoice.invoicesys_id =
+                                invoiceRecordId;
+
+                        }
+
+                        // REMAINING INVOICES
+                        // Created during Submit All
+
+                        else {
+
+                            invoice.invoicesys_id = '';
+
+                        }
+
+                        mergedInvoices.invoices.push(
+                            invoice
+                        );
+                    }
+                }
+
+                // =========================================
+                // OLD SINGLE-INVOICE RESPONSE
+                // =========================================
+
+                else if (jsonObj.invoice) {
+
+                    jsonObj.invoice.invoice_serial_no =
+                        grinvoice.invoice_si_no.toString();
+
+                    jsonObj.invoice.invoicesys_id =
+                        invoiceRecordId;
+
+                    mergedInvoices.invoices.push(
+                        jsonObj.invoice
+                    );
+                }
+
+            } catch (e) {
+
+                gs.error(
+                    'Error parsing JSON for ' +
+                    grAttach.file_name +
+                    ': ' +
+                    e.message
+                );
+            }
+        }
+    }
+
+    // =====================================================
+    // LOG RESULTS
+    // =====================================================
+
+    gs.info(
+        '[Invoice Load] Total invoices returned: ' +
+        mergedInvoices.invoices.length
+    );
+
+    gs.info(
+        '[Invoice Load] Total unique PDFs returned: ' +
+        mergedInvoices.pdfs.length
+    );
+
+    return JSON.stringify(
+        mergedInvoices
+    );
+},
+
+    // LoadInvoiceJson: function() {
+
+    //     var transactionId =
+    //         this.getParameter('sysparm_transction');
+
+    //     var importerName = '';
+
+    //     // Get Importer Name from Transaction
+    //     var grTrans =
+    //         new GlideRecord('x_satr_project_a_0_transaction');
+
+    //     if (grTrans.get(transactionId)) {
+    //     importerName = grTrans.getDisplayValue('organization_name');
+    //     }
+
+    //     var mergedInvoices = {
+    //         importer_name: importerName,
+    //         invoices: []
+    //     };
+
+    //     var grinvoice =
+    //         new GlideRecord(
+    //             'x_satr_project_a_0_invoice_details'
+    //         );
+
+    //     grinvoice.addQuery(
+    //         'transaction_number',
+    //         transactionId
+    //     );
+
+    //     grinvoice.query();
+
+    //     while (grinvoice.next()) {
+
+    //         var grAttach =
+    //             new GlideRecord('sys_attachment');
+
+    //         grAttach.addQuery(
+    //             'table_name',
+    //             'x_satr_project_a_0_invoice_details'
+    //         );
+
+    //         grAttach.addQuery(
+    //             'table_sys_id',
+    //             grinvoice.sys_id
+    //         );
+
+    //         grAttach.addQuery(
+    //             'file_name',
+    //             'CONTAINS',
+    //             '.json'
+    //         );
+
+    //         grAttach.query();
+
+    //         while (grAttach.next()) {
+
+    //             try {
+
+    //                 var gsa =
+    //                     new GlideSysAttachment();
+
+    //                 var content =
+    //                     gsa.getContent(grAttach);
+
+    //                 var jsonObj =
+    //                     JSON.parse(content);
+
+    //                 if (jsonObj.invoice) {
+
+    //                     jsonObj.invoice.invoice_serial_no =
+    //                         grinvoice.invoice_si_no.toString();
+
+    //                     jsonObj.invoice.invoicesys_id =
+    //                         grinvoice.sys_id.toString();
+
+    //                     mergedInvoices.invoices.push(
+    //                         jsonObj.invoice
+    //                     );
+    //                 }
+
+    //             } catch (e) {
+
+    //                 gs.error(
+    //                     'Invoice Parse Error: ' +
+    //                     e.message
+    //                 );
+    //             }
+    //         }
+    //     }//
+
+    //     return JSON.stringify(
+    //         mergedInvoices
+    //     );
+    // },
+
+    // UpdateInvoicesAndItems: function() {
+
+    //     try {
+    //         var jsonString = this.getParameter('sysparm_invoice_json');
+    //         var intial = (this.getParameter('sysparm_intial') === 'true')
+    //         gs.info("Invoice_Number" + intial)
+    //         var data = JSON.parse(jsonString);
+
+    //         if (!data || !data.invoices) {
+    //             return "Invalid JSON received.";
+    //         }
+
+    //         var duplicate = false;
+    //         var list = [];
+    //         var list1 = [];
+    //         var mismatch = false;
+
+
+    //         if (intial) {
+
+    //             for (var i = 0; i < data.invoices.length; i++) {
+
+
+    //                 var inv = data.invoices[i];
+
+
+    //                 if (inv.invoice_number == "Automator issue")
+    //                     continue;
+    //                 var Email = "";
+    //                 var contact = "";
+    //                 var currentInvGR = new GlideRecord('x_satr_project_a_0_invoice_details');
+    //                 if (currentInvGR.get(inv.invoicesys_id)) {
+    //                     var parentTransaction = new GlideRecord('x_satr_project_a_0_transaction');
+
+    //                     // Retrieve the transaction mapped to this invoice
+    //                     if (parentTransaction.get(currentInvGR.transaction_number)) {
+    //                         // Fetch the display name of the organization from the transaction
+    //                         var rawTransactionImporter = parentTransaction.getDisplayValue('organization_name') || '';
+    //                         var rawTranscationAddress = parentTransaction.getDisplayValue("x_satr_project_a_0_address_ip") || '';
+    //                         var rawIncomingInvoiceImporter = inv.Consignee_Name || '';
+    //                         var rawIncomingAddress = inv.Consignee_Address || "";
+
+    //                         if (parentTransaction.x_satr_project_a_0_importer_name &&
+    //                             parentTransaction.x_satr_project_a_0_importer_name.primary_contact &&
+    //                             parentTransaction.x_satr_project_a_0_importer_name.primary_contact.email) {
+    //                             contact = parentTransaction.x_satr_project_a_0_importer_name.primary_contact.getValue();
+    //                             Email = parentTransaction.x_satr_project_a_0_importer_name.primary_contact.email.toString();
+
+    //                             // gs.addErrorMessage("Email: " + Email +
+    //                             //     " | Importer Name: " + parentTransaction.x_satr_project_a_0_importer_name +
+    //                             //     " | Primary Contact: " + parentTransaction.x_satr_project_a_0_importer_name.primary_contact);
+    //                         }
+
+
+    //                         // 2. Apply cleaning logic to Transaction Organization Name
+    //                         var transactionImporter = rawTransactionImporter.normalize("NFD")
+    //                             .replace(/[̀-ͯ]/g, '')
+    //                             .replace(/[^a-zA-Z0-9\s]/g, '')
+    //                             .replace(/\s+/g, ' ')
+    //                             .trim().toUpperCase();
+
+    //                         // 2b. Apply cleaning logic to Transaction Address
+    //                         var transactionAddress = rawTranscationAddress.normalize("NFD")
+    //                             .replace(/[̀-ͯ]/g, '')
+    //                             .replace(/[^a-zA-Z0-9\s]/g, '')
+    //                             .replace(/\s+/g, ' ')
+    //                             .trim().toUpperCase();
+
+    //                         // 3. Apply cleaning logic to Incoming Invoice Consignee Name
+    //                         var incomingInvoiceImporter = rawIncomingInvoiceImporter.normalize("NFD")
+    //                             .replace(/[̀-ͯ]/g, '')
+    //                             .replace(/[^a-zA-Z0-9\s]/g, '')
+    //                             .replace(/\s+/g, ' ')
+    //                             .trim().toUpperCase();
+
+    //                         // 3b. Apply cleaning logic to Incoming Invoice Address
+    //                         var incomingAddress = rawIncomingAddress.normalize("NFD")
+    //                             .replace(/[̀-ͯ]/g, '')
+    //                             .replace(/[^a-zA-Z0-9\s]/g, '')
+    //                             .replace(/\s+/g, ' ')
+    //                             .trim().toUpperCase();
+
+    //                         // 4. Compare the cleaned organization names and addresses
+    //                         // if (transactionImporter !== incomingInvoiceImporter) {
+    //                         //     mismatch = true;
+    //                         //     list1.push({
+    //                         //         Transcation_Number: parentTransaction.getDisplayValue("number"),
+    //                         //         Invoice_Number: inv.invoice_number,
+    //                         //         Reason: "Mismatched Organization Name. Transaction Organization: '" + transactionImporter + "' vs Invoice Consignor: '" + incomingInvoiceImporter + "'"
+    //                         //     });
+    //                         // } else if (transactionAddress !== incomingAddress) {
+    //                         //     mismatch = true;
+    //                         //     list1.push({
+    //                         //         Transcation_Number: parentTransaction.getDisplayValue("number"),
+    //                         //         Invoice_Number: inv.invoice_number,
+    //                         //         Reason: "Mismatched Address. Transaction Address: '" + transactionAddress + "' vs Invoice Address: '" + incomingAddress + "'"
+    //                         //     });
+    //                         // }
+
+    //                     }
+    //                 }
+    //                 var invoice_check = new GlideRecord("x_satr_project_a_0_invoice_details");
+    //                 //invoice_check.addQuery("importer_name",inv.consignee_name);
+    //                 invoice_check.addQuery("sys_id", "!=", inv.invoicesys_id);
+    //                 invoice_check.addQuery("invoice_number", inv.invoice_number);
+    //                 invoice_check.addQuery("invoice_date", inv.invoice_date);
+
+    //                 // Add organization check if required
+    //                 // invoice_check.addQuery("importer_name", importerSysId);
+
+    //                 invoice_check.query();
+
+    //                 while (invoice_check.next()) {
+    //                     //gs.addErrorMessage("Invoice Date"+invoice_check.getValue("importer_name")+""+inv.consignee_name);
+
+    //                     duplicate = true;
+
+
+    //                     list.push({
+    //                         Transcation_Number: invoice_check.getDisplayValue("transaction_number"),
+    //                         Consignor_Name: invoice_check.getDisplayValue("consignor_name"),
+    //                         Invoice_Number: invoice_check.getDisplayValue("invoice_number"),
+    //                         invoice_date: invoice_check.getDisplayValue("invoice_date"),
+    //                         invoice_value: invoice_check.getDisplayValue("invoice_value")
+    //                         //	Import_Name:invoice_check.getDisplayValue("importer_name")
+
+    //                     });
+    //                 }
+    //             }
+    //             if (mismatch) {
+    //                 return JSON.stringify({
+    //                     status: "INVALID_ORGANIZATION",
+    //                     errors: list1
+    //                 });
+
+    //             }
+    //             if (duplicate) {
+
+    //               //  gs.addErrorMessage(contact);
+    //                 gs.eventQueue("x_satr_project_a_0.Duplicate.Invoice", currentInvGR, JSON.stringify(list), Email);
+    //                 return JSON.stringify({
+    //                     status: "DUPLICATE",
+    //                     duplicates: list,
+    //                     email_contant: Email,
+    //                     Contact: contact
+    //                 });
+
+    //             }
+
+    //         }
+    //         data.invoices.forEach(function(inv) {
+    //             if (inv.invoice_number == "Automator issue")
+    //                 return;
+    //             // if (intial) {
+    //             //     gs.info("Invoice_number Checking for the intial data")
+    //             //     duplicate = false;
+    //             //     var invoice_check = new GlideRecord("x_satr_project_a_0_invoice_details");
+    //             //     invoice_check.addQuery("sys_id", "!=", inv.invoicesys_id);
+    //             //     invoice_check.addQuery("invoice_number", inv.invoice_number);
+    //             //     invoice_check.addQuery("invoice_date", inv.invoice_date);
+    //             //     // invoice_check.addQuery("invoice_value", inv.invoice_value);
+
+    //             //     // var consignorGr1 = new GlideRecord('x_satr_project_a_0_organization_directory');
+    //             //     // consignorGr1.addQuery('organization_name', inv.consignor_name);
+    //             //     // consignorGr1.query();
+
+    //             //     // if (consignorGr1.next()) {
+    //             //     //     invoice_check.addQuery("importer_name", consignorGr1.sys_id);
+    //             //     // }
+
+    //             //     invoice_check.query();
+
+    //             //     while (invoice_check.next()) {
+
+    //             //         duplicate = true;
+    //             //         list.push({
+    //             //             "Transcation_Number": invoice_check.transaction_number,
+    //             //             "Consignor_Name": invoice_check.importer_name,
+    //             //             "Invoice_Number": invoice_check.number,
+    //             //             "invoice_date": invoice_check.invoice_date
+    //             //         });
+    //             //         gs.info(JSON.stringify(list) + "duplicate" + duplicate)
+
+    //             //     }
+    //             // }
+
+    //             gs.info("Invoice_number");
+    //             // Find or update invoice record
+    //             var invGR = new GlideRecord('x_satr_project_a_0_invoice_details'); // Replace with your invoice table
+    //             if (invGR.get(inv.invoicesys_id)) {
+    //                 //var transaction2 = invGR.transaction_number;
+    //                 // Update existing invoice
+    //                 if (inv.invoice_number != 'null')
+    //                     invGR.setValue('invoice_number', inv.invoice_number || '');
+
+    //                 if (inv.invoice_date != 'null')
+    //                     invGR.setValue('invoice_date', inv.invoice_date);
+    //                 // gs.info("Date : "+inv.invoice_date);
+
+    //                 if (inv.consignor_name != 'null') {
+    //                     var consignorGr = new GlideRecord('x_satr_project_a_0_organization_directory');
+    //                     consignorGr.addQuery('organization_name', inv.consignor_name);
+    //                     consignorGr.query();
+    //                     if (consignorGr.next()) {
+    //                         invGR.setValue('consignor_name', consignorGr.sys_id);
+    //                         invGR.setValue('consignor_country', consignorGr.u_country);
+    //                         var consignor_name = invGR.getValue('consignor_name');
+    //                         if (consignor_name != "") {
+    //                             if (inv.consignor_address != 'null') {
+    //                                 invGR.setValue('consignor_address', inv.consignor_address);
+    //                             }
+    //                             var consignor = consignor_name;
+    //                             var importer = invGR.getValue('importer_name');
+    //                             var svb = {};
+    //                             var gr = new GlideRecord('x_satr_project_a_0_relationship_master');
+    //                             gr.addEncodedQuery('importer=' + importer + '^consignor=' + consignor);
+    //                             gr.query();
+    //                             if (gr.next()) {
+    //                                 invGR.setValue('whether_buyer_seller_related', true);
+    //                                 invGR.setValue('whether_relationship_examined_earlier', true);
+    //                                 invGR.setValue('svb_reference_no', gr.getValue('sys_id'));
+    //                                 invGR.setValue('svb_date', gr.getValue('date_reference'));
+    //                                 invGR.setValue('custom_house', gr.getValue('registration_port'));
+    //                                 invGR.setValue('load_on', gr.getValue('load_on'));
+    //                                 invGR.setValue('load_on_rate', gr.getValue('load_rate'));
+    //                                 invGR.setValue('valuation_method', gr.getValue('method'));
+    //                                 invGR.setValue('status', gr.getValue('status'));
+    //                             }
+    //                         }
+    //                     }
+    //                 }
+    //                 // if(inv.third_party_name != 'null')
+    //                 // invGR.setValue('third_party_name', inv.third_party_name);
+
+    //                 // if(inv.invoice_date != 'null')
+    //                 // invGR.setValue('third_party_address', inv.third_party_address);
+
+    //                 if (inv.invoice_value != 'null')
+    //                     invGR.setValue('invoice_value', inv.invoice_value);
+
+    //                 if (inv.invoice_currency != 'null')
+    //                     invGR.setValue('invoice_currency', inv.invoice_currency);
+    //                 invGR.update();
+    //                 var itemGRDel = new GlideRecord('x_satr_project_a_0_item_details');
+    //                 itemGRDel.addQuery('invoice_item', invGR.sys_id);
+    //                 itemGRDel.query();
+    //                 itemGRDel.deleteMultiple();
+    //             } else {
+    //                 // If invoice doesn't exist, insert it
+    //                 invGR.initialize();
+    //                 invGR.setValue('sys_id', inv.invoicesys_id); // keep same sys_id
+    //                 if (inv.invoice_number != 'null')
+    //                     invGR.setValue('invoice_number', inv.invoice_number || '');
+
+    //                 if (inv.invoice_date != 'null')
+    //                     invGR.setValue('invoice_date', inv.invoice_date);
+    //                 // gs.info("Date : "+inv.invoice_date);
+
+    //                 if (inv.consignor_name != 'null')
+    //                     invGR.setValue('consignor_name', inv.consignor_name);
+
+    //                 // if(inv.third_party_name != 'null')
+    //                 // invGR.setValue('third_party_name', inv.third_party_name);
+
+    //                 if (inv.consignor_address != 'null')
+    //                     invGR.setValue('consignor_address', inv.consignor_address);
+
+    //                 // if(inv.invoice_date != 'null')
+    //                 // invGR.setValue('third_party_address', inv.third_party_address);
+
+    //                 if (inv.invoice_value != 'null')
+    //                     invGR.setValue('invoice_value', inv.invoice_value);
+
+    //                 if (inv.invoice_currency != 'null')
+    //                     invGR.setValue('invoice_currency', inv.invoice_currency);
+    //                 invGR.insert();
+    //             }
+
+    //             // Insert/Update related items
+    //             inv.items.forEach(function(item) {
+    //                 var itemGR = new GlideRecord('x_satr_project_a_0_item_details'); // Replace with your items table
+    //                 if (item.item_value == "") {
+    //                     return;
+    //                 } else {
+
+
+    //                     itemGR.initialize();
+    //                     itemGR.setValue('invoice_item', inv.invoicesys_id); // Reference to parent invoice
+    //                     if (item.cntry_of_orig && item.cntry_of_orig != 'null') {
+
+    //                         var countryValue = item.cntry_of_orig.trim();
+
+    //                         // If value is a 2-character country code
+    //                         if (countryValue.length == 2) {
+
+    //                             var countryGR = new GlideRecord('core_country');
+    //                             countryGR.addQuery('u_country_code', countryValue); // Replace with actual code field
+    //                             countryGR.query();
+
+    //                             if (countryGR.next()) {
+    //                                 itemGR.setValue('cntry_of_orig', countryGR.getUniqueValue());
+    //                             }
+
+    //                         } else {
+    //                             // Full country name
+    //                             itemGR.setValue('cntry_of_orig', countryValue);
+    //                         }
+    //                     }
+
+    //                     if (item.unit_price != 'null')
+    //                         itemGR.setValue('unit_price', item.unit_price || '');
+
+    //                     if (item.item_description != 'null')
+    //                         itemGR.setValue('item_description', item.item_description || '');
+
+    //                     if (item.quantit0 != 'null')
+    //                         itemGR.setValue('quantit0', item.quantit0 || '');
+
+    //                     if (item.item_value != 'null')
+    //                         itemGR.setValue('item_value', item.item_value || '');
+
+    //                     if (item.item_code != 'null')
+    //                         itemGR.setValue('item_code', item.item_code || '');
+    //                     if (item.uom != 'null') {
+    //                         gs.info("Lines 177")
+    //                         var uom = '';
+    //                         if (item.uom == 'kg') {
+    //                             uom = 'KGS';
+    //                         } else {
+    //                             uom = item.uom;
+    //                             gs.info("Lines 184 : " + uom + " " + item.uom)
+    //                             var uomGr = new GlideRecord('u_unit_of_measurement');
+    //                             uomGr.addQuery('u_code', uom);
+    //                             uomGr.query();
+    //                             if (uomGr.next()) {
+    //                                 itemGR.setValue('uom', uomGr.getUniqueValue());
+    //                                 gs.info("Lines 188" + itemGR.uom + " Item UOM :  " + uomGr.sys_id);
+    //                                 // itemGR.setValue('uom', uomGr.sys_id);
+    //                                 // itemGR.setValue('no_of_unit_uom', uomGr.sys_id);
+    //                             }
+    //                         }
+    //                         gs.info("Updated UOM Is  : " + itemGR.uom);
+    //                     } //   itemGR.setValue('uom', item.uom);
+    //                     var tranGR = new GlideRecord('x_satr_project_a_0_transaction');
+    //                     if (tranGR.get(invGR.transaction_number)) {
+    //                         var branchGR = new GlideRecord('x_satr_project_a_0_branches');
+    //                         if (branchGR.get(tranGR.x_satr_project_a_0_importer_name)) {
+    //                             itemGR.setValue('end_use_of_the_item', branchGR.end_use);
+    //                             gs.info("End Use is Updated :  " + itemGR.end_use_of_the_item);
+
+
+
+    //                         }
+
+    //                     }
+
+
+    //                     if (item.hsn != 'null') {
+    //                         var hsnGr = new GlideRecord('u_hsn_library');
+    //                         hsnGr.addQuery('u_hsn_code', item.hsn);
+    //                         hsnGr.query();
+    //                         if (hsnGr.next()) {
+    //                             itemGR.setValue('hsn', hsnGr.sys_id || '');
+    //                             var productMaster = new GlideRecord('x_satr_project_a_0_product_master');
+    //                             productMaster.addQuery('item_code', item.item_code);
+    //                             productMaster.query();
+    //                             if (!productMaster.next()) {
+    //                                 var hsn = itemGR.hsn.getDisplayValue();
+
+    //                                 var rate = itemGR.hsn.u_standard_rate;
+    //                                 if (rate == '--NIL--') {
+    //                                     itemGR.bcd_rate = '';
+    //                                 } else {
+    //                                     itemGR.bcd_rate = rate;
+    //                                 }
+
+    //                                 var searchLevels = [hsn, hsn.substring(0, 6), hsn.substring(0, 4), hsn.substring(0, 2), ''];
+
+    //                                 for (var i = 0; i < searchLevels.length; i++) {
+    //                                     gs.info("Auto =1");
+    //                                     // var level = searchLevels[i];
+
+    //                                     // var gr = new GlideRecord('u_basic_duty_notification');
+    //                                     // gr.addQuery('u_active', true);
+
+    //                                     // if (level) {
+
+    //                                     //     gr.addQuery('u_tariff_heading', level);
+    //                                     // } else {
+
+    //                                     //     gr.addEncodedQuery('u_tariff_headingISEMPTY');
+    //                                     // }
+    //                                     // gr.orderByDesc('u_tariff_heading');
+    //                                     // gr.setLimit(1);
+    //                                     // gr.query();
+
+    //                                     // if (gr.next()) {
+    //                                     //     itemGR.bcd = gr.sys_id;
+    //                                     //     itemGR.bcd_sl_no = gr.u_serial_number;
+    //                                     //     itemGR.bcd_rate = gr.u_rate;
+
+    //                                     //     var assessValue = parseFloat(itemGR.assessable_value_inr) || 0;
+    //                                     //     var bcdRate = parseFloat(itemGR.bcd_rate) || 0;
+    //                                     //     itemGR.bcd_amount = assessValue * (bcdRate / 100);
+
+    //                                     // }
+
+    //                                     var level = searchLevels[i];
+
+    //                                     var gr = new GlideRecord('u_igst');
+    //                                     gr.addQuery('u_active', true);
+    //                                     gr.addEncodedQuery('u_tariff_headingSTARTSWITH' + level + '^u_tariff_headingENDSWITH' + level);
+    //                                     gr.orderByDesc('u_tariff_heading');
+    //                                     gr.setLimit(1);
+    //                                     gr.query();
+    //                                     if (gr.next()) {
+    //                                         gs.info("Auto =2 : " + level);
+    //                                         itemGR.igst = gr.sys_id;
+    //                                         itemGR.igst_sl_no = gr.u_serial_no;
+    //                                         itemGR.igst_duty = gr.u_rate;
+
+    //                                         itemGR.igst_amount = (parseFloat(itemGR.assessable_value_inr) + parseFloat(itemGR.bcd_amount) + parseFloat(itemGR.social_welfare_surch_amount)) * (parseFloat(itemGR.igst_duty) / 100);
+
+    //                                         gs.info("Auto =3 : " + itemGR.igst_amount);
+    //                                         break;
+
+    //                                     }
+    //                                 }
+
+    //                             }
+    //                         }
+    //                     }
+    //                     gs.info("Hell0o dhfh : skjdh :dsfsd : " + itemGR.invoice_item.transaction_number)
+    //                     var transGR = new GlideRecord('x_satr_project_a_0_transaction');
+    //                     transGR.addQuery('sys_id', itemGR.invoice_item.transaction_number);
+    //                     transGR.query();
+    //                     if (transGR.next()) {
+    //                         gs.info("Script triggerd   123")
+    //                         var transType = transGR.type_of_bill_of_entry;
+    //                         gs.info("TransType : " + transType);
+
+    //                         if (transType == 'sez_info_for_it_ites') {
+    //                             itemGR.compensation_cess_duty = '';
+    //                             itemGR.compensation_cess_sl_no = '';
+    //                             gs.info("compensation Cess : " + itemGR.compensation_cess_duty);
+    //                             itemGR.insert();
+    //                             return;
+
+    //                         } else {
+    //                             var gstGR = new GlideRecord('u_compensation_cess_gst_notification');
+    //                             gstGR.addQuery('u_active', true);
+    //                             gstGR.addEncodedQuery('u_tariff_headingISEMPTY');
+    //                             gstGR.orderByDesc('u_tariff_heading');
+    //                             gstGR.setLimit(1);
+    //                             gstGR.query();
+
+    //                             if (gstGR.next()) {
+    //                                 itemGR.compensation_cess_duty = gstGR.sys_id;
+    //                                 itemGR.compensation_cess_sl_no = gstGR.u_notn_sno;
+    //                             }
+
+    //                         }
+
+
+    //                     }
+
+    //                     gs.info("LIne - 318 :  Item UOM : " + itemGR.uom);
+    //                     itemGR.insert();
+    //                 }
+    //             });
+    //         });
+
+    //         var response = JSON.stringify({
+    //             status: "SUCCESS"
+    //         });
+
+    //         gs.info("Response = " + response);
+
+    //         return response;
+
+    //     } catch (e) {
+    //         gs.error("Error in UpdateInvoicesAndItems: " + e.message);
+    //         return "Error: " + e.message;
+    //     }
+    // },
+    UpdateInvoicesAndItems: function() {
+
+        try {
+
+            var jsonString = this.getParameter('sysparm_invoice_json');
+            var initial = (this.getParameter('sysparm_intial') === 'true');
+            var transcation =
+                this.getParameter('sysparm_transcation_sys_id');
+            gs.info(
+                '[Invoice Update] Received Transaction Sys ID: ' +
+                transcation
+            );
+            var transactionGR = new GlideRecord(
+                'x_satr_project_a_0_transaction'
+            );
+
+            var transactionNumber = '';
+
+            if (transactionGR.get(transcation)) {
+                gs.info(
+                    '[Invoice Update] Transaction found. Sys ID: ' +
+                    transactionGR.getUniqueValue()
+                );
+
+                gs.info(
+                    '[Invoice Update] transaction_name value: [' +
+                    transactionGR.getValue('number') +
+                    ']'
+                );
+
+                transactionNumber =
+                    transactionGR.getValue('number');
+
+                gs.info(
+                    '[Invoice Update] Transaction Number: ' +
+                    transactionNumber
+                );
+
+            } else {
+
+                gs.error(
+                    '[Invoice Update] Transaction not found: ' +
+                    transcation
+                );
+            }
+
+
+            /*
+             * ============================================================
+             * INCOTERM (Terms of Invoice) OF THE TRANSACTION
+             * Same rules as the E-Sanchit invoice creation rule:
+             *   FOB : freight 20 % + insurance (Branch insurance rate)
+             *   CI  : freight 20 %, no insurance
+             *   CF  : insurance, no freight
+             *   other (CIF ...) : no freight, no insurance
+             * A rate or amount already on the invoice is kept.
+             * Applied to every new / unprocessed invoice in the main
+             * invoice loop below - applyIncoTerms(invGR) - before the
+             * invoice is inserted / updated.
+             * ============================================================
+             */
+            var transactionFound = transactionGR.isValidRecord();
+
+            var incoTerms = transactionFound ?
+                (transactionGR.getValue('terms_of_invoice') || '') : '';
+
+            var DEFAULT_FREIGHT_RATE = '20';
+
+            var branchInsuranceRate = transactionFound ?
+                (transactionGR.x_satr_project_a_0_importer_name.insurance_rate + '') : '';
+
+            gs.info(
+                '[Invoice Update] Incoterm: ' + (incoTerms || '(empty)') +
+                ' | Freight rate: ' + DEFAULT_FREIGHT_RATE +
+                ' | Branch insurance rate: ' + (branchInsuranceRate || '(empty)')
+            );
+
+            var applyIncoTerms = function(rec) {
+
+                if (!incoTerms) {
+                    gs.warn(
+                        '[Invoice Update] No incoterm on the transaction - ' +
+                        'freight / insurance not changed for invoice ' +
+                        rec.getValue('invoice_number')
+                    );
+                    return;
+                }
+
+                var freightAllowed = (incoTerms == 'FOB' || incoTerms == 'CI');
+                var insuranceAllowed = (incoTerms == 'FOB' || incoTerms == 'CF');
+
+                // Freight
+                if (freightAllowed) {
+                    if (!rec.getValue('freight_rate') &&
+                        !parseFloat(rec.getValue('freight_amoun0'))) {
+                        rec.setValue('freight_rate', DEFAULT_FREIGHT_RATE);
+                    }
+                } else {
+                    rec.setValue('freight_rate', '');
+                    rec.setValue('freight_amoun0', '');
+                }
+
+                // Insurance
+                if (insuranceAllowed) {
+                    if (!rec.getValue('insurance_rate') &&
+                        !parseFloat(rec.getValue('insurance_amoun0')) &&
+                        parseFloat(branchInsuranceRate)) {
+                        rec.setValue('insurance_rate', branchInsuranceRate);
+                    }
+                } else {
+                    rec.setValue('insurance_rate', '');
+                    rec.setValue('insurance_amoun0', '');
+                }
+
+                gs.info(
+                    '[Invoice Update] Incoterm ' + incoTerms +
+                    ' applied to invoice ' + rec.getValue('invoice_number') +
+                    ' | freight_rate = ' + (rec.getValue('freight_rate') || '(empty)') +
+                    ' | insurance_rate = ' + (rec.getValue('insurance_rate') || '(empty)')
+                );
+            };
+
+
+            gs.info(
+                '[Invoice Update] Initial : ' + initial
+            );
+
+            if (!jsonString) {
+
+                return JSON.stringify({
+                    status: 'FAILED',
+                    message: 'Invoice JSON is empty.'
+                });
+            }
+
+            var data = JSON.parse(jsonString);
+
+            if (!data || !data.invoices) {
+
+                return JSON.stringify({
+                    status: 'FAILED',
+                    message: 'Invalid JSON received.'
+                });
+            }
+
+
+            /*
+             * ============================================================
+             * DUPLICATE CHECK
+             * ============================================================
+             */
+
+            var duplicate = false;
+            var list = [];
+            var list1 = [];
+            var mismatch = false;
+
+            var Email = '';
+            var contact = '';
+            var currentInvGR = null;
+
+
+            if (initial) {
+
+                for (
+                    var i = 0; i < data.invoices.length; i++
+                ) {
+
+                    var inv = data.invoices[i];
+
+                    gs.info(
+                        '[Invoice Update DEBUG] Invoice Number: ' +
+                        inv.invoice_number +
+                        ' | invoicesys_id: [' +
+                        inv.invoicesys_id +
+                        ']'
+                    );
+
+                    if (
+                        inv.invoice_number ==
+                        'Automator issue'
+                    ) {
+                        continue;
+                    }
+
+
+                    /*
+                     * ====================================================
+                     * GET CURRENT INVOICE
+                     * ====================================================
+                     */
+
+                    currentInvGR = new GlideRecord(
+                        'x_satr_project_a_0_invoice_details'
+                    );
+
+                    if (
+                        currentInvGR.get(
+                            inv.invoicesys_id
+                        )
+                    ) {
+
+                        var parentTransaction =
+                            new GlideRecord(
+                                'x_satr_project_a_0_transaction'
+                            );
+
+
+                        if (
+                            parentTransaction.get(
+                                currentInvGR.transaction_number
+                            )
+                        ) {
+
+                            var rawTransactionImporter =
+                                parentTransaction.getDisplayValue(
+                                    'organization_name'
+                                ) || '';
+
+                            var rawTranscationAddress =
+                                parentTransaction.getDisplayValue(
+                                    'x_satr_project_a_0_address_ip'
+                                ) || '';
+
+                            var rawIncomingInvoiceImporter =
+                                inv.Consignee_Name || '';
+
+                            var rawIncomingAddress =
+                                inv.Consignee_Address || '';
+
+
+                            /*
+                             * =================================================
+                             * GET CONTACT / EMAIL
+                             * =================================================
+                             */
+
+                            if (
+                                parentTransaction
+                                .x_satr_project_a_0_importer_name &&
+                                parentTransaction
+                                .x_satr_project_a_0_importer_name
+                                .primary_contact &&
+                                parentTransaction
+                                .x_satr_project_a_0_importer_name
+                                .primary_contact
+                                .email
+                            ) {
+
+                                contact =
+                                    parentTransaction
+                                    .x_satr_project_a_0_importer_name
+                                    .primary_contact
+                                    .getValue();
+
+                                Email =
+                                    parentTransaction
+                                    .x_satr_project_a_0_importer_name
+                                    .primary_contact
+                                    .email
+                                    .toString();
+                            }
+
+
+                            /*
+                             * =================================================
+                             * CLEAN TRANSACTION IMPORTER
+                             * =================================================
+                             */
+
+                            var transactionImporter =
+                                rawTransactionImporter
+                                .normalize('NFD')
+                                .replace(
+                                    /[̀-ͯ]/g,
+                                    ''
+                                )
+                                .replace(
+                                    /[^a-zA-Z0-9\s]/g,
+                                    ''
+                                )
+                                .replace(
+                                    /\s+/g,
+                                    ' '
+                                )
+                                .trim()
+                                .toUpperCase();
+
+
+                            /*
+                             * =================================================
+                             * CLEAN TRANSACTION ADDRESS
+                             * =================================================
+                             */
+
+                            var transactionAddress =
+                                rawTranscationAddress
+                                .normalize('NFD')
+                                .replace(
+                                    /[̀-ͯ]/g,
+                                    ''
+                                )
+                                .replace(
+                                    /[^a-zA-Z0-9\s]/g,
+                                    ''
+                                )
+                                .replace(
+                                    /\s+/g,
+                                    ' '
+                                )
+                                .trim()
+                                .toUpperCase();
+
+
+                            /*
+                             * =================================================
+                             * CLEAN INCOMING IMPORTER
+                             * =================================================
+                             */
+
+                            var incomingInvoiceImporter =
+                                rawIncomingInvoiceImporter
+                                .normalize('NFD')
+                                .replace(
+                                    /[̀-ͯ]/g,
+                                    ''
+                                )
+                                .replace(
+                                    /[^a-zA-Z0-9\s]/g,
+                                    ''
+                                )
+                                .replace(
+                                    /\s+/g,
+                                    ' '
+                                )
+                                .trim()
+                                .toUpperCase();
+
+
+                            /*
+                             * =================================================
+                             * CLEAN INCOMING ADDRESS
+                             * =================================================
+                             */
+
+                            var incomingAddress =
+                                rawIncomingAddress
+                                .normalize('NFD')
+                                .replace(
+                                    /[̀-ͯ]/g,
+                                    ''
+                                )
+                                .replace(
+                                    /[^a-zA-Z0-9\s]/g,
+                                    ''
+                                )
+                                .replace(
+                                    /\s+/g,
+                                    ' '
+                                )
+                                .trim()
+                                .toUpperCase();
+
+
+                            /*
+                             * =================================================
+                             * ORGANIZATION / ADDRESS VALIDATION
+                             *
+                             * Currently kept commented exactly as your
+                             * previous implementation.
+                             * =================================================
+                             */
+
+                            /*
+                            if (
+                                transactionImporter !==
+                                incomingInvoiceImporter
+                            ) {
+
+                                mismatch = true;
+
+                                list1.push({
+
+                                    Transcation_Number:
+                                        parentTransaction
+                                            .getDisplayValue('number'),
+
+                                    Invoice_Number:
+                                        inv.invoice_number,
+
+                                    Reason:
+                                        "Mismatched Organization Name. " +
+                                        "Transaction Organization: '" +
+                                        transactionImporter +
+                                        "' vs Invoice Consignee: '" +
+                                        incomingInvoiceImporter +
+                                        "'"
+                                });
+
+                            } else if (
+                                transactionAddress !==
+                                incomingAddress
+                            ) {
+
+                                mismatch = true;
+
+                                list1.push({
+
+                                    Transcation_Number:
+                                        parentTransaction
+                                            .getDisplayValue('number'),
+
+                                    Invoice_Number:
+                                        inv.invoice_number,
+
+                                    Reason:
+                                        "Mismatched Address. " +
+                                        "Transaction Address: '" +
+                                        transactionAddress +
+                                        "' vs Invoice Address: '" +
+                                        incomingAddress +
+                                        "'"
+                                });
+                            }
+                            */
+                        }
+                    }
+
+
+                    /*
+                     * ====================================================
+                     * DUPLICATE INVOICE CHECK
+                     * ====================================================
+                     */
+
+                    var invoice_check =
+                        new GlideRecord(
+                            'x_satr_project_a_0_invoice_details'
+                        );
+
+                    invoice_check.addQuery(
+                        'sys_id',
+                        '!=',
+                        inv.invoicesys_id
+                    );
+
+                    invoice_check.addQuery(
+                        'invoice_number',
+                        inv.invoice_number
+                    );
+
+                    invoice_check.addQuery(
+                        'invoice_date',
+                        inv.invoice_date
+                    );
+
+                    invoice_check.query();
+
+
+                    while (invoice_check.next()) {
+
+                        duplicate = true;
+
+                        list.push({
+
+                            Transcation_Number: invoice_check.getDisplayValue(
+                                'transaction_number'
+                            ),
+
+                            Consignor_Name: invoice_check.getDisplayValue(
+                                'consignor_name'
+                            ),
+
+                            Invoice_Number: invoice_check.getDisplayValue(
+                                'invoice_number'
+                            ),
+
+                            invoice_date: invoice_check.getDisplayValue(
+                                'invoice_date'
+                            ),
+
+                            invoice_value: invoice_check.getDisplayValue(
+                                'invoice_value'
+                            ),
+                            sys_id: transcation
+                        });
+                    }
+                }
+
+
+                /*
+                 * ====================================================
+                 * MISMATCH
+                 * ====================================================
+                 */
+
+                if (mismatch) {
+
+                    return JSON.stringify({
+
+                        status: 'INVALID_ORGANIZATION',
+
+                        errors: list1
+                    });
+                }
+
+
+                /*
+                 * ====================================================
+                 * DUPLICATE
+                 * ====================================================
+                 */
+
+                if (duplicate) {
+
+                    if (currentInvGR) {
+
+                        gs.eventQueue(
+                            'x_satr_project_a_0.Duplicate.Invoice',
+                            currentInvGR,
+                            JSON.stringify(list),
+                            Email
+                        );
+                    }
+
+
+                    return JSON.stringify({
+
+                        status: 'DUPLICATE',
+
+                        duplicates: list,
+
+                        email_contant: Email,
+
+                        Contact: contact
+                    });
+                }
+            }
+
+
+            /*
+             * ============================================================
+             * MAIN INVOICE LOOP
+             * ============================================================
+             */
+
+            for (
+                var invoiceIndex = 0; invoiceIndex < data.invoices.length; invoiceIndex++
+            ) {
+
+                var invoice =
+                    data.invoices[invoiceIndex];
+
+
+                /*
+                 * Ignore Automator issue
+                 */
+
+                if (
+                    invoice.invoice_number ==
+                    'Automator issue'
+                ) {
+                    continue;
+                }
+
+
+                /*
+                 * ========================================================
+                 * GET INVOICE RECORD
+                 * ========================================================
+                 */
+
+                var invGR =
+                    new GlideRecord(
+                        'x_satr_project_a_0_invoice_details'
+                    );
+
+                var isNewInvoice = false;
+
+
+                // =====================================================
+                // EXISTING INVOICE
+                // =====================================================
+
+                if (
+                    invoice.invoicesys_id
+                ) {
+
+                    if (
+                        !invGR.get(
+                            invoice.invoicesys_id
+                        )
+                    ) {
+
+                        gs.error(
+                            '[Invoice Update] Existing invoice not found: ' +
+                            invoice.invoicesys_id
+                        );
+
+                        continue;
+                    }
+
+                    gs.info(
+                        '[Invoice Update] Using EXISTING invoice: ' +
+                        invGR.getUniqueValue()
+                    );
+
+                }
+
+
+                // =====================================================
+                // NEW INVOICE
+                // =====================================================
+                else {
+
+                    /*
+                     * =====================================================
+                     * CHECK WHETHER THIS INVOICE ALREADY EXISTS
+                     * FOR THE SAME TRANSACTION
+                     * =====================================================
+                     */
+                    invGR.addQuery(
+                        'transaction_number',
+                        transcation
+                    );
+
+                    invGR.addQuery(
+                        'invoice_number',
+                        invoice.invoice_number
+                    );
+
+                    if (invoice.invoice_date) {
+                        invGR.addQuery(
+                            'invoice_date',
+                            invoice.invoice_date
+                        );
+                    }
+
+                    invGR.setLimit(1);
+                    invGR.query();
+
+                    if (invGR.next()) {
+
+                        /*
+                         * Invoice already exists.
+                         * Use the existing record instead of creating
+                         * another invoice.
+                         */
+                        isNewInvoice = false;
+
+                        invoice.invoicesys_id =
+                            invGR.getUniqueValue();
+
+                        gs.info(
+                            '[Invoice Update] EXISTING invoice FOUND: ' +
+                            invGR.getUniqueValue() +
+                            ' | Invoice Number: ' +
+                            invoice.invoice_number
+                        );
+
+                    } else {
+
+                        /*
+                         * Invoice does not exist.
+                         * Create a new one.
+                         */
+                        isNewInvoice = true;
+
+
+                        invGR.initialize();
+
+                        invGR.setValue(
+                            'transaction_number',
+                            transcation
+                        );
+                        gs.info(
+                            '[Invoice Update] Creating NEW invoice for: ' +
+                            invoice.invoice_number
+                        );
+                    }
+                }
+                /*
+                 * ========================================================
+                 * IMPORTANT PART
+                 *
+                 * CHECK u_processed
+                 * ========================================================
+                 *
+                 * If true:
+                 *
+                 *     Do NOTHING.
+                 *
+                 * This means:
+                 *
+                 *     - Do not update invoice
+                 *     - Do not delete items
+                 *     - Do not create items
+                 *
+                 * ========================================================
+                 */
+
+                var isProcessed =
+                    invGR.getValue('u_processed');
+
+
+                if (
+                    isProcessed == '1' ||
+                    isProcessed == 'true'
+                ) {
+
+                    gs.info(
+                        '[Invoice Update] Invoice already processed. ' +
+                        'Skipping completely. ' +
+                        'Invoice = ' +
+                        invoice.invoice_number +
+                        ' | Sys ID = ' +
+                        invGR.getUniqueValue()
+                    );
+
+                    continue;
+                }
+
+
+                /*
+                 * ========================================================
+                 * FROM HERE ONLY NEW / UNPROCESSED INVOICES
+                 * ========================================================
+                 */
+
+                gs.info(
+                    '[Invoice Update] Processing NEW invoice: ' +
+                    invoice.invoice_number
+                );
+
+
+                try {
+
+
+                    /*
+                     * ====================================================
+                     * UPDATE INVOICE NUMBER
+                     * ====================================================
+                     */
+
+                    if (
+                        invoice.invoice_number !=
+                        'null'
+                    ) {
+
+                        invGR.setValue(
+                            'invoice_number',
+                            invoice.invoice_number || ''
+                        );
+                    }
+
+
+                    /*
+                     * ====================================================
+                     * UPDATE INVOICE DATE
+                     * ====================================================
+                     */
+
+                    if (
+                        invoice.invoice_date !=
+                        'null'
+                    ) {
+
+                        invGR.setValue(
+                            'invoice_date',
+                            invoice.invoice_date
+                        );
+                    }
+
+
+                    /*
+                     * ====================================================
+                     * CONSIGNOR
+                     * ====================================================
+                     */
+
+                    if (
+                        invoice.consignor_name !=
+                        'null'
+                    ) {
+
+                        var consignorGr =
+                            new GlideRecord(
+                                'x_satr_project_a_0_organization_directory'
+                            );
+
+                        consignorGr.addQuery(
+                            'organization_name',
+                            invoice.consignor_name
+                        );
+
+                        consignorGr.query();
+
+
+                        if (
+                            consignorGr.next()
+                        ) {
+
+                            invGR.setValue(
+                                'consignor_name',
+                                consignorGr.getUniqueValue()
+                            );
+
+                            invGR.setValue(
+                                'consignor_country',
+                                consignorGr.getValue(
+                                    'u_country'
+                                )
+                            );
+
+
+                            var consignor =
+                                consignorGr.getUniqueValue();
+
+                            var importer =
+                                invGR.getValue(
+                                    'importer_name'
+                                );
+
+
+                            /*
+                             * =================================================
+                             * RELATIONSHIP MASTER
+                             * =================================================
+                             */
+
+                            var relationshipGR =
+                                new GlideRecord(
+                                    'x_satr_project_a_0_relationship_master'
+                                );
+
+                            relationshipGR.addEncodedQuery(
+                                'importer=' +
+                                importer +
+                                '^consignor=' +
+                                consignor
+                            );
+
+                            relationshipGR.query();
+
+
+                            if (
+                                relationshipGR.next()
+                            ) {
+
+                                invGR.setValue(
+                                    'whether_buyer_seller_related',
+                                    true
+                                );
+
+                                invGR.setValue(
+                                    'whether_relationship_examined_earlier',
+                                    true
+                                );
+
+                                invGR.setValue(
+                                    'svb_reference_no',
+                                    relationshipGR.getUniqueValue()
+                                );
+
+                                invGR.setValue(
+                                    'svb_date',
+                                    relationshipGR.getValue(
+                                        'date_reference'
+                                    )
+                                );
+
+                                invGR.setValue(
+                                    'custom_house',
+                                    relationshipGR.getValue(
+                                        'registration_port'
+                                    )
+                                );
+
+                                invGR.setValue(
+                                    'load_on',
+                                    relationshipGR.getValue(
+                                        'load_on'
+                                    )
+                                );
+
+                                invGR.setValue(
+                                    'load_on_rate',
+                                    relationshipGR.getValue(
+                                        'load_rate'
+                                    )
+                                );
+
+                                invGR.setValue(
+                                    'valuation_method',
+                                    relationshipGR.getValue(
+                                        'method'
+                                    )
+                                );
+
+                                invGR.setValue(
+                                    'status',
+                                    relationshipGR.getValue(
+                                        'status'
+                                    )
+                                );
+                            }
+                        }
+                    }
+
+
+                    /*
+                     * ====================================================
+                     * CONSIGNOR ADDRESS
+                     * ====================================================
+                     */
+
+                    if (
+                        invoice.consignor_address !=
+                        'null'
+                    ) {
+
+                        invGR.setValue(
+                            'consignor_address',
+                            invoice.consignor_address
+                        );
+                    }
+
+
+                    /*
+                     * ====================================================
+                     * INVOICE VALUE
+                     * ====================================================
+                     */
+
+                    if (
+                        invoice.invoice_value !=
+                        'null'
+                    ) {
+
+                        invGR.setValue(
+                            'invoice_value',
+                            invoice.invoice_value
+                        );
+                    }
+
+
+                    /*
+                     * ====================================================
+                     * INVOICE CURRENCY VALIDATION
+                     * ====================================================
+                     */
+
+                    if (
+                        invoice.invoice_currency &&
+                        invoice.invoice_currency != 'null'
+                    ) {
+                        var currencyValue = invoice.invoice_currency
+                            .toString()
+                            .trim();
+
+                        var currencyGR = new GlideRecord('fx_currency');
+
+                        currencyGR.addQuery(
+                            'u_boe_currency_code',
+                            currencyValue
+                        );
+
+                        currencyGR.addQuery('active', true);
+                        currencyGR.setLimit(1);
+                        currencyGR.query();
+
+                        if (currencyGR.next()) {
+
+                            invGR.setValue(
+                                'invoice_currency',
+                                currencyGR.getUniqueValue()
+                            );
+
+                        } else {
+                            // ❌ No match → clear the field, keep going
+                            invGR.setValue('invoice_currency', '');
+                        }
+                    }
+
+
+                    /*
+                     * ====================================================
+                     * FREIGHT / INSURANCE RATE BY INCOTERM
+                     * (applyIncoTerms is defined after the transaction
+                     * lookup at the top of this function)
+                     * ====================================================
+                     */
+
+                    applyIncoTerms(invGR);
+
+
+                    /*
+                     * ====================================================
+                     * SAVE INVOICE
+                     *
+                     * Existing invoice  -> UPDATE
+                     * New invoice       -> INSERT
+                     * ====================================================
+                     */
+
+                    var savedInvoiceSysId = '';
+
+                    if (isNewInvoice) {
+
+                        savedInvoiceSysId = invGR.insert();
+
+                        if (!savedInvoiceSysId) {
+
+                            throw new Error(
+                                'Failed to create invoice record for: ' +
+                                invoice.invoice_number
+                            );
+                        }
+
+                        /*
+                         * Store the newly created sys_id
+                         * back into the invoice object.
+                         */
+                        invoice.invoicesys_id =
+                            savedInvoiceSysId;
+
+                        gs.info(
+                            '[Invoice Update] NEW invoice created: ' +
+                            savedInvoiceSysId +
+                            ' | Invoice Number: ' +
+                            invoice.invoice_number
+                        );
+
+                    } else {
+
+                        savedInvoiceSysId =
+                            invGR.update();
+
+                        gs.info(
+                            '[Invoice Update] EXISTING invoice updated: ' +
+                            invoice.invoicesys_id +
+                            ' | Invoice Number: ' +
+                            invoice.invoice_number
+                        );
+                    }
+
+
+                    /*
+                     * ====================================================
+                     * IMPORTANT
+                     *
+                     * DO NOT DELETE OLD ITEMS
+                     *
+                     * Your old code had:
+                     *
+                     * itemGRDel.deleteMultiple();
+                     *
+                     * That has been REMOVED.
+                     * ====================================================
+                     */
+
+
+                    /*
+                     * ====================================================
+                     * CHECK ITEMS
+                     * ====================================================
+                     */
+
+                    if (
+                        !invoice.items ||
+                        !Array.isArray(invoice.items)
+                    ) {
+
+                        throw new Error(
+                            'No items found for invoice: ' +
+                            invoice.invoice_number
+                        );
+                    }
+
+
+                    /*
+                     * ====================================================
+                     * CREATE ITEMS
+                     * ====================================================
+                     */
+
+                    for (
+                        var itemIndex = 0; itemIndex < invoice.items.length; itemIndex++
+                    ) {
+
+                        var item =
+                            invoice.items[itemIndex];
+
+
+                        /*
+                         * Ignore empty item
+                         */
+
+                        if (
+                            item.item_value == '' ||
+                            item.item_value == null ||
+                            item.item_value == 'null'
+                        ) {
+
+                            continue;
+                        }
+
+
+                        /*
+                         * =================================================
+                         * INITIALIZE ITEM
+                         * =================================================
+                         */
+
+                        var itemGR =
+                            new GlideRecord(
+                                'x_satr_project_a_0_item_details'
+                            );
+
+                        itemGR.initialize();
+
+
+                        /*
+                         * Parent invoice
+                         */
+
+                        itemGR.setValue(
+                            'invoice_item',
+                            invGR.getUniqueValue()
+                        );
+
+
+                        /*
+                         * =================================================
+                         * COUNTRY OF ORIGIN
+                         * =================================================
+                         */
+
+                        if (
+                            item.cntry_of_orig &&
+                            item.cntry_of_orig !=
+                            'null'
+                        ) {
+
+                            var countryValue =
+                                item.cntry_of_orig
+                                .toString()
+                                .trim();
+
+
+                            if (
+                                countryValue.length ==
+                                2
+                            ) {
+
+                                var countryGR =
+                                    new GlideRecord(
+                                        'core_country'
+                                    );
+
+                                countryGR.addQuery(
+                                    'u_country_code',
+                                    countryValue
+                                );
+
+                                countryGR.query();
+
+
+                                if (
+                                    countryGR.next()
+                                ) {
+
+                                    itemGR.setValue(
+                                        'cntry_of_orig',
+                                        countryGR.getUniqueValue()
+                                    );
+                                }
+
+                            } else {
+
+                                itemGR.setValue(
+                                    'cntry_of_orig',
+                                    countryValue
+                                );
+                            }
+                        }
+
+
+                        /*
+                         * =================================================
+                         * UNIT PRICE
+                         * =================================================
+                         */
+
+                        if (
+                            item.unit_price !=
+                            'null'
+                        ) {
+
+                            itemGR.setValue(
+                                'unit_price',
+                                item.unit_price || ''
+                            );
+                        }
+
+
+                        /*
+                         * =================================================
+                         * ITEM DESCRIPTION
+                         * =================================================
+                         */
+
+                        if (
+                            item.item_description !=
+                            'null'
+                        ) {
+
+                            itemGR.setValue(
+                                'item_description',
+                                item.item_description || ''
+                            );
+                        }
+
+
+                        /*
+                         * =================================================
+                         * QUANTITY
+                         * =================================================
+                         */
+
+                        if (
+                            item.quantit0 !=
+                            'null'
+                        ) {
+
+                            itemGR.setValue(
+                                'quantit0',
+                                item.quantit0 || ''
+                            );
+                        }
+
+
+                        /*
+                         * =================================================
+                         * ITEM VALUE
+                         * =================================================
+                         */
+
+                        if (
+                            item.item_value !=
+                            'null'
+                        ) {
+
+                            itemGR.setValue(
+                                'item_value',
+                                item.item_value || ''
+                            );
+                        }
+
+
+                        /*
+                         * =================================================
+                         * ITEM CODE
+                         * =================================================
+                         */
+
+                        if (
+                            item.item_code !=
+                            'null'
+                        ) {
+
+                            itemGR.setValue(
+                                'item_code',
+                                item.item_code || ''
+                            );
+                        }
+
+
+                        /*
+                         * =================================================
+                         * UOM
+                         * =================================================
+                         */
+
+                        if (
+                            item.uom != 'null' &&
+                            item.uom
+                        ) {
+
+                            var uom = '';
+
+                            if (
+                                item.uom.toString()
+                                .toLowerCase() ==
+                                'kg'
+                            ) {
+
+                                uom = 'KGS';
+
+                            } else {
+
+                                uom =
+                                    item.uom.toString();
+
+                                var uomGr =
+                                    new GlideRecord(
+                                        'u_unit_of_measurement'
+                                    );
+
+                                uomGr.addQuery(
+                                    'u_code',
+                                    uom
+                                );
+
+                                uomGr.query();
+
+
+                                if (
+                                    uomGr.next()
+                                ) {
+
+                                    itemGR.setValue(
+                                        'uom',
+                                        uomGr.getUniqueValue()
+                                    );
+                                }
+                            }
+                        }
+
+
+                        /*
+                         * =================================================
+                         * END USE
+                         * =================================================
+                         */
+
+                        var tranGR =
+                            new GlideRecord(
+                                'x_satr_project_a_0_transaction'
+                            );
+
+
+                        if (
+                            tranGR.get(
+                                invGR.getValue(
+                                    'transaction_number'
+                                )
+                            )
+                        ) {
+
+                            var branchGR =
+                                new GlideRecord(
+                                    'x_satr_project_a_0_branches'
+                                );
+
+
+                            if (
+                                branchGR.get(
+                                    tranGR.getValue(
+                                        'x_satr_project_a_0_importer_name'
+                                    )
+                                )
+                            ) {
+
+                                itemGR.setValue(
+                                    'end_use_of_the_item',
+                                    branchGR.getValue(
+                                        'end_use'
+                                    )
+                                );
+                            }
+                        }
+
+
+                        /*
+                         * =================================================
+                         * HSN
+                         * =================================================
+                         */
+
+                        // if (
+                        //     item.hsn != 'null' &&
+                        //     item.hsn
+                        // ) {
+
+                        //     var hsnGr =
+                        //         new GlideRecord(
+                        //             'u_hsn_library'
+                        //         );
+
+                        //     hsnGr.addQuery(
+                        //         'u_hsn_code',
+                        //         item.hsn
+                        //     );
+
+                        //     hsnGr.query();
+
+
+                        //     if (
+                        //         hsnGr.next()
+                        //     ) {
+
+                        //         itemGR.setValue(
+                        //             'hsn',
+                        //             hsnGr.getUniqueValue()
+                        //         );
+
+
+                        //         /*
+                        //          * =========================================
+                        //          * PRODUCT MASTER
+                        //          * =========================================
+                        //          */
+
+                        //         var productMaster =
+                        //             new GlideRecord(
+                        //                 'x_satr_project_a_0_product_master'
+                        //             );
+
+                        //         productMaster.addQuery(
+                        //             'item_code',
+                        //             item.item_code
+                        //         );
+
+                        //         productMaster.query();
+
+
+                        //         if (
+                        //             !productMaster.next()
+                        //         ) {
+
+                        //             var hsn =
+                        //                 hsnGr.getValue(
+                        //                     'u_hsn_code'
+                        //                 );
+
+                        //             var rate =
+                        //                 hsnGr.getValue(
+                        //                     'u_standard_rate'
+                        //                 );
+
+
+                        //             if (
+                        //                 rate ==
+                        //                 '--NIL--'
+                        //             ) {
+
+                        //                 itemGR.setValue(
+                        //                     'bcd_rate',
+                        //                     ''
+                        //                 );
+
+                        //             } else {
+
+                        //                 itemGR.setValue(
+                        //                     'bcd_rate',
+                        //                     rate
+                        //                 );
+                        //             }
+
+
+                        //             /*
+                        //              * =====================================
+                        //              * IGST SEARCH
+                        //              * =====================================
+                        //              */
+
+                        //             var searchLevels = [
+
+                        //                 hsn,
+
+                        //                 hsn.substring(
+                        //                     0,
+                        //                     6
+                        //                 ),
+
+                        //                 hsn.substring(
+                        //                     0,
+                        //                     4
+                        //                 ),
+
+                        //                 hsn.substring(
+                        //                     0,
+                        //                     2
+                        //                 ),
+
+                        //                 ''
+                        //             ];
+
+
+                        //             for (
+                        //                 var levelIndex = 0; levelIndex <
+                        //                 searchLevels.length; levelIndex++
+                        //             ) {
+
+                        //                 var level =
+                        //                     searchLevels[
+                        //                         levelIndex
+                        //                     ];
+
+
+                        //                 var igstGR =
+                        //                     new GlideRecord(
+                        //                         'u_igst'
+                        //                     );
+
+                        //                 igstGR.addQuery(
+                        //                     'u_active',
+                        //                     true
+                        //                 );
+
+
+                        //                 if (level) {
+
+                        //                     igstGR.addQuery(
+                        //                         'u_tariff_heading',
+                        //                         'STARTSWITH',
+                        //                         level
+                        //                     );
+
+                        //                 } else {
+
+                        //                     igstGR.addNullQuery(
+                        //                         'u_tariff_heading'
+                        //                     );
+                        //                 }
+
+
+                        //                 igstGR.orderByDesc(
+                        //                     'u_tariff_heading'
+                        //                 );
+
+                        //                 igstGR.setLimit(1);
+
+                        //                 igstGR.query();
+
+
+                        //                 if (
+                        //                     igstGR.next()
+                        //                 ) {
+
+                        //                     itemGR.setValue(
+                        //                         'igst',
+                        //                         igstGR.getUniqueValue()
+                        //                     );
+
+                        //                     itemGR.setValue(
+                        //                         'igst_sl_no',
+                        //                         igstGR.getValue(
+                        //                             'u_serial_no'
+                        //                         )
+                        //                     );
+
+                        //                     itemGR.setValue(
+                        //                         'igst_duty',
+                        //                         igstGR.getValue(
+                        //                             'u_rate'
+                        //                         )
+                        //                     );
+
+
+                        //                     var assessValue =
+                        //                         parseFloat(
+                        //                             itemGR.getValue(
+                        //                                 'assessable_value_inr'
+                        //                             )
+                        //                         ) || 0;
+
+                        //                     var bcdAmount =
+                        //                         parseFloat(
+                        //                             itemGR.getValue(
+                        //                                 'bcd_amount'
+                        //                             )
+                        //                         ) || 0;
+
+                        //                     var socialWelfare =
+                        //                         parseFloat(
+                        //                             itemGR.getValue(
+                        //                                 'social_welfare_surch_amount'
+                        //                             )
+                        //                         ) || 0;
+
+                        //                     var igstDuty =
+                        //                         parseFloat(
+                        //                             igstGR.getValue(
+                        //                                 'u_rate'
+                        //                             )
+                        //                         ) || 0;
+
+
+                        //                     itemGR.setValue(
+                        //                         'igst_amount',
+                        //                         (
+                        //                             assessValue +
+                        //                             bcdAmount +
+                        //                             socialWelfare
+                        //                         ) *
+                        //                         (
+                        //                             igstDuty / 100
+                        //                         )
+                        //                     );
+
+
+                        //                     break;
+                        //                 }
+                        //             }
+                        //         }
+                        //     }
+                        // }
+
+
+                        // /*
+                        //  * =================================================
+                        //  * COMPENSATION CESS
+                        //  * =================================================
+                        //  */
+
+                        // var transGR =
+                        //     new GlideRecord(
+                        //         'x_satr_project_a_0_transaction'
+                        //     );
+
+                        // transGR.addQuery(
+                        //     'sys_id',
+                        //     invGR.getValue(
+                        //         'transaction_number'
+                        //     )
+                        // );
+
+                        // transGR.query();
+
+
+                        // if (
+                        //     transGR.next()
+                        // ) {
+
+                        //     var transType =
+                        //         transGR.getValue(
+                        //             'type_of_bill_of_entry'
+                        //         );
+
+
+                        //     if (
+                        //         transType ==
+                        //         'sez_info_for_it_ites'
+                        //     ) {
+
+                        //         itemGR.setValue(
+                        //             'compensation_cess_duty',
+                        //             ''
+                        //         );
+
+                        //         itemGR.setValue(
+                        //             'compensation_cess_sl_no',
+                        //             ''
+                        //         );
+
+                        //     } else {
+
+                        //         var gstGR =
+                        //             new GlideRecord(
+                        //                 'u_compensation_cess_gst_notification'
+                        //             );
+
+                        //         gstGR.addQuery(
+                        //             'u_active',
+                        //             true
+                        //         );
+
+                        //         gstGR.addNullQuery(
+                        //             'u_tariff_heading'
+                        //         );
+
+                        //         gstGR.orderByDesc(
+                        //             'u_tariff_heading'
+                        //         );
+
+                        //         gstGR.setLimit(1);
+
+                        //         gstGR.query();
+
+
+                        //         if (
+                        //             gstGR.next()
+                        //         ) {
+
+                        //             itemGR.setValue(
+                        //                 'compensation_cess_duty',
+                        //                 gstGR.getUniqueValue()
+                        //             );
+
+                        //             itemGR.setValue(
+                        //                 'compensation_cess_sl_no',
+                        //                 gstGR.getValue(
+                        //                     'u_notn_sno'
+                        //                 )
+                        //             );
+                        //         }
+                        //     }
+                        // }
+
+
+                        /*
+                         * =================================================
+                         * INSERT ITEM
+                         * =================================================
+                         */
+
+                        var itemSysId =
+                            itemGR.insert();
+
+
+                        /*
+                         * If insert fails, throw error.
+                         *
+                         * u_processed will remain false.
+                         */
+
+                        if (!itemSysId) {
+
+                            throw new Error(
+                                'Item insertion failed for invoice: ' +
+                                invoice.invoice_number +
+                                ' | Item Code: ' +
+                                item.item_code
+                            );
+                        }
+
+
+                        gs.info(
+                            '[Invoice Update] Item created: ' +
+                            itemSysId +
+                            ' | Invoice: ' +
+                            invoice.invoice_number
+                        );
+                    }
+
+
+                    /*
+                     * ====================================================
+                     * VERY IMPORTANT
+                     *
+                     * All items are successfully created.
+                     *
+                     * NOW set processed = TRUE.
+                     * ====================================================
+                     */
+
+                    invGR.setValue(
+                        'u_processed',
+                        true
+                    );
+
+                    invGR.update();
+
+
+                    gs.info(
+                        '[Invoice Update] Invoice processed successfully: ' +
+                        invoice.invoice_number
+                    );
+
+
+                } catch (itemError) {
+
+
+                    /*
+                     * ====================================================
+                     * ITEM CREATION FAILED
+                     * ====================================================
+                     *
+                     * Keep processed = false.
+                     *
+                     * This allows the invoice to be processed again.
+                     * ====================================================
+                     */
+
+                    invGR.setValue(
+                        'u_processed',
+                        false
+                    );
+
+                    invGR.update();
+
+
+                    gs.error(
+                        '[Invoice Update] Error processing invoice ' +
+                        invoice.invoice_number +
+                        ' : ' +
+                        itemError.message
+                    );
+
+
+                    /*
+                     * Continue with next invoice
+                     */
+
+                    continue;
+                }
+            }
+
+
+            /*
+             * ============================================================
+             * FINAL RESPONSE
+             * ============================================================
+             */
+
+            var response = JSON.stringify({
+                status: 'SUCCESS'
+            });
+
+            gs.info(
+                '[Invoice Update] Response = ' +
+                response
+            );
+
+            return response;
+
+
+        } catch (e) {
+
+            gs.error(
+                '[Invoice Update] Fatal Error: ' +
+                e.message
+            );
+
+            return JSON.stringify({
+
+                status: 'FAILED',
+
+                message: e.message
+            });
+        }
+    },
+
+
+LoadExportInvoiceJson: function() {
+
+    var transactionId = this.getParameter('sysparm_transction');
+
+    gs.info('[Export Invoice Load] Transaction: ' + transactionId);
+
+    var grinvoice = new GlideRecord('x_satr_project_a_0_export_invoice');
+    grinvoice.addQuery('export_transaction', transactionId);
+    grinvoice.query();
+
+    var mergedInvoices = {
+        invoices: [],
+        pdf_url: ''
+    };
+
+    while (grinvoice.next()) {
+
+        var grAttach = new GlideRecord('sys_attachment');
+        grAttach.addQuery('table_name', 'x_satr_project_a_0_export_invoice');
+        grAttach.addQuery('table_sys_id', grinvoice.getUniqueValue());
+        grAttach.addQuery('file_name', 'parsed_data.json');
+        grAttach.query();
+
+        while (grAttach.next()) {
+
+            try {
+
+                var gsa = new GlideSysAttachment();
+                var content = gsa.getContent(grAttach);
+                var jsonObj = JSON.parse(content);
+
+                // Multiple invoice response
+                if (jsonObj.invoices &&
+                    Array.isArray(jsonObj.invoices)) {
+
+                    if (jsonObj.pdf_url) {
+                        mergedInvoices.pdf_url = jsonObj.pdf_url;
+                    }
+
+                    for (var i = 0; i < jsonObj.invoices.length; i++) {
+
+                        var invoice = jsonObj.invoices[i];
+
+                        invoice.invoice_serial_no = i + 1;
+
+                        // First invoice uses existing invoice record
+                        if (i == 0) {
+                            invoice.invoicesys_id =
+                                grinvoice.getUniqueValue();
+                        }
+                        // Remaining invoices will be created separately
+                        else {
+                            invoice.invoicesys_id = '';
+                        }
+
+                        mergedInvoices.invoices.push(invoice);
+                    }
+                }
+
+                // Old single invoice response
+                else if (jsonObj.invoice) {
+
+                    jsonObj.invoice.invoice_serial_no =
+                        grinvoice.getValue('invoice_si_no');
+
+                    jsonObj.invoice.invoicesys_id =
+                        grinvoice.getUniqueValue();
+
+                    if (jsonObj.pdf_url) {
+                        mergedInvoices.pdf_url = jsonObj.pdf_url;
+                    }
+
+                    mergedInvoices.invoices.push(jsonObj.invoice);
+                }
+
+            } catch (e) {
+
+                gs.error(
+                    '[Export Invoice Load] Error: ' + e.message
+                );
+            }
+        }
+    }
+
+    gs.info(
+        '[Export Invoice Load] Total invoices: ' +
+        mergedInvoices.invoices.length
+    );
+
+    gs.info(
+        '[Export Invoice Load] Response: ' +
+        JSON.stringify(mergedInvoices)
+    );
+
+    return JSON.stringify(mergedInvoices);
+},
+
+
+    UpdateExportInvoicesAndItems: function() {
+        try {
+            var jsonString = this.getParameter('sysparm_invoice_json');
+            var data = JSON.parse(jsonString);
+
+            if (!data || !data.invoices) {
+                return "Invalid JSON received.";
+            }
+
+            data.invoices.forEach(function(inv) {
+                // Find or update invoice record
+                if (inv.invoice_number == "Automator issue")
+                    return;
+                var invGR = new GlideRecord('x_satr_project_a_0_export_invoice'); // Replace with your invoice table
+                if (invGR.get(inv.invoicesys_id)) {
+                    // Update existing invoice
+                    if (inv.gross_weight != 'null') {
+                        var tranGr = new GlideRecord('x_satr_project_a_0_export_annexure');
+                        tranGr.addQuery('sys_id', invGR.export_transaction.sys_id);
+                        tranGr.query();
+                        if (tranGr.next()) {
+                            tranGr.setValue('gross_weight', inv.gross_weight);
+                            tranGr.update();
+                        }
+                    }
+                    if (inv.net_weight != 'null') {
+                        var tranGr1 = new GlideRecord('x_satr_project_a_0_export_annexure');
+                        tranGr1.addQuery('sys_id', invGR.export_transaction.sys_id);
+                        tranGr1.query();
+                        if (tranGr1.next()) {
+                            tranGr1.setValue('net_weight', inv.net_weight);
+                            tranGr1.update();
+                        }
+                    }
+
+                    if (inv.invoice_number != 'null')
+                        invGR.setValue('invoice_number', inv.invoice_number || '');
+
+                    if (inv.invoice_date != 'null')
+                        invGR.setValue('invoice_date', inv.invoice_date);
+                    // gs.info("Date : "+inv.invoice_date);
+
+                    // Consignee Name
+if (inv.consignee_name &&
+    inv.consignee_name != 'null') {
+
+    var orgGr = new GlideRecord(
+        'x_satr_project_a_0_organization_directory'
+    );
+
+    orgGr.addQuery('active', true);
+    orgGr.addQuery(
+        'organization_name',
+        inv.consignee_name
+    );
+    orgGr.query();
+
+    if (orgGr.next()) {
+        invGR.setValue(
+            'consignee_name',
+            orgGr.getUniqueValue()
+        );
+
+        invGR.setValue(
+            'consignee_country',
+            orgGr.getValue('u_country')
+        );
+    }
+}
+
+// Consignee Address
+if (inv.consignee_address &&
+    inv.consignee_address != 'null') {
+
+    invGR.setValue(
+        'consignee_address',
+        inv.consignee_address
+    );
+}
+                    // if(inv.invoice_date != 'null')
+                    // invGR.setValue('third_party_address', inv.third_party_address);
+
+                   if (inv.invoice_value != null && inv.invoice_value != 'null' && inv.invoice_value != '') {
+
+    var invoiceValue = inv.invoice_value.toString().trim();
+
+    // Remove currency symbols and spaces
+    invoiceValue = invoiceValue.replace(/[$€£₹\s]/g, '');
+
+    // Convert decimal comma to decimal point
+    if (invoiceValue.indexOf(',') >= 0 && invoiceValue.indexOf('.') < 0) {
+        invoiceValue = invoiceValue.replace(',', '.');
+    }
+
+    // Remove thousands separators when both comma and dot exist
+    else if (invoiceValue.indexOf(',') >= 0 && invoiceValue.indexOf('.') >= 0) {
+        invoiceValue = invoiceValue.replace(/,/g, '');
+    }
+
+    var numericInvoiceValue = parseFloat(invoiceValue);
+
+    if (!isNaN(numericInvoiceValue)) {
+        invGR.setValue(
+            'invoice_value',
+            numericInvoiceValue.toFixed(2)
+        );
+    }
+}
+
+
+// Calculate Product Value from the item values
+// instead of directly taking invoice_value.
+// This avoids incorrect values when invoice_value contains
+// comma/decimal formatting such as "142,40".
+
+// Calculate Product Value from item values
+var totalProductValue = 0;
+
+if (inv.items && inv.items.length > 0) {
+
+    inv.items.forEach(function(item) {
+
+        if (item.item_value != null &&
+            item.item_value != 'null' &&
+            item.item_value != '') {
+
+            var itemValue = item.item_value.toString().trim();
+
+            // Remove currency symbols and spaces
+            itemValue = itemValue.replace(/[$€£₹\s]/g, '');
+
+            // Convert decimal comma to decimal point
+            if (itemValue.indexOf(',') >= 0 && itemValue.indexOf('.') < 0) {
+                itemValue = itemValue.replace(',', '.');
+            }
+
+            // If both separators exist, comma is treated as thousands separator
+            else if (itemValue.indexOf(',') >= 0 && itemValue.indexOf('.') >= 0) {
+                itemValue = itemValue.replace(/,/g, '');
+            }
+
+            var numericItemValue = parseFloat(itemValue);
+
+            if (!isNaN(numericItemValue)) {
+                totalProductValue += numericItemValue;
+            }
+        }
+    });
+}
+
+if (totalProductValue > 0) {
+    invGR.setValue(
+        'product_value',
+        totalProductValue.toFixed(2)
+    );
+}
+                    if (inv.invoice_currency != 'null') {
+                        var currencyGr = new GlideRecord("fx_currency");
+                        currencyGr.addQuery('u_boe_currency_code', inv.invoice_currency);
+                        currencyGr.query();
+                        if (currencyGr.next()) {
+                            invGR.setValue('invoice_currency', currencyGr.sys_id);
+                            invGR.setValue('fob_currency', currencyGr.sys_id);
+                            invGR.setValue('other_deductions_currency', currencyGr.sys_id);
+                            invGR.setValue('commission_currency', currencyGr.sys_id);
+                        }
+
+                    }
+                    invGR.update();
+                    var itemGRDel = new GlideRecord('x_satr_project_a_0_export_item_details');
+                    itemGRDel.addQuery('invoice_no', invGR.sys_id);
+                    itemGRDel.query();
+                    itemGRDel.deleteMultiple();
+                } else {
+                    // If invoice doesn't exist, insert it
+                    invGR.initialize();
+                    invGR.setValue('sys_id', inv.invoicesys_id); // keep same sys_id
+                    if (inv.invoice_number != 'null')
+                        invGR.setValue('invoice_number', inv.invoice_number || '');
+
+                    if (inv.invoice_date != 'null')
+                        invGR.setValue('invoice_date', inv.invoice_date);
+                    // gs.info("Date : "+inv.invoice_date);
+
+                    // Consignee Name
+if (inv.consignee_name &&
+    inv.consignee_name != 'null') {
+
+    var orgGr1 = new GlideRecord(
+        'x_satr_project_a_0_organization_directory'
+    );
+
+    orgGr1.addQuery('active', true);
+    orgGr1.addQuery(
+        'organization_name',
+        inv.consignee_name
+    );
+    orgGr1.query();
+
+    if (orgGr1.next()) {
+        invGR.setValue(
+            'consignee_name',
+            orgGr1.getUniqueValue()
+        );
+
+        invGR.setValue(
+            'consignee_country',
+            orgGr1.getValue('u_country')
+        );
+    }
+}
+
+// Consignee Address
+if (inv.consignee_address &&
+    inv.consignee_address != 'null') {
+
+    invGR.setValue(
+        'consignee_address',
+        inv.consignee_address
+    );
+}
+                    // if(inv.third_party_name != 'null')
+                    // invGR.setValue('third_party_name', inv.third_party_name);
+
+
+                    // if(inv.invoice_date != 'null')
+                    // invGR.setValue('third_party_address', inv.third_party_address);
+
+                    if (inv.invoice_value != null &&
+    inv.invoice_value != 'null' &&
+    inv.invoice_value != '') {
+
+    var newInvoiceValue = inv.invoice_value.toString().trim();
+
+    newInvoiceValue = newInvoiceValue.replace(/[$€£₹\s]/g, '');
+
+    if (newInvoiceValue.indexOf(',') >= 0 &&
+        newInvoiceValue.indexOf('.') < 0) {
+
+        newInvoiceValue = newInvoiceValue.replace(',', '.');
+
+    } else if (newInvoiceValue.indexOf(',') >= 0 &&
+               newInvoiceValue.indexOf('.') >= 0) {
+
+        newInvoiceValue = newInvoiceValue.replace(/,/g, '');
+    }
+
+    var numericNewInvoiceValue = parseFloat(newInvoiceValue);
+
+    if (!isNaN(numericNewInvoiceValue)) {
+        invGR.setValue(
+            'invoice_value',
+            numericNewInvoiceValue.toFixed(2)
+        );
+    }
+}
+
+                    if (inv.invoice_currency != 'null')
+                        invGR.setValue('invoice_currency', inv.invoice_currency);
+                    invGR.insert();
+                }
+
+                // Insert/Update related items
+                inv.items.forEach(function(item) {
+                    var itemGR = new GlideRecord('x_satr_project_a_0_export_item_details'); // Replace with your items table
+                    itemGR.initialize();
+                    itemGR.setValue('invoice_no', inv.invoicesys_id); // Reference to parent invoice
+                    // if(item.cntry_of_orig != 'null')
+                    // itemGR.setValue('cntry_of_orig', item.cntry_of_orig || '');
+                    if (inv.invoice_value != null &&
+    inv.invoice_value != 'null' &&
+    inv.invoice_value != '') {
+
+    var itemInvoiceValue = inv.invoice_value.toString().trim();
+
+    itemInvoiceValue = itemInvoiceValue.replace(/[$€£₹\s]/g, '');
+
+    if (itemInvoiceValue.indexOf(',') >= 0 &&
+        itemInvoiceValue.indexOf('.') < 0) {
+
+        itemInvoiceValue = itemInvoiceValue.replace(',', '.');
+
+    } else if (itemInvoiceValue.indexOf(',') >= 0 &&
+               itemInvoiceValue.indexOf('.') >= 0) {
+
+        itemInvoiceValue = itemInvoiceValue.replace(/,/g, '');
+    }
+
+    var numericItemInvoiceValue = parseFloat(itemInvoiceValue);
+
+    if (!isNaN(numericItemInvoiceValue)) {
+        itemGR.setValue(
+            'invoice_value',
+            numericItemInvoiceValue.toFixed(2)
+        );
+    }
+}
+                   if (item.unit_price != null &&
+    item.unit_price != 'null' &&
+    item.unit_price != '') {
+
+    var unitPrice = item.unit_price.toString().trim();
+
+    unitPrice = unitPrice.replace(/[$€£₹\s]/g, '');
+
+    if (unitPrice.indexOf(',') >= 0 &&
+        unitPrice.indexOf('.') < 0) {
+
+        unitPrice = unitPrice.replace(',', '.');
+
+    } else if (unitPrice.indexOf(',') >= 0 &&
+               unitPrice.indexOf('.') >= 0) {
+
+        unitPrice = unitPrice.replace(/,/g, '');
+    }
+
+    var numericUnitPrice = parseFloat(unitPrice);
+
+    if (!isNaN(numericUnitPrice)) {
+        itemGR.setValue(
+            'unit_price',
+            numericUnitPrice.toFixed(2)
+        );
+    }
+}
+
+                    if (item.item_description != 'null')
+                        itemGR.setValue('description_of_goods', item.item_description || '');
+
+                    if (item.quantity != 'null') {
+                        var original_quantity = item.quantity.replace(/[;,]/g, '');
+                        itemGR.setValue('quantity', original_quantity);
+                    }
+
+                    if (item.item_value != null &&
+    item.item_value != 'null' &&
+    item.item_value != '') {
+
+    var itemProductValue = item.item_value.toString().trim();
+
+    itemProductValue = itemProductValue.replace(/[$€£₹\s]/g, '');
+
+    if (itemProductValue.indexOf(',') >= 0 &&
+        itemProductValue.indexOf('.') < 0) {
+
+        itemProductValue = itemProductValue.replace(',', '.');
+
+    } else if (itemProductValue.indexOf(',') >= 0 &&
+               itemProductValue.indexOf('.') >= 0) {
+
+        itemProductValue = itemProductValue.replace(/,/g, '');
+    }
+
+    var numericItemProductValue = parseFloat(itemProductValue);
+
+    if (!isNaN(numericItemProductValue)) {
+        itemGR.setValue(
+            'product_value',
+            numericItemProductValue.toFixed(2)
+        );
+    }
+                        if (itemGR.getValue('product_value') != '') {
+                            gs.info("Automator  - 1 : " + itemGR.product_value);
+                            var product = itemGR.getValue('product_value');
+                            var invoice = itemGR.invoice_no;
+                            var invoiceGr = new GlideRecord('x_satr_project_a_0_export_invoice');
+                            if (!invoiceGr.get(itemGR.invoice_no)) {
+                                gs.info("Invoice not found: " + itemGR.invoice_no);
+                                return 0;
+                            } //update
+
+                            gs.info("Automator Test : 1 " + invoiceGr);
+                            var invoiceValue = parseFloat(invoiceGr.getValue('invoice_value')) || 0;
+                            var freight = parseFloat(invoiceGr.getValue('freight_amount')) || 0;
+                            var insurance = parseFloat(invoiceGr.getValue('insurance_amount')) || 0;
+                            var commissionAmount = parseFloat(invoiceGr.getValue('commission_amount')) || 0;
+                            var commissionRate = parseFloat(invoiceGr.getValue('commission_rate')) || 0;
+
+                            // --- Export rate with fallback ---
+                            var exportRateValue = 0;
+                            var currencyGr = new GlideRecord('fx_currency');
+                            if (currencyGr.get(invoiceGr.getValue('invoice_currency')) && currencyGr.u_rate_export) {
+                                exportRateValue = parseFloat(currencyGr.getValue('u_rate_export')) || 0;
+                            } else {
+                                var trans = invoiceGr.export_transaction ? invoiceGr.export_transaction.getRefRecord() : null;
+                                if (trans) {
+                                    exportRateValue = parseFloat(trans.getValue('unit_in_rupees')) || 0;
+                                }
+                            }
+                            gs.info("Automator  - 2 : " + exportRateValue);
+                            if (exportRateValue <= 0) {
+                                gs.info("No valid export rate. FOB = 0");
+                                //return 0;
+                            }
+
+                            // --- Proportional Freight & Insurance ---
+                            var itemFreight = (invoiceValue > 0) ? (freight / invoiceValue) * product : 0;
+                            var itemInsurance = (invoiceValue > 0) ? (insurance / invoiceValue) * product : 0;
+
+                            // --- FOB before commission ---
+                            var fob = (product * exportRateValue) - itemFreight - itemInsurance;
+                            fob = parseFloat(fob.toFixed(2));
+
+                            // --- Actual commission ---
+                            var actualCommission = (commissionAmount / invoiceValue) * (product * exportRateValue);
+                            actualCommission = parseFloat(actualCommission.toFixed(2));
+
+                            var maxAllowed = parseFloat((fob * 0.125).toFixed(2)); // 12.5% max allowed
+
+                            // --- Adjust FOB dynamically based on commission ---
+                            if (actualCommission > maxAllowed || commissionRate > 12.5) {
+                                var difference = actualCommission - maxAllowed;
+                                fob = fob - difference;
+                                fob = Math.max(fob, 0); // ensure FOB never negative
+                            }
+                            gs.info("Automator  - 3 : " + fob);
+
+                            // Debug / logging
+                            gs.info("Invoice: " + invoiceGr.number +
+                                ", Product Value: " + product +
+                                ", Freight Allocated: " + itemFreight.toFixed(2) +
+                                ", Insurance Allocated: " + itemInsurance.toFixed(2) +
+                                ", FOB Initial: " + ((product * exportRateValue) - itemFreight - itemInsurance).toFixed(2) +
+                                ", Actual Commission: " + actualCommission.toFixed(2) +
+                                ", Max Allowed: " + maxAllowed.toFixed(2) +
+                                ", Final FOB: " + fob.toFixed(2));
+                            if (invoiceGr.packing_fob_value != '' &&
+    invoiceGr.packing_fob_value != '0' &&
+    invoiceGr.packing_fob_value != null) {
+                                fob = fob + parseFloat(parseFloat(invoiceGr.packing_fob_value) * parseFloat(invoiceGr.invoice_currency.u_rate_export || '0')).toFixed(4);
+                                gs.info("Fob Value : test " + fob);
+                            }
+                            itemGR.setValue('fob_value', fob);
+                            var fobNum = parseFloat(fob);
+                            var rateNum = parseFloat(exportRateValue);
+
+                            if (isNaN(fobNum) || isNaN(rateNum) || rateNum <= 0) {
+                                gs.error("Invalid values - fob: " + fob + " rate: " + exportRateValue);
+                                fob_fr = 0;
+                            } else {
+                                var fob_fr = fobNum / rateNum;
+                                fob_fr = parseFloat(fob_fr.toFixed(2));
+
+                                gs.info("Automator - fob_fc: " + fob_fr);
+
+                                itemGR.setValue('fob_fc', fob_fr);
+                                gs.info("Automator - 4: fob=" + fobNum + " fob_fc=" + fob_fr);
+                            }
+                        }
+                    }
+
+                 if (item.item_value != null &&
+    item.item_value != 'null' &&
+    item.item_value != '') {
+
+    itemGR.setValue(
+        'item_value',
+        numericItemProductValue.toFixed(2)
+    );
+}
+
+                    // if(item.item_code != 'null')
+                    // itemGR.setValue('item_code', item.item_code || '');
+
+                    if (item.uom != 'null') {
+                        var uom = '';
+                        if (item.uom == 'kg') {
+                            uom = 'KGS';
+                        } else {
+                            uom = item.uom;
+                        }
+                        var uomGr = new GlideRecord('u_unit_of_measurement');
+                        uomGr.addQuery('u_code', uom);
+                        uomGr.query();
+                        if (uomGr.next()) {
+                            itemGR.setValue('uom', uomGr.sys_id);
+                            itemGR.setValue('no_of_unit_uom', uomGr.sys_id);
+                        }
+                    }
+
+                    if (item.hsn != 'null') {
+                        var hsnGr = new GlideRecord('u_hsn_library');
+                        hsnGr.addQuery('u_hsn_code', item.hsn);
+                        hsnGr.query();
+                        if (hsnGr.next()) {
+                            itemGR.setValue('ritc_hsn_code', hsnGr.sys_id || '');
+                            itemGR.setValue('sqc_uom', hsnGr.u_uom);
+                        }
+                    }
+                    gs.info("Export transaction to item : Line 359" + itemGR.export_transaction + "wkjfghwrjkfh" + itemGR.invoice_no.export_transaction.sys_id);
+                    var tranGr = new GlideRecord('x_satr_project_a_0_export_annexure');
+                    tranGr.addQuery('sys_id', itemGR.invoice_no.export_transaction.sys_id);
+                    tranGr.query();
+                    if (tranGr.next()) {
+                        gs.info("Export transaction to item : Line 363");
+                        itemGR.setValue('rodtep_claim', tranGr.rodtep.getValue());
+                        itemGR.setValue('reward_availed', tranGr.reward_item.getDisplayValue());
+                        itemGR.setValue('origin_district', tranGr.district_of_origin.sys_id.getDisplayValue());
+                        itemGR.setValue('origin_state', tranGr.state_of_origin.sys_id.getDisplayValue());
+
+                        itemGR.setValue('end_use_of_the_item', tranGr.end_use_code.sys_id.getDisplayValue());
+                        itemGR.setValue('pta_fta_info', tranGr.pta_fta_info.sys_id.getDisplayValue());
+                        var scheme_conformation = tranGr.scheme_confirmation;
+                        if (scheme_conformation == true) {
+                            itemGR.setValue('scheme_code', tranGr.scheme_code.sys_id.getDisplayValue());
+                        }
+                        itemGR.setValue('igst_pymt_status', tranGr.igst_payment_status);
+                        var igst_status = tranGr.igst_payment_status.getDisplayValue();
+                        if (igst_status == 'p_export_against_payment') {
+                            itemGR.setValue('comp_cess', tranGr.compensation_cess_rate.getDisplayValue());
+                        }
+
+                        if ((itemGR.getValue('ritc_hsn_code') != "") || (itemGR.getValue('scheme_code') != "")) {
+                            gs.info("Automator Test : 5 " + (itemGR.getValue('ritc_hsn_code') != "") || (itemGR.getValue('scheme_code') != ""));
+                            var desc = (itemGR.scheme_code.u_scheme_description + "").toLowerCase();
+                            gs.info("Automator Test : 7(c) : " + desc)
+                            var sbType = itemGR.invoice_no.export_transaction.sb_type;
+                            if (desc === 'nfei') {
+                                itemGR.setValue('rodtep_claim', 'no');
+                                itemGR.setValue('igst_pymt_status', 'na_not_applicable');
+                                itemGR.setValue('rate', '0.0');
+                                // calculateAmount();
+                                var qty = parseFloat(itemGR.getValue('quantit0') || 0);
+                                var rate = parseFloat(itemGR.getValue('rate') || 0);
+                                itemGR.setValue('rodtep_amount_inr', (qty * rate).toFixed(2));
+                                //g_form.addInfoMessage("NFEI → RODTEP=NO, IGST=NA, Rate=0.0");
+                                // return;
+                            } else {
+                                gs.info("Automator Test : 6 ");
+                                itemGR.setValue('rodtep_claim', 'yes');
+                                var hsn = itemGR.ritc_hsn_code;
+                                var transaction = itemGR.invoice_no.export_transaction;
+                                if (!hsn) {
+                                    gs.info("Automator :  234: " + hsn);
+                                } else {
+                                    var hsnCode = itemGR.ritc_hsn_code.u_hsn_code;
+                                    gs.info("Automator Test : 7(a) : " + hsnCode);
+
+                                    var useSchemeMethod = desc.includes('advance') || desc.includes('deec') || desc.includes('eou') || sbType.includes('sez');
+                                    var gaMethod = useSchemeMethod ? true : false;
+                                    gs.info("Automator Test : 7 " + gaMethod + " UseSchemeMethod : " + useSchemeMethod);
+                                    if (gaMethod) {
+                                        var exportLibGr = new GlideRecord('u_export_schme_code');
+                                        exportLibGr.addQuery('u_tariff_heading', hsnCode);
+                                        exportLibGr.query();
+
+                                        if (exportLibGr.next()) {
+                                            gs.info("Automator Test : 7 ");
+
+                                            itemGR.setValue('rate', parseFloat(exportLibGr.getValue('u_rate_as_age_of_fob') || '0').toFixed(1));
+                                            itemGR.setValue('rodtep_claim', exportLibGr.getValue('u_rodtep_claim') || 'no');
+                                            itemGR.setValue('cap_value', exportLibGr.getValue('u_cap_rs_per_uqc') || '0');
+
+                                        } else {
+                                            // fallback to u_export_library
+                                            var libGr = new GlideRecord('u_export_library');
+                                            libGr.addQuery('u_tariff_heading', hsn);
+                                            libGr.query();
+                                            if (libGr.next()) {
+                                                gs.info("Automator Test : 8");
+                                                itemGR.setValue('rate', parseFloat(libGr.getValue('u_rate_as_age_of_fob') || '0').toFixed(1));
+                                                itemGR.setValue('rodtep_claim', libGr.getValue('u_rodtep_claim') || 'no');
+                                                itemGR.setValue('cap_value', libGr.getValue('u_cap_rs_per_uqc') || '0');
+                                            }
+                                        }
+                                    } else {
+                                        var hsn = itemGR.ritc_hsn_code.u_hsn_code;
+                                        var transactionSysId = itemGR.invoice_no.export_transaction.sys_id;
+                                        var sbType1 = '';
+                                        if (transactionSysId) {
+                                            var transGr = new GlideRecord('x_satr_project_a_0_export_annexure');
+                                            if (transGr.get(transactionSysId)) sbType1 = (transGr.sb_type || '').toLowerCase() + "";
+                                        }
+                                        if (sbType1.includes('sez')) {
+                                            gs.info("Automator Test : 9 ");
+                                            var exportLibGr1 = new GlideRecord('u_export_schme_code');
+                                            exportLibGr1.addQuery('u_tariff_heading', hsn);
+                                            exportLibGr1.query();
+                                            if (exportLibGr1.next()) {
+                                                gs.info("Automator Test : 10 ");
+                                                itemGR.setValue('rate', parseFloat(exportLibGr1.getValue('u_rate_as_age_of_fob') || '0').toFixed(1));
+                                                itemGR.setValue('rodtep_claim', exportLibGr1.getValue('u_rodtep_claim') || 'no');
+                                                itemGR.setValue('cap_value', exportLibGr1.getValue('u_cap_rs_per_uqc') || '0');
+                                            }
+                                        } else {
+                                            var invoiceLibGr = new GlideRecord('u_export_library');
+                                            invoiceLibGr.addQuery('u_tariff_heading', hsn);
+                                            invoiceLibGr.query();
+                                            if (invoiceLibGr.next()) {
+                                                gs.info("Automator Test : 11 ");
+                                                itemGR.setValue('rate', parseFloat(invoiceLibGr.getValue('u_rate_as_age_of_fob') || '0').toFixed(1));
+                                                itemGR.setValue('rodtep_claim', invoiceLibGr.getValue('u_rodtep_claim') || 'no');
+                                                itemGR.setValue('cap_value', invoiceLibGr.getValue('u_cap_rs_per_uqc') || '0');
+
+
+                                            }
+                                        }
+
+
+                                    }
+                                }
+                            }
+                            gs.info("Automator Test : 12 ");
+
+                        }
+                        gs.info("Export transaction to item : Line 379 " + item);
+                    }
+                    itemGR.insert();
+
+                    gs.info("Unit Price Value : " + itemGR.unit_price);
+
+                    // if(item.unit_price != 'null')
+                    // itemGR.setValue('unit_price', parseFloat(item.unit_price).toFixed(3));
+                    //  gs.info("Unit Price For Item "+item.unit_price + "Records unit price"+ itemGR.unit_price);
+                    // itemGR.update();
+                    // gs.info("Unit Price For Item "+item.unit_price + "Records unit price"+ itemGR.unit_price);
+
+                });
+            });
+
+            return "Invoices and items updated successfully.";
+
+        } catch (e) {
+            gs.error("Error in UpdateExportInvoicesAndItems: " + e.message);
+            return "Error: " + e.message;
+        }
+    },
+
+
+
+
+    // =========================================================================
+    // SAVE CONTAINERS (UI page "Submit All")
+    // Creates / updates the Container records (x_satr_project_a_0_containers)
+    // of the transaction from the container table on the UI page - only the
+    // values shown (and edited) there are saved.
+    //   sysparm_transction : transaction sys_id
+    //   sysparm_containers : JSON array of
+    //       { sys_id, container_number, seal_no, type_of_container,
+    //         packages_in_container, container_gross_weight,
+    //         uom_gross_weight, chargable_weight }
+    // A row with sys_id updates that record; otherwise a record of this
+    // transaction with the same Container Number is updated; otherwise a
+    // new record is created. Rows with no container number and no seal
+    // number are skipped. Nothing is deleted.
+    // =========================================================================
+    saveContainers: function() {
+
+        var result = { status: 'FAILED', saved: 0, created: 0, updated: 0, message: '' };
+
+        try {
+
+            var transactionId = this.getParameter('sysparm_transction');
+            var rows = JSON.parse(this.getParameter('sysparm_containers') || '[]');
+
+            if (!transactionId) {
+                result.message = 'Transaction sys_id is missing.';
+                return JSON.stringify(result);
+            }
+            if (!Array.isArray(rows)) {
+                rows = [rows];
+            }
+
+            function clean(v) {
+                if (v === null || v === undefined) return '';
+                v = String(v).trim();
+                return v.toLowerCase() === 'null' ? '' : v;
+            }
+
+            // Container type (u_container) by description, else by code
+            function containerTypeId(text) {
+                if (!text) return '';
+                var t = new GlideRecord('u_container');
+                t.addQuery('u_description', text);
+                t.setLimit(1);
+                t.query();
+                if (t.next()) return t.getUniqueValue();
+                if (t.isValidField('u_code')) {
+                    t = new GlideRecord('u_container');
+                    t.addQuery('u_code', text);
+                    t.setLimit(1);
+                    t.query();
+                    if (t.next()) return t.getUniqueValue();
+                }
+                return '';
+            }
+
+            // Unit of measurement (u_unit_of_measurement) by code; KG -> KGS
+            function uomId(text) {
+                if (!text) return '';
+                var code = text.toUpperCase();
+                if (code === 'KG' || code === 'KGA') code = 'KGS';
+                var u = new GlideRecord('u_unit_of_measurement');
+                u.addQuery('u_code', code);
+                u.setLimit(1);
+                u.query();
+                return u.next() ? u.getUniqueValue() : '';
+            }
+
+            for (var i = 0; i < rows.length; i++) {
+
+                var r = rows[i] || {};
+                var number = clean(r.container_number);
+                var seal = clean(r.seal_no);
+
+                if (!number && !seal) {
+                    continue;
+                }
+
+                var gr = new GlideRecord('x_satr_project_a_0_containers');
+                var found = false;
+
+                if (clean(r.sys_id) && gr.get(clean(r.sys_id))) {
+                    found = true;
+                } else if (number) {
+                    gr = new GlideRecord('x_satr_project_a_0_containers');
+                    gr.addQuery('transaction', transactionId);
+                    gr.addQuery('container_number', number);
+                    gr.setLimit(1);
+                    gr.query();
+                    found = gr.next();
+                }
+
+                if (!found) {
+                    gr = new GlideRecord('x_satr_project_a_0_containers');
+                    gr.initialize();
+                }
+
+                gr.setValue('transaction', transactionId);
+                gr.setValue('container_number', number);
+                gr.setValue('seal_number', seal);
+                gr.setValue('container_type', containerTypeId(clean(r.type_of_container)));
+                gr.setValue('pkgs_stuffed', clean(r.packages_in_container));
+                gr.setValue('gross_wt', clean(r.container_gross_weight));
+                gr.setValue('uom', uomId(clean(r.uom_gross_weight)));
+                gr.setValue('volumetric_wt', clean(r.chargable_weight));
+
+                if (found) {
+                    if (gr.update()) { result.updated++; result.saved++; }
+                } else {
+                    if (gr.insert()) { result.created++; result.saved++; }
+                }
+            }
+
+            result.status = 'SUCCESS';
+            gs.info('[AutomatorIntegration] saveContainers - created: ' + result.created +
+                ', updated: ' + result.updated + ', transaction: ' + transactionId);
+
+        } catch (e) {
+            gs.error('[AutomatorIntegration] saveContainers Error: ' + e.message);
+            result.message = e.message;
+        }
+
+        return JSON.stringify(result);
+    },
+
+    type: 'AutomatorIntegration'
+});
+]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-09-22 04:56:31</sys_created_on>
+        <sys_id>afa934432b8cbe1035c0fedfce91bff1</sys_id>
+        <sys_mod_count>307</sys_mod_count>
+        <sys_name>AutomatorIntegration</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_afa934432b8cbe1035c0fedfce91bff1</sys_update_name>
+        <sys_updated_by>madhuri@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-11-25 06:34:43</sys_updated_on>
+    </sys_script_include>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>afa934432b8cbe1035c0fedfce91bff1</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-09-22 04:56:31</sys_created_on>
+        <sys_id>8b0a7c832b8cbe1035c0fedfce91bf0b</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-09-22 04:56:31</sys_updated_on>
+        <table>sys_script_include</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

@@ -1,0 +1,3883 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_ui_action">
+    <sys_ui_action action="INSERT_OR_UPDATE">
+        <action_name>regenerate_cdf</action_name>
+        <active>true</active>
+        <client>true</client>
+        <client_script_v2><![CDATA[function onClick(g_form) {
+
+}]]></client_script_v2>
+        <comments/>
+        <condition>!current.isNewRecord() &amp;&amp; ( current.getValue('approval_status') == '2' ||     current.getValue('approval_status') == '3' ||     current.getValue('approval_status') == '4') </condition>
+        <form_action>true</form_action>
+        <form_button>true</form_button>
+        <form_button_icon/>
+        <form_button_v2>false</form_button_v2>
+        <form_context_menu>false</form_context_menu>
+        <form_link>false</form_link>
+        <form_menu_button_v2>false</form_menu_button_v2>
+        <form_style/>
+        <format_for_configurable_workspace>false</format_for_configurable_workspace>
+        <hint/>
+        <isolate_script>true</isolate_script>
+        <list_action>false</list_action>
+        <list_banner_button>false</list_banner_button>
+        <list_button>false</list_button>
+        <list_button_icon/>
+        <list_choice>false</list_choice>
+        <list_context_menu>false</list_context_menu>
+        <list_link>false</list_link>
+        <list_save_with_form_button>false</list_save_with_form_button>
+        <list_style/>
+        <messages/>
+        <name>Regenerate CDF</name>
+        <onclick>regenerateCDF()</onclick>
+        <order>100</order>
+        <script><![CDATA[
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// ============================================================
+// REGENERATE CDF
+// CLIENT + SERVER
+// ============================================================
+
+
+// ============================================================
+// CLIENT SIDE
+// ============================================================
+
+function regenerateCDF() {
+
+    // Ask regeneration reason
+    var reason = prompt(
+        "* Reason for Regenerating CDF (mandatory):"
+    );
+
+    // User clicked Cancel
+    if (reason === null) {
+        return false;
+    }
+
+    reason = reason.toString().trim();
+
+    // Mandatory validation
+    if (reason === "") {
+        alert("Remarks are mandatory.");
+        return false;
+    }
+
+
+    // ========================================================
+    // SEND REASON TO SERVER
+    // ========================================================
+
+    try {
+
+        if (
+            typeof g_form.addAdditionalParams ==
+            "function"
+        ) {
+
+            g_form.addAdditionalParams(
+                "regeneration_reason",
+                reason
+            );
+
+        } else if (
+            typeof g_form.addAdditionalParam ==
+            "function"
+        ) {
+
+            g_form.addAdditionalParam(
+                "regeneration_reason",
+                reason
+            );
+        }
+
+    } catch (e) {
+
+        // Hidden input fallback will handle it
+
+    }
+
+
+    // ========================================================
+    // HIDDEN INPUT FALLBACK
+    // ========================================================
+
+    try {
+
+        var form =
+            g_form.getFormElement();
+
+        if (form) {
+
+            var oldInput =
+                form.querySelector(
+                    'input[name="regeneration_reason"]'
+                );
+
+            if (oldInput) {
+
+                oldInput.value =
+                    reason;
+
+            } else {
+
+                var input =
+                    document.createElement("input");
+
+                input.type =
+                    "hidden";
+
+                input.name =
+                    "regeneration_reason";
+
+                input.value =
+                    reason;
+
+                form.appendChild(input);
+            }
+        }
+
+    } catch (e2) {
+
+        alert(
+            "Unable to submit the regeneration reason. Please try again."
+        );
+
+        return false;
+    }
+
+
+    // ========================================================
+    // SUBMIT UI ACTION
+    // ========================================================
+
+    gsftSubmit(
+        null,
+        g_form.getFormElement(),
+        "regenerate_cdf"
+    );
+
+    return false;
+}
+
+
+
+// ============================================================
+// SERVER SIDE
+// ============================================================
+
+if (typeof window === "undefined") {
+
+    (function executeRule(
+        current,
+        previous
+    ) {
+
+
+        // ====================================================
+        // 1. GET REGENERATION REASON
+        // ====================================================
+
+        var regenerationReason = "";
+
+
+        try {
+
+            if (
+                typeof RP != "undefined"
+            ) {
+
+                regenerationReason =
+                    RP.getParameterValue(
+                        "regeneration_reason"
+                    );
+
+                if (regenerationReason) {
+
+                    regenerationReason =
+                        regenerationReason
+                            .toString()
+                            .trim();
+                }
+            }
+
+        } catch (requestError) {
+
+            gs.error(
+                "Regenerate CDF - Error reading regeneration reason: " +
+                requestError
+            );
+        }
+
+
+        // ====================================================
+        // 2. FALLBACK - UI ACTION PARAMETERS
+        // ====================================================
+
+        if (regenerationReason === "") {
+
+            try {
+
+                var actionOptions =
+                    current.getOptions();
+
+                if (actionOptions) {
+
+                    regenerationReason =
+                        (
+                            actionOptions
+                                .regeneration_reason ||
+                            ""
+                        )
+                        .toString()
+                        .trim();
+                }
+
+            } catch (paramError) {
+
+                gs.error(
+                    "Regenerate CDF - Unable to read UI Action parameters: " +
+                    paramError
+                );
+            }
+        }
+
+
+        // ====================================================
+        // 3. VALIDATE REASON
+        // ====================================================
+
+        if (regenerationReason === "") {
+
+            gs.addErrorMessage(
+                "Regeneration reason is mandatory."
+            );
+
+            action.setRedirectURL(
+                current
+            );
+
+            return;
+        }
+
+
+        // ====================================================
+        // 4. GET TRANSACTION
+        // ====================================================
+
+        var transactionSysId =
+            current.getValue(
+                "transaction"
+            );
+
+
+        if (!transactionSysId) {
+
+            gs.addErrorMessage(
+                "Transaction reference is empty."
+            );
+
+            action.setRedirectURL(
+                current
+            );
+
+            return;
+        }
+
+
+        // ====================================================
+        // 5. GET TRANSACTION RECORD
+        // ====================================================
+
+        var transactionGR =
+            new GlideRecord(
+                "x_satr_project_a_0_transaction"
+            );
+
+
+        if (
+            !transactionGR.get(
+                transactionSysId
+            )
+        ) {
+
+            gs.addErrorMessage(
+                "Related Transaction record was not found."
+            );
+
+            action.setRedirectURL(
+                current
+            );
+
+            return;
+        }
+
+
+        // ====================================================
+        // 6. UPDATE TRANSACTION REMARKS
+        // ====================================================
+
+        if (
+            transactionGR.isValidField(
+                "remarks"
+            )
+        ) {
+
+            transactionGR.remarks =
+                regenerationReason;
+
+            transactionGR.update();
+
+        } else {
+
+            gs.error(
+                "Regenerate CDF - remarks field does not exist."
+            );
+
+            action.setRedirectURL(
+                current
+            );
+
+            return;
+        }
+
+
+        // ====================================================
+        // 7. FIND CDF UI ACTION
+        // ====================================================
+
+        /// CDF
+		if (current.transaction.type_of_bill_of_entry != 'X') {
+        var checkInvgr = new GlideRecord('x_satr_project_a_0_invoice_details');
+        checkInvgr.addQuery('transaction_number', current.transaction);
+        checkInvgr.query();
+        while (checkInvgr.next()) {
+			//
+            // var invoice_value = checkInvgr.invoice_value.replace(/,/g, '');
+            var invoice_value = checkInvgr.getValue('invoice_value');
+            invoice_value = (invoice_value || '0').replace(/,/g, '');
+
+            // var invoice_value  =	(checkInvgr.getValue('invoice_value') || "0").replace(/,/g, ' ');
+            //var inv_value = parseFloat(invoice_value);
+			//
+            // var inv_value = parseFloat(invoice_value) || 0;
+            // var item_value = 0;
+            // var unit_price_total = 0;
+            // var error_items = [];
+
+            // var checkItemgr = new GlideRecord('x_satr_project_a_0_item_details');
+            // checkItemgr.addQuery('invoice_item', checkInvgr.sys_id);
+            // checkItemgr.query();
+
+            // while (checkItemgr.next()) {
+
+            //     var unit_price = parseFloat(checkItemgr.unit_price) || 0;
+            //     var quantity = parseFloat(checkItemgr.quantit0) || 0;
+            //     var itemVal = parseFloat(checkItemgr.item_value) || 0;
+
+            //     var calculatedValue = unit_price * quantity;
+
+            //     // Round to 2 decimals
+            //     calculatedValue = parseFloat(calculatedValue.toFixed(2));
+            //     itemVal = parseFloat(itemVal.toFixed(2));
+
+            //     // Check item-level mismatch
+            //     if (Math.abs(calculatedValue - itemVal) > 0.01) {
+            //         error_items.push(checkItemgr.item_serial_no.toString());
+            //     }
+
+            //     unit_price_total += calculatedValue;
+            //     item_value += itemVal;
+
+            //     gs.info(
+            //         "Item: " + checkItemgr.item_serial_no +
+            //         ", Unit Price: " + unit_price +
+            //         ", Quantity: " + quantity +
+            //         ", Calculated: " + calculatedValue +
+            //         ", Item Value: " + itemVal
+            //     );
+            // }
+
+            // // Round totals
+            // unit_price_total = parseFloat(unit_price_total.toFixed(2));
+            // item_value = parseFloat(item_value.toFixed(2));
+            // inv_value = parseFloat(inv_value.toFixed(2));
+
+            // gs.info(
+            //     "Invoice Value: " + inv_value +
+            //     ", Total Item Value: " + item_value +
+            //     ", Total Calculated Value: " + unit_price_total
+            // );
+
+            // // Validate
+            // if (
+            //     error_items.length > 0 ||
+            //     item_value !== inv_value ||
+            //     inv_value !== unit_price_total
+            // ) {
+
+            //     var error_message = '';
+
+            //     if (error_items.length > 0) {
+            //         error_message =
+            //             ' Item Value and Unit Price × Quantity do not match for item(s): ' +
+            //             error_items.join(', ') +
+            //             '.';
+            //     }
+
+            //     gs.addErrorMessage(
+            //         'CDF generation failed because the invoice values are inconsistent.' +
+            //         error_message +
+            //         ' Invoice Value: ' + inv_value +
+            //         ', Total Item Value: ' + item_value +
+            //         ', Total Item Value and Unit Price × Quantity: ' + unit_price_total
+            //     );
+            //     action.setRedirectURL(current);
+            //     return;
+
+
+            //            }
+            var inv_value = parseFloat(invoice_value) || 0;
+            var item_value = 0;
+            var unit_price_total = 0;
+            var error_items = [];
+
+            var checkItemgr = new GlideRecord('x_satr_project_a_0_item_details');
+            checkItemgr.addQuery('invoice_item', checkInvgr.sys_id);
+            checkItemgr.query();
+
+            while (checkItemgr.next()) {
+
+                var unit_price = parseFloat(checkItemgr.unit_price) || 0;
+                var quantity = parseFloat(checkItemgr.quantit0) || 0;
+                var itemVal = parseFloat(checkItemgr.item_value) || 0;
+
+                // Calculate value
+                var calculatedValue = unit_price * quantity;
+
+                // Round to 2 decimals
+                calculatedValue = parseFloat(calculatedValue.toFixed(2));
+                itemVal = parseFloat(itemVal.toFixed(2));
+
+                // Difference
+                var difference = parseFloat((calculatedValue - itemVal).toFixed(2));
+
+                // Check item mismatch
+                if (difference != 0) {
+
+                    error_items.push(
+                        "Item " + checkItemgr.item_serial_no +
+                        " [Unit Price = " + unit_price +
+                        ", Quantity = " + quantity +
+                        ", Unit Price × Quantity = " + calculatedValue +
+                        ", Item Value = " + itemVal +
+                        ", Difference = " + difference + "]"
+                    );
+                }
+
+                unit_price_total += calculatedValue;
+                item_value += itemVal;
+
+                gs.info(
+                    "Item: " + checkItemgr.item_serial_no +
+                    ", Unit Price: " + unit_price +
+                    ", Quantity: " + quantity +
+                    ", Calculated: " + calculatedValue +
+                    ", Item Value: " + itemVal +
+                    ", Difference: " + difference
+                );
+            }
+
+            // Round totals
+            unit_price_total = parseFloat(unit_price_total.toFixed(2));
+            item_value = parseFloat(item_value.toFixed(2));
+            inv_value = parseFloat(inv_value.toFixed(2));
+
+            gs.info(
+                "Invoice Value: " + inv_value +
+                ", Total Item Value: " + item_value +
+                ", Total Calculated Value: " + unit_price_total
+            );
+
+            // Validate
+            if (
+                error_items.length > 0 ||
+                item_value != inv_value ||
+                inv_value != unit_price_total
+            ) {
+
+                var error_message = "";
+
+                if (error_items.length > 0) {
+
+                    error_message +=
+                        "\n\nItem-level mismatches:\n" +
+                        error_items.join("\n");
+                }
+
+                if (item_value != inv_value) {
+
+                    error_message +=
+                        "\n\nInvoice Value (" + inv_value +
+                        ") does not match Total Item Value (" + item_value + ").";
+                }
+
+                if (inv_value != unit_price_total) {
+
+                    error_message +=
+                        "\nInvoice Value (" + inv_value +
+                        ") does not match Total Unit Price × Quantity (" + unit_price_total + ").";
+                }
+
+                gs.addErrorMessage(
+                    "CDF generation failed because the invoice values are inconsistent." +
+                    error_message
+                );
+
+                action.setRedirectURL(current);
+                return;
+            }
+            // Updated the script
+            // var item_value = 0;
+            // var unit_price_total=0;
+            // var error_message=" ";
+            // var checkItemgr = new GlideRecord('x_satr_project_a_0_item_details');
+            // checkItemgr.addQuery('invoice_item', checkInvgr.sys_id);
+            // checkItemgr.query();
+            // while (checkItemgr.next()) {
+            // 	var unit_price1=checkItemgr.unit_price;
+            // 	var quanity=checkItemgr.quantit0;
+            // 	var product=unit_price1*quanity;
+            // 	if(product!=checkItemgr.item_value)
+            // 	{
+            // 		error_message+=checkItemgr.item_serial_no+",";
+            // 	}
+            // 	unit_price_total+=product;
+            // 	gs.addErrorMessage("unit"+unit_price1+"quanity"+quanity+"product"+product);
+            //     item_value += checkItemgr.item_value;
+            // }
+            // unit_price_total=Math.floor(unit_price_total*100)/100;
+
+            // item_value = Math.floor(item_value * 100) / 100;
+            // inv_value = Math.floor(inv_value * 100) / 100;
+            // gs.addErrorMessage();
+            // if (item_value != inv_value && inv_value!=unit_price_total) {
+            //     gs.addErrorMessage('CDF generation failed because the Item Value does not match the calculated amount (Unit Price × Quantity) for the items '+error_message);
+            //     var url = "x_satr_project_a_0_annexure.do?sys_id=" + current.getUniqueValue();
+            //     action.setRedirectURL(url);
+            //     return;
+            // }
+        }
+    }
+
+    
+function populateExchangeRate(invoice, exchange) {
+    var htmlContentArray = '';
+    var seen = {};
+
+    function addLine(currency, rate) {
+        if (!currency || currency == 'INR') {
+            return;
+        }
+
+        var key = currency + '|' + rate;
+
+        if (seen[key]) {
+            return;
+        }
+
+        seen[key] = true;
+
+        htmlContentArray += '<div>1 ' + currency + ' = ' +
+            (rate ? rate : '-') + ' INR</div>';
+    }
+
+    // Directly retrieve exchange rates using the Transaction reference
+    var transactionId = current.transaction.sys_id + '';
+
+    var er = new GlideRecord('x_satr_project_a_0_import_exchange_rate');
+    er.addQuery('transaction', transactionId);
+    er.query();
+
+    while (er.next()) {
+        addLine(
+            er.currency.getDisplayValue(),
+            er.getValue('exchange_rate')
+        );
+    }
+
+    return htmlContentArray || '-';
+}
+
+    // 	function populateExchangeRate(invoiceGr) {
+    //     var htmlContentArray = '';
+    //     var er = new GlideRecord('x_satr_project_a_0_import_exchange_rate');
+
+    //     // Filter by the specific transaction AND the specific currency of this invoice
+    //     er.addQuery('transaction', current.transaction.sys_id);
+    //     //er.addQuery('currency', invoiceGr.invoice_currency);
+    //     er.query();
+
+    //     if (er.next()) {
+    //         // Use the rate from the exchange rate record itself rather than a passed variable
+    //         var rate = er.u_rate_export || invoiceGr.exchange_rate;
+    //         htmlContentArray += `<div> 1 ${invoiceGr.invoice_currency.getDisplayValue()} = ${rate} INR</div>`;
+    //     }
+
+    //     return htmlContentArray;
+    // }
+    // ============================================================
+    // DATE HELPERS - CALENDAR DATES, NO TIMEZONE SHIFT
+    //
+    // The old code turned dates into a midnight GlideDateTime /
+    // JavaScript Date and converted it between timezones, which
+    // can move the day by one. These work on the calendar date
+    // itself (GlideDate has no time and no timezone).
+    // Output format: dd-MMM-yyyy (e.g. 15-Oct-2026)
+    // ============================================================
+
+    var CDF_DATE_FORMAT = 'dd-MMM-yyyy';
+
+    // A date as shown on the form (getDisplayValue(), user's date
+    // format, e.g. "15-10-2026") -> "15-Oct-2026"
+    function formatDate(dateVal) {
+        if (gs.nil(dateVal)) {
+            return '';
+        }
+
+        // date part only, in case a date/time value is passed
+        var datePart = String(dateVal).trim().split(' ')[0];
+
+        try {
+            var gd = new GlideDate();
+            gd.setDisplayValue(datePart);   // user's date format
+
+            if (gd.getValue()) {
+                return gd.getByFormat(CDF_DATE_FORMAT);
+            }
+        } catch (e) {
+            // not in the user's format - try dd-MM-yyyy below
+        }
+
+        // Fallback: dd-MM-yyyy
+        var parts = datePart.split('-');
+        if (parts.length === 3) {
+            var gd2 = new GlideDate();
+            gd2.setValue(parts[2] + '-' + parts[1] + '-' + parts[0]);
+            if (gd2.getValue()) {
+                return gd2.getByFormat(CDF_DATE_FORMAT);
+            }
+        }
+
+        return datePart;
+    }
+
+    // A date FIELD (GlideElement) -> "15-Oct-2026"
+    //   date field      : stored value is already the calendar date
+    //   date/time field : stored in UTC, converted to the user's
+    //                     timezone before the time is dropped
+    function formatFieldDate(element) {
+        var raw = element ? (element.getValue ? element.getValue() : String(element)) : '';
+        if (!raw) {
+            return '';
+        }
+
+        if (raw.indexOf(' ') > -1) {
+            return new GlideDateTime(raw).getLocalDate().getByFormat(CDF_DATE_FORMAT);
+        }
+
+        var gd = new GlideDate();
+        gd.setValue(raw);
+        return gd.getByFormat(CDF_DATE_FORMAT);
+    }
+
+    // function formatDate(dateVal) {
+    //     if (gs.nil(dateVal)) {
+    //         return '';
+    //     }
+    //     var gdt = new GlideDateTime(dateVal);
+
+    //     // Use SimpleDateFormat with getDisplayValue()
+    //     var formatted = gdt.getLocalDate().getByFormat("dd-MMM-yyyy");
+    // 	gs.info("Lines 53"+formatted);
+    //     return formatted;
+    // }
+
+    function getValueAfterFirstHyphen(str) {
+        if (!str || typeof str !== 'string')
+            return ''; // handle invalid input safely
+
+        var parts = str.split('-');
+        return parts.length > 1 ? parts[1] : ''; // return the value after first hyphen
+    }
+
+    // ============================================================
+    // INV / ITEM SERIAL NUMBERS PRINTED ON THE CDF
+    //   Ex-bond (type of BE = X): the in-bond invoice / item serial
+    //   numbers of the item (inbond_inv_sl_no / inbond_item_sl_no),
+    //   its own numbers when those are empty.
+    //   Other BEs: the item's own invoice / item serial numbers.
+    // ============================================================
+    var IS_EXBOND = current.transaction.type_of_bill_of_entry == 'X';
+
+    function cdfSerials(itemRec) {
+        var invSl = parseInt(itemRec.invoice_item.invoice_si_no, 10) || '';
+        var itemSl = parseInt(itemRec.getValue('item_serial_no'), 10) || '';
+        if (IS_EXBOND) {
+            invSl = parseInt(itemRec.getValue('inbond_inv_sl_no'), 10) || invSl;
+            itemSl = parseInt(itemRec.getValue('inbond_item_sl_no'), 10) || itemSl;
+        }
+        return { inv: invSl, item: itemSl };
+    }
+    // TODAY in the user's timezone.
+    // Was "new Date()", which runs in the SERVER's timezone - early
+    // in the IST morning that is still yesterday, so "Printed On",
+    // the financial year and the job-number month showed the
+    // previous day.
+    var todayLocal = new GlideDateTime().getLocalDate();   // GlideDate, user's timezone
+    //var none = '-';MessagesingleWindowConstituents
+
+    // Format the date as DD-MMM-YYYY (e.g., 15-Oct-2026)
+    var day = todayLocal.getByFormat('dd');
+    var month = todayLocal.getByFormat('MMM');
+    var year = parseInt(todayLocal.getByFormat('yyyy'), 10);
+
+    var formattedDate = todayLocal.getByFormat(CDF_DATE_FORMAT);
+    gs.info("Printed On: " + formattedDate);
+
+    // Calculate financial year (April to March logic)
+    var currentMonth = parseInt(todayLocal.getByFormat('MM'), 10); // 1 = Jan, 4 = April
+    var fy;
+
+    if (currentMonth >= 4) {
+        // April or later: FY is current year - next year
+        fy = (year % 100) + '-' + ((year + 1) % 100);
+    } else {
+        // Jan–March: FY is previous year - current year
+        fy = ((year - 1) % 100) + '-' + (year % 100);
+    }
+
+    if (currentMonth < 10) {
+        currentMonth = '0' + currentMonth;
+    }
+    gs.info("Financial Year: " + fy);
+    var sys = current.sys_id;
+    var CHA_Name = current.cha_name ? current.cha_name : '-';
+    var Custom_port_Id = current.transaction.x_satr_project_a_0_ice_gate_location.getDisplayValue() ? current.transaction.x_satr_project_a_0_ice_gate_location.getDisplayValue() : '';
+    //var port_name = current.transaction.x_satr_project_a_0_ice_gate_location.
+    var mode_of_transport = current.transaction.x_satr_project_a_0_mode_of_transport_air_sea;
+    gs.info("Lines 98" + mode_of_transport)
+    var CHA_Adress = current.address_of_the_cha ? current.address_of_the_cha : '-';
+    var CHA_Branch_No = current.branch_serial_number ? current.branch_serial_number : '-';
+    var CHA_License_No = current.cha_licence_number ? current.cha_licence_number : '-';
+    var Importer_Name = current.getDisplayValue('importer_name') ? current.getDisplayValue('importer_name') : '-';
+    var Importer_Address = current.address ? current.address : '-';
+    var AD_Code = current.authorized_dealer_code_of_the_bank ? current.authorized_dealer_code_of_the_bank : '-';
+    var Importer_Detail = current.importer_exporter_code ? current.importer_exporter_code : '-';
+    var Payment_method = current.transaction.x_satr_project_a_0_payment_method_code.getDisplayValue() ? current.transaction.x_satr_project_a_0_payment_method_code.getDisplayValue() : '-';
+    var Terms_of_Invoice = current.terms_of_invoice ? current.terms_of_invoice : '-';
+    var GSTIN = current.gstin ? current.gstin : '-';
+    var aeoValue = current.transaction.organization_name.aeo.getDisplayValue() ? current.transaction.organization_name.aeo.getDisplayValue() : '';
+    var State_code = current.transaction.state.u_state_code ? current.transaction.state.u_state_code : '-';
+    var State = current.transaction.state.u_name ? current.transaction.state.u_name : '-';
+    var Green_Channel = current.green_channel_facility ? 'Yes' : 'No';
+    var Section_48 = current.extention_of_time_limit_under_section_48 ? 'Yes' : 'No';
+    var Kachha_BE = current.urgent_clearance_against_temporary_documentation_kachcha_b_e ? 'Yes' : 'No';
+    var First_check = current.first_check_requested ? 'Yes' : 'No';
+    var Proviso_check = current.transaction.x_satr_project_a_0_prv_provisional_assessment_importer_request ? 'Yes' : 'No';
+    var custom_port_name = current.transaction.x_satr_project_a_0_ice_gate_location.u_custom_port_name ? current.transaction.x_satr_project_a_0_ice_gate_location.u_custom_port_name : '-';
+    var Be_number = current.be_number;
+    var Be_date = current.be_date;
+	gs.info('be_datee'+ Be_date);
+    var lc_no = current.letter_of_credit_lc_no ? current.letter_of_credit_lc_no : '-';
+    var Master = mode_of_transport == 'SEA' ? 'MBL No' : 'MAWB No';
+    //gs.info("lines 535"+Master);
+    var House = (Master == 'MBL No' ? 'HBL No' : 'HAWB No');
+    var FINALTHIRD = '';
+    if (current.transaction.x_satr_project_a_0_high_sea_sale_details) {
+        var invoiceGR = new GlideRecord("x_satr_project_a_0_invoice_details");
+        invoiceGR.addQuery("transaction_number", current.transaction);
+        invoiceGR.query();
+
+        if (invoiceGR.next()) {
+            AD_Code = invoiceGR.hss_ad_code ? invoiceGR.hss_ad_code.getDisplayValue() : " ";
+        }
+    }
+
+    if (Be_date) {
+        // Was "new Date(Be_date)": a date-only value is read as UTC
+        // midnight and then shown in the server's timezone, which can
+        // be the previous day. Format the calendar date directly.
+        var formattedDate1 = formatFieldDate(current.be_date);   // e.g. 26-Aug-2026
+    }
+
+    var inv = new GlideRecord('x_satr_project_a_0_invoice_details');
+    inv.query();
+    var total = 0;
+    while (inv.next()) {
+        if (inv.annexure_number == sys)
+            total++;
+    }
+    var showSWConstituentsTable = false;
+    var showSWControlsTable = false;
+    var showSWProductionTable = false;
+    var finalData = [];
+    var singleWindowConstituents = [];
+    var singleWindowControls = [];
+    var singleWindowProductions = []
+    var singleWindowControls = [];
+
+
+
+    //  SINGLE WINDOW - constituents - Transaction level
+    var instructionGr1 = new GlideRecord('x_satr_project_a_0_instruction');
+    instructionGr1.addQuery('instruction_type', 'SW Constituents');
+    instructionGr1.addQuery('transaction', current.transaction.sys_id);
+    instructionGr1.addQuery('document_level', 'Transaction');
+    instructionGr1.query();
+    while (instructionGr1.next()) {
+        showSWConstituentsTable = true;
+        var row1 = {
+            itemSerialNumber: '0',
+            invoiceSerialNumber: '0',
+            constituentName: instructionGr1.name.getDisplayValue(),
+            constituentCode: instructionGr1.code.getDisplayValue(),
+            constituentPercentage: instructionGr1.percentage.getDisplayValue(),
+            constituentYield: instructionGr1.yield.getDisplayValue(),
+            constituentActive: instructionGr1.active.getDisplayValue()
+        }
+        singleWindowConstituents.push(row1);
+    }
+
+    //  SINGLE WINDOW - constituents - Invoice level
+    var invoiceGR = new GlideRecord('x_satr_project_a_0_invoice_details');
+    invoiceGR.addQuery('transaction_number', current.transaction.sys_id);
+    invoiceGR.orderBy('invoice_si_no');
+    invoiceGR.query();
+    while (invoiceGR.next()) {
+        var instructionGr1 = new GlideRecord('x_satr_project_a_0_instruction');
+        instructionGr1.addQuery('instruction_type', 'SW Constituents');
+        instructionGr1.addQuery('transaction', current.transaction.sys_id);
+        instructionGr1.query();
+        while (instructionGr1.next()) {
+            showSWConstituentsTable = true;
+            var invoiceSysId = invoiceGR.getUniqueValue();
+            var instructionInvoiceSysId = instructionGr1.invoice.getValue();
+            var splittedSys = instructionInvoiceSysId ? instructionInvoiceSysId.split(',') : [];
+            var splittedSYSID = JSON.stringify(splittedSys);
+            if (splittedSYSID.includes(invoiceSysId)) {
+                if (instructionGr1.document_level == 'Invoice') {
+                    var row1 = {
+                        itemSerialNumber: '0',
+                        invoiceSerialNumber: invoiceGR.invoice_si_no.getDisplayValue(),
+                        constituentName: instructionGr1.name.getDisplayValue(),
+                        constituentCode: instructionGr1.code.getDisplayValue(),
+                        constituentPercentage: instructionGr1.percentage.getDisplayValue(),
+                        constituentYield: instructionGr1.yield.getDisplayValue(),
+                        constituentActive: instructionGr1.active.getDisplayValue()
+                    }
+                    singleWindowConstituents.push(row1);
+                }
+            }
+
+        }
+    }
+
+
+    //  SINGLE WINDOW - constituents - Item level
+    var invoiceGR = new GlideRecord('x_satr_project_a_0_invoice_details');
+    invoiceGR.addQuery('transaction_number', current.transaction.sys_id);
+    invoiceGR.orderBy('invoice_si_no');
+    invoiceGR.query();
+    while (invoiceGR.next()) {
+        var itemLic1 = new GlideRecord('x_satr_project_a_0_item_details');
+        itemLic1.addQuery('transaction', current.transaction.sys_id);
+        itemLic1.addQuery('invoice_item', invoiceGR.getUniqueValue());
+        itemLic1.orderBy('invoice_item');
+        itemLic1.orderBy('item_serial_no');
+        itemLic1.query();
+        while (itemLic1.next()) {
+            var instructionGr1 = new GlideRecord('x_satr_project_a_0_instruction');
+            instructionGr1.addQuery('instruction_type', 'SW Constituents');
+            instructionGr1.addQuery('transaction', current.transaction.sys_id);
+            instructionGr1.query();
+            while (instructionGr1.next()) {
+                showSWConstituentsTable = true;
+
+                var instructionItemSysId = instructionGr1.item.getValue();
+                var splittedSys = instructionItemSysId ? instructionItemSysId.split(',') : [];
+                var splittedSYSID = JSON.stringify(splittedSys);
+
+                var itemDetailsSysId = itemLic1.getUniqueValue()
+
+                if (splittedSYSID.includes(itemDetailsSysId)) {
+                    if (instructionGr1.document_level == 'Item') {
+                        var row1 = {
+                            itemSerialNumber: itemLic1.item_serial_no.getDisplayValue(),
+                            invoiceSerialNumber: invoiceGR.invoice_si_no.getDisplayValue(),
+                            constituentName: instructionGr1.name.getDisplayValue(),
+                            constituentCode: instructionGr1.code.getDisplayValue(),
+                            constituentPercentage: instructionGr1.percentage.getDisplayValue(),
+                            constituentYield: instructionGr1.yield.getDisplayValue(),
+                            constituentActive: instructionGr1.active.getDisplayValue()
+                        }
+                        singleWindowConstituents.push(row1);
+                    }
+
+                }
+            }
+        }
+    }
+
+
+    //  SINGLE WINDOW - Controls - Transaction level
+    var instructionGr1 = new GlideRecord('x_satr_project_a_0_instruction');
+    instructionGr1.addQuery('instruction_type', 'SW Control Details');
+    instructionGr1.addQuery('transaction', current.transaction.sys_id);
+    instructionGr1.addQuery('document_level', 'Transaction');
+    instructionGr1.query();
+    while (instructionGr1.next()) {
+        showSWControlsTable = true;
+        var row2 = {
+            itemSerialNumber: '0',
+            invoiceSerialNumber: '0',
+            controlType: instructionGr1.type.getDisplayValue(),
+            controlLocation: instructionGr1.location.getDisplayValue(),
+            startDate: instructionGr1.start_date.getDisplayValue(),
+            endDate: instructionGr1.end_date.getDisplayValue(),
+            controlResult: instructionGr1.result.getDisplayValue()
+        }
+        singleWindowControls.push(row2);
+    }
+
+    //  SINGLE WINDOW - Controls - Invoice level
+    var invoiceGR = new GlideRecord('x_satr_project_a_0_invoice_details');
+    invoiceGR.addQuery('transaction_number', current.transaction.sys_id);
+    invoiceGR.orderBy('invoice_si_no');
+    invoiceGR.query();
+    while (invoiceGR.next()) {
+        var instructionGr1 = new GlideRecord('x_satr_project_a_0_instruction');
+        instructionGr1.addQuery('instruction_type', 'SW Control Details');
+        instructionGr1.addQuery('transaction', current.transaction.sys_id);
+        instructionGr1.query();
+        while (instructionGr1.next()) {
+            showSWControlsTable = true;
+            var invoiceSysId = invoiceGR.getUniqueValue();
+            var instructionInvoiceSysId = instructionGr1.invoice.getValue();
+            var splittedSys = instructionInvoiceSysId ? instructionInvoiceSysId.split(',') : [];
+            var splittedSYSID = JSON.stringify(splittedSys);
+            if (splittedSYSID.includes(invoiceSysId)) {
+                if (instructionGr1.document_level == 'Invoice') {
+                    var row2 = {
+                        itemSerialNumber: '0',
+                        invoiceSerialNumber: invoiceGR.invoice_si_no.getDisplayValue(),
+                        controlType: instructionGr1.type.getDisplayValue(),
+                        controlLocation: instructionGr1.location.getDisplayValue(),
+                        startDate: instructionGr1.start_date.getDisplayValue(),
+                        endDate: instructionGr1.end_date.getDisplayValue(),
+                        controlResult: instructionGr1.result.getDisplayValue()
+                    }
+                    singleWindowControls.push(row2);
+                }
+            }
+
+        }
+    }
+
+
+    //  SINGLE WINDOW - Controls - Item level
+    var invoiceGR = new GlideRecord('x_satr_project_a_0_invoice_details');
+    invoiceGR.addQuery('transaction_number', current.transaction.sys_id);
+    invoiceGR.orderBy('invoice_si_no');
+    invoiceGR.query();
+    while (invoiceGR.next()) {
+        var itemLic1 = new GlideRecord('x_satr_project_a_0_item_details');
+        itemLic1.addQuery('transaction', current.transaction.sys_id);
+        itemLic1.addQuery('invoice_item', invoiceGR.getUniqueValue());
+        itemLic1.orderBy('invoice_item');
+        itemLic1.orderBy('item_serial_no');
+        itemLic1.query();
+        while (itemLic1.next()) {
+            var instructionGr1 = new GlideRecord('x_satr_project_a_0_instruction');
+            instructionGr1.addQuery('instruction_type', 'SW Control Details');
+            instructionGr1.addQuery('transaction', current.transaction.sys_id);
+            instructionGr1.query();
+            while (instructionGr1.next()) {
+                showSWControlsTable = true;
+
+                var instructionItemSysId = instructionGr1.item.getValue();
+                var splittedSys = instructionItemSysId ? instructionItemSysId.split(',') : [];
+                var splittedSYSID = JSON.stringify(splittedSys);
+
+                var itemDetailsSysId = itemLic1.getUniqueValue()
+
+                if (splittedSYSID.includes(itemDetailsSysId)) {
+                    if (instructionGr1.document_level == 'Item') {
+                        var row2 = {
+                            itemSerialNumber: itemLic1.item_serial_no.getDisplayValue(),
+                            invoiceSerialNumber: invoiceGR.invoice_si_no.getDisplayValue(),
+                            controlType: instructionGr1.type.getDisplayValue(),
+                            controlLocation: instructionGr1.location.getDisplayValue(),
+                            startDate: instructionGr1.start_date.getDisplayValue(),
+                            endDate: instructionGr1.end_date.getDisplayValue(),
+                            controlResult: instructionGr1.result.getDisplayValue()
+                        }
+                        singleWindowControls.push(row2);
+                    }
+
+                }
+            }
+        }
+    }
+
+
+    //  SINGLE WINDOW - Production - Transaction level
+    var instructionGr1 = new GlideRecord('x_satr_project_a_0_instruction');
+    instructionGr1.addQuery('instruction_type', 'SW Production Details');
+    instructionGr1.addQuery('transaction', current.transaction.sys_id);
+    instructionGr1.addQuery('document_level', 'Transaction');
+    instructionGr1.query();
+    while (instructionGr1.next()) {
+        showSWProductionTable = true;
+
+        var row3 = {
+            itemSerialNumber: '0',
+            invoiceSerialNumber: '0',
+            batchId: instructionGr1.batch_id.getDisplayValue(),
+            batchQuantity: parseFloat(instructionGr1.batch_quantity.getDisplayValue()).toFixed(3),
+            manufactureDate: instructionGr1.manufacturer_date.getDisplayValue(),
+            expiryDate: instructionGr1.expiry_date.getDisplayValue(),
+            bestBeforeDate: instructionGr1.best_before_date.getDisplayValue(),
+            residualSelfLife: null
+
+        }
+        singleWindowProductions.push(row3);
+    }
+
+    //  SINGLE WINDOW - Production - Invoice level
+    var invoiceGR = new GlideRecord('x_satr_project_a_0_invoice_details');
+    invoiceGR.addQuery('transaction_number', current.transaction.sys_id);
+    invoiceGR.orderBy('invoice_si_no');
+    invoiceGR.query();
+    while (invoiceGR.next()) {
+        var instructionGr1 = new GlideRecord('x_satr_project_a_0_instruction');
+        instructionGr1.addQuery('instruction_type', 'SW Production Details');
+        instructionGr1.addQuery('transaction', current.transaction.sys_id);
+        instructionGr1.query();
+        while (instructionGr1.next()) {
+            showSWProductionTable = true;
+            var invoiceSysId = invoiceGR.getUniqueValue();
+            var instructionInvoiceSysId = instructionGr1.invoice.getValue();
+            var splittedSys = instructionInvoiceSysId ? instructionInvoiceSysId.split(',') : [];
+            var splittedSYSID = JSON.stringify(splittedSys);
+            if (splittedSYSID.includes(invoiceSysId)) {
+                if (instructionGr1.document_level == 'Invoice') {
+
+                    var row3 = {
+                        itemSerialNumber: '0',
+                        invoiceSerialNumber: invoiceGR.invoice_si_no.getDisplayValue(),
+                        batchId: instructionGr1.batch_id.getDisplayValue(),
+                        batchQuantity: instructionGr1.batch_quantity.getDisplayValue(),
+                        manufactureDate: instructionGr1.manufacturer_date.getDisplayValue(),
+                        expiryDate: instructionGr1.expiry_date.getDisplayValue(),
+                        bestBeforeDate: instructionGr1.best_before_date.getDisplayValue(),
+                        residualSelfLife: null
+
+                    }
+                    singleWindowProductions.push(row3);
+                }
+            }
+
+        }
+    }
+
+
+    //  SINGLE WINDOW - Production - Item level
+    var invoiceGR = new GlideRecord('x_satr_project_a_0_invoice_details');
+    invoiceGR.addQuery('transaction_number', current.transaction.sys_id);
+    invoiceGR.orderBy('invoice_si_no');
+    invoiceGR.query();
+    while (invoiceGR.next()) {
+        var itemLic1 = new GlideRecord('x_satr_project_a_0_item_details');
+        itemLic1.addQuery('transaction', current.transaction.sys_id);
+        itemLic1.addQuery('invoice_item', invoiceGR.getUniqueValue());
+        itemLic1.orderBy('invoice_item');
+        itemLic1.orderBy('item_serial_no');
+        itemLic1.query();
+        while (itemLic1.next()) {
+            var instructionGr1 = new GlideRecord('x_satr_project_a_0_instruction');
+            instructionGr1.addQuery('instruction_type', 'SW Production Details');
+            instructionGr1.addQuery('transaction', current.transaction.sys_id);
+            instructionGr1.query();
+            while (instructionGr1.next()) {
+                showSWProductionTable = true;
+
+                var instructionItemSysId = instructionGr1.item.getValue();
+                var splittedSys = instructionItemSysId ? instructionItemSysId.split(',') : [];
+                var splittedSYSID = JSON.stringify(splittedSys);
+
+                var itemDetailsSysId = itemLic1.getUniqueValue()
+
+                if (splittedSYSID.includes(itemDetailsSysId)) {
+                    if (instructionGr1.document_level == 'Item') {
+
+                        var row3 = {
+                            itemSerialNumber: itemLic1.item_serial_no.getDisplayValue(),
+                            invoiceSerialNumber: invoiceGR.invoice_si_no.getDisplayValue(),
+                            batchId: instructionGr1.batch_id.getDisplayValue(),
+                            batchQuantity: instructionGr1.batch_quantity.getDisplayValue(),
+                            manufactureDate: instructionGr1.manufacturer_date.getDisplayValue(),
+                            expiryDate: instructionGr1.expiry_date.getDisplayValue(),
+                            bestBeforeDate: instructionGr1.best_before_date.getDisplayValue(),
+                            residualSelfLife: null
+                        }
+                        singleWindowProductions.push(row3);
+                    }
+
+                }
+            }
+        }
+    }
+
+
+
+
+
+
+    var invoiceGR = new GlideRecord('x_satr_project_a_0_invoice_details');
+    invoiceGR.addQuery('annexure_number', sys);
+    invoiceGR.orderBy('invoice_si_no');
+    invoiceGR.query();
+
+    var invIndex = 0;
+
+    while (invoiceGR.next()) {
+
+
+        var itemGR = new GlideRecord('x_satr_project_a_0_item_details');
+        itemGR.addQuery('invoice_item', invoiceGR.getUniqueValue());
+        itemGR.orderBy('item_serial_no');
+        itemGR.query();
+
+        var itemIndex = 0;
+
+        while (itemGR.next()) {
+            itemIndex++;
+
+            //  SINGLE WINDOW - Additional Product Information
+            var singleWindowGR = new GlideRecord('x_satr_project_a_0_single_window');
+            singleWindowGR.addQuery('item_number', itemGR.getUniqueValue());
+            singleWindowGR.query();
+            while (singleWindowGR.next()) {
+
+                var result = '';
+                var str = singleWindowGR.info_code.getDisplayValue();
+                var start = str.indexOf('[');
+                var end = str.indexOf(']');
+
+                if (start != -1 && end != -1 && end > start) {
+                    result = str.substring(start + 1, end);
+                }
+                var swSerial = cdfSerials(itemGR);
+                var row = {
+                    inv_n: IS_EXBOND ? swSerial.inv : parseInt(singleWindowGR.invoice_number.invoice_si_no),
+                    item_n: IS_EXBOND ? swSerial.item : parseInt(singleWindowGR.item_number.item_serial_no),
+                    inv_no: singleWindowGR.invoice_number.invoice_number ? singleWindowGR.invoice_number.invoice_number : '-',
+                    info_type: singleWindowGR.getValue('info_type'),
+                    info_qualifier: singleWindowGR.getValue('info_qualifier'),
+                    info_code: result,
+                    info_text: singleWindowGR.getDisplayValue('info_text'),
+                    info_measure: singleWindowGR.getValue('info_measure'),
+                    unit: singleWindowGR.getDisplayValue('uqc'),
+                };
+                finalData.push(row);
+            }
+        } //finalData.push(row);
+    }
+    gs.info(JSON.stringify(finalData, null, 2));
+    gs.info("till Line : " + 164);
+
+
+    var Master = mode_of_transport == 'SEA' ? 'MBL No' : 'MAWB No';
+    var House = (Master == 'MBL No' ? 'HBL No' : 'HAWB No');
+
+    var igmLinesHtml = [];
+    var mblLinesHtml = [];
+    var hblLinesHtml = [];
+
+    var igmDetails = new GlideRecord('x_satr_project_a_0_igm_detail');
+    igmDetails.addQuery('igm', current.transaction.sys_id);
+    //var igmDetails = [];
+    igmDetails.query();
+    while (igmDetails.next()) {
+        var igm_Num = igmDetails.igm_no ? igmDetails.igm_no : '-';
+        var igm_date = igmDetails.igm_date ? igmDetails.igm_date.getDisplayValue() : ' ';
+        var inwd_date = igmDetails.inward_date ? igmDetails.inward_date.getDisplayValue() : ' ';
+        var gross_weight = igmDetails.gross_weight ? igmDetails.gross_weight : '-';
+        var weight_unit = igmDetails.gross_weight_unit.getDisplayValue() ? igmDetails.gross_weight_unit.getDisplayValue() : '';
+        var number_of_packages = igmDetails.total_number_of_packages ? igmDetails.total_number_of_packages : '-';
+        var Package_Unit = igmDetails.packages_unit.getDisplayValue() ? igmDetails.packages_unit.getDisplayValue() : '';
+        gs.info('Line - 178');
+
+        var BL_AWB = igmDetails.mawb_mbl_no.getDisplayValue() ? igmDetails.mawb_mbl_no.getDisplayValue() : "";
+        var HBL_HAWB = igmDetails.hawb_hbl_no.getDisplayValue() ? igmDetails.hawb_hbl_no.getDisplayValue() : "";
+        var BL_AWB_date = igmDetails.mawb_mbl_dt.getDisplayValue() ? igmDetails.mawb_mbl_dt.getDisplayValue() : "";
+        var HBL_HAWB_date = igmDetails.hawb_hbl_dt.getDisplayValue() ? igmDetails.hawb_hbl_dt.getDisplayValue() : "";
+        gs.info('Line - 195');
+
+        var Master_date = BL_AWB_date;
+        var House_date = HBL_HAWB_date;
+        var Master_Value = BL_AWB;
+        var House_Value = HBL_HAWB;
+
+        igmLinesHtml.push(
+            (igm_Num ? igm_Num : '-') + ' &middot; ' + (igm_date && igm_date.trim() ? igm_date : '-') + ' &middot; ' +
+            (inwd_date && inwd_date.trim() ? inwd_date : '-') + ' &middot; ' +
+            (number_of_packages ? number_of_packages : '-') + ' ' + (Package_Unit ? Package_Unit : '') + ' &middot; ' +
+            (gross_weight ? gross_weight : '-') + ' ' + (weight_unit ? weight_unit : '')
+        );
+        mblLinesHtml.push((Master_Value ? Master_Value : 'Pending') + ' &middot; ' + (Master_date ? Master_date : '-'));
+        hblLinesHtml.push((House_Value ? House_Value : 'Pending') + ' &middot; ' + (House_date ? House_date : '-'));
+
+        // var marksNumbers = igm_Num.marks_nos.split('/');
+        // var Marks_up = marksNumbers[0]?marksNumbers[0]:'None';
+        // var container = new GlideRecord('x_satr_project_a_0_containers');
+        // container.addQuery('transaction',igmDetails.igm.sys_id);
+        // container.query();
+        // while(container.next()){
+        // 	var container_number = container.container_number;
+        // }
+        //var Marks_down = marksNumbers[1]?marksNumbers[1]:'None';
+    }
+
+    if (igmLinesHtml.length === 0) {
+        igmLinesHtml.push('- &middot; - &middot; - &middot; - &middot; -');
+    }
+    if (mblLinesHtml.length === 0) {
+        mblLinesHtml.push('Pending &middot; -');
+    }
+    if (hblLinesHtml.length === 0) {
+        hblLinesHtml.push('Pending &middot; -');
+    }
+    gs.info("till Line :  + 222");
+    var THIRDPARTY = '';
+    var third_party_true = false;
+    var origin_country = '';
+    var InvoiceItems = new GlideRecord('x_satr_project_a_0_invoice_details');
+    var invoice = [];
+    InvoiceItems.orderBy('invoice_si_no');
+    InvoiceItems.query();
+
+    var count = 0;
+    while (InvoiceItems.next()) {
+        if (InvoiceItems.annexure_number == sys) {
+            var thirdparty = {};
+            thirdparty = {
+                inv: InvoiceItems.invoiceSerialNumber,
+                name: InvoiceItems.third_party_name_r,
+                address: InvoiceItems.third_party_address,
+                country: InvoiceItems.third_party_country
+            };
+            gs.info("new" + InvoiceItems.getDisplayValue("third_party_name_r"));
+            if (InvoiceItems.third_party_name_r) {
+                third_party_true = true;
+
+            }
+            THIRDPARTY += `<tr>
+						<td class="font">${InvoiceItems.invoice_si_no && InvoiceItems.getDisplayValue("third_party_name_r")?parseInt(InvoiceItems.invoice_si_no,10):''}</td>
+						<td class="font">${InvoiceItems.getDisplayValue("third_party_name_r")?InvoiceItems.getDisplayValue("third_party_name_r"):''}</td>
+						<td class="font">${InvoiceItems.third_party_address?InvoiceItems.third_party_address:''}</td>
+						<td class="font">${InvoiceItems.getDisplayValue("third_party_country")?InvoiceItems.getDisplayValue("third_party_country"):''}</td>
+						</tr>
+`
+
+            var invObj = {
+                index: ++count,
+                inv_number: InvoiceItems.getValue('invoice_number'),
+                inv_date: InvoiceItems.getValue('invoice_date'),
+                total: total,
+                itemDetails: []
+            };
+            var lineItems = new GlideRecord('x_satr_project_a_0_item_details');
+            lineItems.addQuery('invoice_item', InvoiceItems.getUniqueValue());
+            lineItems.orderBy('item_serial_no');
+            lineItems.query();
+            var index1 = 0;
+            while (lineItems.next()) {
+
+                var split_end = lineItems.end_use_of_the_item.getDisplayValue();
+                var splitCode = split_end.split('-');
+                origin_country = lineItems.cntry_of_orig.u_country_name ? lineItems.cntry_of_orig.u_country_name : '-';
+                invObj.itemDetails.push({
+                    index: lineItems.item_serial_no,
+                    invind: lineItems.invoice_item.invoice_si_no,
+                    description: lineItems.getValue('item_description'),
+                    quantity: lineItems.getValue('quantit0'),
+                    unit: lineItems.getDisplayValue('uom'),
+                    unit_price: lineItems.getValue('unit_price'),
+                    cth: lineItems.getDisplayValue('hsn'),
+                    RITC: lineItems.getDisplayValue('hsn_cth'),
+                    CETH: lineItems.getValue('cth'),
+                    EndUse: lineItems.end_use_of_the_item.u_end_use_description.getValue(),
+                    EndUse_Code: splitCode[0],
+                    Generic_desc: lineItems.generic_description,
+                    Brand: lineItems.brand,
+                    Model: lineItems.model,
+                    Origin_country: lineItems.cntry_of_orig.u_country_name,
+                    Source_country: lineItems.manufacture_s_source_country.u_country_name,
+                    Transit_country: lineItems.manufacture_s_transit_country.u_country_name,
+                    Accessories: lineItems.accessories_if_any.getValue(),
+                    ManufacturerName: lineItems.manufacture.getValue(),
+                    ManufactuerAddress: lineItems.manufacturer_grower_producer_type.getValue(),
+                });
+            }
+            invoice.push(invObj);
+
+        }
+    }
+    gs.info("till Line : " + 279);
+
+    var Single_Window = '';
+    var Single_Window_Constituents = '';
+    var Single_Window_Controls = '';
+    var Single_Window_productionDetails = ''
+    var Manufacturer_Name = '';
+    var End_Use = '';
+    var General_Detail = '';
+    var licNo = 0;
+
+
+    //gs.info(finalData);
+    finalData.forEach(function(jvar_det) {
+        Single_Window += `
+        <tr style="break-inside:avoid; page-break-inside:avoid;">
+            <td class="font">${jvar_det.inv_n ? jvar_det.inv_n :'-'}/${jvar_det.item_n ? jvar_det.item_n : '-'}<br/><span class="invno">${jvar_det.inv_no}</span></td>
+            <td class="font">${jvar_det.info_type ? jvar_det.info_type : '-'}</td>
+            <td class="font">${jvar_det.info_qualifier ? jvar_det.info_qualifier : '-'}</td>
+            <td class="font">${jvar_det.info_code ? jvar_det.info_code :'-'}</td>
+            <td class="font">${jvar_det.info_text ? jvar_det.info_text : '-'}</td>
+            <td class="font">${jvar_det.info_measure ? jvar_det.info_measure:'-'}</td>
+            <td class="font">${jvar_det.unit ? jvar_det.unit : '-'}</td>
+        </tr>`;
+
+    });
+
+
+    singleWindowConstituents.forEach(function(constituents) {
+
+        Single_Window_Constituents += `
+        <tr style="break-inside:avoid; page-break-inside:avoid;">
+            <td class="font">${constituents.invoiceSerialNumber ?  parseInt(constituents.invoiceSerialNumber, 10) : '-'}/${constituents.itemSerialNumber ?  parseInt(constituents.itemSerialNumber, 10) : '-'}</td>
+            <td class="font">${constituents.constituentName ? constituents.constituentName :'-'}</td>
+            <td class="font">${constituents.constituentCode ? constituents.constituentCode : '-'}</td>
+            <td class="font">${constituents.constituentPercentage ? constituents.constituentPercentage:'-'}</td>
+            <td class="font">${constituents.constituentYield ? constituents.constituentYield : '-'}</td>
+			<td class="font">${constituents.constituentActive ? constituents.constituentActive : '-'}</td>
+        </tr>`;
+    });
+
+    singleWindowControls.forEach(function(controls) {
+
+        Single_Window_Controls += `
+        <tr style="break-inside:avoid; page-break-inside:avoid;">
+            <td class="font">${controls.invoiceSerialNumber ?   parseInt(controls.invoiceSerialNumber, 10) : '-'}/${controls.itemSerialNumber ? parseInt(controls.itemSerialNumber, 10)  : '-'}</td>
+            <td class="font">${controls.controlType ? getValueAfterFirstHyphen( controls.controlType) :'-'}</td>
+            <td class="font">${controls.controlLocation ? controls.controlLocation:'-'}</td>
+            <td class="font">${controls.startDate ?formatDate(controls.startDate)  : '-'}</td>
+			<td class="font">${controls.endDate ?  formatDate(controls.endDate) : '-'}</td>
+			    <td class="font">${controls.controlResult ? getValueAfterFirstHyphen(controls.controlResult) : '-'}</td>
+        </tr>`;
+    });
+
+
+    singleWindowProductions.forEach(function(productions) {
+        Single_Window_productionDetails += `
+        <tr style="break-inside:avoid; page-break-inside:avoid;">
+            <td class="font">${productions.invoiceSerialNumber ?  parseInt(productions.invoiceSerialNumber, 10) : '-'}/${productions.itemSerialNumber ? parseInt(productions.itemSerialNumber, 10) : '-'}</td>
+            <td class="font">${productions.batchId ? productions.batchId :'-'}</td>
+            <td class="font">${parseFloat(productions.batchQuantity).toFixed(3) ? parseFloat(productions.batchQuantity).toFixed(3):'-'}</td>
+            <td class="font">${productions.manufactureDate ? formatDate( productions.manufactureDate) : '-'}</td>
+			<td class="font">${productions.expiryDate ? formatDate( productions.expiryDate) : '-'}</td>
+			    <td class="font">${productions.bestBeforeDate ? formatDate(productions.bestBeforeDate) : '-'}</td>
+				 <td class="font">${productions.residualSelfLife ? productions.residualSelfLife : '-'}</td>
+        </tr>`;
+    });
+
+    var ingr = new GlideRecord('x_satr_project_a_0_invoice_details');
+    ingr.addQuery('transaction_number', current.transaction.sys_id);
+    ingr.orderBy('invoice_si_no');
+    ingr.query();
+    while (ingr.next()) {
+        var igr = new GlideRecord('x_satr_project_a_0_item_details');
+        igr.addQuery('invoice_item', ingr.sys_id);
+        igr.orderBy('item_serial_no');
+        igr.query();
+        while (igr.next()) {
+            var item_code = igr.item_code;
+            var description = item_code + ' ' + igr.generic_description;
+            var gSerial = cdfSerials(igr);   // ex-bond: in-bond serial numbers
+            gs.info("Invoice serial number-" + igr.invoice_item.invoice_si_no + "  Item serial number -" + igr.item_serial_no);
+            General_Detail += `
+		<tr style="break-inside:avoid; page-break-inside:avoid;">
+			<td class="font">${gSerial.inv ? gSerial.inv : '-'} / ${gSerial.item ? gSerial.item : '-'}<br/><span class="invno">${igr.invoice_item.invoice_number ? igr.invoice_item.invoice_number : '-'}</span></td>
+			<td class="font">${description ? description : '-'}</td>
+			<td class="font">${igr.model ? igr.model : '-'}</td>
+			<td class="font">${igr.brand? igr.brand : '-'}</td>
+			<td class="font">${igr.manufacture_s_source_country.getDisplayValue()  ? igr.manufacture_s_source_country.getDisplayValue()  : '-'}</td>
+			<td class="font">${igr.manufacture_s_transit_country.getDisplayValue() ? igr.manufacture_s_transit_country.getDisplayValue() : '-'}</td>
+		</tr>`;
+
+
+            End_Use += `
+		<tr style="break-inside:avoid; page-break-inside:avoid;">
+			<td class="font">${gSerial.inv ? gSerial.inv : '-'}/${gSerial.item ? gSerial.item : '-'}<br/><span class="invno">${igr.invoice_item.invoice_number ? igr.invoice_item.invoice_number : '-'}</span></td>
+			<td class="font">${igr.end_use_of_the_item.u_end_use ? igr.end_use_of_the_item.u_end_use : '-'}</td>
+			<td class="font">${igr.end_use_of_the_item.u_end_use_description ? igr.end_use_of_the_item.u_end_use_description : '-'}</td>
+		</tr>`;
+
+            Manufacturer_Name += `
+		<tr style="break-inside:avoid; page-break-inside:avoid;">
+            <td class="font">${gSerial.inv ? gSerial.inv : '-'}/${gSerial.item ? gSerial.item : '-'}<br/><span class="invno">${igr.invoice_item.invoice_number ? igr.invoice_item.invoice_number : '-'}</span></td>
+			<td class="font">${igr.manufacture.getDisplayValue() ? igr.manufacture.getDisplayValue() : '-'}</td>
+            <td class="font">${igr.manufacturer_grower_producer_type ? igr.manufacturer_grower_producer_type : '-'}</td>
+        </tr> `;
+        }
+
+    }
+
+
+    // ---------------- CONTAINER DETAILS ----------------
+    // One row per container of this transaction
+    // (x_satr_project_a_0_containers). Place of Delivery comes from
+    // the transaction.
+    var Container_Details = '';
+    var cntPlaceOfDelivery = current.transaction.place_of_delivery.getDisplayValue() || '-';
+
+    var cntGR = new GlideRecord('x_satr_project_a_0_containers');
+    // field on the container that points to the transaction
+    var cntTxField = '';
+    var cntTxCandidates = ['transaction', 'transaction_number', 'x_satr_project_a_0_transaction'];
+    for (var cti = 0; cti < cntTxCandidates.length; cti++) {
+        if (cntGR.isValidField(cntTxCandidates[cti])) {
+            cntTxField = cntTxCandidates[cti];
+            break;
+        }
+    }
+
+    // shown only when Mode of Transport is Sea
+    var cntIsSea = String(current.transaction.x_satr_project_a_0_mode_of_transport_air_sea).toUpperCase() == 'SEA';
+
+    if (!cntIsSea) {
+        // not Sea: no container section
+    } else if (cntTxField) {
+        cntGR.addQuery(cntTxField, current.transaction.sys_id);
+        cntGR.orderBy('container_number');
+        cntGR.query();
+        while (cntGR.next()) {
+            var cntNo = cntGR.getDisplayValue('container_number') || '-';
+            var cntType = cntGR.getDisplayValue('container_type') || '-';
+            var cntSeal = cntGR.getDisplayValue('seal_number') || '-';
+            var cntPkgs = cntGR.getDisplayValue('pkgs_stuffed') || '-';
+            var cntGrossWt = cntGR.getDisplayValue('gross_wt');
+            var cntUom = cntGR.getDisplayValue('uom');
+            var cntGross = cntGrossWt ? (cntGrossWt + (cntUom ? ' ' + cntUom : '')) : '-';
+            var cntVolWt = cntGR.getDisplayValue('volumetric_wt');
+            var cntVolUom = cntGR.getDisplayValue('volumetric_uom');
+            var cntVolumetric = cntVolWt ? (cntVolWt + (cntVolUom ? ' ' + cntVolUom : '')) : '-';
+            Container_Details += `
+		<tr style="break-inside:avoid; page-break-inside:avoid;">
+			<td class="font" style="text-align:left; padding:3px 10px 3px 0; word-break:break-word;">${cntNo}</td>
+			<td class="font" style="text-align:left; padding:3px 10px 3px 0; word-break:break-word;">${cntType}</td>
+			<td class="font" style="text-align:left; padding:3px 10px 3px 0; word-break:break-word;">${cntSeal}</td>
+			<td class="font" style="text-align:left; padding:3px 10px 3px 0; word-break:break-word;">${cntPlaceOfDelivery}</td>
+			<td class="font" style="text-align:left; padding:3px 10px 3px 0; word-break:break-word;">${cntPkgs}</td>
+			<td class="font" style="text-align:left; padding:3px 10px 3px 0; word-break:break-word;">${cntGross}</td>
+			<td class="font" style="text-align:left; padding:3px 10px 3px 0; word-break:break-word;">${cntVolumetric}</td>
+		</tr>`;
+        }
+    } else {
+        gs.warn('CDF: no transaction field found on x_satr_project_a_0_containers');
+    }
+
+    if (!Container_Details) {
+        Container_Details = `
+		<tr style="break-inside:avoid; page-break-inside:avoid;">
+			<td class="font" style="text-align:left; padding:3px 10px 3px 0; word-break:break-word;">-</td>
+			<td class="font" style="text-align:left; padding:3px 10px 3px 0; word-break:break-word;">-</td>
+			<td class="font" style="text-align:left; padding:3px 10px 3px 0; word-break:break-word;">-</td>
+			<td class="font" style="text-align:left; padding:3px 10px 3px 0; word-break:break-word;">${cntPlaceOfDelivery}</td>
+			<td class="font" style="text-align:left; padding:3px 10px 3px 0; word-break:break-word;">-</td>
+			<td class="font" style="text-align:left; padding:3px 10px 3px 0; word-break:break-word;">-</td>
+			<td class="font" style="text-align:left; padding:3px 10px 3px 0; word-break:break-word;">-</td>
+		</tr>`;
+    }
+
+    var Container_Section = '';
+    if (cntIsSea) {
+        Container_Section = `
+			<table class="table spaceAfter caption-top" style="table-layout:fixed; width:100%;">
+                <caption class="secband">CONTAINER DETAILS</caption>
+                <thead>
+                    <tr>
+                        <th scope="col" style="width:14.28%; text-align:left; vertical-align:bottom; padding:4px 10px 4px 0;">
+                            <div class="font" style = "white-space: normal; word-break: normal;">Container No</div>
+                        </th>
+                        <th scope="col" style="width:14.28%; text-align:left; vertical-align:bottom; padding:4px 10px 4px 0;">
+                            <div class="font" style = "white-space: normal; word-break: normal;">Container Type</div>
+                        </th>
+                        <th scope="col" style="width:14.28%; text-align:left; vertical-align:bottom; padding:4px 10px 4px 0;">
+                            <div class="font" style = "white-space: normal; word-break: normal;">Seal No</div>
+                        </th>
+                        <th scope="col" style="width:14.28%; text-align:left; vertical-align:bottom; padding:4px 10px 4px 0;">
+                            <div class="font" style = "white-space: normal; word-break: normal;">Place of Delivery</div>
+                        </th>
+                        <th scope="col" style="width:14.28%; text-align:left; vertical-align:bottom; padding:4px 10px 4px 0;">
+                            <div class="font" style = "white-space: normal; word-break: normal;">No. of Pkgs</div>
+                        </th>
+                        <th scope="col" style="width:14.28%; text-align:left; vertical-align:bottom; padding:4px 10px 4px 0;">
+                            <div class="font" style = "white-space: normal; word-break: normal;">Gross Wt</div>
+                        </th>
+                        <th scope="col" style="width:14.28%; text-align:left; vertical-align:bottom; padding:4px 10px 4px 0;">
+                            <div class="font" style = "white-space: normal; word-break: normal;">Volumetric Wt</div>
+                        </th>
+                    </tr>
+                </thead>
+
+                <tbody>
+    ${Container_Details}
+</tbody>
+            </table>
+`;
+    }
+
+    var Bond_Details = '';
+    var Certificates = '';
+    var instructionGr = new GlideRecord('x_satr_project_a_0_instruction');
+    instructionGr.addQuery('instruction_type', 'Bonds  & Certificates');
+    instructionGr.addQuery('transaction', current.transaction.sys_id);
+    instructionGr.query();
+
+    while (instructionGr.next()) {
+        // Get the value as a string first
+        var bondTypeValue = instructionGr.bond_type.bond_type.toString();
+
+        // Only split if the string isn't empty
+        var Bond_code = bondTypeValue ? bondTypeValue.split("-")[0] : "";
+        //var Bond_code = instructionGr.bond_type.bond_type.split("-")[0];
+        var Bond_No = instructionGr.bond_type.edi_bond_number;
+        var Port_of_Regn = instructionGr.bond_type.registered_port.u_custom_port_id;
+        if (instructionGr.bond_type.edi_bond_number) {
+
+            Bond_Details += `
+			<tr>
+				<td class=" row font">${Bond_code ? Bond_code : '-'}</td>
+				<td class=" row font">${Bond_No ? Bond_No : '-'}</td>
+				<td class=" row font">${Port_of_Regn ? Port_of_Regn : '-'}</td>
+
+			</tr>`;
+        }
+
+        var cert_no = instructionGr.bond_type.certificate_number;
+        var date_cert = instructionGr.bond_type.date.getDisplayValue();
+        var instr_type = Bond_code;
+        var commis = instructionGr.bond_type.commissionerate;
+        var division = instructionGr.bond_type.division;
+        var range = instructionGr.bond_type.range;
+        if (instructionGr.bond_type.certificate_number) {
+            Certificates += `
+			<tr>
+				<td class=" row font">${cert_no ? cert_no : '-'}</td>
+				<td class=" row font" >${date_cert ? date_cert : '-'}</td>
+				<td class=" row font" >${instr_type ? instr_type : '-'}</td>
+				<td class=" row font" >${commis ? commis : '-'}</td>
+				<td class=" row font" >${division ? division : '-'}</td>
+				<td class=" row font" >${range ? range : '-'}</td>
+			</tr>`;
+        }
+        gs.info('Till Line - 489');
+        // }
+
+    }
+
+    var Supporting_document = '';
+    var esanchitGr = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+    esanchitGr.addQuery('transaction_name', current.transaction.sys_id);
+    esanchitGr.addNotNullQuery('image_ref_number');
+    esanchitGr.addNotNullQuery("document_ref_number");
+    esanchitGr.orderBy('invoice_serial_number');
+    esanchitGr.orderBy('item_serial_number');
+    esanchitGr.query();
+    var ind = 1;
+    while (esanchitGr.next()) {
+
+        var inv = esanchitGr.invoice_serial_number ? parseInt(esanchitGr.invoice_serial_number.invoice_si_no) : '0';
+        var item = esanchitGr.item_serial_number ? parseInt(esanchitGr.item_serial_number.item_serial_no) : '0';
+        var SrNo = ind;
+        var IRN = esanchitGr.image_ref_number;
+        var Icagate = esanchitGr.icegate_user_id.getDisplayValue();
+        var Issuing_party_name = esanchitGr.issuing_party_name.organization_name;
+        var Beneficiary_party_name = esanchitGr.beneficiary_name.organization_name;
+        var Doc_Issue_date = esanchitGr.issue_date.getDisplayValue();
+        var Doc_Ref_Number = esanchitGr.document_ref_number;
+        var File_type = esanchitGr.file_type;
+        var Issuing_party_address1 = esanchitGr.issuing_party_address_1;
+        var Beneficiary_party_address1 = esanchitGr.beneficiary_address_1;
+        var Doc_expiry = esanchitGr.date.getDisplayValue();
+        var dateTime = esanchitGr.sys_created_on.getDisplayValue();
+        var Doc_Uploaded = dateTime.split(' ')[0];
+        var Place_of_issue = esanchitGr.place_of_issue.u_country_name;
+        var Issuing_party_address2 = esanchitGr.issuing_party_address_2;
+        var Beneficiary_party_address2 = esanchitGr.beneficiary_address_2;
+        var Doc_type_code = esanchitGr.document_type.getDisplayValue();
+        var Doc_Name = esanchitGr.document_name;
+        var Issuing_part_code = esanchitGr.issuing_party_code;
+        var Issuing_party_city = esanchitGr.issuing_party_city.u_name;
+        var Beneficiary_party_city = esanchitGr.beneficiary_city.u_name;
+        var Beneficiary_party_code = esanchitGr.beneficiary_code;
+        var Issuing_party_pin_code = esanchitGr.issuing_party_pin;
+        var Beneficiary_party_pin_code = esanchitGr.beneficiary_pin;
+
+        Supporting_document += `<div class="doc-card">
+          <div class="doc-head"><span class="mono">${inv}/${item ? item : '-'}/${SrNo}</span> &nbsp;&middot;&nbsp; IRN ${IRN ? IRN :'-'} &nbsp;&middot;&nbsp; ICEGATE ${Icagate ? Icagate :'-'}</div>
+          <div class="doc-sub">${Doc_type_code? Doc_type_code:'-'} &mdash; ${Doc_Name? Doc_Name:'-'} &nbsp;&middot;&nbsp; Ref ${Doc_Ref_Number ? Doc_Ref_Number : '-'} &nbsp;&middot;&nbsp; Issued ${Doc_Issue_date ? Doc_Issue_date : '-'} &nbsp;&middot;&nbsp; Expiry ${Doc_expiry ? Doc_expiry :'-'} &nbsp;&middot;&nbsp; Uploaded ${Doc_Uploaded ? Doc_Uploaded :'-'} &nbsp;&middot;&nbsp; ${File_type ? File_type : '-'} &nbsp;&middot;&nbsp; ${Place_of_issue ? Place_of_issue :'-'}</div>
+          <div class="doc-parties">
+            <div class="doc-party"><span class="lbl">Issuing Party</span><div>${Issuing_party_name ? Issuing_party_name : '-'} ${Issuing_part_code?'('+Issuing_part_code+')':''}</div><div class="muted">${Issuing_party_address1 ? Issuing_party_address1 : '-'}${Issuing_party_address2?', '+Issuing_party_address2:''}${Issuing_party_city?', '+Issuing_party_city:''}${Issuing_party_pin_code?' - '+Issuing_party_pin_code:''}</div></div>
+            <div class="doc-party"><span class="lbl">Beneficiary Party</span><div>${Beneficiary_party_name ? Beneficiary_party_name : '-'} ${Beneficiary_party_code?'('+Beneficiary_party_code+')':''}</div><div class="muted">${Beneficiary_party_address1 ? Beneficiary_party_address1 : '-'}${Beneficiary_party_address2?', '+Beneficiary_party_address2:''}${Beneficiary_party_city?', '+Beneficiary_party_city:''}${Beneficiary_party_pin_code?' - '+Beneficiary_party_pin_code:''}</div></div>
+          </div>
+        </div>
+    `;
+        ind++;
+
+    }
+
+    gs.info("till Line : " + 584);
+
+
+    var htmlContent = `
+	<html>
+	 <head>
+
+            <style>
+:root{
+  --ink:#14161a;
+  --muted:#6f7680;
+  --faint:#9aa0a8;
+  --rule:#dcdde0;
+  --rule-soft:#ebecee;
+  --band:#eef0f2;
+  --page:#ffffff;
+  --alert:#8a5a12;
+  --sans:Helvetica,Arial,sans-serif;
+  --mono:"Courier New",Courier,monospace;
+}
+
+/* ---- functional print / pagination rules : unchanged behaviour ---- */
+@page {
+    size: A4 portrait;
+    margin: 10mm 8mm;
+    @top-right {
+        content: counter(page);
+        font-size: 9px;
+        font-family: var(--sans);
+    }
+}
+table.report-container{ page-break-after:always; width:100%; table-layout:fixed; }
+thead.report-header{ display:table-header-group; }
+figure{ break-inside: avoid !important; }
+.general-details{ page-break-inside: avoid !important; }
+table.table tbody tr td{ break-inside: avoid; }
+
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; color-adjust: exact; }
+html,body{ margin:0; padding:0; }
+body{
+    background: var(--page);
+    font-family: var(--sans);
+    color: var(--ink);
+    margin: 0px;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    color-adjust: exact;
+}
+table{ border-collapse: collapse; width: 100%; table-layout:fixed; }
+th{ text-align:left; }
+td, th{ word-wrap:break-word; overflow-wrap:break-word; }
+
+h1{
+    text-align:center;
+    font-family: var(--sans);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -.01em;
+    margin: 0 0 2px;
+}
+h2{
+    text-align:center;
+    font-family: var(--sans);
+    font-size: 12.5px;
+    font-weight: 700;
+    margin: 0;
+    padding: 0;
+    color: var(--muted);
+}
+
+
+.sec65-title {
+    font-size: 8px !important;
+    font-weight: 700;
+    padding: 4px 6px;
+    background: #eef0f2;
+    text-align: center;
+    margin: 5px 0;
+}
+
+.sec65-main {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+
+.sec65-main th,
+.sec65-main td {
+    font-family: Helvetica, Arial, sans-serif !important;
+    font-size: 7.5px !important;
+    line-height: 1.3 !important;
+    padding: 3px 4px !important;
+    vertical-align: top;
+    word-wrap: break-word;
+}
+
+.sec65-main th {
+    color: #6f7680;
+    border-bottom: 1px solid #dcdde0;
+}
+
+.sec65-main td {
+    color: #14161a;
+    border-bottom: 1px solid #ebecee;
+}
+
+.sec65-main .sec65-heading {
+    font-size: 8px !important;
+    font-weight: 700;
+    text-align: center;
+    background: #eef0f2;
+}
+/* ---- CCR pill color legend: single line, first page only (lives in report-content, not report-header) ---- */
+.ccr-legend{ white-space:nowrap; overflow:hidden; font-size:8px; line-height:1; margin:10px 0 2px; }
+.ccr-legend .ccr-legend-title{ display:inline-block; vertical-align:middle; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; margin-right:10px; white-space:nowrap; }
+.ccr-legend .ccr-legend-item{ display:inline-block; vertical-align:middle; color:var(--ink); font-weight:600; white-space:nowrap; margin-right:10px; }
+.ccr-legend .ccr-legend-dash{ display:inline-block; vertical-align:middle; margin:0 4px; }
+
+/* ---- masthead / title strip (Document Header) ---- */
+.masthead{
+    display:flex; align-items:baseline; justify-content:space-between;
+    border-bottom:2px solid var(--ink); padding-bottom:5px; gap:10px;
+}
+.mast-l{ display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; min-width:0; }
+.mast-title{ font-size:9.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+.mast-sub{ font-size:9.5px; color:var(--muted); }
+.mast-r{ font-family:var(--mono); font-size:9.5px; color:var(--muted); white-space:nowrap; }
+.titlerow{ padding:6px 0 8px; }
+.titlerow .strap{ font-size:9.5px; color:var(--muted); text-align:center; }
+
+/* ---- generic section band used in place of the old <caption> ---- */
+.secband{
+    background:var(--band); padding:4px 8px; margin:0 0 5px; color:var(--ink);
+    font-size:9px; font-weight:700; letter-spacing:.09em; text-transform:uppercase;
+}
+caption.secband{ text-align:left; }
+div.secband{ border:none !important; box-shadow:none; }
+
+/* ---- key/value paragraph lines (duty details, GSTIN, shipment, CCR, exchange rate) ---- */
+.kv{ display:block; font-size:9.5px; line-height:1.65; margin:0; padding:0.5px 0; }
+.kv .kk{ color:var(--muted); }
+.kv .kk::after{ content:": "; }
+.kv .vv{ font-family:var(--mono); font-size:9.2px; word-break:break-word; }
+.kv.strong{ font-weight:700; margin-top:4px; }
+.kv.strong .kk{ color:var(--ink); }
+
+/* ---- 2-column party / CHA-importer grid ---- */
+.parties{ display:flex; width:100%; gap:0 14px; }
+.parties>.party{ flex:1; min-width:0; }
+.party h2{ font-size:8px; font-weight:700; letter-spacing:.11em; text-transform:uppercase;
+    color:var(--muted); margin:0 0 5px; padding-bottom:4px; border-bottom:1px solid var(--rule); }
+.party p{ margin:0 0 3px; font-size:9.2px; line-height:1.4; word-break:break-word; }
+.party p:last-child{ margin-bottom:0; }
+.party .b{ font-weight:600; color:var(--ink); font-family:var(--sans); }
+.party .m{ color:var(--muted); font-weight:700; }
+.party .v{ font-family:var(--sans); font-size:8.8px; color:var(--ink); }
+.party .lbl{ color:var(--muted); font-size:8.5px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; }
+.party .val{ font-size:9.5px; line-height:1.4; color:var(--ink); font-family:var(--sans); }
+.party .val .mono{ font-family:var(--sans); font-size:9.2px; }
+.party-row{ display:flex; width:100%; }
+.party-row .k{ flex:0 0 34%; color:var(--muted); font-size:9.2px; font-weight:700; }
+.party-row .v{ flex:1; min-width:0; font-size:9.2px; line-height:1.4; word-break:break-word; color:var(--ink); font-family:var(--sans); }
+
+/* ---- clearance flags: single-line row above invoice detail ---- */
+.flagrow{ display:table; table-layout:auto; width:100%; font-size:9px; line-height:1.7; }
+.flagrow .fk, .flagrow .fv{ display:table-cell; vertical-align:baseline; white-space:nowrap; padding-right:14px; }
+.flagrow .fk{ color:var(--muted); }
+.flagrow .fk::after{ content:": "; }
+.flagrow .fv{ font-weight:600; }
+.flagrow .fv:last-child{ padding-right:0; width:100%; }
+
+/* ---- tables (item details, licence-scheme grids, single-window, etc.) ---- */
+.font{ font-family:var(--sans); font-size:9.2px; word-wrap:break-word; overflow-wrap:break-word; }
+.mono{ font-family:var(--mono); }
+.bold{ font-weight:700; color:var(--muted); }
+.bold-text{ font-weight:700; }
+.muted{ color:var(--muted); }
+.row{ margin-bottom:2px; }
+.spaceAfter{ margin-bottom:10px; }
+.spaceBefore{ margin-top:5px; }
+.spaceBeforeCustom{ margin-top:20px; }
+.center{ text-align:center; }
+.col{ font-family:var(--sans); font-size:8.5px; width:100%; }
+
+table.table caption{
+    font-size:9px; font-weight:700; letter-spacing:.09em; text-transform:uppercase;
+    text-align:left; color:var(--ink); background:var(--band);
+    padding:3px 8px; border:none; box-shadow:none;
+}
+table.table thead th{
+    font-size:8px; font-weight:700; letter-spacing:.04em; text-transform:uppercase;
+    color:var(--muted); text-align:left; border:none !important; box-shadow:none;
+    border-bottom:1px solid var(--rule) !important;
+    padding:3px 3px 2px; white-space:normal;
+}
+table.table tbody td{
+    font-size:9.2px; padding:2px 3px; border:none; vertical-align:top; white-space:normal;
+}
+table.table tbody tr{ border-bottom:1px solid var(--rule-soft); }
+table.table tfoot td{ border-top:1px solid var(--ink); font-weight:700; padding:3px 3px 2px; }
+table.lev-table{ width:100%; table-layout:fixed; border-collapse:collapse; margin:1px 0 4px; }
+table.lev-table td{ border:none; padding:1px 4px 1px 0; font-size:8.8px; vertical-align:top; white-space:normal; }
+table.lev-table td.lbl{ text-align:right; color:var(--muted); width:26%; }
+table.lev-table td.notn{ color:var(--ink); }
+table.lev-table td.rate{ font-family:var(--mono); text-align:right; width:12%; }
+table.lev-table td.amt{ font-family:var(--mono); text-align:right; width:15%; }
+.item-card{ border-bottom:1px solid var(--rule-soft); padding:3px 0; }
+.item-card:last-child{ border-bottom:0; }
+.item-head{ font-size:9.5px; }
+.item-head .mono{ color:var(--muted); }
+.item-sub{ font-size:9px; color:var(--muted); margin:1px 0 2px; }
+.item-sub .mono{ color:var(--ink); }
+.doc-card{ border-bottom:1px solid var(--rule-soft); padding:3px 0; page-break-inside:avoid; }
+.doc-card:last-child{ border-bottom:0; }
+.doc-head{ font-size:9.5px; }
+.doc-head .mono{ color:var(--muted); }
+.doc-sub{ font-size:8.8px; color:var(--muted); margin:1px 0 2px; }
+.doc-parties{ display:flex; gap:0 12px; font-size:8.8px; }
+.doc-party{ flex:1; min-width:0; }
+.doc-party .lbl{ display:block; color:var(--muted); font-size:8px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; margin-bottom:1px; }
+.doc-party .muted{ color:var(--muted); }
+hr.rule{ border:none; border-top:1px solid var(--ink); margin:1px 0; }
+hr{ border:none; border-top:1px solid var(--rule); margin:1px 0; }
+
+/* ---- declaration / signature block ---- */
+.decl{ border-top:2px solid var(--ink); margin-top:12px; padding-top:6px; }
+.decl .txt{ font-size:9.5px; line-height:1.4; }
+.decl .txt .m{ color:var(--muted); }
+.signs{ display:flex; gap:14px; margin-top:14px; }
+.sign{ flex:1; }
+.sign .lbl{ color:var(--muted); font-size:8.5px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; }
+.sign .nm{ font-size:9.5px; font-weight:600; margin-top:1px; }
+.sign .line{ margin-top:18px; border-top:1px solid var(--rule); padding-top:3px;
+    font-size:8px; letter-spacing:.07em; text-transform:uppercase; color:var(--faint); }
+
+/* ---- titlerow right block (B/E no/date, party ref) ---- */
+.titlerow-r{ text-align:right; font-size:9px; line-height:1.5; }
+.titlerow-r .k{ color:var(--muted); }
+.titlerow-r .v{ font-family:var(--mono); }
+.pending{ color:var(--faint); font-family:var(--mono); }
+
+/* ---- page header (company name, strap, badges, right-side facts) ---- */
+.pagehead{ display:flex; justify-content:space-between; align-items:flex-start; gap:14px;
+    padding:6px 0 8px; border-bottom:3px solid var(--ink); }
+.pagehead h1{ text-align:left; font-size:16px; margin:0 0 2px; }
+.pagehead .ph-sub{ font-size:9px; color:var(--muted); line-height:1.4; max-width:520px; }
+.badges{ display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+.badge{ display:inline-block; padding:2px 7px; border-radius:10px; font-size:8px; font-weight:600;
+    background:var(--rule-soft); color:var(--ink); border:1px solid var(--rule); white-space:nowrap; }
+.badge.b-green{ background:#e6f4ea; color:#1e7b34; border-color:#bfe3c8; }
+.badge.b-purple{ background:#efe9fb; color:#5b3ea6; border-color:#dcd0f5; }
+.badge.b-blue{ background:#e8effd; color:#2f5fc4; border-color:#cddcf7; }
+.badge.b-red{ background:#fbe9e7; color:#b3261e; border-color:#f3c9c4; }
+.badge.b-mustard{ background:#fdf3d9; color:#8a6d00; border-color:#f0dfa0; }
+.badge.b-grey{ background:#dddfe1; color:#546069; border-color:#c3c7cb; }
+.ph-right{ text-align:right; font-size:9px; line-height:1.7; white-space:nowrap; flex:0 0 auto; }
+.ph-right .k{ color:var(--muted); }
+.ph-right .v{ font-family:var(--mono); }
+
+/* ---- compact metric grid ---- */
+.grid{ display:flex; flex-wrap:wrap; width:100%;
+    border-top:1px solid var(--ink); border-bottom:1px solid var(--ink); margin:8px 0 10px; }
+.grid .cell{ flex:0 0 25%; min-width:0; padding:5px 6px 6px;
+    border-right:1px solid var(--rule-soft); border-bottom:1px solid var(--rule-soft); }
+.grid .cell:nth-child(4n){ border-right:0; }
+.grid .cell .k{ font-size:7px; font-weight:600; letter-spacing:.07em; text-transform:uppercase;
+    color:var(--muted); display:block; margin-bottom:2px; }
+.grid .cell .val{ font-size:9.2px; word-break:break-word; }
+.grid .cell .val.mono{ font-family:var(--mono); font-size:8.8px; }
+.grid .cell.strong .k{ color:var(--ink); }
+.grid .cell.strong .val{ font-weight:700; }
+
+/* ---- Invoice Detail section: headings stay grey, values are black and share Supplier Addr's font ---- */
+.invoice-grid .cell .k{ color:var(--muted); }
+.invoice-grid .cell.strong .k{ color:var(--muted); }
+.invoice-grid .cell .val{ color:var(--ink); font-family:var(--sans); }
+.invoice-grid .cell .val.mono{ font-family:var(--sans); color:var(--ink); }
+.invoice-grid .cell.strong .val{ font-weight:400; }
+
+/* ---- Filing Status grid: headings stay grey, values are black and use the sans font ---- */
+.filing-grid .cell .k{ color:var(--muted); }
+.filing-grid .cell .val{ color:var(--ink); font-family:var(--sans); }
+.filing-grid .cell .val.mono{ font-family:var(--sans); color:var(--ink); }
+
+/* ---- bottom 2-col panels ---- */
+.panels{ display:flex; width:100%; gap:0 14px; align-items:flex-start; }
+.panels>div{ flex:1; min-width:0; }
+
+/* ---- item details real table ---- */
+table.items thead th{ font-size:8px; font-weight:600; letter-spacing:.06em; text-transform:uppercase;
+    color:var(--muted); text-align:left; border:none; border-bottom:1px solid var(--rule); padding:0 4px 4px 0; vertical-align:bottom; }
+table.items thead th.r{ text-align:right; }
+table.items thead th.sno{ width:11%; }
+table.items thead th.desc{ width:21%; }
+table.items thead th.qty{ width:13%; }
+table.items thead th.av{ width:15%; }
+table.items thead th.lev{ width:40%; }
+table.items tbody td{ padding:5px 4px 5px 0; border-bottom:1px solid var(--rule-soft); vertical-align:top; font-size:9px; }
+table.items tbody tr:last-child td{ border-bottom:0; }
+table.items tbody tr{ break-inside:avoid; page-break-inside:avoid; }
+table.items tbody tr td{ break-inside:avoid; page-break-inside:avoid; }
+td.sno{ width:11%; font-family:var(--sans); font-size:8.6px; line-height:1.4; color:var(--ink); }
+td.sno .ritc{ color:#1D6BC6; }
+td.desc .ritc{ color:#1D6BC6; }
+td.desc .ritc-lbl{ color:var(--muted); font-weight:700; }
+td.desc .coo-lbl{ color:var(--muted); font-weight:700; }
+td.sno .coo{ color:var(--muted); font-size:8px; }
+td.desc .coo{ color:var(--ink); font-size:8px; }
+td.sno .invno{ color:#000000; font-size:9px; }
+.invno{ color:#000000; font-size:9px; }
+td.desc{ width:21%; padding-right:3px; color:var(--ink); }
+td.desc .descwrap{ width:100%; height:100%; border-collapse:collapse; }
+td.desc .descwrap td{ padding:0; border:none; }
+td.desc .descwrap .descwrap-top{ vertical-align:top; }
+td.desc .descwrap .descwrap-bottom{ vertical-align:bottom; height:100%; padding-top:4px; }
+td.desc .d{ font-size:9px; line-height:1.3; color:var(--ink); }
+td.desc .s{ color:var(--ink); font-size:8.4px; line-height:1.35; margin-top:2px; }
+td.desc .note{ font-size:8px; margin-top:2px; color:var(--ink); font-family:var(--sans); }
+td.desc .note.alert{ color:var(--alert); }
+td.desc .ccr-pills{ margin-top:0; border:none; }
+td.desc .ccr-pills .badge{ font-size:7.4px; font-weight:600; padding:2px 8px; margin:0 4px 4px 0; }
+td.qty{ width:13%; text-align:left; font-family:var(--sans); font-size:8.6px; line-height:1.4; padding-right:3px; color:var(--ink); }
+td.qty .u{ color:var(--ink); }
+td.av{ width:15%; text-align:left; font-family:var(--sans); font-size:8.6px; padding-right:3px; color:var(--ink); }
+td.lev{ width:40%; font-family:var(--sans); font-size:8.2px; line-height:1.6; color:var(--ink); }
+.levwrap{ display:table; table-layout:auto; width:100%; border-collapse:collapse; }
+.levwrap>div{ display:table-row; }
+.levwrap>div>span{ display:table-cell; vertical-align:baseline; padding:0.5px 0; }
+td.lev .lbl{ color:var(--muted); font-weight:700; white-space:nowrap; }
+td.lev .ref{ color:var(--ink); text-align:left; word-break:break-word; padding:0.5px 4px; width:100%; }
+td.lev .amt{ text-align:right; white-space:nowrap; padding:0.5px 0 0.5px 4px; color:var(--ink); }
+td.font.duty-k{ color:var(--muted); font-weight:700; }
+table.items tfoot td{ padding:5px 4px 0 0; border-top:1px solid var(--ink); font-weight:700; font-size:9px; }
+table.items tfoot td.tl{ font-family:var(--sans); }
+table.items tfoot td.tr{ text-align:right; font-family:var(--sans); }
+            </style>
+        </head>
+
+        <body>
+
+			<table class="report-container">
+   <thead class="report-header">
+     <tr>
+        <th class="report-header-cell">
+           <div class="header-info">`;
+
+    var type_be = current.transaction.type_of_bill_of_entry.getDisplayValue();
+    var type_of_be = type_be.split("(");
+    if (type_of_be[0].includes("SEZ")) {
+        var type_of_bill = type_of_be[0] + '- ' + current.transaction.type_of_bill_of_entry;
+    } else
+        var type_of_bill = type_of_be[0];
+
+    //gs.addInfoMessage('Type of Bill of Entry - '+type_of_be[0]);
+    htmlContent += `<div class="masthead">
+                <div class="mast-l">
+                    <span class="mast-title">CheckList &mdash; Bill of Entry for ${type_of_bill.toUpperCase()}</span>
+                    <span class="mast-sub">Custom House: ${custom_port_name} Cargo</span>
+                </div>
+            </div>
+            <div class="pagehead">
+                <div>
+                    <h1>${Importer_Name}</h1>
+                    <div class="ph-sub">CDF prepared on receipt of broker instructions &middot; Annexure C to the Bill of Entry &middot; Customs Act 1962, section 46</div>
+                    <div class="badges">
+                        <span class="badge">IEC ${Importer_Detail}</span>
+                        <span class="badge">GSTIN ${GSTIN}</span>
+                        ${aeoValue ? '<span class="badge b-green">AEO Role: ' + aeoValue + '</span>' : '<span class="badge">AEO Role: N/A</span>'}
+                        <span class="badge">${current.transaction.bill_of_entry_filing_status ? current.transaction.bill_of_entry_filing_status : '-'} &middot; ${type_of_bill.toUpperCase()}</span>
+                        ${current.transaction.hss_invoice ? '<span class="badge b-purple">High Sea Sale</span>' : ''}
+                        ${current.transaction.fta ? '<span class="badge b-purple">FTA Claimed</span>' : ''}
+                        ${current.transaction.reimport ? '<span class="badge b-purple">Reimport</span>' : ''}
+                    </div>
+                    <div class="ccr-legend">
+                        <span class="ccr-legend-title" style="display:inline-block; vertical-align:middle;">CCR Legend:</span>
+                        <span class="ccr-legend-item" style="display:inline-block; vertical-align:middle;"><span style="display:inline-block;width:8px;height:8px;vertical-align:middle;background:#8a6d00;border-radius:1px;"></span><span class="ccr-legend-dash" style="display:inline-block; vertical-align:middle;">-</span>Document Missing</span>
+                        <span class="ccr-legend-item" style="display:inline-block; vertical-align:middle;"><span style="display:inline-block;width:8px;height:8px;vertical-align:middle;background:#b3261e;border-radius:1px;"></span><span class="ccr-legend-dash" style="display:inline-block; vertical-align:middle;">-</span>Document Expired</span>
+                        <span class="ccr-legend-item" style="display:inline-block; vertical-align:middle;"><span style="display:inline-block;width:8px;height:8px;vertical-align:middle;background:#2f5fc4;border-radius:1px;"></span><span class="ccr-legend-dash" style="display:inline-block; vertical-align:middle;">-</span>Valid Document</span>
+                        <span class="ccr-legend-item" style="display:inline-block; vertical-align:middle;"><span style="display:inline-block;width:8px;height:8px;vertical-align:middle;background:#546069;border-radius:1px;"></span><span class="ccr-legend-dash" style="display:inline-block; vertical-align:middle;">-</span>No CCR Flagged</span>
+                    </div>
+                </div>
+                <div class="ph-right">
+                    <div><span class="k">Printed On </span><span class="v">${formattedDate}</span></div>
+                    <div><span class="k">B/E no. / date </span><span class="${Be_number?'v':'pending'}">${Be_number?Be_number+' dt. '+formattedDate1:'pending'}</span></div>
+                    <div><span class="k">AEO Registration No. </span><span class="v">IN${CHA_License_No}</span></div>
+                    <div><span class="k">State Code/Name </span><span class="v">${State_code} - ${State}</span></div>
+                </div>
+            </div>
+			</div>
+         </th>
+      </tr>
+    </thead>
+	<tbody class="report-content" style="padding-top:5 px">
+      <tr>
+         <td class="report-content-cell">
+            <div class="main">
+				`;
+    gs.info('Till Line 855');
+    var declaration = '';
+
+    var grInv = new GlideRecord('x_satr_project_a_0_invoice_details');
+    grInv.addQuery('annexure_number', sys);
+    grInv.orderBy('invoice_si_no');
+    grInv.query();
+    var inv_index = 0;
+    var invTotal = 0.00;
+    var duty_inr = 0.00;
+
+
+    while (grInv.next()) {
+        gs.info('Till Line 864');
+
+        var dutyTotal = 0.00;
+        inv_index++;
+        var invoiceNumber = grInv.invoice_number ? grInv.invoice_number : '-';
+        var invoiceDate = grInv.invoice_date.getDisplayValue() ? grInv.invoice_date.getDisplayValue() : '-';
+        var cons_coun = grInv.consignor_country.u_country_name ? grInv.consignor_country.u_country_name : '-';
+        var SVB_Load = grInv.load_on_rate;
+        var SVB_Load_on = grInv.load_on;
+
+        var status = grInv.status;
+        gs.info('Status - ' + status);
+        var invoiceValue = grInv.getValue('invoice_value') || '0';
+        invoiceValue = invoiceValue.replace(/,/g, '');
+        var inv_value = parseFloat(invoiceValue) || 0;
+        //	var inv_value =	(grInv.getValue('invoice_value') || "0").replace(/,/g, '');
+
+        gs.info('Invoice Value - ' + inv_value);
+
+        gs.info('Freight Value - ' + parseFloat(grInv.freight_amoun0).toFixed(2));
+        gs.info('Till Line 879');
+
+        //gs.info('Freight Value - '+grInv.freight_amoun0);
+
+
+        // var declaration = '';
+        var declarationArray = [];
+        var declarationCodeTransactionWise = [];
+        var declarationCodeInvoiceWise = [];
+        var declartionCodeItemWise = [];
+        var sortedDeclarations = [];
+
+        var grdecl = new GlideRecord('x_satr_project_a_0_declaration');
+        grdecl.addQuery('transaction', current.transaction.sys_id);
+        grdecl.orderBy('number')
+        grdecl.query();
+
+        while (grdecl.next()) {
+            var declarationMap = {};
+            var codeVal = grdecl.code.getDisplayValue();
+            var splitCode = codeVal.split('-');
+            var beforeHyphen = splitCode[0];
+            declarationMap.declarationInvoiceNumber = parseInt(grdecl.invoice_sr_no.invoice_si_no.getDisplayValue(), 10);
+            declarationMap.declarationItemSerialNumber = parseInt(grdecl.item_sr_no.item_serial_no.getDisplayValue(), 10);
+            // declarationMap.declarationItemNumber = grdecl.item_sr_no.getDisplayValue();
+            declarationMap.declarationItemNumber = grdecl.item_sr_no.item_serial_no.getDisplayValue();
+            declarationMap.declarationCode = beforeHyphen;
+            declarationMap.declarationFullCode = grdecl.code.getDisplayValue();
+
+            if (!grdecl.invoice_sr_no.getDisplayValue() && !grdecl.item_sr_no.getDisplayValue()) {
+                declarationCodeTransactionWise.push(beforeHyphen)
+            }
+
+            if ((grdecl.invoice_sr_no.getDisplayValue() && !grdecl.item_sr_no.getDisplayValue()) && (grdecl.invoice_sr_no.getDisplayValue().trim() == grInv.invoice_number.trim())) {
+                declarationCodeInvoiceWise.push(beforeHyphen)
+            }
+
+            if ((grdecl.invoice_sr_no.getDisplayValue() && grdecl.item_sr_no.getDisplayValue()) && (grdecl.invoice_sr_no.getDisplayValue().trim() == grInv.invoice_number.trim())) {
+                declartionCodeItemWise.push(declarationMap)
+            }
+        }
+        // }
+        //   gs.addInfoMessage('declarationCodeTransactionWise'+declarationCodeTransactionWise);
+        //    gs.addInfoMessage('declarationCodeInvoiceWise'+declarationCodeInvoiceWise);
+        //    gs.addInfoMessage('declartionCodeItemWise'+declartionCodeItemWise);
+        var distinctCodeItemWise = {};
+
+        declartionCodeItemWise.forEach((declCode) => {
+            var itemNumber = declCode.declarationItemNumber || "UNKNOWN";
+            var code = declCode.declarationFullCode || "";
+
+            // Skip empty codes
+            if (!code || code.trim() === "") return;
+
+            // Initialize array if key doesn't exist
+            if (!distinctCodeItemWise[itemNumber]) {
+                distinctCodeItemWise[itemNumber] = [];
+            }
+
+            // Get the suffix (before hyphen)
+            var splittedCode = code.split('-');
+            var suffixOfCode = splittedCode[0];
+
+            // ✅ Push only if not already present (avoid duplicates)
+            if (distinctCodeItemWise[itemNumber].indexOf(suffixOfCode) === -1) {
+                distinctCodeItemWise[itemNumber].push(suffixOfCode);
+            }
+        });
+
+
+        gs.info(JSON.stringify(distinctCodeItemWise));
+
+        var codes = declarationCodeTransactionWise.join(',');
+        if (grInv.invoice_si_no.trim() == '01') {
+
+
+            declaration += `
+        <tr>
+            <td class="font" style="text-align:left"> 0
+</td>
+            <td class="font" style="text-align:left">0</td>
+            <td class="font" style="text-align:left">${codes}</td>
+        </tr>
+    `;
+        }
+
+        var codes1 = declarationCodeInvoiceWise.join(',');
+
+        declaration += `
+        <tr>
+            <td class="font" style="text-align:left"> ${parseInt(grInv.invoice_si_no, 10)}</td>
+            <td class="font" style="text-align:left">0</td>
+            <td class="font" style="text-align:left">${codes1}</td>
+        </tr>
+    `;
+
+        Object.keys(distinctCodeItemWise).sort(function(a, b) {
+            return parseInt(a, 10) - parseInt(b, 10);
+        }).forEach(function(key, index) {
+
+            var value = distinctCodeItemWise[key].join(',');
+            declaration += `
+        <tr>
+            <td class="font" style="text-align:left">${parseInt(grInv.invoice_si_no, 10)}</td>
+            <td class="font" style="text-align:left">${parseInt(key,10)}</td>
+            <td class="font" style="text-align:left;  word-break: break-word; overflow-wrap: break-word">${value}</td>
+        </tr>
+    `;
+        });
+
+
+        if (inv_index === 1) {
+        htmlContent += `
+				<div class="parties" style="page-break-inside: avoid">`;
+
+
+
+        if (grInv.invoice_si_no.trim() == '01') {
+            htmlContent += `
+        <div></div>`;
+        } else {
+            htmlContent += `
+  				<div style="display:block; page-break-after: always; break-after: page; clear: both; height: 1px; visibility: hidden">&nbsp;</div>`;
+        }
+
+
+        htmlContent += `				<div class="party">
+					<h2>BE / Job / CHA Details</h2>
+					<p><span class="m">Job No </span><span class="v">IMP/${mode_of_transport}/${grInv.transaction_number.number ? grInv.transaction_number.number.slice(-6) : '-'}/${currentMonth}/${fy}</span></p>
+					<p><span class="m">BE No. / Date </span><span class="v">${Be_number?Be_number:' '} dt. ${formattedDate1?formattedDate1:' '}</span></p>`;
+
+        if (current.transaction.type_of_bill_of_entry == 'X') {
+            // In-bond transaction and its CDF (annexure)
+            var bondTrx = current.transaction.into_bond;
+            var mode_bond = current.transaction.x_satr_project_a_0_mode_of_transport_air_sea;
+            var txn_bond = bondTrx.number ? (bondTrx.number + '').slice(-6) : '';
+            var be_bond = bondTrx.annexure.be_number ? bondTrx.annexure.be_number + '' : '';
+            var be_date_bond = formatFieldDate(bondTrx.annexure.be_date);   // e.g. 25-Feb-2025
+
+            // Month and financial year of the in-bond CDF date (stored as yyyy-MM-dd)
+            var bondMonth = '';
+            var bondFY = '';
+            var cdfDateBond = bondTrx.annexure.cdf_date.getValue();
+            if (cdfDateBond) {
+                var bondYear = parseInt(cdfDateBond.substring(0, 4), 10);
+                var bondMonthNum = parseInt(cdfDateBond.substring(5, 7), 10);
+                var fyStartBond = bondMonthNum >= 4 ? bondYear : bondYear - 1;
+                bondMonth = (bondMonthNum < 10 ? '0' : '') + bondMonthNum;
+                bondFY = String(fyStartBond).slice(-2) + '-' + String(fyStartBond + 1).slice(-2);
+            }
+
+            htmlContent += `<p><span class="m">InBond Job No </span><span class="v">IMP/${mode_bond ? mode_bond : '-'}/${txn_bond ? txn_bond : '-'}/${bondMonth ? bondMonth : '-'}/${bondFY ? bondFY : '-'}</span></p>
+					<p><span class="m">InBond BE No </span><span class="v">${be_bond ? be_bond : '-'} dt. ${be_date_bond ? be_date_bond : '-'}</span></p>`;
+        }
+
+        htmlContent += `<p><span class="m">CHA Licence </span><span class="v">${CHA_License_No?CHA_License_No:'-'}</span></p>
+					<p><span class="b">${CHA_Name?CHA_Name:'-'}</span></p>
+					<p><span class="v" style="word-wrap: break-word">${CHA_Adress?CHA_Adress:'-'}</span></p>
+                    </div>
+
+
+                    <div class="party">
+					<h2>Party / Importer Details</h2>
+					<p><span class="m">Party Ref </span><span class="v">PO#${grInv.po_no?grInv.po_no:'-'} INV#${invoiceNumber} ${grInv.invoice_currency.getDisplayValue() ? grInv.invoice_currency.getDisplayValue():'-'} ${grInv.invoice_value ? grInv.invoice_value :'-'}</span></p>
+					<p><span class="m">Importer </span><span class="v">${Importer_Detail}</span><span class="m"> &middot; GSTIN </span><span class="v">${GSTIN}</span></p>
+					<p><span class="m">AD Code </span><span class="v">${AD_Code}</span></p>
+					<p><span class="b">${Importer_Name} </span></p>
+					<p><span class="m">Branch SNo: </span><span class="v">${CHA_Branch_No}</span> <span class="m">Alias: </span><span class="v">${current.transaction.x_satr_project_a_0_importer_name.branch_alias? current.transaction.x_satr_project_a_0_importer_name.branch_alias : '-'}</span> <span class="m">Location Code : </span><span class="v">${current.transaction.x_satr_project_a_0_importer_name.branch_name? current.transaction.x_satr_project_a_0_importer_name.branch_name : '-'}</span> <span class="m">PAN: </span><span class="v">${grInv.transaction_number.organization_name.pan_number ? grInv.transaction_number.organization_name.pan_number :'-'}</span></p>
+					<p style="word-wrap: break-word">${Importer_Address}</p>
+
+                    </div>
+
+                </div>
+
+				<div class="grid filing-grid">
+					<div class="cell"><span class="k">Payment Method</span><div class="val">${Payment_method}</div></div>
+					<div class="cell"><span class="k">Country Of Origin</span><div class="val">${current.transaction.x_satr_project_a_0_country_of_origin_if_same_for_all_goods_of_consignment ? current.transaction.x_satr_project_a_0_country_of_origin_if_same_for_all_goods_of_consignment.getDisplayValue() : '-'}</div></div>
+					<div class="cell"><span class="k">Country Of Consignment</span><div class="val">${current.transaction.x_satr_project_a_0_country_of_consignment.getDisplayValue() ? current.transaction.x_satr_project_a_0_country_of_consignment.getDisplayValue() : '-'}</div></div>
+					<div class="cell" style="border-right:0;"><span class="k">Port Of Loading</span><div class="val">${current.transaction.x_satr_project_a_0_port_of_shipment.getDisplayValue() ? current.transaction.x_satr_project_a_0_port_of_shipment.getDisplayValue() : '-'}</div></div>
+
+					<div class="cell"><span class="k">Port Of Discharge</span><div class="val">${custom_port_name?custom_port_name:'-'}</div></div>
+					<div class="cell"><span class="k">Marks &amp; Nos</span><div class="val">${igmDetails.marks_nos?igmDetails.marks_nos:'-'}</div></div>
+					<div class="cell"><span class="k">Exchange Rate</span><div class="val mono">${populateExchangeRate(grInv,grInv.exchange_rate)}</div></div>
+					<div class="cell" style="border-right:0;"><span class="k">Warehouse Name</span><div class="val">${grInv.transaction_number.warehouse_code ? (grInv.transaction_number.warehouse_code.getDisplayValue()) : '-'}</div></div>
+
+					<div class="cell" style="flex:0 0 50%;"><span class="k">IGM NO &middot; IGM DT &middot; INWARD DT &middot; NO OF PKGS &middot; GR WT</span><div class="val mono">${igmLinesHtml.join('<br/>')}</div></div>
+					<div class="cell"><span class="k">${Master} &middot; DT</span><div class="val mono">${mblLinesHtml.join('<br/>')}</div></div>
+					<div class="cell" style="border-right:0;"><span class="k">${House} &middot; DT</span><div class="val mono">${hblLinesHtml.join('<br/>')}</div></div>
+				</div>
+
+				<div class="section">
+				<div class="secband">CLEARANCE FLAGS</div>
+				<div class="flagrow" style="page-break-inside: avoid">
+					<span class="fk">Green Channel</span><span class="fv">${Green_Channel}</span>
+					<span class="fk">Related</span><span class="fv">${grInv.whether_buyer_seller_related ? 'Yes' : 'No'}</span>
+					<span class="fk">Section 48</span><span class="fv">${Section_48}</span>
+					<span class="fk">First Check</span><span class="fv">${First_check}</span>
+					<span class="fk">Kachha B/E</span><span class="fv">${Kachha_BE}</span>
+					<span class="fk">Under SVB</span><span class="fv">${grInv.whether_relationship_examined_earlier ? 'Yes' : 'No'}</span>
+					<span class="fk">Provisional Assessment</span><span class="fv">${Proviso_check}</span>`;
+        if (current.transaction.type_of_bill_of_entry == 'X') {
+            var exbHighSea = parseFloat(current.transaction.high_sea + '') || 0;
+            var exbHighSeaText = exbHighSea ? parseFloat(exbHighSea.toFixed(4)) + '%' : '-';
+            htmlContent += `<span class="fk">Exb HSS Chrg</span><span class="fv">${exbHighSeaText}</span>`;
+        }
+        htmlContent += `
+				</div>
+				</div>
+`;
+        }
+
+        if (inv_index === 1) {
+            htmlContent += `
+				<div class="section">
+				<div class="secband">INVOICE DETAIL</div>`;
+        }
+        htmlContent += `
+				<div class="grid invoice-grid" style="page-break-inside: avoid; margin:0;">
+					<div class="cell"><span class="k">Invoice Detail</span><div class="val mono">${grInv.invoice_si_no?grInv.invoice_si_no:'-'}/${total}</div></div>
+					<div class="cell"><span class="k">Invoice No &middot; DT</span><div class="val mono">${invoiceNumber} &middot; ${invoiceDate}</div></div>
+					<div class="cell strong"><span class="k">Invoice Value</span><div class="val mono">${inv_value ? inv_value.toFixed(2) : '-'} ${grInv.invoice_currency.getDisplayValue() ? grInv.invoice_currency.getDisplayValue() : ' '}</div></div>
+					<div class="cell"><span class="k">TOI</span><div class="val">${Terms_of_Invoice}</div></div>
+					<div class="cell"><span class="k">Freight</span><div class="val mono">${grInv.freight_rate ? grInv.freight_rate+'%' :'' } ${grInv.freight_amoun0?parseFloat(grInv.freight_amoun0):'-'} ${grInv.freight_amoun0?grInv.freight_currency.getDisplayValue():' '}</div></div>
+					<div class="cell"><span class="k">Insurance</span><div class="val mono">${grInv.insurance_rate ? grInv.insurance_rate+'%' :'' }  ${grInv.insurance_amoun0 ? parseFloat(grInv.insurance_amoun0):'-'} ${grInv.insurance_amoun0?grInv.insurance_currency.getDisplayValue():' '}</div></div>
+					<div class="cell"><span class="k">Misc. Charges</span><div class="val mono">${grInv.miscellaneous_charges_amount?parseFloat(grInv.miscellaneous_charges_amount):'-'} ${grInv.miscellaneous_charges_amount?grInv.miscellaneous_charges_currenc0.getDisplayValue():' '}</div></div>
+					<div class="cell"><span class="k">HSS Load Rate</span><div class="val mono">${grInv.hss_rate?grInv.hss_rate:'-'}${grInv.hss_rate?'%':''} &nbsp;&nbsp;Amount: ${grInv.hss_amount_inr?parseFloat(grInv.hss_amount_inr).toFixed(2):'-'}</div></div>
+
+					<div class="cell"><span class="k">SVB Ref.</span><div class="val mono">${grInv.svb_reference_no.getDisplayValue() ? grInv.svb_reference_no.getDisplayValue() : '-'} dt. ${grInv.svb_date.getDisplayValue()?grInv.svb_date.getDisplayValue():' '}</div></div>
+					<div class="cell"><span class="k">SVB Cus. House</span><div class="val mono">${grInv.custom_house.u_custom_port_id ? grInv.custom_house.u_custom_port_id : '-'}</div></div>
+					<div class="cell"><span class="k">SVB Load (Ass)</span><div class="val mono">${SVB_Load_on=='A'||SVB_Load_on=='Assessable Value + Duty' ? SVB_Load : '-'} ${SVB_Load_on=='A'||SVB_Load_on=='Assessable Value + Duty' ? '%' : ''} ${SVB_Load_on=='A'||SVB_Load_on=='Assessable Value + Duty' ? '('+status+')' : ''}</div></div>
+					<div class="cell"><span class="k">SVB Load (Dty)</span><div class="val mono">${SVB_Load_on=='D'||SVB_Load_on=='Assessable Value + Duty' ? SVB_Load : '-'} ${SVB_Load_on=='D'||SVB_Load_on=='Assessable Value + Duty' ? '%' : ''} ${SVB_Load_on=='D'||SVB_Load_on=='Assessable Value + Duty' ? '('+status+')' : ''}</div></div>
+
+					<div class="cell"><span class="k">Loading Charges</span><div class="val mono">${grInv.handling_charges_amount?parseFloat(grInv.handling_charges_amount):'-'} ${grInv.handling_charges_amount?grInv.handling_charges_currency.getDisplayValue():' '}</div></div>
+					<div class="cell"><span class="k">Discount Rate</span><div class="val mono">${grInv.discount_rate?grInv.discount_rate:'-'}${grInv.discount_rate?'%':''} &nbsp;&nbsp;Amount: ${grInv.discount_amount?parseFloat(grInv.discount_amount).toFixed(2):'-'}</div></div>
+					<div class="cell"><span class="k">Purchase Order No</span><div class="val mono">${grInv.po_no?grInv.po_no:'-'}</div></div>
+					<div class="cell"><span class="k">Nature Of Transaction</span><div class="val">${grInv.nature_of_transaction.getDisplayValue()?grInv.nature_of_transaction.getDisplayValue():'-'}</div></div>
+
+					<div class="cell"><span class="k">LC No &middot; DT</span><div class="val mono">${lc_no } &middot; ${current.lc_Date?current.lc_Date:'-'}</div></div>
+					`;
+
+        if (current.transaction.x_satr_project_a_0_transhipment) {
+            htmlContent += `<div class="cell"><span class="k">Gateway IGM No/Dt</span><div class="val mono">${igmDetails.gateway_igm_no? igmDetails.gateway_igm_no: '-'} ${igmDetails.gateway_igm_date.getDisplayValue()?igmDetails.gateway_igm_date.getDisplayValue():''}</div></div>
+					<div class="cell"><span class="k">Port of Reporting</span><div class="val">${igmDetails.port_of_reporting.getDisplayValue()?igmDetails.port_of_reporting.getDisplayValue():'-'}</div></div>`;
+        }
+        htmlContent += `
+									<div class="cell"><span class="k">Consignor Name &middot; Address</span><div class="val">${grInv.consignor_name.getDisplayValue() ? grInv.consignor_name.getDisplayValue() : '-'}<br/>${grInv.consignor_address ? grInv.consignor_address : '-'}${grInv.consignor_country.u_country_name ? ', ' + grInv.consignor_country.u_country_name : ''}</div></div>
+									<div class="cell"><span class="k">Third Party Name &middot; Address</span><div class="val">${grInv.third_party_name_r.getDisplayValue() ? grInv.third_party_name_r.getDisplayValue() : '-'}<br/>${grInv.third_party_address ? grInv.third_party_address : '-'}</div></div>
+								${current.transaction.hss_invoice?`
+									<div class="cell"><span class="k">HSS Supplier Name</span><div class="val">${grInv.hss_seller.getDisplayValue() ? grInv.hss_seller.getDisplayValue() : '-'}</div></div>
+									<div class="cell"><span class="k">HSS IEC Code</span><div class="val mono">${grInv.hss_ad_code.organization_name.iec_number ? grInv.hss_ad_code.organization_name.iec_number : '-'}</div></div>
+									<div class="cell"><span class="k">HSS Branch Serial NO</span><div class="val">${grInv.hss_ad_code.branch_serial_code.getDisplayValue() ? grInv.hss_ad_code.branch_serial_code.getDisplayValue() : '-'}</div></div>
+									<div class="cell"><span class="k">HSS Address</span><div class="val">${grInv.hss_ad_code.branch_serial_code.branch_address.getDisplayValue() ? grInv.hss_ad_code.branch_serial_code.branch_address.getDisplayValue() : '-'}</div></div>`:''}
+									<div class="cell"><span class="k">Terms Of Payment</span><div class="val">${grInv.terms_of_paymnet?grInv.terms_of_paymnet:'-'}</div></div>
+
+				</div>
+
+
+            </div><br />
+`;
+
+        gs.info("till Line : " + 1311);
+
+        var grItem = new GlideRecord('x_satr_project_a_0_item_details');
+        grItem.addQuery('invoice_item', grInv.sys_id);
+        grItem.orderBy('item_serial_no');
+        grItem.query();
+        itemIndex = 0;
+        gs.info("till Line : " + 1357);
+
+        htmlContent += `
+			 <div class="secband" style="page-break-after: avoid; break-after: avoid;">ITEM DETAILS</div>
+			 <table class="items">
+			 <thead><tr><th class="sno">INV / ITEM</th><th class="desc">Description &middot; RITC &middot; COO</th><th class="qty">Qty &middot; Unit Price</th><th class="av">Assessable Value</th><th class="lev">Levy Lines</th></tr></thead>
+			 <tbody>`;
+        // today as yyyy-MM-dd in the user's timezone (for the PGA document expiry check)
+        var todayISO = todayLocal.getValue();
+        while (grItem.next()) {
+            var item_code = "";
+            if (current.transaction.type_of_bill_of_entry == "X" && current.transaction.sale) {
+                item_code = "[WH sale] " + grItem.item_code;
+            } else {
+                item_code = grItem.item_code+" "
+            }
+            var description = '';
+            //gs.info("till Line : " + 1030);
+            itemIndex++;
+            if (grItem.exim_scheme) {
+                var exim_scheme = grItem.exim_scheme.u_scheme_code;
+                var scheme = exim_scheme ? exim_scheme.split(' ')[0] : '';
+                var scheme_code = grItem.scheme_type ? ('EximCode:' + scheme + ' ') : '';
+                description = scheme_code + item_code + ' ' + grItem.item_description;
+                //gs.addInfoMessage('Scheme exists - '+description);
+            } else {
+                description = item_code + ' ' + grItem.item_description;
+            }
+
+            var quantity = grItem.quantit0;
+            //gs.info("till Line : " + 1033);
+            var unit = grItem.uom.getDisplayValue();
+            //gs.info("till Line : " + 1036);
+            var unit_price = grItem.unit_price;
+            //gs.info("till Line : " + 1038);
+            var cth = grItem.hsn.getDisplayValue();
+            //gs.info("till Line : " + 1040);
+            var RITC = grItem.hsn.getDisplayValue();
+            //gs.info("till Line : " + 1042);
+            var lineIndex = parseInt(grItem.item_serial_no, 10);
+
+            var CETH = grItem.hsn.getDisplayValue();
+            gs.info("till Line : " + 1387);
+            invTotal += grItem.assessable_value_inr;
+            duty_inr += grItem.duty_payable_inr;
+            dutyTotal += (grItem.bcd_amount || 0.00) +
+                (grItem.aidc_amount || 0.00) +
+                (grItem.education_cess_amount || 0.00) +
+                (grItem.sec_higher_ed_cess_amount || 0.00) +
+                (grItem.social_welfare_surch_amount || 0.00) +
+                (grItem.igst_amount || 0.00) +
+                (grItem.compensation_cess_amount || 0.00);
+            dutyTotal = parseFloat(dutyTotal.toFixed(2));
+            var aidc = grItem.aidc.getDisplayValue() ? grItem.aidc.getDisplayValue() : '-';
+
+            if (grItem.bcd_foregone_duty) {
+                var bcd_fg = parseFloat(grItem.bcd_foregone_duty).toFixed(2);
+            }
+
+            var ccrLine = '';
+            var productMaster = new GlideRecord('x_satr_project_a_0_product_master');
+            productMaster.addQuery('item_code', grItem.item_code);
+            productMaster.addQuery('organization', grInv.transaction_number.organization_name.sys_id);
+            productMaster.addQuery('status', 'approved');
+            productMaster.query();
+            if (productMaster.next()) {
+                var PGA_META = {
+                    bis: { label: 'BIS', doc: 'existing_document_bis', docNo: 'document_no_bis' },
+                    nfmims: { label: 'NFMIMS', doc: 'existing_document_nfmims', docNo: 'document_no_nfmims' },
+                    sims: { label: 'SIMS', doc: 'existing_document_sims', docNo: 'document_no_sims' },
+                    chims: { label: 'CHIMS', doc: 'existing_document_chims', docNo: 'document_no_chims' },
+                    pims: { label: 'PIMS', doc: 'existing_document_pims', docNo: 'document_no_pims' },
+                    epr: { label: 'EPR', doc: 'existing_document_epr', docNo: 'document_no_epr' },
+                    peso: { label: 'PESO', doc: 'existing_document_peso', docNo: 'document_no_peso' },
+                    cpcb: { label: 'CPCB', doc: 'existing_document_cpcb', docNo: 'document_no_cpcb' },
+                    dgca: { label: 'DGCA', doc: 'existing_document_dgca', docNo: 'document_no_dgca' },
+                    council_of_leather_exports: { label: 'COUNCIL OF LEATHER EXPORTS', doc: 'existing_document_council_of_leather_exports', docNo: 'document_no_council_of_leather_exports' },
+                    tec: { label: 'TEC', doc: 'existing_document_tec', docNo: 'document_no_tec' },
+                    tea_board: { label: 'TEA BOARD', doc: 'existing_document_tea_board', docNo: 'document_no_tea_board' },
+                    tobacco_board: { label: 'TOBACCO BOARD', doc: 'existing_document_tobacco_board', docNo: 'document_no_tobacco_board' },
+                    rubber_board: { label: 'RUBBER BOARD', doc: 'existing_document_rubber_board', docNo: 'document_no_rubber_board' },
+                    lmpc: { label: 'LMPC', doc: 'existing_document_lmpc', docNo: 'document_no_lmpc' },
+                    fssai: { label: 'FSSAI', doc: 'existing_document_fssai', docNo: 'document_no_fssai' },
+                    drug_license: { label: 'DRUG LICENSE', doc: 'existing_document_drug_license', docNo: 'document_no_drug_license' },
+                    cdsco_license: { label: 'CDSCO LICENSE', doc: 'existing_document_cdsco_license', docNo: 'document_no_cdsco_license' },
+                    md_15: { label: 'MD-15', doc: 'existing_document_md_15', docNo: 'document_no_md_15' },
+                    // NOTE: this PGA's checkbox/attachment fields are spelled "restrictied_license"
+                    // (typo, matching schema), but its Document No field is spelled "restricted_license".
+                    restrictied_license: { label: 'RESTRICTIED LICENSE', doc: 'existing_document_restrictied_license', docNo: 'document_no_restricted_license' }
+                };
+
+                var PGA_BADGE_PRINT = '-webkit-print-color-adjust:exact; print-color-adjust:exact; color-adjust:exact; margin:0 4px 4px 0; display:inline-block;';
+                var PGA_BADGE_STYLES = {
+                    'b-mustard': 'background:#fdf3d9; color:#8a6d00; border-color:#f0dfa0; ' + PGA_BADGE_PRINT,
+                    'b-red': 'background:#fbe9e7; color:#b3261e; border-color:#f3c9c4; ' + PGA_BADGE_PRINT,
+                    'b-blue': 'background:#e8effd; color:#2f5fc4; border-color:#cddcf7; ' + PGA_BADGE_PRINT,
+                    'b-grey': 'background:#dddfe1; color:#546069; border-color:#c3c7cb; ' + PGA_BADGE_PRINT
+                };
+
+                var ccrItemsHtml = [];
+                for (var pgaField in PGA_META) {
+                    try {
+                        if (productMaster.getValue(pgaField) == '1') {
+                            var pgaMeta = PGA_META[pgaField];
+                            var pgaDocRef = productMaster.getValue(pgaMeta.doc);
+                            var pgaDocNoVal = productMaster.getValue(pgaMeta.docNo);
+                            var pgaExpiryVal = pgaDocRef ? productMaster[pgaMeta.doc].expiry_date.toString() : '';
+                            var pgaExpiryDisplay = pgaDocRef ? productMaster[pgaMeta.doc].expiry_date.getDisplayValue() : '';
+
+                            // Priority: document not attached (mustard) > expiry date crossed as of today (red) > otherwise (blue)
+                            var pgaBadgeColor;
+                            if (!pgaDocRef) {
+                                pgaBadgeColor = 'b-mustard';
+                            } else if (pgaExpiryVal && pgaExpiryVal < todayISO) {
+                                pgaBadgeColor = 'b-red';
+                            } else {
+                                pgaBadgeColor = 'b-blue';
+                            }
+
+                            var pgaLineText = pgaMeta.label + ' :' + (pgaDocNoVal || 'PENDING') + ' - ' + (pgaExpiryDisplay || 'NO DT');
+                            ccrItemsHtml.push('<span class="badge ' + pgaBadgeColor + '" style="' + PGA_BADGE_STYLES[pgaBadgeColor] + '">' + pgaLineText + '</span>');
+                        }
+                    } catch (pgaErr) {
+                        gs.error('CDF PGA/CCR ERROR | item=' + grItem.getUniqueValue() + ' pgaField=' + pgaField + ' | ' + pgaErr);
+                    }
+                }
+
+                ccrLine = ccrItemsHtml.length ?
+                    ('<div class="ccr-pills">' + ccrItemsHtml.join('') + '</div>') :
+                    '<div class="ccr-pills"><span class="badge b-grey" style="' + PGA_BADGE_STYLES['b-grey'] + '">No PGA flagged</span></div>';
+            }
+            // Inv / item S. No. shown: ex-bond = in-bond serial numbers of the item
+            var invoiceserial = grInv.invoice_si_no;
+            var itemserial = lineIndex;
+            if (IS_EXBOND) {
+                var itemSerial = cdfSerials(grItem);
+                invoiceserial = itemSerial.inv;
+                itemserial = itemSerial.item;
+            }
+
+            htmlContent += `<tr style="break-inside:avoid; page-break-inside:avoid;">
+              <td class="sno">${invoiceserial}/${itemserial}</td>
+              <td class="desc"><table class="descwrap" style="width:100%; height:100%; border-collapse:collapse; border:none;"><tr><td class="descwrap-top" style="vertical-align:top; border:none; border-top:none; border-bottom:none; padding:0;"><div class="d">${description}<br/><span class="ritc-lbl">RITC:</span> <span class="ritc">${RITC}</span><br/><span class="coo-lbl">COO:</span> <span class="coo">${grItem.cntry_of_orig.getDisplayValue() ? grItem.cntry_of_orig.getDisplayValue() : '<span style="color:#b3261e;">PENDING</span>'}</span></div></td></tr><tr><td class="descwrap-bottom" style="vertical-align:bottom; height:100%; border:none; border-top:none; border-bottom:none; padding:4px 0 0;">${ccrLine}</td></tr></table></td>
+              <td class="qty">${quantity} ${unit}<br/><span class="u">${unit_price}</span></td>
+              <td class="av">${parseFloat(grItem.assessable_value_inr).toFixed(2)}</td>
+              <td class="lev"><div class="levwrap">`;
+
+            if (grItem.tariff_notn) {
+                //gs.addInfoMessage(grItem.getDisplayValue('currency'));
+                htmlContent += `<div><span class="lbl">Tariff Duty Item : ${grItem.tariff_quantity}</span><span class="ref">${grItem.tariff_notn?grItem.tariff_notn:'-'} ${grItem.tariff_sl_no?grItem.tariff_sl_no:'-'}</span><span class="amt">${grItem.tariff_amount?parseFloat(grItem.tariff_amount).toFixed(2):'0.00'} ${grItem.currency.u_boe_currency_code}</span></div>`;
+            }
+            // var bcd_notn = grItem.bcd.getDisplayValue() ? grItem.bcd.getDisplayValue() : '-';
+            // if (grItem.transaction.fta)
+            bcd_notn = grItem.fta_notn.getDisplayValue() ? grItem.fta_notn.getDisplayValue() : grItem.bcd.getDisplayValue();
+            htmlContent += `<div><span class="lbl">BCD ${grItem.bcd_rate?grItem.bcd_rate:'0'}%</span><span class="ref">${bcd_notn} ${grItem.bcd_sl_no}</span><span class="amt">${grItem.bcd_amount?parseFloat(grItem.bcd_amount).toFixed(2):'0.00'}</span></div>`;
+
+            if (grItem.scheme_type) {
+                //gs.addInfoMessage(' BCD Foregone - '+grItem.bcd_foregone_duty +' IGSTForegone - '+grItem.igst_foregone_duty);
+                gs.info('Till Line - 1450');
+                htmlContent += `<div><span class="lbl">EXIM Notn(${grItem.scheme_type.u_short_term}) ${grItem.scheme_notification.getDisplayValue()} ${grItem.notification_sl_no.getDisplayValue()}</span></div>
+					<div><span class="lbl">BCD Fg ${(grItem.bcd_foregone_duty)} CVD Fg 0.00 IGST Fg ${(grItem.igst_foregone_duty)}</span></div>`;
+            }
+            htmlContent += `<div><span class="lbl">AIDC ${grItem.aidc_rate?grItem.aidc_rate:'0'}%</span><span class="ref">${aidc} ${grItem.aidc_sl_no}</span><span class="amt">${grItem.aidc_amount?parseFloat(grItem.aidc_amount).toFixed(2):'0.00'}</span></div>`;
+
+            if (grItem.health_cess_rate || grItem.health_cess_sl_no || grItem.health_cess) {
+                htmlContent += `<div><span class="lbl">Cus. Health Cess ${grItem.health_cess_rate?grItem.health_cess_rate:'0'}%</span><span class="ref">${grItem.health_cess.getDisplayValue()} ${grItem.health_cess_sl_no}</span><span class="amt">${grItem.health_cess_amount?parseFloat(grItem.health_cess_amount).toFixed(2):'0.00'}</span></div>`
+            };
+
+            if (grItem.sapta_notn_rate || grItem.sapta || grItem.sapta_sl_no) {
+                htmlContent += `<div><span class="lbl">SAPTA Exemption ${grItem.sapta_notn_rate?grItem.sapta_notn_rate:'0'}%</span><span class="ref">${grItem.sapta.getDisplayValue()} ${grItem.sapta_sl_no}</span><span class="amt">${grItem.sapta_amount?parseFloat(grItem.sapta_amount).toFixed(2):'0.00'}</span></div>`
+            };
+
+
+            gs.info('Till Line - ' + 1515);
+            //gs.addInfoMessage(grItem.sec_higher_ed_cess_amount);
+            if (grItem.anti_dumping) {
+                htmlContent += `<div><span class="lbl">AntiDumping (Qty=${grItem.add_quant}, CTH=${grItem.cth_serial_no}, Supp=${grItem.supp_sr_no_add})</span><span class="ref">${grItem.add.getDisplayValue()} ${grItem.anti_dumping_sl_no} ${grItem.add_currency
+?grItem.add_currency.getDisplayValue():''} ${grItem.add_amount
+    ? parseFloat(grItem.add_amount.getDisplayValue()).toFixed(2) + '/' +
+      (grItem.add_quantity ? grItem.add_quantity.getDisplayValue() : '')
+    : (grItem.add_duty ? grItem.add_duty.getDisplayValue() : '')
+}</span><span class="amt">${grItem.anti_dumping_amount?parseFloat(grItem.anti_dumping_amount).toFixed(2):'0.00'}</span></div>`
+            }
+            if (grItem.customs_cvd) {
+                htmlContent += `<div><span class="lbl">Customs (CVD) ${grItem.cvd_duty?grItem.cvd_duty:'0'}%</span><span class="ref">` + grItem.custom_cvd.getDisplayValue() + ' ' + grItem.customs_cvd_sl_no + `</span><span class="amt">${grItem.cvd_amount?parseFloat(grItem.cvd_amount).toFixed(2):'0.00'}</span></div>`
+            };
+            if (grItem.safeguard_duty_rate || grItem.safeguard_duty_rate || grItem.safeguard_duty_sl_no) {
+                htmlContent += `<div><span class="lbl">SafeGuard Duty ${grItem.safeguard_duty_rate?grItem.safeguard_duty_rate:'0'}%</span><span class="ref">${grItem.safeguard_duty.getDisplayValue()} ${grItem.safeguard_duty_sl_no}</span><span class="amt">${grItem.safeguard_duty_amount?parseFloat(grItem.safeguard_duty_amount).toFixed(2):'0.00'}</span></div>`
+            };
+
+            htmlContent +=
+                `<div><span class="lbl">Excise 0%</span><span class="ref">NOEXCISE</span><span class="amt">0.00</span></div>
+                <div><span class="lbl">Customs Educational CESS ${grItem.education_cess_rate?grItem.education_cess_rate:'0'}%</span><span class="ref">${grItem.education_cess.getDisplayValue()?grItem.education_cess.getDisplayValue():'-'} ${grItem.education_cess_sl_no}</span><span class="amt">${grItem.education_cess_amount?parseFloat
+							(grItem.education_cess_amount).toFixed(2):"0.00"}</span></div>
+                <div><span class="lbl">Cus Sec &amp; High Edu. CESS ${grItem.sec_higher_ed_cess_rate?grItem.sec_higher_ed_cess_rate:'0'}%</span><span class="ref">${grItem.sec_higher_ed_cess.getDisplayValue()?grItem.sec_higher_ed_cess.getDisplayValue():'-'} ${grItem.sec_higher_ed_cess_sl_no}</span><span class="amt">${parseFloat(grItem.sec_higher_ed_cess_amount).toFixed(2)?parseFloat(grItem.sec_higher_ed_cess_amount).toFixed(2):'0.00'}</span></div>
+                <div><span class="lbl">Social Welfare Surcharge ${grItem.social_welfare_surch_rate?grItem.social_welfare_surch_rate:"0"}%</span><span class="ref">${grItem.sws.getDisplayValue()?grItem.sws.getDisplayValue():'-'} ${grItem.social_welfare_surch_sl_no}</span><span class="amt">${parseFloat(grItem.social_welfare_surch_amount).toFixed(2)?parseFloat(grItem.social_welfare_surch_amount).toFixed(2):'0.00'}</span></div>
+                <div><span class="lbl">IGST Duty ${grItem.igst_duty?grItem.igst_duty:'0'}%</span><span class="ref">${(grItem.customs_duty && grItem.customs_duty.getDisplayValue()) ||
+  (grItem.igst && grItem.igst.getDisplayValue()) ||
+  '-'} ${(grItem.customs_duty && grItem.customs_duty.getDisplayValue())?(grItem.customs_duty.u_serial_no):(grItem.igst_sl_no)||''}</span><span class="amt">${grItem.igst_amount?parseFloat(grItem.igst_amount).toFixed(2):'0.00'}</span></div>
+                <div><span class="lbl">GST Compensation Cess ${grItem.compensation_cess_effective_duty?grItem.compensation_cess_effective_duty:'0'}%</span><span class="ref">${grItem.compensation_cess_duty.getDisplayValue()?grItem.compensation_cess_duty.getDisplayValue():'-'}  ${grItem.compensation_cess_sl_no}</span><span class="amt">${grItem.compensation_cess_amount?parseFloat(grItem.compensation_cess_amount).toFixed(2):'0.00'}</span></div>
+                <div><span class="lbl">Total Item Duty</span><span class="ref"></span><span class="amt">${grItem.duty_payable_inr?parseFloat(grItem.duty_payable_inr).toFixed(2):'0.00'}</span></div>
+							`;
+
+            htmlContent += `</div></td>
+            </tr>
+						`;
+        }
+
+        htmlContent += `
+					</tbody>
+					</table>`;
+    }
+
+    htmlContent += `
+				</div>
+			 <table class="items">
+			 <tbody>
+			 <tr style="break-inside:avoid; page-break-inside:avoid;">
+			   <td class="tl" colSpan="3" style="padding:5px 4px 0 0; border-top:1px solid var(--ink); font-weight:700; font-size:9px; font-family:var(--sans);">BE Gross Total</td>
+			   <td class="tr" style="padding:5px 4px 0 0; border-top:1px solid var(--ink); font-weight:700; font-size:9px; font-family:var(--sans); text-align:right;">${invTotal ? invTotal.toFixed(2) : 0.00}</td>
+			   <td class="tr" style="padding:5px 4px 0 0; border-top:1px solid var(--ink); font-weight:700; font-size:9px; font-family:var(--sans); text-align:right;">${duty_inr ? duty_inr.toFixed(2): '0.00'}</td>
+			 </tr>
+					</tbody>
+					</table>
+						<div style="page-break-after: always; display: block"></div> `;
+
+    var showCertificateTable = false;
+    var showBondDetailsTable = false;
+    var instructionGr = new GlideRecord('x_satr_project_a_0_instruction');
+    instructionGr.addQuery('transaction', current.transaction.sys_id);
+    instructionGr.query();
+    while (instructionGr.next()) {
+        if (instructionGr.instruction_type == 'Bonds  & Certificates' && instructionGr.bond_type.edi_bond_number) {
+            showBondDetailsTable = true;
+        }
+
+        if (instructionGr.instruction_type == 'Bonds  & Certificates' && instructionGr.bond_type.certificate_number) {
+
+            showCertificateTable = true;
+        }
+    }
+
+
+
+    if (showBondDetailsTable == true) {
+        htmlContent += `
+			<table class="table spaceAfter table caption-top">
+                <caption class="secband">BOND DETAILS</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Bond Code</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;"> Bond No.</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;"> Port of Registration</div>
+                        </th>
+
+                    </tr>
+                </thead>
+
+                <tbody>
+			${Bond_Details}
+                </tbody>
+            </table>`;
+    }
+
+    if (showCertificateTable == true) {
+        htmlContent += `
+			<table class="table spaceAfter table caption-top">
+                <caption class="secband"> Certificate(s) in lieu of BONDS</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Cert No.</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;"> Date</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;"> Type</div>
+                        </th>
+						<th scope="col">
+                            <div class="font" style = "white-space: nowrap;"> Commissionerate</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;"> Division.</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;"> Range</div>
+                        </th>
+
+                    </tr>
+                </thead>
+
+                <tbody>
+			${Certificates}
+                </tbody>
+            </table>`;
+    }
+
+    gs.info("till Line : " + 1698);
+
+    var DEPB = '';
+    var RS = '';
+    var RODTEP = '';
+    var ROSCTL = '';
+    var SEIS = '';
+    var SHIS = '';
+    var TGT = '';
+    var TQ = '';
+    var VKUY = '';
+    var DEEC = '';
+    var DFCE = '';
+    var PB = '';
+    var RI = '';
+    var DFCS = '';
+    var DFIA = '';
+    // var EOU = '';
+    var EPCG = '';
+    var IEIS = '';
+    var JOBB = '';
+    var MEIS = '';
+    var ECOM = '';
+    var PI = '';
+    var FMS = '';
+    var FPS = '';
+    var REP = '';
+    var REIMPORT = '';
+    var depb = 0;
+    var rs = 0;
+    var rodtep = 0;
+    var rosctl = 0;
+    var seis = 0;
+    var shis = 0;
+	var SEC_65_ROWS="";
+    var tgt = 0;
+    var tq = 0;
+    var vkuy = 0;
+    var deec = 0;
+    var dfce = 0;
+    var pb = 0;
+    var ri = 0;
+    var dfcs = 0;
+    var dfia = 0;
+    var eou = 0;
+    var epcg = 0;
+    var ieis = 0;
+    var jobb = 0;
+    var meis = 0;
+    var ecom = 0;
+    var pi = 0;
+    var fms = 0;
+    var fps = 0;
+    var rep = 0;
+
+    var depb_v = 0;
+    var rs_v = 0;
+    var rodtep_v = 0;
+    var rosctl_v = 0;
+    var seis_v = 0;
+    var shis_v = 0;
+    var tgt_v = 0;
+    var tq_v = 0;
+    var vkuy_v = 0;
+    var deec_v = 0;
+    var dfce_v = 0;
+    var pb_v = 0;
+    var ri_v = 0;
+    var dfcs_v = 0;
+    var dfia_v = 0;
+    var eou_v = 0;
+    var epcg_v = 0;
+    var ieis_v = 0;
+    var jobb_v = 0;
+    var meis_v = 0;
+    var ecom_v = 0;
+    var pi_v = 0;
+    var fms_v = 0;
+    var fps_v = 0;
+    var rep_v = 0;
+
+    var FTA = '';
+    var SALE = '';
+    var SEC_65_1 = '';
+    var SEC_65_2 = '';
+    var itemLic = new GlideRecord('x_satr_project_a_0_item_details');
+    itemLic.addQuery('transaction', current.transaction.sys_id);
+    itemLic.orderBy('invoice_item');
+    itemLic.orderBy('item_serial_no');
+    itemLic.query();
+    while (itemLic.next()) {
+        gs.info('Till Line ---- 1731--inside licene loop');
+        var reg_no = itemLic.lic_sn_no.edi_registration_no;
+        var reg_date = itemLic.lic_sn_no.edi_registration_date.getDisplayValue();
+        var lic_item_sno = itemLic.licence_item_no.getDisplayValue();
+        var lic_no = itemLic.lic_sn_no.license_no;
+        var lic_date = itemLic.lic_sn_no.license_date.getDisplayValue();
+        var debit_value = itemLic.value_debited;
+        var debit_quantity = itemLic.quantit0;
+        var uom = itemLic.uom.getDisplayValue();
+        var debit_duty = itemLic.duty_debited;
+        var item_sno = parseInt(itemLic.item_serial_no);
+        var invoice_sno = parseInt(itemLic.invoice_item.invoice_si_no);
+        var port = itemLic.lic_sn_no.port_of_lic_registration.u_custom_port_id;
+
+        if (current.transaction.fta && itemLic.coo_no) {
+
+            var coo = itemLic.coo_no;
+            var date_of_issue = itemLic.date_of_issue.getDisplayValue();
+            var country_of_issue = itemLic.issuing_country.getDisplayValue();
+            var if_others_specify = itemLic.if_others_specify.getDisplayValue();
+            var item_sno_cert = 'Doubt'
+            var origin_criteria = itemLic.origin_criteria.getDisplayValue().split(' ')[0];
+            var retroactive = itemLic.retroactive_issuance.getDisplayValue();
+            var tariff_shift = itemLic.tariff_shift.getDisplayValue();
+            var acc_cum = itemLic.accumulation_cumulation.getDisplayValue();
+            var direct_consignment = itemLic.direct_consignment.getDisplayValue();
+
+            FTA += `<tr>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${coo?coo:'-'}</td>
+						<td class="font">${date_of_issue?date_of_issue:'-'}</td>
+						<td class="font">${country_of_issue?country_of_issue:'-'}</td>
+						<td class="font">${origin_criteria?origin_criteria:'-'}${if_others_specify?' — '+if_others_specify:''}</td>
+						<td class="font">${tariff_shift?tariff_shift:'-'}${retroactive?' / '+retroactive:''}</td>
+						<td class="font">${acc_cum?acc_cum:'-'}${direct_consignment?' / '+direct_consignment:''}</td>
+						</tr>
+					`;
+
+        }
+
+
+        if (current.transaction.reimport) {
+            //gs.addInfoMessage('REIMPORT IS TRUE');
+            var reimport_notn = itemLic.reimport_notn.u_notification;
+            var sb_no = itemLic.sb_no;
+            var sb_invoice_no = itemLic.sb_invoice_no;
+            var sb_item_no = itemLic.sb_item_no;
+            var export_freight = itemLic.export_freight;
+            var reimport_custom_duty = itemLic.reimport_custom_duty;
+            var igst_paid = itemLic.igst_paid;
+            var reimport_sl_no = itemLic.reimport_sl_no;
+            var sb_date = itemLic.sb_date.getDisplayValue();
+            var port_of_export = itemLic.port_of_export.u_custom_port_name;
+            var export_insurance = itemLic.export_insurance;
+            var reimport_excise_duty = itemLic.reimport_excise_duty
+            REIMPORT += `<tr>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${reimport_notn?reimport_notn:'-'} ${reimport_sl_no?reimport_sl_no:''}</td>
+						<td class="font">${sb_no?sb_no:'-'}${sb_date?' dt. '+sb_date:''}</td>
+						<td class="font">${sb_invoice_no?sb_invoice_no:'-'} / ${sb_item_no?sb_item_no:'-'}${port_of_export?' ('+port_of_export+')':''}</td>
+						<td class="font mono">${export_freight?export_freight:'-'}${export_insurance?' / Ins '+export_insurance:''}</td>
+						<td class="font mono">${reimport_custom_duty?reimport_custom_duty:'-'}${reimport_excise_duty?' / Exc '+reimport_excise_duty:''}</td>
+						<td class="font mono">${igst_paid?igst_paid:'-'}</td>
+						</tr>
+					`;
+        }
+
+       /* if (current.transaction.type_of_bill_of_entry == 'X' && current.transaction.sec_65) {
+            var invoiceNumber = itemLic.invoice_item.invoice_number;
+            var invoiceDate = itemLic.invoice_item.invoice_date.getDisplayValue();
+            var cth_sec = itemLic.hsn.u_hsn_code;
+            var description_sec = itemLic.item_description;
+            var quantity_sec = itemLic.quantit0;
+            var unit_sec = itemLic.uom.u_code;
+            var secSerial = cdfSerials(itemLic);   // ex-bond: in-bond serial numbers
+            SEC_65_1 += `<tr><td class="font">${secSerial.inv ? secSerial.inv : '-'}</td>
+						<td class="font">${secSerial.item ? secSerial.item : '-'}</td>
+						<td class="font" style=":">${invoiceNumber ? invoiceNumber:'-'}</td>
+						<td class="font">${invoiceDate?invoiceDate:'-'}</td>
+						</tr>
+					`
+            SEC_65_2 += `<tr><td class="font">${cth_sec?cth_sec:'-'}</td>
+						<td class="font">${description_sec?description_sec:'-'}</td>
+						<td class="font" style=":">${quantity_sec ? quantity_sec:'-'}</td>
+						<td class="font">${unit_sec?unit_sec:'-'}</td>
+						</tr>
+					`
+        }*/
+
+if (current.transaction.type_of_bill_of_entry == 'X' &&
+    current.transaction.sec_65) {
+
+    var invoiceNumber = itemLic.invoice_item.invoice_number;
+    var invoiceDate = itemLic.invoice_item.invoice_date.getDisplayValue();
+
+    var cth_sec = itemLic.hsn.u_hsn_code;
+	var item_code=itemLic.item_code;
+    var description_sec = item_code+itemLic.item_description;
+    var quantity_sec = itemLic.quantit0;
+    var unit_sec = itemLic.uom.u_code;
+
+    var secSerial = cdfSerials(itemLic);
+
+    SEC_65_ROWS += `
+        <tr>
+            <td>${secSerial.inv || '-'}</td>
+            <td>${secSerial.item || '-'}</td>
+            <td>${invoiceNumber || '-'}</td>
+            <td>${invoiceDate || '-'}</td>
+
+            <td>${cth_sec || '-'}</td>
+            <td>${description_sec || '-'}</td>
+            <td>${quantity_sec || '-'}</td>
+            <td>${unit_sec || '-'}</td>
+        </tr>
+    `;
+}
+
+
+        if (current.transaction.type_of_bill_of_entry == 'X' && current.transaction.sale &&
+            (itemLic.unit_price_sale || itemLic.total_sale)) {
+				var item_code=itemLic.item_code;
+            var sale_description = item_code+itemLic.item_description;
+            var nou = itemLic.quantity_sale;
+            var sale_qty = parseFloat(itemLic.getValue('quantity_sale')) || 0;
+            var sale_total = parseFloat(itemLic.getValue('total_sale')) || 0;
+            var sale_price = itemLic.unit_price_sale ? itemLic.getValue('enhance_unit_price') :
+                (sale_qty ? (sale_total / sale_qty).toFixed(2) : '');
+            var saleSerial = cdfSerials(itemLic);   // in-bond serial numbers
+            SALE += `<tr>
+						<td class="font">${saleSerial.inv ? saleSerial.inv : '-'}</td>
+						<td class="font">${saleSerial.item ? saleSerial.item : '-'}</td>
+						<td class="font" style=":"></td>
+						<td class="font">${sale_description?sale_description:'-'}</td>
+						<td class="font">${nou?nou:'-'}</td>
+						<td class="font">${sale_price?sale_price:'-'} INR</td>
+						<td class="font">SALE</td>
+						</tr>`
+        }
+        if (itemLic.scheme_type.u_short_term == "DEPB") {
+            depb += itemLic.duty_debited;
+            depb_v += itemLic.value_debited;
+            DEPB += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "RS") {
+            rs += itemLic.duty_debited;
+            rs_v += itemLic.value_debited;
+            RS += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "RODTEP") {
+            rodtep += itemLic.duty_debited;
+            rodtep_v += itemLic.value_debited;
+            RODTEP += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "ROSCTL") {
+            rosctl += itemLic.duty_debited;
+            rosctl_v += itemLic.value_debited;
+            ROSCTL += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "SEIS") {
+            seis += itemLic.duty_debited;
+            seis_v += itemLic.value_debited;
+            SEIS += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "SHIS") {
+            shis += itemLic.duty_debited;
+            shis_v += itemLic.value_debited;
+            SHIS += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "TGT") {
+            tgt += itemLic.duty_debited;
+            tgt_v += itemLic.value_debited;
+            TGT += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "TQ") {
+            tq += itemLic.duty_debited;
+            tq_v += itemLic.value_debited;
+            TQ += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "VKUY") {
+            vkuy += itemLic.duty_debited;
+            vkuy_v += itemLic.value_debited;
+            VKUY += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "DEEC") {
+            deec += itemLic.duty_debited;
+            deec_v += itemLic.value_debited;
+            DEEC += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "DFCEC") {
+            dfce += itemLic.duty_debited;
+            dfce_v += itemLic.value_debited;
+            DFCE += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "PB") {
+            pb += itemLic.duty_debited;
+            pb_v += itemLic.value_debited;
+            PB += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "RI") {
+            ri += itemLic.duty_debited;
+            ri_v += itemLic.value_debited;
+            RI += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "DFCS") {
+            dfcs += itemLic.duty_debited;
+            dfcs_v += itemLic.value_debited;
+            DFCS += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "DFIA") {
+            dfia += itemLic.duty_debited;
+            dfia_v += itemLic.value_debited;
+            DFIA += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        }
+        // 	else if(itemLic.scheme_type.u_short_term == "EOU"){
+        // 	eou += itemLic.duty_debited;
+        // 	eou_v += itemLic.value_debited;
+        // 	EOU += `
+        // 		<tr>
+        // 		<td class="font">${reg_no?reg_no:'-'}</td>
+        // 		<td class="font" style=":">${lic_item_sno?lic_item_sno:'-'}</td>
+        // 		<td class="font">${lic_no?lic_no:'-'}</td>
+        // 		<td class="font">${debit_value?debit_value:'-'}</td>
+        // 		<td class="font">${debit_duty?debit_duty:'-'}</td>
+        // 		<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+        // 		<td class="font">${port?port:'-'}</td>
+        // 	</tr>
+        // 	<tr>
+        // 		<td class="font">${reg_date?reg_date:'-'}</td>
+        // 		<td class="font"></td>
+        // 		<td class="font">${lic_date?lic_date:'-'}</td>
+        // 		<td class="font">${debit_quantity?debit_quantity:'-'} ${uom}</td>
+        // 		<td class="font"></td>
+        // 		<td class="font"></td>
+        // 		<td class="font"></td>
+        // 	</tr>`;
+        // }
+        else if (itemLic.scheme_type.u_short_term == "EPCG") {
+            epcg += itemLic.duty_debited;
+            epcg_v += itemLic.value_debited;
+            EPCG += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "IEIS") {
+            ieis += itemLic.duty_debited;
+            ieis_v += itemLic.value_debited;
+            IEIS += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "JOBB") {
+            jobb += itemLic.duty_debited;
+            jobb_v += itemLic.value_debited;
+            JOBB += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_full_form == "Merchandise Exports from India Scheme") {
+            meis += itemLic.duty_debited;
+            meis_v += itemLic.value_debited;
+            MEIS += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_full_form == "MEIS for eCommerce Shipments") {
+            ecom += itemLic.duty_debited;
+            ecom_v += itemLic.value_debited;
+            ECOM += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "PI") {
+            pi += itemLic.duty_debited;
+            pi_v += itemLic.value_debited;
+            PI += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "FMS") {
+            fms += itemLic.duty_debited;
+            fms_v += itemLic.value_debited;
+            FMS += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "FPS") {
+            fps += itemLic.duty_debited;
+            fps_v += itemLic.value_debited;
+            FPS += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        } else if (itemLic.scheme_type.u_short_term == "REP") {
+            rep += itemLic.duty_debited;
+            rep_v += itemLic.value_debited;
+            REP += `<tr>
+						<td class="font">${reg_no?reg_no:'-'}${reg_date?' dt. '+reg_date:''}</td>
+						<td class="font">${lic_item_sno?lic_item_sno:'-'}</td>
+						<td class="font">${lic_no?lic_no:'-'}${lic_date?' dt. '+lic_date:''}</td>
+						<td class="font mono">${debit_value?debit_value:'-'}${debit_quantity?' / '+debit_quantity+' '+uom:''}</td>
+						<td class="font mono">${debit_duty?debit_duty:'-'}</td>
+						<td class="font">${invoice_sno?invoice_sno:'-'}/${item_sno?item_sno:'-'}</td>
+						<td class="font">${port?port:'-'}</td>
+					</tr>`;
+        }
+
+    }
+
+    if (current.transaction.type_of_bill_of_entry == 'X' && current.transaction.sale) {
+        htmlContent += `
+				<table class="table spaceAfter table caption-top">
+                <caption class="secband">WAREHOUSE SALE</caption>
+                <thead>
+                    <tr>
+                        <th scope="col"><div class="font" style = "white-space: nowrap;">Invoice No.</div></th>
+						<th scope="col"><div class="font" style = "white-space: nowrap;">Item No.</div></th>
+                        <th scope="col"><div class="font" style = "white-space: nowrap;">SNo</div></th>
+                        <th scope="col"><div class="font" style = "white-space: nowrap;">Description</div></th>
+						<th scope="col"><div class="font" style = "white-space: nowrap;">NOU</div></th>
+                        <th scope="col"><div class="font" style = "white-space: nowrap;">Sale Price</div></th>
+                        <th scope="col" style ="text-align:left;"><div class="font" style = "white-space: nowrap;">Notn</div></th>
+                    </tr>
+                </thead>
+
+                <tbody>
+			${SALE}
+                </tbody>
+            </table>`;
+    }
+
+    var LICENCE_HEADER = `<thead><tr>
+                        <th scope="col"><div class="font" style = "white-space: nowrap;">Regn No/Date</div></th>
+                        <th scope="col"><div class="font" style = "white-space: nowrap;">Lic Item SNo</div></th>
+                        <th scope="col"><div class="font" style = "white-space: nowrap;"> Lic No/Date</div></th>
+                        <th scope="col"><div class="font" style = "white-space: nowrap;">Debit Val/Qty</div></th>
+                        <th scope="col"><div class="font" style = "white-space: nowrap;">Debit Duty</div></th>
+                        <th scope="col"><div class="font" style = "white-space: nowrap;">Inv/Item</div></th>
+                        <th scope="col"><div class="font" style = "white-space: nowrap;">Port</div></th>
+                    </tr></thead>`;
+
+    function licenceTable(title, rowsHtml, totalValue, totalDuty) {
+        return `
+				<table class="table spaceAfter caption-top">
+                <caption class="secband">${title}</caption>
+                ${LICENCE_HEADER}
+                <tbody>
+				${rowsHtml}
+					<tr style="border-top:1px solid var(--ink)">
+						<td class="font bold">TOTALS : </td>
+						<td class="font"></td>
+						<td class="font"></td>
+						<td class="font">${totalValue.toFixed(2)}</td>
+						<td class="font">${totalDuty.toFixed(2)}</td>
+						<td class="font"></td>
+						<td class="font"></td>
+					</tr>
+			</tbody>
+            </table>`;
+    }
+
+    if (DEPB) { htmlContent += licenceTable('DEPB LICENCE DETAILS', DEPB, depb_v, depb); }
+    if (RS) { htmlContent += licenceTable('RS LICENCE DETAILS', RS, rs_v, rs); }
+    if (RODTEP) { htmlContent += licenceTable('RoDTEP LICENCE DETAILS', RODTEP, rodtep_v, rodtep); }
+    if (ROSCTL) { htmlContent += licenceTable('ROSCTL LICENCE DETAILS', ROSCTL, rosctl_v, rosctl); }
+    if (SEIS) { htmlContent += licenceTable('SEIS LICENCE DETAILS', SEIS, seis_v, seis); }
+    if (SHIS) { htmlContent += licenceTable('SHIS LICENCE DETAILS', SHIS, shis_v, shis); }
+    if (TGT) { htmlContent += licenceTable('TGT LICENCE DETAILS', TGT, tgt_v, tgt); }
+    if (TQ) { htmlContent += licenceTable('TQ LICENCE DETAILS', TQ, tq_v, tq); }
+    if (VKUY) { htmlContent += licenceTable(' VKUY LICENCE DETAILS', VKUY, vkuy_v, vkuy); }
+    if (DEEC) { htmlContent += licenceTable('DEEC LICENCE DETAILS', DEEC, deec_v, deec); }
+    if (DFCE) { htmlContent += licenceTable('DFCE LICENCE DETAILS', DFCE, dfce_v, dfce); }
+    if (PB) { htmlContent += licenceTable('PB LICENCE DETAILS', PB, pb_v, pb); }
+    if (RI) { htmlContent += licenceTable('Licence for Restricted Items', RI, ri_v, ri); }
+    if (DFCS) { htmlContent += licenceTable('DFCS LICENCE DETAILS', DFCS, dfcs_v, dfcs); }
+    if (DFIA) { htmlContent += licenceTable('DFIA LICENCE DETAILS', DFIA, dfia_v, dfia); }
+    // if(EOU){ htmlContent += licenceTable('EOU LICENCE DETAILS', EOU, eou_v, eou); }
+    if (EPCG) { htmlContent += licenceTable('EPCG LICENCE DETAILS', EPCG, epcg_v, epcg); }
+    if (IEIS) { htmlContent += licenceTable('IEIS LICENCE DETAILS', IEIS, ieis_v, ieis); }
+    if (JOBB) { htmlContent += licenceTable('JOBB LICENCE DETAILS', JOBB, jobb_v, jobb); }
+    if (MEIS) { htmlContent += licenceTable('MEIS LICENCE DETAILS', MEIS, meis_v, meis); }
+    if (ECOM) { htmlContent += licenceTable('MEIS LICENCE DETAILS', ECOM, ecom_v, ecom); }
+    if (PI) { htmlContent += licenceTable('PROJECT IMPORT DETAILS', PI, pi_v, pi); }
+    if (FMS) { htmlContent += licenceTable('FMS LICENCE DETAILS', FMS, fms_v, fms); }
+    if (FPS) { htmlContent += licenceTable('FPS LICENCE DETAILS', FPS, fps_v, fps); }
+    if (REP) { htmlContent += licenceTable('REP LICENCE DETAILS', REP, rep_v, rep); }
+
+    if (current.transaction.reimport) {
+        htmlContent += `	<table class="table spaceAfter table caption-top">
+                <caption class="secband">REIMPORT DETAILS</caption>
+                <thead>
+                    <tr>
+                        <th><div class="font">Inv/Item</div></th>
+                        <th><div class="font">Notn No / SNo</div></th>
+                        <th><div class="font">SB No / Dt</div></th>
+                        <th><div class="font">SB Inv/Item SrNo (Exp. Port)</div></th>
+                        <th><div class="font">Freight / Insurance</div></th>
+                        <th><div class="font">Custom Duty / Excise</div></th>
+                        <th><div class="font">IGST Paid</div></th>
+                    </tr>
+                </thead>
+
+                <tbody>
+	             ${REIMPORT}
+				</tbody>
+				 </table>`
+    }
+
+
+    var IGST_Assessable = current.transaction.total_assessable_value + current.transaction.total_basic_duty + current.transaction.total_sws_duty;
+
+
+
+if (current.transaction.sec_65) {
+
+    htmlContent += `
+        <div class="sec65-title">
+            SECTION-65 (MANUFACTURING) DETAILS FOR FINISHED PRODUCTS
+        </div>
+
+        <table class="sec65-main">
+
+            <thead>
+                <tr>
+                    <th colspan="4" class="sec65-heading">
+                        GST Invoice Info
+                    </th>
+
+                    <th colspan="4" class="sec65-heading">
+                        Finished Product Info
+                    </th>
+                </tr>
+
+                <tr>
+                    <th>Inv Sr</th>
+                    <th>Item Sr</th>
+                    <th>Invoice No.</th>
+                    <th>Invoice Date</th>
+
+                    <th>CTH</th>
+                    <th>Description</th>
+                    <th>Quantity</th>
+                    <th>Unit</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                 ${SEC_65_ROWS || ''}
+            </tbody>
+
+        </table>
+    `;
+}
+
+
+
+    if (current.transaction.fta) {
+        htmlContent += `
+				<table class="table spaceAfter table caption-top">
+                <caption class="secband"> COO details for FTA benefit claimed</caption>
+                <thead>
+                    <tr>
+                        <th><div class="font">Inv/Item</div></th>
+                        <th><div class="font">COO No.</div></th>
+                        <th><div class="font">Date of Issue</div></th>
+                        <th><div class="font">Country of Issue</div></th>
+                        <th><div class="font">Origin Criteria</div></th>
+						<th><div class="font">Tariff Shift</div></th>
+						<th><div class="font">Acc /Cum</div></th>
+                    </tr>
+                </thead >
+
+				<tbody>
+				${FTA}
+				</tbody>
+				</table>`;
+
+    }
+
+    var ShowRow = '';
+    var sys = current.sys_id;
+    var grInv = new GlideRecord('x_satr_project_a_0_invoice_details');
+    grInv.addQuery('annexure_number', sys);
+    grInv.orderBy('invoice_si_no');
+    grInv.query();
+
+    while (grInv.next()) {
+
+        if ((grInv.load_on == "D" || grInv.load_on == "B") && grInv.load_on_rate && current.transaction.total_duty) {
+
+            ShowRow += `<td class="font duty-k">SVB On Duty - ${grInv.load_on_rate}
+			%  </td>
+                        <td class="font">${parseFloat(current.transaction.total_duty*grInv.load_on_rate/100).toFixed(2)}</td>`;
+        }
+    }
+
+    htmlContent += `
+			<table class="table spaceAfter caption-top">
+                <caption class="secband">SINGLE WINDOW - Additional Product Information</caption>
+                <thead>
+                    <tr>
+                        <th scope="col" style="width:14.3%">
+                            <div class="font">Inv/Item </br> INV NO</div>
+                        </th>
+                        <th scope="col" style="width:14.3%">
+                            <div class="font" style = "white-space: nowrap;">Info Type</div>
+                        </th>
+                        <th scope="col" style="width:14.3%">
+                            <div class="font" style = "white-space: nowrap;">Info Qualifier</div>
+                        </th>
+                        <th scope="col" style="width:14.3%">
+                            <div class="font" style = "white-space: nowrap;">Info Code</div>
+                        </th>
+                        <th scope="col" style="width:14.3%">
+                            <div class="font">Information</div>
+                        </th>
+                        <th scope="col" style="width:14.3%">
+                            <div class="font">Measurement </div>
+                        </th>
+                        <th scope="col" style="width:14.2%">
+                            <div class="font">Unit</div>
+                        </th>
+
+                    </tr>
+                </thead>
+
+                <tbody>
+					${Single_Window}
+				</tbody>
+            </table>`;
+
+    if (showSWConstituentsTable == true) {
+        htmlContent += `<table class="table spaceAfter caption-top">
+                <caption class="secband">SINGLE WINDOW - Constituents</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">
+                            <div class="font">Inv/Item</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Constituent Name</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Constituent Code </div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Percentage</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font">Yield %</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font">Active </div>
+                        </th>
+
+
+                    </tr>
+                </thead>
+
+                <tbody>
+				  ${Single_Window_Constituents}
+				</tbody>
+            </table>`
+    }
+    if (third_party_true) {
+        FINALTHIRD += `
+			 <table class="table spaceAfter table caption-top">
+					<caption class="secband">THIRD PARTY DETAILS</caption>
+					<thead>
+						<tr>
+						<th class="font">Inv SNo</th>
+						<th class="font">Name</th>
+						<th class="font">Address</th>
+						<th class="font">Country</th>
+						</tr>
+					</thead>
+
+						<tbody>
+						${THIRDPARTY}
+
+						</tbody>
+					</table>`
+
+
+    }
+    if (showSWControlsTable == true) {
+        htmlContent += `<table class="table spaceAfter caption-top">
+                <caption class="secband">SINGLE WINDOW - Control Details</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">
+                            <div class="font">Inv/Item</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Control Type</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Control Location </div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Start Date </div>
+                        </th>
+                        <th scope="col">
+                            <div class="font">End Date</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font">Control Result </div>
+                        </th>
+
+
+                    </tr>
+                </thead>
+
+                <tbody>
+				${Single_Window_Controls}
+				</tbody>
+            </table>`
+    }
+    if (showSWProductionTable == true) {
+        htmlContent += `	<table class="table spaceAfter caption-top">
+                <caption class="secband">SINGLE WINDOW - Production Details</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">
+                            <div class="font">Inv/Item</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Batch ID</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Batch Quantity </div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Manufacture Date </div>
+                        </th>
+                        <th scope="col">
+                            <div class="font">Expiry Date</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font">Best Before Date </div>
+                        </th>
+      <th scope="col">
+                            <div class="font">Residual shelf life </div>
+                        </th>
+
+                    </tr>
+                </thead>
+
+                <tbody>
+			      ${Single_Window_productionDetails}
+				</tbody>
+            </table>`
+    }
+
+    htmlContent += `	<table class="table spaceAfter table caption-top" style="page-break-inside: avoid">
+                <caption class="secband">DUTY Details</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Duty</div>
+                        </th>
+                        <th scope="col-1">
+                            <div class="font" style = "white-space: nowrap;">Amt.</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Duty</div>
+                        </th>
+                        <th scope="col-1">
+                            <div class="font" style = "white-space: nowrap;">Amt.</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Duty</div>
+                        </th>
+                        <th scope="col-1">
+                            <div class="font" style = "white-space: nowrap;">Amt.</div>
+                        </th>
+
+                    </tr>
+                </thead>
+
+                <tbody>
+                    <tr>
+                        <td class="font duty-k"> Basic Custom Duty</td>
+                        <td class="font">${parseFloat(current.transaction.total_basic_duty).toFixed(2)}</td>
+                        <td class="font duty-k"> Custom (CVD)</td>
+                        <td class="font">${parseFloat(current.transaction.total_cvd).toFixed(2)}</td>
+                        <td class="font duty-k"> BCD Foregone Duty</td>
+                        <td class="font">${parseFloat(current.transaction.bcd_foregone_duty).toFixed(2)}</td>
+                    </tr>
+					<tr>
+                        <td class="font duty-k"> Social Welfare Surcharge</td>
+                        <td class="font">${parseFloat(current.transaction.total_sws_duty).toFixed(2)}</td>
+                        <td class="font duty-k"> Antidumping Duty</td>
+                        <td class="font"> ${parseFloat(current.transaction.antidumping_duty).toFixed(2)}</td>
+                        <td class="font duty-k">  CVD Foregone Duty</td>
+                        <td class="font">0.00</td>
+                    </tr>
+					<tr>
+                        <td class="font duty-k"> IGST Duty</td>
+                        <td class="font">${parseFloat(current.transaction.total_igst).toFixed(2)}</td>
+                        <td class="font duty-k"> Health Cess</td>
+                        <td class="font">${parseFloat(current.transaction.health_cess).toFixed(2)}</td>
+                        <td class="font duty-k"> IGST Foregone Duty</td>
+                        <td class="font">${parseFloat(current.transaction.igst_foregone_duty).toFixed(2)}</td>
+                    </tr>
+					<tr>
+                        <td class="font duty-k">  GST Compensation Cess</td>
+                        <td class="font"> ${parseFloat(current.transaction.gst_compensation_cess).toFixed(2)}</td>
+                        <td class="font duty-k"> AIDC (Custom)</td>
+                        <td class="font">${parseFloat(current.transaction.total_aidc).toFixed(2)}</td>
+                        <td class="font bold">Total Payable Duty </td>
+                        <td class="font bold" style="font-weight:700; color:#14161a;">${parseFloat(current.transaction.total_duty).toFixed(2)}</td>
+                    </tr>
+					<tr>
+                        <td class="font duty-k"> IGST Assessable Value</td>
+                        <td class="font">${IGST_Assessable.toFixed(2)}</td>
+                        <td class="font duty-k"> Safeguard Duty</td>
+                        <td class="font">${parseFloat(current.transaction.safeguard_duty).toFixed(2)}</td>
+								${ShowRow}
+
+                    </tr>
+					<tr>
+                        <td class="font"> </td>
+                        <td class="font"> </td>
+                        <td class="font duty-k"> Other Additional Duty</td>
+                        <td class="font"> ${parseFloat(current.transaction.total_additional_duty).toFixed(2)}</td>
+						<td class="font"> </td>
+                        <td class="font"></td>
+                    </tr>
+
+                </tbody>
+            </table>
+
+			<table class="table spaceAfter caption-top">
+                <caption class="secband">END USE INFORMATION</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Inv/Item </br> INV NO</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Code</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Description</div>
+                        </th>
+                    </tr>
+                </thead>
+
+                <tbody>
+    ${End_Use}
+</tbody>
+            </table>
+
+			<table class="table spaceAfter caption-top">
+                <caption class="secband">MANUFACTURER DETAILS</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap; ">Inv/Item </br> INV NO</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Name</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">Address</div>
+                        </th>
+                    </tr>
+                </thead>
+
+                <tbody>
+    ${Manufacturer_Name}
+</tbody>
+            </table>
+
+
+			<table class="table spaceAfter caption-top">
+                <caption class="secband">GENERAL DETAILS</caption>
+                <thead>
+                    <tr>
+                        <th scope="col" style="width:8%">
+                            <div class="font" style = "white-space: nowrap;">Inv/Item </br> INV NO</div>
+                        </th>
+                        <th scope="col" style="width:20%">
+                            <div class="font" style = "white-space: nowrap;">Generic Description</div>
+                        </th>
+                        <th scope="col" style="width:8%">
+                            <div class="font" style = "white-space: nowrap;"> Model</div>
+                        </th>
+						<th scope="col" style="width:8%">
+                            <div class="font " style = "white-space: nowrap;"> Brand</div>
+                        </th>
+						<th scope="col" style="width:15%">
+                            <div class="font" style = "white-space: nowrap;"> Source Country</div>
+                        </th>
+
+						<th scope="col" style="width:15%">
+                            <div class="font" style = "white-space: nowrap;"> Transit Country</div>
+                        </th>
+                    </tr>
+                </thead>
+
+                <tbody>
+    ${General_Detail}'
+
+</tbody>
+            </table>
+
+    ${Container_Section}
+			 ${FINALTHIRD}
+
+			<div class="general-details" style="page-break-inside: avoid">
+                <div class="secband">SUPPORTING DOCUMENTS</div>
+	 ${Supporting_document}
+			</div>
+
+
+		<table class="table spaceAfter caption-top">
+                <caption class="secband">DECLARATIONS DETAILS</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">
+                            <div class="font">Inv</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font">Item</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font">Declaration Codes</div>
+                        </th>
+                    </tr>
+                </thead>
+
+                <tbody>
+				${declaration}
+                </tbody>
+
+            </table><br /> `;
+
+
+    gs.info("till Line : " + 2652);
+
+
+    // user who generated this CDF (shown on the CHA signature line)
+    var CDF_Generated_By = gs.getUserName() || '';
+
+    htmlContent += `<div class="decl" style="page-break-inside: avoid">
+    <div class="txt"><strong>Declaration.</strong> I/We certify that the above entries are correct.</div>
+    <div class="signs">
+        <div class="sign">
+            <span class="lbl">CHA</span>
+            <div class="nm">${CHA_Name}</div>
+            <div class="by" style="margin-top:8px; font-size:9px; line-height:1.2;">${CDF_Generated_By}</div>
+            <div class="line" style="margin-top:2px;">Signature &amp; Date</div>
+        </div>
+        <div class="sign">
+            <span class="lbl">Importer</span>
+            <div class="nm">${Importer_Name}</div>
+            <div class="by" style="margin-top:8px; font-size:9px; line-height:1.2;">&nbsp;</div>
+            <div class="line" style="margin-top:2px;">Signature &amp; Date</div>
+        </div>
+    </div>
+</div> <br/>`;
+
+    htmlContent += `<table class="table table caption-top">
+                <caption class="secband">CCR DETAILS</caption>
+                <thead>
+                    <tr>
+                        <th scope="col-2">
+                            <div class="font" style = "white-space: nowrap;">HSN Code</div>
+                        </th>
+                        <th scope="col">
+                            <div class="font" style = "white-space: nowrap;">CCR</div>
+                        </th>
+                    </tr>
+                </thead>
+
+                <tbody>`;
+
+    var grTransaction = new GlideRecord('x_satr_project_a_0_item_details');
+    grTransaction.addQuery('transaction', current.transaction.sys_id);
+    grTransaction.query();
+
+    var addedHSNs = new Set(); // To store already processed HSN values
+
+    while (grTransaction.next()) {
+
+        var hsn = grTransaction.hsn.getDisplayValue(); // or grTransaction.cth if you want sys_id
+        if (!addedHSNs.has(hsn)) {
+            addedHSNs.add(hsn); // Mark this HSN as added
+            htmlContent += `
+							<tr style="break-inside:avoid; page-break-inside:avoid;">
+							<td class="font bold" style="vertical-align: top">
+								${hsn}
+							</td>
+							<td class="font" style="vertical-align: top; text-align: left">
+								${grTransaction.hsn.u_ccr ? grTransaction.hsn.u_ccr : 'CCR not available'}
+							</td>
+							</tr>
+							`;
+        }
+    }
+
+    htmlContent += `</tbody>
+            </table>
+          </td>
+       </tr>
+     </tbody>
+</table>
+</div>
+
+
+			 </body>
+
+        </html>
+
+
+	`;
+
+    var pdfTemplate = htmlContent;
+    var tableName = 'x_satr_project_a_0_annexure';
+    var rec_sys = current.sys_id;
+
+    // 1. Count existing CDF attachments for this record to find the version
+    var att = new GlideRecord('sys_attachment');
+    att.addQuery('table_name', tableName);
+    att.addQuery('table_sys_id', rec_sys);
+    att.addQuery('file_name', 'STARTSWITH', 'CDF_');
+    att.query();
+
+    var version = att.getRowCount() + 1; // 1 for 1st click, 2 for 2nd click, etc.
+
+    // 2. Dynamic file name with version number
+    var fileName = 'CDF_v' + version + '_' + current.transaction.number;
+
+    // 3. Generate PDF
+    var pdff = new sn_pdfgeneratorutils.PDFGenerationAPI();
+    var result = pdff.convertToPDF(pdfTemplate, tableName, rec_sys, fileName);
+
+    // 4. Update status & dates
+    //current.approval_status = '2';
+   // current.cdf_date = new GlideDate();
+   // current.update();
+
+    // 5. Redirect back to the form
+    var url = "x_satr_project_a_0_annexure.do?sys_id=" + current.getUniqueValue();
+    action.setRedirectURL(url);
+    })(current, previous);
+}
+
+
+
+
+]]></script>
+        <show_form_icon_only>false</show_form_icon_only>
+        <show_insert>true</show_insert>
+        <show_list_icon_only>false</show_list_icon_only>
+        <show_multiple_update>false</show_multiple_update>
+        <show_query>false</show_query>
+        <show_update>true</show_update>
+        <sys_class_name>sys_ui_action</sys_class_name>
+        <sys_created_by>madhuri@cargomen.com</sys_created_by>
+        <sys_created_on>2026-09-03 08:11:37</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>146cdb1e93870b10a36507dbd7373c30</sys_id>
+        <sys_mod_count>20</sys_mod_count>
+        <sys_name>Regenerate CDF</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_action_146cdb1e93870b10a36507dbd7373c30</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-08 07:38:45</sys_updated_on>
+        <table>x_satr_project_a_0_annexure</table>
+        <ui11_compatible>true</ui11_compatible>
+        <ui16_compatible>false</ui16_compatible>
+    </sys_ui_action>
+</record_update>

@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field/>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Ask cancellation reason</name>
+        <order/>
+        <script><![CDATA[function onSubmit() {
+
+    // agent_state choice value that means "cancelled"
+    var CANCEL_STATE = '29';
+
+    if (g_form.getValue('agent_state') != CANCEL_STATE) {
+        return true;
+    }
+
+    // Already cancelled when the form was opened - do not ask again
+    if (getOriginalValue('agent_state') == CANCEL_STATE) {
+        return true;
+    }
+
+    // Activity log field on the form
+    var logField = g_form.hasField('work_notes') ? 'work_notes' :
+        (g_form.hasField('comments') ? 'comments' : '');
+
+    if (!logField) {
+        alert('Work notes are not on this form, so the cancellation reason cannot be logged. ' +
+            'Please ask the administrator to add Work notes to the form.');
+        return false;
+    }
+
+    var answer = prompt(
+        'This transaction is being cancelled.\n' +
+        'Please enter the reason for the cancellation:',
+        ''
+    );
+
+    // Cancel pressed in the popup - do not save
+    if (answer === null) {
+        return false;
+    }
+
+    answer = String(answer).trim();
+
+    if (!answer) {
+        alert('A reason for the cancellation is required.');
+        return false;
+    }
+
+    // Keep anything already typed in the notes box
+    var typed = g_form.getValue(logField);
+
+    g_form.setValue(
+        logField,
+        'Transaction cancelled.\nReason for cancellation: ' + answer +
+        (typed ? '\n\n' + typed : '')
+    );
+
+    return true;
+}
+
+// Value the field had when the form was loaded (platform UI keeps it
+// in the hidden "sys_original" input).
+function getOriginalValue(fieldName) {
+    try {
+        var el = document.getElementById(
+            'sys_original.' + g_form.getTableName() + '.' + fieldName
+        );
+        return el ? el.value : '';
+    } catch (e) {
+        return '';
+    }
+}
+]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-30 12:08:30</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>7635b9f02b1c1f5035c0fedfce91bf1b</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>Ask cancellation reason</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_7635b9f02b1c1f5035c0fedfce91bf1b</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-30 12:08:30</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <type>onSubmit</type>
+        <ui_type>0</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

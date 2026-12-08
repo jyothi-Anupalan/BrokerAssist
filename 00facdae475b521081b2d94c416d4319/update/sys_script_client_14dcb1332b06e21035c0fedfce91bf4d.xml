@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>false</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field>lic_sn_no</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Licence for items</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+   if (isLoading || newValue === '') {
+      return;
+   }
+
+	var hsn = g_form.getValue('hsn');
+	var item_description = g_form.getValue('item_description');
+	var quantity = g_form.getValue('quantit0');
+	var licence = g_form.getValue('lic_sn_no');
+	var av = g_form.getValue('assessable_value_inr');
+	var bcd = g_form.getValue('bcd_amount');
+	var aidc = g_form.getValue('aidc_amount');
+	var sws = g_form.getValue('social_welfare_surch_amount');
+	var igst = g_form.getValue('igst_amount');
+	var scheme = g_form.getValue('scheme_type');
+	var duty_payable = g_form.getValue('duty_payable_inr');
+	var exemption = g_form.getValue('customs_duty') ? true : false;
+
+	var ga = new GlideAjax('LoadDetails');
+	ga.addParam('sysparm_name','validateLicence');
+	ga.addParam('sysparm_hsn',hsn);
+	ga.addParam('sysparm_licence',licence);
+	ga.addParam('sysparm_dutyPayable',duty_payable);
+
+
+
+	//DEEC 
+	if(scheme == '6e22a42093e0e210a36507dbd7373c36'){
+	//ga.addParam('sysparm_item_description',item_description);
+	ga.addParam('sysparm_av',av);
+	ga.addParam('sysparm_bcd',bcd);
+	ga.addParam('sysparm_sws',sws);
+	ga.addParam('sysparm_aidc',aidc);
+	ga.addParam('sysparm_igst',igst);
+	ga.addParam('sysparm_quantity',quantity);
+	ga.addParam('sysparm_exemption',exemption);
+
+	ga.getXMLAnswer(function(response){
+		// g_form.addInfoMessage('RESPONSE RECEIVED');
+		// g_form.addInfoMessage(reponse);
+		//g_form.addInfoMessage('CIF Remaining: '+result.cif_balance + '\n; Duty Remaining: '+result.duty_balance+ '\n; Quantity Balance: '+result.balance_quantity );
+		var result = JSON.parse(response);
+		if(result.licence_utilized){
+		//g_form.addInfoMessage("Av -- "+result.av);
+		g_form.setValue('value_debited',result.value_debited);
+		// g_form.setValue('duty_debited',result.duty_debited);
+		// g_form.setValue('duty_payable_inr',result.duty_payable);
+		//g_form.setValue('foregone_duty',result.duty_debited);
+		//g_form.setValue('assessable_value_inr',result.av);
+		g_form.setValue('bcd_amount',0.00);
+		g_form.setValue('social_welfare_surch_amount',0.00);
+		g_form.setValue('aidc_amount',0.00);
+		if(g_form.getValue('customs_duty')){
+			g_form.setValue('igst_amount',0.00);
+			g_form.setValue('duty_debited',result.duty_debited);
+			g_form.setValue('duty_payable_inr',result.duty_payable);
+			g_form.setValue('foregone_duty',result.duty_debited);
+		}
+		else{
+			var value = result.duty_debited - result.igst;
+			g_form.setValue('igst_amount',result.igst);
+			g_form.setValue('duty_debited',value.toFixed(4));
+			g_form.setValue('duty_payable_inr',result.duty_payable + result.igst);
+			g_form.setValue('foregone_duty',value.toFixed(4));
+		}
+		}
+
+	});
+	}
+
+	//EPCG, Status Holder Incentive
+	else if(scheme == '452128ec93a0e210a36507dbd7373c39' || scheme == '812128ec93a0e210a36507dbd7373c3c'){
+		ga.addParam('sysparm_av',av);
+		ga.addParam('sysparm_bcd',bcd);
+		ga.addParam('sysparm_sws',sws);
+		ga.addParam('sysparm_igst',igst);
+		ga.addParam('sysparm_exemption',exemption);
+
+
+		ga.addParam('sysparm_quantity',quantity);
+
+		ga.getXMLAnswer(function(response){
+			if(result.licence_utilized){
+			var result = JSON.parse(response);
+			g_form.setValue('value_debited',result.value_debited);
+			g_form.setValue('duty_debited',result.duty_debited);
+			g_form.setValue('duty_payable_inr',result.duty_payable);
+			g_form.setValue('foregone_duty',result.duty_debited);
+			g_form.setValue('bcd_amount',0.00);
+			g_form.setValue('social_welfare_surch_amount',0.00);
+			if(g_form.getValue('customs_duty'))
+				g_form.setValue('igst_amount',0.00);
+			else
+				g_form.setValue('igst_amount',result.igst);	
+			}
+		});	
+
+	}
+
+	//RoDtep, 24:VKUY, ROSCTL
+	else if(scheme == '852128ec93a0e210a36507dbd7373c3b' || scheme == '0d2128ec93a0e210a36507dbd7373c3b' || scheme == 'c92128ec93a0e210a36507dbd7373c3c'){
+		ga.addParam('sysparm_bcd',bcd);
+
+		ga.getXMLAnswer(function(response){
+			var result = JSON.parse(response);
+			if(result.licence_utilized){
+			g_form.setValue('value_debited',result.value_debited);
+			g_form.setValue('duty_debited',result.duty_debited);
+			g_form.setValue('duty_payable_inr',result.duty_payable);
+			g_form.setValue('foregone_duty',result.duty_debited);
+			g_form.setValue('bcd_amount',0.00);
+			}
+
+		});
+
+	}
+
+	//DEPB
+	else if(scheme == 'cd2128ec93a0e210a36507dbd7373c37'){
+		ga.addParam('sysparm_av',av);
+		ga.addParam('sysparm_bcd',bcd);
+		ga.getXMLAnswer(function(response){
+			if(result.licence_utilized){
+			var result = JSON.parse(response);
+			g_form.setValue('value_debited',result.value_debited);
+			g_form.setValue('duty_debited',result.duty_debited);
+			g_form.setValue('duty_payable_inr',result.duty_payable);
+			g_form.setValue('foregone_duty',result.duty_debited);
+			g_form.setValue('bcd_amount',0.00);
+			}
+
+		});
+	}
+
+	//DFCEC, Project Import
+	else if(scheme == '492128ec93a0e210a36507dbd7373c38' || scheme == '4d2128ec93a0e210a36507dbd7373c3a'){
+		ga.addParam('sysparm_av',av);
+		ga.addParam('sysparm_bcd',bcd);
+		ga.addParam('sysparm_sws',sws);
+		ga.addParam('sysparm_igst',igst);
+		ga.addParam('sysparm_exemption',exemption);
+
+		ga.addParam('sysparm_quantity',quantity);
+
+		ga.getXMLAnswer(function(response){
+
+			if(result.licence_utilized){
+			var result = JSON.parse(response);
+			g_form.setValue('value_debited',result.value_debited);
+			g_form.setValue('duty_debited',result.duty_debited);
+			g_form.setValue('duty_payable_inr',result.duty_payable);
+			g_form.setValue('foregone_duty',result.duty_debited);
+			g_form.setValue('bcd_amount',0.00);
+			g_form.setValue('social_welfare_surch_amount',0.00);
+			if(g_form.getValue('customs_duty'))
+				g_form.setValue('igst_amount',0.00);
+			else
+				g_form.setValue('igst_amount',result.igst);
+			}
+
+		});
+	}
+
+	//DFCS , DFIA
+	else if(scheme == '0d2128ec93a0e210a36507dbd7373c38' || scheme == 'cd2128ec93a0e210a36507dbd7373c38'){
+		ga.addParam('sysparm_av',av);
+		ga.addParam('sysparm_bcd',bcd);
+		ga.addParam('sysparm_sws',sws);
+		ga.addParam('sysparm_igst',igst);
+		ga.addParam('sysparm_exemption',exemption);
+
+		ga.getXMLAnswer(function(response){
+
+			if(result.licence_utilized){
+			var result = JSON.parse(response);
+			g_form.setValue('value_debited',result.value_debited);
+			g_form.setValue('duty_debited',result.duty_debited);
+			g_form.setValue('duty_payable_inr',result.duty_payable);
+			g_form.setValue('foregone_duty',result.duty_debited);
+			g_form.setValue('bcd_amount',0.00);
+			g_form.setValue('social_welfare_surch_amount',0.00);
+			if(g_form.getValue('customs_duty'))
+				g_form.setValue('igst_amount',0.00);
+			else
+				g_form.setValue('igst_amount',result.igst);
+			}
+
+		});
+
+	}
+
+	//Incremental Export Incentivisation Scheme , Focus Product Scheme, Focus Market Scheme, Replenishment, Service Export From India Scheme. Target plus
+	else if(scheme == '8d2128ec93a0e210a36507dbd7373c39' || scheme == 'c92128ec93a0e210a36507dbd7373c39' || scheme == '092128ec93a0e210a36507dbd7373c39' || scheme =='012128ec93a0e210a36507dbd7373c3b' || scheme =='cd2128ec93a0e210a36507dbd7373c3b' || scheme == '452128ec93a0e210a36507dbd7373c3c'){
+		ga.addParam('sysparm_bcd',bcd);
+		ga.getXMLAnswer(function(response){
+
+			if(result.licence_utilized){
+			var result = JSON.parse(response);
+			g_form.setValue('value_debited',result.value_debited);
+			g_form.setValue('duty_debited',result.duty_debited);
+			g_form.setValue('duty_payable_inr',result.duty_payable);
+			g_form.setValue('foregone_duty',result.duty_debited);
+			g_form.setValue('bcd_amount',0.00);
+			}
+
+		});
+
+	}
+
+	//Merchandise Exports from India Scheme , MEIS for eCommerce Shipments
+	else if(scheme == '052128ec93a0e210a36507dbd7373c3a' || scheme == 'c52128ec93a0e210a36507dbd7373c3a'){
+		ga.addParam('sysparm_bcd',bcd);
+		ga.getXMLAnswer(function(response){
+			if(result.licence_utilized){
+			var result = JSON.parse(response);
+			g_form.setValue('value_debited',result.value_debited);
+			g_form.setValue('duty_debited',result.duty_debited);
+			g_form.setValue('duty_payable_inr',result.duty_payable);
+			g_form.setValue('foregone_duty',result.duty_debited);
+			g_form.setValue('bcd_amount',0.00);
+			}
+
+		});
+	}
+
+	//Prohibited imports , Import restrictions for restricted items 
+	else if (scheme == '892128ec93a0e210a36507dbd7373c3a' || scheme == 'c12128ec93a0e210a36507dbd7373c3b'){
+		ga.addParam('sysparm_av',av);
+		ga.addParam('sysparm_quantity',quantity);
+
+		ga.getXMLAnswer(function(response){
+
+			if(result.licence_utilized){
+			var result = JSON.parse(response);
+			g_form.setValue('value_debited',result.value_debited);
+			//g_form.setValue('duty_debited',result.duty_debited);
+			//g_form.setValue('duty_payable_inr',result.duty_payable);
+			}
+		});
+	}
+
+
+   //Type appropriate comment here, and begin script below
+   
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-17 07:51:42</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>14dcb1332b06e21035c0fedfce91bf4d</sys_id>
+        <sys_mod_count>40</sys_mod_count>
+        <sys_name>Licence for items</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_14dcb1332b06e21035c0fedfce91bf4d</sys_update_name>
+        <sys_updated_by>nishitha.kannan@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-08-05 09:07:41</sys_updated_on>
+        <table>x_satr_project_a_0_item_details</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

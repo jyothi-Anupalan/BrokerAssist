@@ -1,0 +1,330 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[$scope.scrollPosition = 0;
+$scope.maxScrollPosition = 0;
+
+// Initialize scroll position
+$scope.$watch(function() {
+  var container = document.getElementById('flowContainer');
+  if (container) {
+    $scope.maxScrollPosition = container.scrollWidth - container.clientWidth;
+  }
+});
+
+// Scroll function
+$scope.scrollFlow = function(direction) {
+  var container = document.getElementById('flowContainer');
+  if (!container) return;
+  
+  // Calculate scroll amount (30% of container width)
+  var scrollAmount = container.clientWidth * 0.3 * direction;
+  $scope.scrollPosition = container.scrollLeft + scrollAmount;
+  
+  // Apply scrolling
+  container.scrollTo({
+    left: $scope.scrollPosition,
+    behavior: 'smooth'
+  });
+  
+  // Update max scroll position
+  $scope.maxScrollPosition = container.scrollWidth - container.clientWidth;
+};
+
+// Auto-scroll to current state when data loads
+$scope.$watch('data.choices', function(newVal) {
+  if (newVal && newVal.length) {
+    $timeout(function() {
+      var container = document.getElementById('flowContainer');
+      if (!container) return;
+      
+      // Find current state cell
+      var currentIndex = $scope.data.choices.findIndex(function(ch) {
+        return $scope.data.state == ch.sequence;
+      });
+      
+      if (currentIndex >= 0) {
+        var cells = container.querySelectorAll('.flow-cell');
+        if (cells.length > currentIndex) {
+          cells[currentIndex].scrollIntoView({
+            behavior: 'smooth',
+            block: 'nearest',
+            inline: 'center'
+          });
+        }
+      }
+      
+      // Update max scroll position
+      $scope.maxScrollPosition = container.scrollWidth - container.clientWidth;
+    }, 100);
+  }
+});]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* Panel Styling (unchanged) */
+.panel-default {
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  box-shadow: 0 1px 1px rgba(0,0,0,0.05);
+}
+
+.panel-heading {
+  background-color: #f5f5f5;
+  border-bottom: 1px solid #ddd;
+  padding: 10px 15px;
+  font-size: 14px;
+  font-weight: bold;
+}
+
+/* Process Flow Container */
+.process-flow-scroller {
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.process-flow-container {
+  flex: 1;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  padding: 10px 0;
+}
+
+/* Stepped Process Flow with Equal Widths */
+.stepped-process-flow {
+  display: flex;
+  min-width: min-content;
+  height: 40px;
+}
+
+.process-step {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  min-width: 120px; /* Fixed minimum width for each step */
+}
+
+.step-box {
+  height: 100%;
+  width: 120px; /* Fixed width for all boxes */
+  background: #e0e0e0;
+  color: #555;
+  font-weight: bold;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  transition: all 0.3s ease;
+  text-align: center;
+  padding: 0 5px;
+  box-sizing: border-box;
+}
+
+.step-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* Arrow connectors */
+.step-arrow {
+  width: 0;
+  height: 0;
+  border-top: 20px solid transparent;
+  border-bottom: 20px solid transparent;
+  border-left: 15px solid #e0e0e0;
+  position: relative;
+  transition: all 0.3s ease;
+  flex-shrink: 0;
+}
+
+/* First and last step styling */
+.process-step.first .step-box {
+  border-top-left-radius: 4px;
+  border-bottom-left-radius: 4px;
+}
+
+.process-step.last .step-box {
+  border-top-right-radius: 4px;
+  border-bottom-right-radius: 4px;
+}
+
+/* Completed state */
+.process-step.completed .step-box {
+background-color: RGB(var(--now-color_selection--primary-2, 30, 133, 109));
+    color: RGB(var(--now-color_text--primary-actionable, var(--now-color--neutral-0, 255, 255, 255)));
+}
+
+.process-step.completed .step-arrow {
+  border-left-color: RGB(var(--now-color_selection--primary-2, 30, 133, 109));
+}
+
+/* Current state */
+.process-step.current .step-box {
+  background: #337ab7;
+  color: white;
+}
+
+.process-step.current .step-arrow {
+  border-left-color: #337ab7;
+}
+
+/* Current indicator (triangle) */
+.current-indicator-row {
+  display: flex;
+  height: 10px;
+  margin-top: 5px;
+}
+
+.indicator-cell {
+  width: 120px; /* Match step box width */
+  position: relative;
+  flex-shrink: 0;
+}
+
+.current-indicator {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-top: 8px solid #337ab7;
+}
+
+/* Scroll buttons */
+.scroll-btn {
+  width: 30px;
+  height: 40px;
+  background: #f5f5f5;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.scroll-btn:hover {
+  background: #e9e9e9;
+}
+
+.scroll-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+  .process-step, 
+  .step-box,
+  .indicator-cell {
+    min-width: 100px;
+    width: 100px;
+  }
+  
+  .step-label {
+    font-size: 11px;
+  }
+  
+  .scroll-btn {
+    width: 25px;
+    height: 35px;
+  }
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>process_flow_copy</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Process Flow Copy</name>
+        <option_schema/>
+        <public>false</public>
+        <roles/>
+        <script><![CDATA[(function() {
+  data.choices = [];
+  data.recId = $sp.getParameter('sys_id');
+	data.table=$sp.getParameter('table')
+  // Get current incident
+  var grInc = new GlideRecord(data.table);
+  if (grInc.get(data.recId)) {
+		  //if (grInc.get('87e359b92bc16a1035c0fedfce91bf99')) {
+    data.state = parseInt(grInc.getValue('customer_state'), 10);
+  }
+
+  // Get all possible states
+  var gr = new GlideRecord('sys_choice');
+  gr.addEncodedQuery("element=customer_state^name=x_satr_project_a_0_transaction^inactive=false");
+  gr.orderBy('sequence');
+  gr.query();
+
+  while (gr.next()) {
+    data.choices.push({
+      label: gr.getValue('label'),
+      sequence: parseInt(gr.getValue('sequence'), 10),
+      value: gr.getValue('value')
+    });
+  }
+
+  // Sort by sequence
+  data.choices.sort(function(a, b) {
+    return a.sequence - b.sequence;
+  });
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-21 14:36:30</sys_created_on>
+        <sys_id>9d39d0172be5a61035c0fedfce91bffa</sys_id>
+        <sys_mod_count>31</sys_mod_count>
+        <sys_name>Process Flow Copy</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_9d39d0172be5a61035c0fedfce91bffa</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-22 13:28:34</sys_updated_on>
+        <template><![CDATA[<div class="panel panel-default">
+  <div class="panel-heading">
+    <strong>Process Flow</strong>
+  </div>
+  <div class="panel-body">
+    <div class="process-flow-scroller">
+    <!--  <button class="scroll-btn" ng-click="scrollFlow(-1)" ng-disabled="scrollPosition <= 0">‹</button> -->
+      <div class="process-flow-container" id="flowContainer">
+        <div class="stepped-process-flow">
+          <div class="process-step" ng-repeat="ch in data.choices" 
+               ng-class="{'completed': data.state > ch.sequence, 'current': data.state == ch.sequence, 'first': $first, 'last': $last}">
+            <div class="step-box">
+              <div class="step-label">{{ch.label}}</div>
+              <div class="step-checkmark" ng-if="data.state > ch.sequence">✓</div>
+            </div>
+            <div class="step-arrow" ng-if="!$last"></div>
+          </div>
+        </div>
+      </div>
+      <!--<button class="scroll-btn" ng-click="scrollFlow(1)" ng-disabled="scrollPosition >= maxScrollPosition">›</button> -->
+    </div>
+  </div>
+</div>]]></template>
+    </sp_widget>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>9d39d0172be5a61035c0fedfce91bffa</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-21 14:36:09</sys_created_on>
+        <sys_id>2c9910172be5a61035c0fedfce91bfb5</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-21 14:36:09</sys_updated_on>
+        <table>sp_widget</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

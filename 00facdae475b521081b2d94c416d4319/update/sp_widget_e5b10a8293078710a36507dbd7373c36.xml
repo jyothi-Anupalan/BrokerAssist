@@ -1,0 +1,2809 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($scope) {
+	var c = this;
+
+	// ------------------------------------------------------------
+	// Any change to a filter re-runs the server script: c.server
+	// .update() sends the whole c.data object (including .filters)
+	// back as `input`, and merges the response back into c.data.
+	// ------------------------------------------------------------
+
+	c.onFilterChange = function() {
+		c.server.update();
+	};
+
+	c.onDateChange = function() {
+		c.server.update();
+	};
+
+	c.clearAllFilters = function() {
+		c.data.filters = {
+			branch: '',
+			port: '',
+			country: '',
+			mode: '',
+			scheme: '',
+			hsn: '',
+			supplier: '',
+			be_date_from: '',
+			be_date_to: ''
+		};
+		c.data.activeGraphFilter = null;
+		c.server.update();
+	};
+
+	// Clicking a supplier / country bar sets that dimension's filter
+	// directly, same as picking it from the matching dropdown.
+	c.selectGraphFilter = function(type, value, label) {
+
+		if (!value) {
+			return;
+		}
+
+		if (c.data.filters[type] === value) {
+			// clicking the same row again clears it
+			c.data.filters[type] = '';
+			c.data.activeGraphFilter = null;
+		} else {
+			c.data.filters[type] = value;
+			c.data.activeGraphFilter = { type: type, label: label };
+		}
+
+		c.server.update();
+	};
+
+	c.clearGraphFilter = function() {
+		if (c.data.activeGraphFilter) {
+			c.data.filters[c.data.activeGraphFilter.type] = '';
+		}
+		c.data.activeGraphFilter = null;
+		c.server.update();
+	};
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   GLOBAL
+   Restyled to match the "Deferred Duty Infocard" design
+   language: navy text, tone-coded accents (info/ok/warn/
+   crit/neutral), thin bordered cards with a colored accent.
+========================================================= */
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+html,
+body {
+    width: 100%;
+    min-height: 100%;
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Lato, Roboto, Arial, sans-serif;
+
+    background: #f3f6f9;
+    color: #1B2A47;
+    font-size: 13px;
+
+    overflow-x: hidden;
+}
+
+
+/* =========================================================
+   MAIN DASHBOARD
+========================================================= */
+
+.dashboard {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    padding: 10px 15px;
+
+    /* bleed out only by the parent container's own side gutter,
+       not the full browser viewport — this stays clear of the
+       portal's left sidebar, unlike a 100vw full-bleed approach */
+    width: calc(100% + 30px);
+    max-width: calc(100% + 30px);
+    margin-left: -15px;
+    margin-right: -15px;
+}
+
+
+/* =========================================================
+   HORIZONTAL FILTER BAR
+========================================================= */
+
+.dashboard-filter-bar {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 16px;
+    width: 100%;
+    background: #ffffff;
+    border: 1px solid #E4E7EC;
+    border-radius: 10px;
+    padding: 18px 22px;
+    box-shadow: 0 2px 8px rgba(27, 42, 71, 0.06);
+}
+
+.top-filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 150px;
+    flex: 1 1 150px;
+}
+
+.top-filter-date {
+    flex: 1 1 170px;
+}
+
+.top-filter-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: #6C7A8E;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+}
+
+.top-form-control {
+    width: 100%;
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid #DBDFE7;
+    border-radius: 4px;
+    background-color: #ffffff;
+    color: #1B2A47;
+    font-family: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+}
+
+input.top-form-control {
+    cursor: text;
+}
+
+.top-form-control:focus {
+    outline: none;
+    border-color: #1D6BC6;
+}
+
+.top-filter-clear-wrap {
+    display: flex;
+    align-items: flex-end;
+}
+
+.top-clear-filter-btn {
+    height: 38px;
+    padding: 0 22px;
+    border: none;
+    border-radius: 8px;
+    background: #0B5FBA;
+    color: #ffffff;
+    font-size: 12.5px;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.top-clear-filter-btn:hover {
+    background: #094c96;
+}
+
+.top-active-filter {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #1D6BC6;
+    background: #EAF2FC;
+    border-radius: 8px;
+    height: 30px;
+}
+
+.top-active-filter-label {
+    font-weight: 700;
+    color: #1B2A47;
+    padding-left: 8px;
+}
+
+.top-active-filter-value {
+    color: #1D6BC6;
+}
+
+.top-remove-filter {
+    border: none;
+    background: transparent;
+    color: #6C7A8E;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 8px 0 2px;
+}
+
+.top-remove-filter:hover {
+    color: #1B2A47;
+}
+
+
+/* =========================================================
+   RIGHT SIDE
+========================================================= */
+
+.dashboard-content {
+    min-width: 0;
+    width: 100%;
+    overflow: hidden;
+}
+
+
+/* =========================================================
+   KPI GRID
+   All 6 cards on a single row.
+========================================================= */
+
+.kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+    width: 100%;
+    margin-bottom: 12px;
+}
+
+
+/* =========================================================
+   KPI CARD
+   Tone-coded left border + icon; label grey/bold, value
+   black/bold on every card regardless of tone.
+   Icons and text sized down for a more compact strip.
+========================================================= */
+
+.kpi-card {
+    min-width: 0;
+    height: 76px;
+    background: #ffffff;
+    border: 1px solid #E4E7EC;
+    border-left: 3px solid #6C7A8E;
+    border-radius: 10px;
+    box-shadow: 0 2px 8px rgba(27, 42, 71, 0.06);
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.kpi-icon {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    border-radius: 7px;
+    background: #6C7A8E;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.kpi-content {
+    min-width: 0;
+    overflow: hidden;
+}
+
+.kpi-label {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    color: #6C7A8E;
+    text-transform: uppercase;
+    margin-bottom: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.kpi-value {
+    font-size: 17px;
+    line-height: 1.1;
+    font-weight: 800;
+    color: #101828;
+    letter-spacing: -0.2px;
+    white-space: nowrap;
+}
+
+.kpi-sub {
+    font-size: 9.5px;
+    color: #6C7A8E;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* tone colors: border-left + icon background only.
+   Value text stays black on every tone (overridden below). */
+.kpi-tone-info { border-left-color: #1D6BC6; }
+.kpi-tone-info .kpi-icon { background: #1D6BC6; }
+
+.kpi-tone-warn { border-left-color: #C77700; }
+.kpi-tone-warn .kpi-icon { background: #C77700; }
+
+.kpi-tone-crit { border-left-color: #C0392B; }
+.kpi-tone-crit .kpi-icon { background: #C0392B; }
+
+.kpi-tone-ok { border-left-color: #1F8A5B; }
+.kpi-tone-ok .kpi-icon { background: #1F8A5B; }
+
+.kpi-tone-neutral { border-left-color: #6C7A8E; }
+.kpi-tone-neutral .kpi-icon { background: #6C7A8E; }
+
+.kpi-tone-info .kpi-value,
+.kpi-tone-warn .kpi-value,
+.kpi-tone-crit .kpi-value,
+.kpi-tone-ok .kpi-value,
+.kpi-tone-neutral .kpi-value {
+    color: #101828 !important;
+    font-weight: 800 !important;
+}
+
+
+/* =========================================================
+   CHART GRID
+========================================================= */
+
+.charts-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+    align-items: start;
+}
+
+
+/* =========================================================
+   CHART CARDS
+   Matched to the reference "Deferred Duty Infocard" chart
+   card style: border-radius 4px, no drop shadow, border
+   color #DBDFE7 — plus each card keeps its own top-border
+   accent color, the way the reference color-codes its cards
+   (blue = info, orange = warn, green = ok, grey = neutral).
+========================================================= */
+
+.chart-card {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 350px !important;
+    background: #ffffff !important;
+    border: 1px solid #DBDFE7 !important;
+    border-top: 3px solid #1D6BC6 !important;
+    border-radius: 4px !important;
+    overflow: hidden !important;
+    box-shadow: none !important;
+    position: relative !important;
+    box-sizing: border-box !important;
+}
+
+/* Card 1 - Customs Value by Supplier Name */
+.charts-grid .chart-card:nth-child(1) {
+    border-top: 3px solid #1D6BC6 !important;
+}
+
+/* Card 2 - Customs Value by Transport Mode */
+.charts-grid .chart-card:nth-child(2) {
+    border-top: 3px solid #C77700 !important;
+}
+
+/* Card 3 - Customs Value by Invoice Currency */
+.charts-grid .chart-card:nth-child(3) {
+    border-top: 3px solid #1F8A5B !important;
+}
+
+/* Card 4 - Customs Value by Incoterms */
+.charts-grid .chart-card:nth-child(4) {
+    border-top: 3px solid #6C7A8E !important;
+}
+
+/* Card 5 - Customs Value by Country of Origin (wide) */
+.charts-grid .chart-card:nth-child(5) {
+    grid-column: span 2;
+    border-top: 3px solid #1D6BC6 !important;
+}
+
+
+/* =========================================================
+   CHART HEADER
+   Tightened vertical space around the title and shrunk the
+   font size, matching a more compact card header.
+========================================================= */
+
+.chart-header {
+    height: auto;
+    padding: 8px 12px 6px;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    border-bottom: none;
+    font-size: 11px;
+    font-weight: 700;
+    color: #1B2A47;
+    line-height: 1.2;
+}
+
+.chart-header small {
+    font-size: 10px;
+    font-weight: 400;
+    color: #94A0B2;
+}
+
+
+/* =========================================================
+   SUPPLIER CHART
+========================================================= */
+
+.supplier-chart {
+    height: calc(100% - 34px);
+    padding: 10px 12px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    width: 100%;
+}
+
+.supplier-chart::-webkit-scrollbar {
+    width: 6px;
+}
+
+.supplier-chart::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.supplier-chart::-webkit-scrollbar-thumb {
+    background: #9ca3af;
+    border-radius: 10px;
+}
+
+
+/* SUPPLIER ROW */
+
+.supplier-row {
+    display: grid !important;
+    grid-template-columns: 170px minmax(70px, 1fr) 55px !important;
+    align-items: center;
+    column-gap: 8px;
+    min-height: 22px;
+    margin-bottom: 8px;
+    width: 100%;
+    min-width: 0;
+    cursor: pointer;
+    border-radius: 6px;
+    transition: background 0.12s ease;
+}
+
+.supplier-row:hover {
+    background: #F3F5F8;
+}
+
+.supplier-row.row-selected {
+    background: #EAF2FC;
+}
+
+.supplier-row &gt; span {
+    display: block !important;
+    text-align: right !important;
+    color: #6C7A8E;
+    font-size: 10px;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    width: 100%;
+}
+
+.supplier-row .bar-area {
+    display: block !important;
+    position: relative;
+    width: 100% !important;
+    min-width: 10px;
+    height: 14px !important;
+    overflow: hidden;
+    background: transparent;
+}
+
+.supplier-row .supplier-bar {
+    display: block !important;
+    position: relative;
+    height: 14px !important;
+    min-height: 14px;
+    border-radius: 3px;
+    background: #1D6BC6 !important;
+    max-width: 100%;
+    min-width: 3px;
+}
+
+.supplier-row &gt; b {
+    display: block !important;
+    text-align: left !important;
+    color: #6C7A8E;
+    font-size: 10px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    width: 100%;
+}
+
+
+/* =========================================================
+   TRANSPORT
+========================================================= */
+
+.transport-chart {
+    position: relative;
+    height: 250px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.donut-chart {
+    width: 170px;
+    height: 170px;
+    border-radius: 50%;
+    background: conic-gradient(
+        #1D6BC6 0deg 313.56deg,
+        #C77700 313.56deg 360deg
+    );
+    position: relative;
+}
+
+.donut-chart::after {
+    content: "";
+    position: absolute;
+    inset: 32px;
+    border-radius: 50%;
+    background: #ffffff;
+}
+
+.donut-hole {
+    position: absolute;
+    z-index: 2;
+    inset: 32px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+}
+
+.donut-hole span {
+    font-size: 12px;
+    color: #6C7A8E;
+    margin-bottom: 3px;
+}
+
+.donut-hole strong {
+    font-size: 17px;
+    color: #1B2A47;
+}
+
+.transport-label {
+    position: absolute;
+    font-size: 10px;
+    color: #6C7A8E;
+    line-height: 1.3;
+}
+
+.transport-label b {
+    font-size: 12px;
+    color: #1B2A47;
+}
+
+.transport-label.air {
+    top: 15px;
+    left: 15px;
+    text-align: center;
+}
+
+.transport-label.sea {
+    right: 15px;
+    bottom: 8px;
+    text-align: left;
+}
+
+
+/* =========================================================
+   LEGENDS
+========================================================= */
+
+.chart-legend {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 8px 12px;
+    color: #6C7A8E;
+    font-size: 11.5px;
+    flex-wrap: wrap;
+}
+
+.chart-legend span {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.chart-legend i,
+.currency-legend i {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    display: inline-block;
+}
+
+
+/* =========================================================
+   CURRENCY
+========================================================= */
+
+.currency-chart {
+    display: flex;
+    height: 235px;
+    padding: 12px;
+}
+
+.currency-usd {
+    width: 68%;
+    height: 100%;
+    border-radius: 8px;
+    background: #1D6BC6;
+    color: #ffffff;
+    padding: 9px;
+    font-size: 12px;
+    line-height: 1.25;
+}
+
+.currency-right {
+    width: 32%;
+    height: 100%;
+    padding-left: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.currency-eur {
+    height: 38%;
+    background: #C77700;
+    color: #ffffff;
+    border-radius: 8px;
+    padding: 8px;
+    font-size: 12px;
+}
+
+.currency-chf {
+    height: 30%;
+    background: #1F8A5B;
+    color: #ffffff;
+    border-radius: 8px;
+    padding: 8px;
+    font-size: 12px;
+}
+
+.currency-bottom {
+    display: flex;
+    height: 32%;
+    gap: 4px;
+}
+
+.currency-jpy {
+    width: 78%;
+    background: #C0392B;
+    color: #ffffff;
+    border-radius: 8px;
+    padding: 7px;
+    font-size: 11px;
+}
+
+.currency-gbp {
+    width: 22%;
+    background: #6C7A8E;
+    color: #ffffff;
+    border-radius: 8px;
+    padding: 6px;
+    font-size: 9px;
+    overflow: hidden;
+}
+
+.currency-legend {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 0 12px;
+    font-size: 10px;
+    color: #6C7A8E;
+}
+
+.currency-legend span {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.legend-blue { background: #1D6BC6; }
+.legend-orange { background: #C77700; }
+.legend-green { background: #1F8A5B; }
+.legend-yellow { background: #C0392B; }
+.legend-pink { background: #6C7A8E; }
+
+
+/* =========================================================
+   SIMPLE BAR CHART (Incoterms)
+========================================================= */
+
+.simple-bar-chart {
+    padding: 22px 16px;
+}
+
+.simple-bar-row {
+    display: grid;
+    grid-template-columns: 60px minmax(50px, 1fr) 55px;
+    gap: 7px;
+    align-items: center;
+    margin-bottom: 16px;
+    font-size: 10px;
+    color: #6C7A8E;
+}
+
+.simple-bar-row &gt; span {
+    text-align: right;
+    font-weight: 600;
+}
+
+.simple-bar-row b {
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.simple-bar-row &gt; div {
+    height: 16px;
+    background: #F3F5F8;
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.simple-bar {
+    height: 100%;
+    background: #1D6BC6;
+    border-radius: 3px;
+}
+
+
+/* =========================================================
+   COUNTRY CHART
+========================================================= */
+
+.country-chart {
+    height: calc(100% - 34px);
+    padding: 12px 14px;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.country-row {
+    display: grid;
+    grid-template-columns: 90px minmax(50px, 1fr) 50px;
+    gap: 7px;
+    align-items: center;
+    margin-bottom: 10px;
+    cursor: pointer;
+    border-radius: 6px;
+    padding: 2px 4px;
+    transition: background 0.12s ease;
+}
+
+.country-row:hover {
+    background: #F3F5F8;
+}
+
+.country-row.row-selected {
+    background: #EAF2FC;
+}
+
+.country-row span {
+    text-align: right;
+    font-size: 10px;
+    color: #6C7A8E;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.country-row b {
+    font-size: 10px;
+    font-weight: 500;
+    color: #6C7A8E;
+    white-space: nowrap;
+}
+
+.country-chart .country-track,
+.country-track {
+    height: 15px !important;
+    background: #F3F5F8 !important;
+    border-radius: 3px !important;
+    overflow: hidden !important;
+}
+
+.country-chart .country-row .country-fill,
+.country-fill {
+    height: 100% !important;
+    background: #1D6BC6 !important;
+    border-radius: 3px !important;
+    transition: width 0.2s ease;
+}
+
+
+/* =========================================================
+   PLACEHOLDER BANNER
+========================================================= */
+
+.placeholder-banner {
+    background: #FDF3E2;
+    color: #C77700;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 4px 14px;
+    border-bottom: 1px solid #f6e3bd;
+}
+
+
+/* =========================================================
+   =========================================================
+   SAME ITEM MULTIPLE UNIT PRICE
+   + UNIT PRICE DETAILS
+========================================================= */
+
+.price-details-row {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 8px 0 0 0 !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    align-items: flex-start !important;
+    overflow: hidden !important;
+}
+
+.price-widget-left {
+    flex: 0 0 56% !important;
+    width: 56% !important;
+    max-width: 56% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    overflow: hidden !important;
+    border: 1px solid #E4E7EC;
+    border-radius: 10px;
+    box-shadow: 0 2px 8px rgba(27, 42, 71, 0.06);
+}
+
+.price-widget-right {
+    flex: 0 0 44% !important;
+    width: 44% !important;
+    max-width: 44% !important;
+    min-width: 0 !important;
+    margin: 0 0 0 10px !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    overflow: hidden !important;
+    border: 1px solid #E4E7EC;
+    border-radius: 10px;
+    box-shadow: 0 2px 8px rgba(27, 42, 71, 0.06);
+}
+
+.price-widget-header {
+    width: 100% !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 14px !important;
+    margin: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    background: #ffffff !important;
+    color: #1B2A47 !important;
+    border: 0 !important;
+    border-bottom: 1px solid #E9ECF1 !important;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    line-height: 36px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+}
+
+.price-widget-header small {
+    color: #6C7A8E !important;
+    font-size: 12px !important;
+    font-weight: 400 !important;
+    white-space: nowrap !important;
+}
+
+.price-table-wrapper {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 330px !important;
+    max-height: 330px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow-x: hidden !important;
+    overflow-y: hidden !important;
+    box-sizing: border-box !important;
+}
+
+.unit-price-scroll {
+    overflow-x: auto !important;
+    overflow-y: auto !important;
+}
+
+.same-item-table,
+.unit-price-table {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-collapse: collapse !important;
+    border-spacing: 0 !important;
+    table-layout: auto !important;
+    background: #ffffff !important;
+}
+
+.same-item-table thead th,
+.unit-price-table thead th {
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 12px !important;
+    background: #F3F5F8 !important;
+    color: #1B2A47 !important;
+    border: 0 !important;
+    border-bottom: 1px solid #DBDFE7 !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    line-height: 36px !important;
+    white-space: nowrap !important;
+    text-align: left !important;
+    vertical-align: middle !important;
+}
+
+.same-item-table tbody td,
+.unit-price-table tbody td {
+    height: 48px !important;
+    min-height: 48px !important;
+    padding: 4px 12px !important;
+    background: #ffffff !important;
+    color: #6C7A8E !important;
+    border: 0 !important;
+    border-bottom: 1px solid #E9ECF1 !important;
+    font-size: 12.5px !important;
+    font-weight: 400 !important;
+    line-height: 18px !important;
+    white-space: nowrap !important;
+    vertical-align: middle !important;
+}
+
+.same-item-table tbody td:first-child {
+    min-width: 300px !important;
+}
+
+.same-item-table tbody td:first-child strong {
+    color: #1B2A47 !important;
+    font-size: 13.5px !important;
+    font-weight: 700 !important;
+}
+
+.same-item-table tbody td:first-child span {
+    color: #6C7A8E !important;
+    font-size: 12.5px !important;
+}
+
+.same-item-table tbody td:first-child small {
+    display: block !important;
+    color: #6C7A8E !important;
+    font-size: 11px !important;
+    line-height: 14px !important;
+}
+
+.same-item-table tbody td strong {
+    color: #1B2A47 !important;
+    font-weight: 700 !important;
+}
+
+
+/* RISK BADGES */
+
+.risk-high,
+.risk-medium,
+.risk-low {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 24px !important;
+    padding: 0 10px !important;
+    border-radius: 3px !important;
+    font-size: 11.5px !important;
+    font-weight: 700 !important;
+    white-space: nowrap !important;
+}
+
+.risk-high {
+    color: #C0392B !important;
+    background: #FCEDEB !important;
+    border: 1px solid #f3c9c2 !important;
+}
+
+.risk-medium {
+    color: #C77700 !important;
+    background: #FDF3E2 !important;
+    border: 1px solid #f6e3bd !important;
+}
+
+.risk-low {
+    color: #1F8A5B !important;
+    background: #E8F5EE !important;
+    border: 1px solid #bfe4d1 !important;
+}
+
+.unit-price-table {
+    min-width: 540px !important;
+}
+
+.unit-price-table thead th:nth-child(1),
+.unit-price-table tbody td:nth-child(1) { min-width: 75px !important; }
+
+.unit-price-table thead th:nth-child(2),
+.unit-price-table tbody td:nth-child(2) { min-width: 95px !important; }
+
+.unit-price-table thead th:nth-child(3),
+.unit-price-table tbody td:nth-child(3) { min-width: 165px !important; }
+
+.unit-price-table thead th:nth-child(4),
+.unit-price-table tbody td:nth-child(4) { min-width: 105px !important; }
+
+.unit-price-table thead th:nth-child(5),
+.unit-price-table tbody td:nth-child(5) { min-width: 90px !important; }
+
+.same-item-table tbody tr:hover td,
+.unit-price-table tbody tr:hover td {
+    background: #F8FAFC !important;
+}
+
+.unit-price-scroll::-webkit-scrollbar {
+    width: 8px !important;
+    height: 8px !important;
+}
+
+.unit-price-scroll::-webkit-scrollbar-track {
+    background: #f1f3f5 !important;
+}
+
+.unit-price-scroll::-webkit-scrollbar-thumb {
+    background: #929aa5 !important;
+    border-radius: 8px !important;
+}
+
+.unit-price-scroll::-webkit-scrollbar-thumb:hover {
+    background: #747d89 !important;
+}
+
+
+/* ---------------------------------------------------------
+   SERVICE NOW COMPATIBILITY
+--------------------------------------------------------- */
+
+.price-widget-left &gt; sp-widget,
+.price-widget-right &gt; sp-widget,
+.price-widget-left sp-widget,
+.price-widget-right sp-widget {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+.price-widget-left .panel,
+.price-widget-right .panel,
+.price-widget-left .panel-default,
+.price-widget-right .panel-default,
+.price-widget-left .card,
+.price-widget-right .card {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: hidden !important;
+}
+
+.price-widget-left .panel-heading,
+.price-widget-right .panel-heading {
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 14px !important;
+    margin: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    background: #ffffff !important;
+    color: #1B2A47 !important;
+    border: 0 !important;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    line-height: 36px !important;
+}
+
+.price-widget-left .panel-body,
+.price-widget-right .panel-body {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    overflow: hidden !important;
+}
+
+.price-widget-left .table-responsive,
+.price-widget-right .table-responsive {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 330px !important;
+    max-height: 330px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+}
+
+.price-widget-left .table-responsive {
+    overflow-x: hidden !important;
+    overflow-y: hidden !important;
+}
+
+.price-widget-right .table-responsive {
+    overflow-x: auto !important;
+    overflow-y: auto !important;
+}
+
+
+/* =========================================================
+   RESPONSIVE
+========================================================= */
+
+@media (max-width: 1400px) {
+
+    .dashboard { gap: 10px; padding: 8px 15px; }
+    .kpi-grid { gap: 8px; }
+    .charts-grid { gap: 8px; }
+    .chart-card { height: 340px !important; }
+
+    .kpi-card { height: 72px; padding: 8px 10px; gap: 7px; }
+    .kpi-icon { width: 28px; height: 28px; min-width: 28px; font-size: 13px; }
+    .kpi-value { font-size: 15px; }
+    .kpi-label { font-size: 9px; }
+
+    .supplier-row {
+        grid-template-columns: 155px minmax(60px, 1fr) 50px !important;
+        column-gap: 7px;
+    }
+}
+
+
+@media (max-width: 1150px) {
+
+    .dashboard { gap: 8px; padding: 8px 15px; }
+    .kpi-grid { gap: 7px; }
+    .charts-grid { gap: 7px; }
+    .chart-card { height: 330px !important; }
+
+    .kpi-card { height: 68px; padding: 7px 9px; gap: 6px; }
+    .kpi-icon { width: 24px; height: 24px; min-width: 24px; font-size: 11px; }
+    .kpi-value { font-size: 13px; }
+    .kpi-label { font-size: 8px; }
+
+    .chart-header { font-size: 10.5px; padding: 7px 10px 5px; }
+
+    .supplier-row {
+        grid-template-columns: 125px minmax(45px, 1fr) 43px !important;
+        column-gap: 6px;
+        margin-bottom: 8px;
+    }
+
+    .supplier-row &gt; span { font-size: 9px; }
+    .supplier-row &gt; b { font-size: 9px; }
+    .supplier-bar { height: 13px !important; min-height: 13px; }
+    .bar-area { height: 13px !important; }
+
+    .donut-chart { width: 155px; height: 155px; }
+    .donut-chart::after { inset: 29px; }
+    .donut-hole { inset: 29px; }
+
+    .currency-chart { height: 220px; }
+}
+
+
+/* =========================================================
+   TABLET
+========================================================= */
+
+@media (max-width: 900px) {
+
+    .dashboard-filter-bar { padding: 16px 18px; }
+
+    .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .kpi-value { font-size: 16px; }
+
+    .charts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .charts-grid .chart-card:nth-child(5) { grid-column: span 2; }
+
+    .supplier-row {
+        grid-template-columns: 115px minmax(40px, 1fr) 42px !important;
+    }
+
+    .price-widget-header { font-size: 13px !important; }
+    .price-widget-header small { font-size: 12px !important; }
+}
+
+
+/* =========================================================
+   MOBILE
+========================================================= */
+
+@media (max-width: 700px) {
+
+    .dashboard { padding: 6px 10px; }
+    .dashboard-filter-bar { padding: 14px; gap: 12px; }
+    .top-filter-field { min-width: 130px; }
+    .dashboard-content { width: 100%; }
+
+    .kpi-grid { grid-template-columns: 1fr 1fr; gap: 7px; }
+    .charts-grid { grid-template-columns: 1fr; gap: 8px; }
+    .charts-grid .chart-card:nth-child(5) { grid-column: span 1; }
+    .chart-card { height: 330px !important; }
+
+    .supplier-row {
+        grid-template-columns: 130px minmax(50px, 1fr) 48px !important;
+    }
+
+    .price-details-row { flex-direction: column !important; gap: 8px !important; }
+
+    .price-widget-left,
+    .price-widget-right {
+        flex: 0 0 100% !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+    }
+
+    .price-table-wrapper { height: 300px !important; max-height: 300px !important; }
+    .price-widget-header { height: 36px !important; min-height: 36px !important; font-size: 14px !important; }
+    .price-widget-header small { font-size: 12px !important; }
+}
+
+
+/* =========================================================
+   VERY SMALL MOBILE
+========================================================= */
+
+@media (max-width: 480px) {
+
+    .kpi-grid { grid-template-columns: 1fr; }
+
+    .supplier-row {
+        grid-template-columns: 110px minmax(40px, 1fr) 45px !important;
+        column-gap: 6px;
+    }
+
+    .supplier-row &gt; span,
+    .supplier-row &gt; b { font-size: 9px; }
+}
+
+
+/* =========================================================
+   FINAL OVERFLOW PROTECTION
+========================================================= */
+
+.kpi-card,
+.chart-card {
+    overflow: hidden;
+}
+
+.kpi-content,
+.chart-header,
+.supplier-row,
+.country-row {
+    min-width: 0;
+}
+
+
+/* =========================================================
+   KEEP SUPPLIER BLUE GRAPH VISIBLE
+========================================================= */
+
+.supplier-chart .bar-area {
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+}
+
+.supplier-chart .supplier-bar {
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    background-color: #1D6BC6 !important;
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>import_by_supplier</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>ImportbySupplierCountryIncoterms</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_internal,snc_external,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.agent,x_satr_project_a_0.admin,x_satr_project_a_0.special agent</roles>
+        <script><![CDATA[(function() {
+
+    // ============================================================
+    // IMPORT BY SUPPLIER / COUNTRY / INCOTERMS - SERVER SCRIPT
+    // ============================================================
+
+
+    // ============================================================
+    // 1. INITIALIZE
+    // ============================================================
+
+    data.items = [];
+    data.maxValue = 0;
+    data.message = '';
+
+    data.totalAssessableValue = '0.00M';
+    data.totalDutyPaid = '0.00M';
+    data.shipmentCount = 0;
+    data.supplierCount = 0;
+    data.countryCount = 0;
+    data.effectiveDuty = '0%';
+
+    data.airValue = 0;
+    data.seaValue = 0;
+    data.airFormatted = '0.00M';
+    data.seaFormatted = '0.00M';
+    data.airPercent = 0;
+    data.seaPercent = 0;
+    data.transportTotalFormatted = '0.00M';
+
+    data.currencySlots = [];
+    data.currencyLegend = [];
+
+    data.incotermItems = [];
+    data.incotermMax = 0;
+
+    data.countryItems = [];
+    data.countryMax = 0;
+    data.countryMessage = '';
+
+    data.branch_choices = [];
+    data.port_choices = [];
+    data.country_choices = [];
+    data.mode_choices = [];
+    data.scheme_choices = [];
+    data.hsn_choices = [];
+    data.supplier_choices = [];
+
+    data.activeGraphFilter = null;
+
+
+    // ============================================================
+    // 2. DEFAULT / INCOMING FILTERS
+    // ============================================================
+    //
+    // The client controller keeps filters on c.data.filters and
+    // calls c.server.update() on every change, which re-sends the
+    // whole data object back here as `input`. We read the filters
+    // back out of input so the same values survive a re-render.
+    // ============================================================
+
+    var filters = {
+        branch: '',
+        port: '',
+        country: '',
+        mode: '',
+        scheme: '',
+        hsn: '',
+        supplier: '',
+        be_date_from: '',
+        be_date_to: ''
+    };
+
+    if (input && input.filters) {
+        filters.branch        = input.filters.branch        || '';
+        filters.port           = input.filters.port           || '';
+        filters.country        = input.filters.country        || '';
+        filters.mode            = input.filters.mode            || '';
+        filters.scheme          = input.filters.scheme          || '';
+        filters.hsn              = input.filters.hsn              || '';
+        filters.supplier        = input.filters.supplier        || '';
+        filters.be_date_from = input.filters.be_date_from || '';
+        filters.be_date_to     = input.filters.be_date_to     || '';
+    }
+
+    function normalizeFilter(value) {
+        if (value === null || value === undefined) {
+            return '';
+        }
+        value = value.toString().replace(/^\s+|\s+$/g, '');
+        if (!value || value.toLowerCase() === 'all') {
+            return '';
+        }
+        return value;
+    }
+
+    filters.branch        = normalizeFilter(filters.branch);
+    filters.port           = normalizeFilter(filters.port);
+    filters.country        = normalizeFilter(filters.country);
+    filters.mode            = normalizeFilter(filters.mode);
+    filters.scheme          = normalizeFilter(filters.scheme);
+    filters.hsn              = normalizeFilter(filters.hsn);
+    filters.supplier        = normalizeFilter(filters.supplier);
+    filters.be_date_from = normalizeFilter(filters.be_date_from);
+    filters.be_date_to     = normalizeFilter(filters.be_date_to);
+
+    data.filters = filters;
+
+    if (input && input.activeGraphFilter) {
+        data.activeGraphFilter = input.activeGraphFilter;
+    }
+
+
+    // ============================================================
+    // 3. LOGGED-IN USER'S ACCESSIBLE BRANCHES (SECURITY FLOOR)
+    // ============================================================
+    //
+    // This always applies, regardless of the "Branch Serial Code"
+    // filter below — a user can never see branches beyond the
+    // ones assigned to them on sys_user.u_branches. The dropdown
+    // filter just narrows further, to one of THOSE branches.
+    // ============================================================
+
+    var userGR = new GlideRecord('sys_user');
+    var userBranchesRaw = '';
+
+    if (userGR.get(gs.getUserID())) {
+        userBranchesRaw = userGR.getValue('u_branches') || '';
+    }
+
+    var userBranchIds = [];
+    var userBranchIdMap = {};
+
+    if (userBranchesRaw) {
+
+        var rawBranchIds = userBranchesRaw.split(',');
+
+        for (var ub = 0; ub < rawBranchIds.length; ub++) {
+
+            var branchId = (rawBranchIds[ub] || '').replace(/^\s+|\s+$/g, '');
+
+            if (branchId && !userBranchIdMap[branchId]) {
+                userBranchIdMap[branchId] = true;
+                userBranchIds.push(branchId);
+            }
+        }
+    }
+
+    var cleanUserBranches = userBranchIds.join(',');
+
+
+    // ============================================================
+    // 4. BRANCH SERIAL CODE <-> SYS ID MAPPING
+    // ============================================================
+
+    var branchSerialToSysIds = {};
+    var uniqueBranchCodes = {};
+
+    if (userBranchIds.length > 0) {
+
+        var branchGR = new GlideRecord('x_satr_project_a_0_branches');
+        branchGR.addQuery('sys_id', 'IN', cleanUserBranches);
+        branchGR.query();
+
+        while (branchGR.next()) {
+
+            var branchSysId = branchGR.getUniqueValue();
+            var branchSerial = (branchGR.getValue('branch_serial_code') || '')
+                .toString().replace(/^\s+|\s+$/g, '');
+
+            if (!branchSerial) {
+                continue;
+            }
+
+            if (!branchSerialToSysIds[branchSerial]) {
+                branchSerialToSysIds[branchSerial] = [];
+            }
+
+            branchSerialToSysIds[branchSerial].push(branchSysId);
+
+            if (!uniqueBranchCodes[branchSerial]) {
+                uniqueBranchCodes[branchSerial] = true;
+                data.branch_choices.push({ value: branchSerial, label: branchSerial });
+            }
+        }
+    }
+
+    data.branch_choices.sort(function(a, b) {
+        var numA = parseInt(a.value, 10);
+        var numB = parseInt(b.value, 10);
+        if (!isNaN(numA) && !isNaN(numB)) {
+            return numA - numB;
+        }
+        return a.value.localeCompare(b.value);
+    });
+
+    var selectedBranchSysIds = [];
+    if (filters.branch) {
+        selectedBranchSysIds = branchSerialToSysIds[filters.branch] || [];
+    }
+
+
+    // ============================================================
+    // 5. DATE FILTER HELPER
+    // ============================================================
+
+    function applyDateFilter(gr) {
+        if (filters.be_date_from) {
+            gr.addQuery('be_date', '>=', filters.be_date_from + ' 00:00:00');
+        }
+        if (filters.be_date_to) {
+            gr.addQuery('be_date', '<=', filters.be_date_to + ' 23:59:59');
+        }
+    }
+
+
+    // ============================================================
+    // 6. PORT CODE -> SYS ID(S)
+    // ============================================================
+
+    function getPortSysIds(portCode) {
+        var ids = [];
+        if (!portCode) {
+            return ids;
+        }
+        var portGR = new GlideRecord('u_customs_port');
+        portGR.addQuery('u_custom_port_id', portCode);
+        portGR.query();
+        while (portGR.next()) {
+            ids.push(portGR.getUniqueValue());
+        }
+        return ids;
+    }
+
+    var portSysIds = getPortSysIds(filters.port);
+
+
+    // ============================================================
+    // 7. HSN / SCHEME -> TRANSACTION IDS (via item_details)
+    // ============================================================
+
+    function getItemDetailTransactionIds(field, value) {
+        var ids = [];
+        if (!value) {
+            return ids;
+        }
+        var itemGR = new GlideRecord('x_satr_project_a_0_item_details');
+        itemGR.addQuery(field, value);
+        itemGR.addNotNullQuery('transaction');
+        itemGR.query();
+        while (itemGR.next()) {
+            var tid = itemGR.getValue('transaction');
+            if (tid) {
+                ids.push(tid);
+            }
+        }
+        return ids;
+    }
+
+    var hsnTransactionIds = getItemDetailTransactionIds('hsn', filters.hsn);
+    var schemeTransactionIds = getItemDetailTransactionIds('scheme_type', filters.scheme);
+
+
+    // ============================================================
+    // 8. CB NAME (SUPPLIER) -> TRANSACTION IDS (via invoice_details)
+    // ============================================================
+
+    function getSupplierTransactionIds(supplierId) {
+        var ids = [];
+        if (!supplierId) {
+            return ids;
+        }
+        var invGR = new GlideRecord('x_satr_project_a_0_invoice_details');
+        invGR.addQuery('consignor_name', supplierId);
+        invGR.addNotNullQuery('transaction_number');
+        invGR.query();
+        var seen = {};
+        while (invGR.next()) {
+            var tid = invGR.getValue('transaction_number');
+            if (tid && !seen[tid]) {
+                seen[tid] = true;
+                ids.push(tid);
+            }
+        }
+        return ids;
+    }
+
+    var supplierTransactionIds = getSupplierTransactionIds(filters.supplier);
+
+
+    // ============================================================
+    // 9. MASTER TRANSACTION QUERY BUILDER
+    // ============================================================
+    //
+    // skipFilter lets a choice-list builder ask for "every option
+    // valid under all OTHER active filters" without also being
+    // narrowed by its own current selection.
+    // ============================================================
+
+    function buildTransactionGR(skipFilter) {
+
+        var gr = new GlideRecord('x_satr_project_a_0_transaction');
+
+        // Security floor: always scoped to the user's own branches.
+        if (cleanUserBranches) {
+            gr.addEncodedQuery(
+                'x_satr_project_a_0_importer_nameIN' + cleanUserBranches + '^active=true'
+            );
+        } else {
+            gr.addQuery('sys_id', '-1');
+            return gr;
+        }
+
+        if (skipFilter != 'be_date') {
+            applyDateFilter(gr);
+        }
+
+        if (skipFilter != 'branch' && filters.branch) {
+            if (selectedBranchSysIds.length > 0) {
+                gr.addQuery('x_satr_project_a_0_importer_name', 'IN', selectedBranchSysIds.join(','));
+            } else {
+                gr.addQuery('sys_id', '-1');
+            }
+        }
+
+        if (skipFilter != 'port' && filters.port) {
+            if (portSysIds.length > 0) {
+                gr.addQuery('x_satr_project_a_0_ice_gate_location', 'IN', portSysIds.join(','));
+            } else {
+                gr.addQuery('sys_id', '-1');
+            }
+        }
+
+        if (skipFilter != 'country' && filters.country) {
+            gr.addQuery(
+                'x_satr_project_a_0_country_of_origin_if_same_for_all_goods_of_consignment',
+                filters.country
+            );
+        }
+
+        if (skipFilter != 'mode' && filters.mode) {
+            gr.addQuery('x_satr_project_a_0_mode_of_transport_air_sea', filters.mode);
+        }
+
+        if (skipFilter != 'supplier' && filters.supplier) {
+            if (supplierTransactionIds.length > 0) {
+                gr.addQuery('sys_id', 'IN', supplierTransactionIds.join(','));
+            } else {
+                gr.addQuery('sys_id', '-1');
+            }
+        }
+
+        if (skipFilter != 'hsn' && filters.hsn) {
+            if (hsnTransactionIds.length > 0) {
+                gr.addQuery('sys_id', 'IN', hsnTransactionIds.join(','));
+            } else {
+                gr.addQuery('sys_id', '-1');
+            }
+        }
+
+        if (skipFilter != 'scheme' && filters.scheme) {
+            if (schemeTransactionIds.length > 0) {
+                gr.addQuery('sys_id', 'IN', schemeTransactionIds.join(','));
+            } else {
+                gr.addQuery('sys_id', '-1');
+            }
+        }
+
+        return gr;
+    }
+
+    function getScopedTransactionIds(skipFilter) {
+        var ids = [];
+        var gr = buildTransactionGR(skipFilter);
+        gr.query();
+        while (gr.next()) {
+            ids.push(gr.getUniqueValue());
+        }
+        return ids;
+    }
+
+    var masterTransactionIds = getScopedTransactionIds(null);
+    var masterTransactionCsv = masterTransactionIds.join(',');
+
+
+    // ============================================================
+    // 10. FORMAT HELPER (M / K, matches the widget's existing style)
+    // ============================================================
+
+    function formatValue(val) {
+        if (val >= 1000000) {
+            return (val / 1000000).toFixed(2) + 'M';
+        }
+        if (val >= 1000) {
+            return (val / 1000).toFixed(2) + 'K';
+        }
+        return (val || 0).toFixed(2);
+    }
+
+
+    // ============================================================
+    // 11. MAIN TRANSACTION PASS
+    //     Customs value, duty paid, shipments, transport mode,
+    //     incoterms — all computed once, filtered.
+    // ============================================================
+
+    var transGR = buildTransactionGR(null);
+    transGR.query();
+
+    var totalAssessSum = 0;
+    var totalDutySum = 0;
+    var shipmentCount = 0;
+    var airSum = 0;
+    var seaSum = 0;
+    var incotermMap = {};
+
+    while (transGR.next()) {
+
+        shipmentCount++;
+
+        var assessVal = (transGR.getValue('total_assessable_value') || '0')
+            .toString().replace(/,/g, '');
+        var assessNum = parseFloat(assessVal) || 0;
+        totalAssessSum += assessNum;
+
+        var dutyVal = (transGR.getValue('total_duty') || '0')
+            .toString().replace(/,/g, '');
+        totalDutySum += parseFloat(dutyVal) || 0;
+
+        var transportMode = transGR.getDisplayValue(
+            'x_satr_project_a_0_mode_of_transport_air_sea'
+        );
+
+        if (transportMode) {
+            transportMode = transportMode.toString().trim().toLowerCase();
+            if (transportMode === 'air') {
+                airSum += assessNum;
+            } else if (transportMode === 'sea') {
+                seaSum += assessNum;
+            }
+        }
+
+        var incotermCode = transGR.getDisplayValue('terms_of_invoice') || 'Unknown';
+
+        if (!incotermMap[incotermCode]) {
+            incotermMap[incotermCode] = 0;
+        }
+        incotermMap[incotermCode] += assessNum;
+    }
+
+    data.totalAssessableValue = formatValue(totalAssessSum);
+    data.totalDutyPaid = formatValue(totalDutySum);
+    data.shipmentCount = shipmentCount;
+
+    data.effectiveDuty = totalAssessSum > 0
+        ? ((totalDutySum / totalAssessSum) * 100).toFixed(1) + '%'
+        : '0%';
+
+
+    // ============================================================
+    // 12. TRANSPORT MODE (AIR / SEA)
+    // ============================================================
+
+    var transportTotal = airSum + seaSum;
+
+    data.airValue = airSum;
+    data.seaValue = seaSum;
+    data.airFormatted = formatValue(airSum);
+    data.seaFormatted = formatValue(seaSum);
+    data.transportTotalFormatted = formatValue(transportTotal);
+
+    data.airPercent = transportTotal > 0
+        ? ((airSum / transportTotal) * 100).toFixed(1)
+        : '0.0';
+
+    data.seaPercent = transportTotal > 0
+        ? ((seaSum / transportTotal) * 100).toFixed(1)
+        : '0.0';
+
+
+    // ============================================================
+    // 13. INCOTERMS CHART
+    // ============================================================
+
+    var incotermList = [];
+    for (var term in incotermMap) {
+        incotermList.push({ term: term, value: incotermMap[term] });
+    }
+    incotermList.sort(function(a, b) { return b.value - a.value; });
+
+    var incotermMaxVal = incotermList.length > 0 ? incotermList[0].value : 0;
+
+    for (var t = 0; t < incotermList.length; t++) {
+        incotermList[t].formattedValue = formatValue(incotermList[t].value);
+        incotermList[t].barPercent = incotermMaxVal > 0
+            ? Math.round((incotermList[t].value / incotermMaxVal) * 100)
+            : 0;
+    }
+
+    data.incotermItems = incotermList;
+    data.incotermMax = incotermMaxVal;
+
+
+    // ============================================================
+    // 14. COUNTRY OF ORIGIN CHART
+    // ============================================================
+    //
+    // FIX: this used to run completely unscoped (ignoring branch,
+    // date, and every other filter). It now uses the same filtered
+    // transaction set as everything else on this dashboard.
+    // ============================================================
+
+    var COUNTRY_FIELD =
+        'x_satr_project_a_0_country_of_origin_if_same_for_all_goods_of_consignment';
+
+    var countryGR = buildTransactionGR(null);
+    countryGR.query();
+
+    var countryMap = {};
+
+    while (countryGR.next()) {
+
+        var countryValue = countryGR.getValue(COUNTRY_FIELD);
+        var countryLabel = countryGR.getDisplayValue(COUNTRY_FIELD);
+
+        if (!countryValue) {
+            countryValue = '__NOT_AVAILABLE__';
+            countryLabel = 'Not Available';
+        }
+
+        var countryAssessVal = (countryGR.getValue('total_assessable_value') || '0')
+            .toString().replace(/,/g, '');
+        var countryAssessNum = parseFloat(countryAssessVal) || 0;
+
+        if (!countryMap[countryValue]) {
+            countryMap[countryValue] = { label: countryLabel, value: 0 };
+        }
+        countryMap[countryValue].value += countryAssessNum;
+    }
+
+    var countryList = [];
+    for (var countryKey in countryMap) {
+        countryList.push({
+            country_id: countryKey,
+            country: countryMap[countryKey].label,
+            value: countryMap[countryKey].value
+        });
+    }
+
+    countryList.sort(function(a, b) { return b.value - a.value; });
+
+    var countryMaxVal = countryList.length > 0 ? countryList[0].value : 0;
+
+    for (var k = 0; k < countryList.length; k++) {
+        countryList[k].formattedValue = formatValue(countryList[k].value);
+        countryList[k].barPercent = countryMaxVal > 0
+            ? Math.round((countryList[k].value / countryMaxVal) * 100)
+            : 0;
+    }
+
+    data.countryItems = countryList;
+    data.countryMax = countryMaxVal;
+    data.countryCount = countryList.length;
+
+    data.countryMessage = countryList.length === 0
+        ? 'No Country of Origin data found.'
+        : 'Found ' + countryList.length + ' countries.';
+
+
+    // ============================================================
+    // 15. SUPPLIER (CB NAME) CHART
+    // ============================================================
+    //
+    // FIX: now scoped through masterTransactionIds (so date/port/
+    // mode/etc. filters apply here too), and grouped by the
+    // supplier's sys_id (not its display name), so it can be used
+    // both to render bars and to drive the "CB Name" filter/click.
+    // ============================================================
+
+    var supplierMap = {};
+    var invoiceRowCount = 0;
+
+    if (masterTransactionIds.length > 0) {
+
+        var invoiceGR = new GlideRecord('x_satr_project_a_0_invoice_details');
+        invoiceGR.addNotNullQuery('transaction_number');
+        invoiceGR.addQuery('transaction_number', 'IN', masterTransactionCsv);
+        invoiceGR.query();
+
+        while (invoiceGR.next()) {
+
+            invoiceRowCount++;
+
+            var supplierId = invoiceGR.getValue('consignor_name');
+            if (!supplierId) {
+                continue;
+            }
+
+            var supplierName = invoiceGR.getDisplayValue('consignor_name') || 'Unknown Supplier';
+
+            var totalDutyValue = parseFloat(invoiceGR.getValue('total_duty'));
+            if (isNaN(totalDutyValue)) {
+                totalDutyValue = 0;
+            }
+
+            if (!supplierMap[supplierId]) {
+                supplierMap[supplierId] = { name: supplierName, customsValue: 0, invoiceCount: 0 };
+            }
+
+            supplierMap[supplierId].customsValue += totalDutyValue;
+            supplierMap[supplierId].invoiceCount += 1;
+        }
+    }
+
+    data.supplierCount = Object.keys(supplierMap).length;
+
+    if (invoiceRowCount === 0) {
+        data.items = [];
+        data.message = 'No suppliers found for the selected filters.';
+    } else {
+
+        for (var supplierKey in supplierMap) {
+            data.items.push({
+                supplierId: supplierKey,
+                supplier: supplierMap[supplierKey].name,
+                customsValue: supplierMap[supplierKey].customsValue,
+                invoiceCount: supplierMap[supplierKey].invoiceCount
+            });
+        }
+
+        data.items.sort(function(a, b) { return b.customsValue - a.customsValue; });
+
+        data.maxValue = data.items.length > 0 ? data.items[0].customsValue : 0;
+
+        for (var s = 0; s < data.items.length; s++) {
+            data.items[s].formattedValue = formatValue(data.items[s].customsValue);
+            data.items[s].barPercent = data.maxValue > 0
+                ? Math.round((data.items[s].customsValue / data.maxValue) * 100)
+                : 0;
+        }
+
+        data.message = 'Success';
+    }
+
+
+    // ============================================================
+    // 16. CURRENCY CHART
+    // ============================================================
+
+    var currencyMap = {};
+
+    if (masterTransactionIds.length > 0) {
+
+        var currencyGR = new GlideRecord('x_satr_project_a_0_invoice_details');
+        currencyGR.addNotNullQuery('transaction_number');
+        currencyGR.addQuery('transaction_number', 'IN', masterTransactionCsv);
+        currencyGR.query();
+
+        while (currencyGR.next()) {
+
+            var currencyCode = currencyGR.getDisplayValue('invoice_currency') || 'Unknown';
+
+            var invoiceVal = parseFloat(currencyGR.getValue('invoice_value'));
+            if (isNaN(invoiceVal)) {
+                invoiceVal = 0;
+            }
+
+            if (!currencyMap[currencyCode]) {
+                currencyMap[currencyCode] = 0;
+            }
+            currencyMap[currencyCode] += invoiceVal;
+        }
+    }
+
+    var currencyList = [];
+    for (var curr in currencyMap) {
+        currencyList.push({ currency: curr, value: currencyMap[curr] });
+    }
+    currencyList.sort(function(a, b) { return b.value - a.value; });
+
+    for (var c = 0; c < currencyList.length; c++) {
+        currencyList[c].formattedValue = formatValue(currencyList[c].value);
+    }
+
+    data.currencySlots = currencyList.slice(0, 5);
+    data.currencyLegend = currencyList;
+
+
+    // ============================================================
+    // 17. CHOICE LISTS (filter dropdown options)
+    // ============================================================
+
+    function buildChoiceList(field, skipFilter, displayField) {
+
+        var choicesMap = {};
+        var gr = buildTransactionGR(skipFilter);
+        gr.addNotNullQuery(field);
+        gr.query();
+
+        while (gr.next()) {
+
+            var id = gr.getValue(field);
+            if (!id) {
+                continue;
+            }
+
+            var label = displayField ? gr.getDisplayValue(displayField) : gr.getDisplayValue(field);
+            label = (label || '').toString().replace(/^\s+|\s+$/g, '');
+            if (!label) {
+                continue;
+            }
+
+            if (!choicesMap[id]) {
+                choicesMap[id] = label;
+            }
+        }
+
+        var result = [];
+        for (var key in choicesMap) {
+            result.push({ value: key, label: choicesMap[key] });
+        }
+
+        result.sort(function(a, b) { return a.label.localeCompare(b.label); });
+
+        return result;
+    }
+
+    // Country choices
+    data.country_choices = buildChoiceList(COUNTRY_FIELD, 'country');
+
+    // Mode choices
+    data.mode_choices = buildChoiceList(
+        'x_satr_project_a_0_mode_of_transport_air_sea',
+        'mode'
+    );
+
+    // Port choices (code + name, via u_customs_port)
+    var portChoiceMap = {};
+    var portChoiceGR = buildTransactionGR('port');
+    portChoiceGR.addNotNullQuery('x_satr_project_a_0_ice_gate_location');
+    portChoiceGR.query();
+
+    while (portChoiceGR.next()) {
+
+        var portIdChoice = portChoiceGR.getValue('x_satr_project_a_0_ice_gate_location');
+        if (!portIdChoice) {
+            continue;
+        }
+
+        var portLookupGR = new GlideRecord('u_customs_port');
+        if (portLookupGR.get(portIdChoice)) {
+
+            var portCodeChoice = portLookupGR.getValue('u_custom_port_id');
+            var portNameChoice = portLookupGR.getValue('u_custom_port_name');
+
+            if (!portCodeChoice) {
+                continue;
+            }
+
+            if (!portChoiceMap[portCodeChoice]) {
+                portChoiceMap[portCodeChoice] =
+                    portCodeChoice + (portNameChoice ? ' — ' + portNameChoice : '');
+            }
+        }
+    }
+
+    for (var portKey in portChoiceMap) {
+        data.port_choices.push({ value: portKey, label: portChoiceMap[portKey] });
+    }
+    data.port_choices.sort(function(a, b) { return a.label.localeCompare(b.label); });
+
+    // Scheme choices (via item_details, scoped to the transaction set minus its own filter)
+    function buildItemDetailChoiceList(field, skipFilter) {
+
+        var scopedIds = getScopedTransactionIds(skipFilter);
+        var choicesMap = {};
+
+        if (scopedIds.length > 0) {
+
+            var idGR = new GlideRecord('x_satr_project_a_0_item_details');
+            idGR.addNotNullQuery(field);
+            idGR.addNotNullQuery('transaction');
+            idGR.addQuery('transaction', 'IN', scopedIds.join(','));
+            idGR.query();
+
+            while (idGR.next()) {
+
+                var fieldId = idGR.getValue(field);
+                if (!fieldId) {
+                    continue;
+                }
+
+                var fieldLabel = (idGR.getDisplayValue(field) || '').toString()
+                    .replace(/^\s+|\s+$/g, '');
+
+                if (!fieldLabel) {
+                    continue;
+                }
+
+                if (!choicesMap[fieldId]) {
+                    choicesMap[fieldId] = fieldLabel;
+                }
+            }
+        }
+
+        var result = [];
+        for (var key in choicesMap) {
+            result.push({ value: key, label: choicesMap[key] });
+        }
+        result.sort(function(a, b) { return a.label.localeCompare(b.label); });
+        return result;
+    }
+
+    data.scheme_choices = buildItemDetailChoiceList('scheme_type', 'scheme');
+    data.hsn_choices = buildItemDetailChoiceList('hsn', 'hsn');
+
+    // CB Name (supplier) choices (via invoice_details, scoped to the transaction set minus its own filter)
+    var supplierChoiceScopedIds = getScopedTransactionIds('supplier');
+    var supplierChoiceMap = {};
+
+    if (supplierChoiceScopedIds.length > 0) {
+
+        var supplierChoiceGR = new GlideRecord('x_satr_project_a_0_invoice_details');
+        supplierChoiceGR.addNotNullQuery('transaction_number');
+        supplierChoiceGR.addNotNullQuery('consignor_name');
+        supplierChoiceGR.addQuery('transaction_number', 'IN', supplierChoiceScopedIds.join(','));
+        supplierChoiceGR.query();
+
+        while (supplierChoiceGR.next()) {
+
+            var supplierChoiceId = supplierChoiceGR.getValue('consignor_name');
+            if (!supplierChoiceId) {
+                continue;
+            }
+
+            var supplierChoiceName = (supplierChoiceGR.getDisplayValue('consignor_name') || '')
+                .toString().replace(/^\s+|\s+$/g, '');
+
+            if (!supplierChoiceName) {
+                continue;
+            }
+
+            if (!supplierChoiceMap[supplierChoiceId]) {
+                supplierChoiceMap[supplierChoiceId] = supplierChoiceName;
+            }
+        }
+    }
+
+    for (var supplierChoiceKey in supplierChoiceMap) {
+        data.supplier_choices.push({
+            value: supplierChoiceKey,
+            label: supplierChoiceMap[supplierChoiceKey]
+        });
+    }
+    data.supplier_choices.sort(function(a, b) { return a.label.localeCompare(b.label); });
+
+
+    // ============================================================
+    // 18. PLACEHOLDER TABLES (unchanged pending field confirmation)
+    // ============================================================
+    //
+    // "Same Item Multiple Unit Price" and "Unit Price Details" are
+    // still static placeholder rows — the exact field names on
+    // x_satr_project_a_0_item_details for unit price / part number
+    // weren't confirmed, so wiring live queries here was skipped
+    // rather than guessed. data.pricePlaceholder just flags this
+    // in the template so it's visibly marked, not silently fake.
+    // ============================================================
+
+    data.pricePlaceholder = true;
+
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-02 06:55:39</sys_created_on>
+        <sys_id>e5b10a8293078710a36507dbd7373c36</sys_id>
+        <sys_mod_count>78</sys_mod_count>
+        <sys_name>ImportbySupplierCountryIncoterms</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_e5b10a8293078710a36507dbd7373c36</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-08 10:16:44</sys_updated_on>
+        <template><![CDATA[<div class="dashboard">
+
+    <!-- =====================================================
+         HORIZONTAL FILTER BAR (now wired to c.data.filters)
+    ====================================================== -->
+
+    <section class="dashboard-filter-bar" aria-label="Dashboard filters">
+
+        <div class="top-filter-field top-filter-date">
+            <span class="top-filter-label">BE Date — from</span>
+            <input
+                type="date"
+                class="top-form-control"
+                ng-model="c.data.filters.be_date_from"
+                ng-change="c.onDateChange()"
+            />
+        </div>
+
+        <div class="top-filter-field top-filter-date">
+            <span class="top-filter-label">BE Date — to</span>
+            <input
+                type="date"
+                class="top-form-control"
+                ng-model="c.data.filters.be_date_to"
+                ng-change="c.onDateChange()"
+            />
+        </div>
+
+        <div class="top-filter-field">
+            <span class="top-filter-label">Branch Serial Code</span>
+            <select
+                class="top-form-control"
+                ng-model="c.data.filters.branch"
+                ng-options="x.value as x.label for x in c.data.branch_choices"
+                ng-change="c.onFilterChange()">
+                <option value="">All ({{c.data.branch_choices.length}})</option>
+            </select>
+        </div>
+
+        <div class="top-filter-field">
+            <span class="top-filter-label">Port Code</span>
+            <select
+                class="top-form-control"
+                ng-model="c.data.filters.port"
+                ng-options="x.value as x.label for x in c.data.port_choices"
+                ng-change="c.onFilterChange()">
+                <option value="">All ({{c.data.port_choices.length}})</option>
+            </select>
+        </div>
+
+        <div class="top-filter-field">
+            <span class="top-filter-label">Country of Origin</span>
+            <select
+                class="top-form-control"
+                ng-model="c.data.filters.country"
+                ng-options="x.value as x.label for x in c.data.country_choices"
+                ng-change="c.onFilterChange()">
+                <option value="">All ({{c.data.country_choices.length}})</option>
+            </select>
+        </div>
+
+        <div class="top-filter-field">
+            <span class="top-filter-label">Mode</span>
+            <select
+                class="top-form-control"
+                ng-model="c.data.filters.mode"
+                ng-options="x.value as x.label for x in c.data.mode_choices"
+                ng-change="c.onFilterChange()">
+                <option value="">All ({{c.data.mode_choices.length}})</option>
+            </select>
+        </div>
+
+        <div class="top-filter-field">
+            <span class="top-filter-label">Scheme</span>
+            <select
+                class="top-form-control"
+                ng-model="c.data.filters.scheme"
+                ng-options="x.value as x.label for x in c.data.scheme_choices"
+                ng-change="c.onFilterChange()">
+                <option value="">All ({{c.data.scheme_choices.length}})</option>
+            </select>
+        </div>
+
+        <div class="top-filter-field">
+            <span class="top-filter-label">HSN / CTH Code</span>
+            <select
+                class="top-form-control"
+                ng-model="c.data.filters.hsn"
+                ng-options="x.value as x.label for x in c.data.hsn_choices"
+                ng-change="c.onFilterChange()">
+                <option value="">All ({{c.data.hsn_choices.length}})</option>
+            </select>
+        </div>
+
+        <div class="top-filter-field">
+            <span class="top-filter-label">CB Name</span>
+            <select
+                class="top-form-control"
+                ng-model="c.data.filters.supplier"
+                ng-options="x.value as x.label for x in c.data.supplier_choices"
+                ng-change="c.onFilterChange()">
+                <option value="">All ({{c.data.supplier_choices.length}})</option>
+            </select>
+        </div>
+
+        <div class="top-filter-clear-wrap">
+            <button type="button" class="top-clear-filter-btn" ng-click="c.clearAllFilters()">
+                Clear Filter
+            </button>
+        </div>
+
+        <div class="top-active-filter" ng-if="c.data.activeGraphFilter">
+            <span class="top-active-filter-label">Filter:</span>
+            <span class="top-active-filter-value">{{c.data.activeGraphFilter.label}}</span>
+            <button type="button" class="top-remove-filter" ng-click="c.clearGraphFilter()" aria-label="Clear graph filter">×</button>
+        </div>
+
+    </section>
+
+
+    <!-- =====================================================
+         RIGHT DASHBOARD AREA
+    ====================================================== -->
+
+    <main class="dashboard-content">
+
+
+        <!-- =================================================
+             KPI SCORECARDS (LIVE DATA, tone-coded like the
+             reference dashboard's KPI strip)
+        ================================================== -->
+
+        <section class="kpi-grid">
+
+            <div class="kpi-card kpi-tone-info">
+                <div class="kpi-icon">₹</div>
+                <div class="kpi-content">
+                    <div class="kpi-label">Customs Value</div>
+                    <div class="kpi-value">{{c.data.totalAssessableValue}}</div>
+                </div>
+            </div>
+
+            <div class="kpi-card kpi-tone-warn">
+                <div class="kpi-icon">⚖</div>
+                <div class="kpi-content">
+                    <div class="kpi-label">Duty Paid</div>
+                    <div class="kpi-value">{{c.data.totalDutyPaid}}</div>
+                </div>
+            </div>
+
+            <div class="kpi-card kpi-tone-neutral">
+                <div class="kpi-icon">◇</div>
+                <div class="kpi-content">
+                    <div class="kpi-label">Effective Duty</div>
+                    <div class="kpi-value">{{c.data.effectiveDuty}}</div>
+                    <div class="kpi-sub">duty ÷ customs value</div>
+                </div>
+            </div>
+
+            <div class="kpi-card kpi-tone-info">
+                <div class="kpi-icon">♟</div>
+                <div class="kpi-content">
+                    <div class="kpi-label">No. of Shipments</div>
+                    <div class="kpi-value">{{c.data.shipmentCount}}</div>
+                    <div class="kpi-sub">Bills of Entry</div>
+                </div>
+            </div>
+
+            <div class="kpi-card kpi-tone-ok">
+                <div class="kpi-icon">◎</div>
+                <div class="kpi-content">
+                    <div class="kpi-label">No. of Suppliers</div>
+                    <div class="kpi-value">{{c.data.supplierCount}}</div>
+                    <div class="kpi-sub">distinct</div>
+                </div>
+            </div>
+
+            <div class="kpi-card kpi-tone-neutral">
+                <div class="kpi-icon">⚑</div>
+                <div class="kpi-content">
+                    <div class="kpi-label">Import Countries</div>
+                    <div class="kpi-value">{{c.data.countryCount}}</div>
+                    <div class="kpi-sub">declared origins</div>
+                </div>
+            </div>
+
+        </section>
+
+
+        <!-- =================================================
+             CHART GRID
+        ================================================== -->
+
+        <section class="charts-grid">
+
+
+            <!-- SUPPLIER (LIVE DATA, click to filter) -->
+
+            <div class="chart-card">
+
+                <div class="chart-header">
+                    <span>Customs Value by Supplier Name</span>
+                </div>
+
+                <div class="supplier-chart">
+
+                    <div
+                        class="supplier-row"
+                        ng-repeat="item in c.data.items"
+                        ng-click="c.selectGraphFilter('supplier', item.supplierId, item.supplier)"
+                        ng-class="{'row-selected': c.data.filters.supplier == item.supplierId}">
+                        <span>{{item.supplier}}</span>
+                        <div class="bar-area">
+                            <div class="supplier-bar" ng-style="{width: item.barPercent + '%'}"></div>
+                        </div>
+                        <b>{{item.formattedValue}}</b>
+                    </div>
+
+                    <div class="supplier-row" ng-if="c.data.items.length === 0">
+                        <span>{{c.data.message}}</span>
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <!-- TRANSPORT -->
+
+            <div class="chart-card">
+
+                <div class="chart-header">
+                    <span>Customs Value by Transport Mode</span>
+                </div>
+
+                <div class="transport-chart">
+
+                    <div class="transport-label air">
+                        <b>Air</b>
+                        <br>
+                        {{c.data.airFormatted}} · {{c.data.airPercent}}%
+                    </div>
+
+                    <div class="donut-chart">
+                        <div class="donut-hole">
+                            <span>Total</span>
+                            <strong>{{c.data.transportTotalFormatted}}</strong>
+                        </div>
+                    </div>
+
+                    <div class="transport-label sea">
+                        <b>Sea</b>
+                        <br>
+                        {{c.data.seaFormatted}} · {{c.data.seaPercent}}%
+                    </div>
+
+                </div>
+
+                <div class="chart-legend">
+                    <span><i class="legend-blue"></i> Sea {{c.data.seaFormatted}}</span>
+                    <span><i class="legend-orange"></i> Air {{c.data.airFormatted}}</span>
+                </div>
+
+            </div>
+
+
+            <!-- CURRENCY (LIVE DATA) -->
+
+            <div class="chart-card">
+
+                <div class="chart-header">
+                    <span>Customs Value by Invoice Currency</span>
+                </div>
+
+                <div class="currency-chart">
+
+                    <div class="currency-usd">
+                        <b>{{c.data.currencySlots[0].currency}}</b>
+                        <br>
+                        {{c.data.currencySlots[0].formattedValue}}
+                    </div>
+
+                    <div class="currency-right">
+
+                        <div class="currency-eur">
+                            <b>{{c.data.currencySlots[1].currency}}</b>
+                            <br>
+                            {{c.data.currencySlots[1].formattedValue}}
+                        </div>
+
+                        <div class="currency-chf">
+                            <b>{{c.data.currencySlots[2].currency}}</b>
+                            <br>
+                            {{c.data.currencySlots[2].formattedValue}}
+                        </div>
+
+                        <div class="currency-bottom">
+
+                            <div class="currency-jpy">
+                                <b>{{c.data.currencySlots[3].currency}}</b>
+                                <br>
+                                {{c.data.currencySlots[3].formattedValue}}
+                            </div>
+
+                            <div class="currency-gbp">
+                                <b>{{c.data.currencySlots[4].currency}}</b>
+                                <br>
+                                {{c.data.currencySlots[4].formattedValue}}
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+                <div class="currency-legend">
+                    <span ng-repeat="curr in c.data.currencyLegend">
+                        <i class="legend-blue"></i>
+                        {{curr.currency}} {{curr.formattedValue}}
+                    </span>
+                </div>
+
+            </div>
+
+
+            <!-- INCOTERMS (LIVE DATA) -->
+
+            <div class="chart-card">
+
+                <div class="chart-header">
+                    <span>Customs Value by Incoterms</span>
+                </div>
+
+                <div class="simple-bar-chart">
+
+                    <div class="simple-bar-row" ng-repeat="term in c.data.incotermItems">
+                        <span>{{term.term}}</span>
+                        <div>
+                            <div class="simple-bar" ng-style="{width: term.barPercent + '%'}"></div>
+                        </div>
+                        <b>{{term.formattedValue}}</b>
+                    </div>
+
+                    <div class="simple-bar-row" ng-if="c.data.incotermItems.length === 0">
+                        <span>No Incoterms data found</span>
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <!-- COUNTRY (LIVE DATA, click to filter — now correctly
+                 scoped to the same branch/date/etc. filters as the
+                 rest of this dashboard) -->
+
+            <div class="chart-card">
+
+                <div class="chart-header">
+                    <span>Customs Value by Country of Origin</span>
+                </div>
+
+                <div class="country-chart">
+
+                    <div
+                        class="country-row"
+                        ng-repeat="item in c.data.countryItems"
+                        ng-click="c.selectGraphFilter('country', item.country_id, item.country)"
+                        ng-class="{'row-selected': c.data.filters.country == item.country_id}">
+                        <span>{{item.country}}</span>
+                        <div class="country-track">
+                            <div class="country-fill" ng-style="{width: item.barPercent + '%'}"></div>
+                        </div>
+                        <b>{{item.formattedValue}}</b>
+                    </div>
+
+                    <div class="country-row" ng-if="c.data.countryItems.length === 0">
+                        <span>{{c.data.countryMessage}}</span>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- =================================================
+             SAME ITEM MULTIPLE UNIT PRICE
+             + UNIT PRICE DETAILS
+             (still placeholder data — see note below)
+        ================================================== -->
+
+        <section class="price-details-row">
+
+            <!-- LEFT : SAME ITEM MULTIPLE UNIT PRICE -->
+
+            <div class="price-widget-left">
+
+                <div class="price-widget-header">
+                    <span>Same Item Multiple Unit Price</span>
+                    <small>Sec. 14 / CVR 2007 r.12</small>
+                </div>
+
+                <div class="placeholder-banner" ng-if="c.data.pricePlaceholder">
+                    Sample data — connect item_details unit-price/part-number fields to make this live
+                </div>
+
+                <div class="price-table-wrapper">
+
+                    <table class="same-item-table">
+
+                        <thead>
+                            <tr>
+                                <th>Part No. / HSN / pattern</th>
+                                <th>Range (₹)</th>
+                                <th>Spread</th>
+                                <th>Duty exp.</th>
+                                <th>Risk</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+
+                            <tr>
+                                <td>
+                                    <strong>PN-3901-HDPE2100</strong>
+                                    <span> · 39012000</span>
+                                    <small>Same supplier · 3 BEs · 2 supp. · 2 origins</small>
+                                </td>
+                                <td>85.75 – 125.45</td>
+                                <td>
+                                    <strong>46.3%</strong>
+                                    <small>same-supp. 21.2%</small>
+                                </td>
+                                <td>₹42,92,109</td>
+                                <td><span class="risk-high">▲ High</span></td>
+                            </tr>
+
+                            <tr>
+                                <td>
+                                    <strong>PN-3815-CATNMO</strong>
+                                    <span> · 38151900</span>
+                                    <small>Multi-source · 2 BEs · 2 supp. · 1 origin</small>
+                                </td>
+                                <td>205.12 – 254.74</td>
+                                <td><strong>24.2%</strong></td>
+                                <td>₹6,04,434</td>
+                                <td><span class="risk-medium">◆ Medium</span></td>
+                            </tr>
+
+                            <tr>
+                                <td>
+                                    <strong>PN-8414-VLVPLT90</strong>
+                                    <span> · 84149090</span>
+                                    <small>Multi-origin · 3 BEs · 3 supp. · 2 origins</small>
+                                </td>
+                                <td>11,523.81 – 14,845.36</td>
+                                <td><strong>28.8%</strong></td>
+                                <td>₹62,777</td>
+                                <td><span class="risk-medium">◆ Medium</span></td>
+                            </tr>
+
+                            <tr>
+                                <td>
+                                    <strong>PN-3902-PPR500</strong>
+                                    <span> · 39023000</span>
+                                    <small>Same supplier · 2 BEs · 1 supp. · 1 origin</small>
+                                </td>
+                                <td>112 – 114.8</td>
+                                <td>
+                                    <strong>2.5%</strong>
+                                    <small>same-supp. 2.5%</small>
+                                </td>
+                                <td>₹67,182</td>
+                                <td><span class="risk-low">● Low</span></td>
+                            </tr>
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+            </div>
+
+
+            <!-- RIGHT : UNIT PRICE DETAILS -->
+
+            <div class="price-widget-right">
+
+                <div class="price-widget-header">
+                    <span>Unit Price Details</span>
+                </div>
+
+                <div class="placeholder-banner" ng-if="c.data.pricePlaceholder">
+                    Sample data — connect item_details unit-price/part-number fields to make this live
+                </div>
+
+                <div class="price-table-wrapper unit-price-scroll">
+
+                    <table class="unit-price-table">
+
+                        <thead>
+                            <tr>
+                                <th>BE No.</th>
+                                <th>BE Date</th>
+                                <th>Part No.</th>
+                                <th>Unit Price ₹</th>
+                                <th>Unit FC</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+
+                            <tr><td>8121066</td><td>04-04-2022</td><td>2710-BASEOILSN5</td><td>15.24</td><td>0.198 USD</td></tr>
+                            <tr><td>7648199</td><td>14-01-2022</td><td>2917-PTA999</td><td>68.12</td><td>0.886 USD</td></tr>
+                            <tr><td>7914445</td><td>17-03-2022</td><td>3901-HDPE2100</td><td>85.75</td><td>1.115 USD</td></tr>
+                            <tr><td>7920881</td><td>18-03-2022</td><td>3902-PPHOM01100</td><td>86.45</td><td>1.124 USD</td></tr>
+                            <tr><td>7811558</td><td>24-02-2022</td><td>8209-CNMG1204</td><td>102.38</td><td>1.198 EUR</td></tr>
+                            <tr><td>7995471</td><td>24-03-2022</td><td>3901-LLD118W</td><td>100.58</td><td>1.308 USD</td></tr>
+                            <tr><td>7995471</td><td>24-03-2022</td><td>3901-HDPE2100</td><td>103.5</td><td>1.346 USD</td></tr>
+                            <tr><td>7995471</td><td>24-03-2022</td><td>3902-PPR500</td><td>112</td><td>1.456 USD</td></tr>
+                            <tr><td>8033625</td><td>26-03-2022</td><td>3902-PPR500</td><td>114.8</td><td>1.493 USD</td></tr>
+                            <tr><td>7688401</td><td>21-01-2022</td><td>7217-TYRECORD</td><td>128.57</td><td>1.505 EUR</td></tr>
+                            <tr><td>8033625</td><td>26-03-2022</td><td>3901-HDPE2100</td><td>125.45</td><td>1.631 USD</td></tr>
+                            <tr><td>7702451</td><td>27-01-2022</td><td>3903-ABSHI121</td><td>142.24</td><td>1.85 USD</td></tr>
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+            </div>
+
+        </section>
+
+    </main>
+
+</div>]]></template>
+    </sp_widget>
+</record_update>

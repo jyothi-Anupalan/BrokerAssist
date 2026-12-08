@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field/>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>onLoadBETypes</name>
+        <order/>
+        <script><![CDATA[function onLoad() {
+
+    var FIELD = 'type_of_bill_of_entry';
+    var organizationSysId = g_form.getValue('organization_name');
+
+    // No importer yet: BE Type waits for it
+    if (!organizationSysId) {
+        g_form.clearValue(FIELD);
+        g_form.clearOptions(FIELD);
+        g_form.setReadOnly(FIELD, true);
+        return;
+    }
+
+    g_form.setReadOnly(FIELD, false);
+
+    var currentBEType = g_form.getValue(FIELD);
+
+    var ga = new GlideAjax('x_satr_project_a_0.OrganizationBETypeAjax');
+    ga.addParam('sysparm_name', 'getBETypes');
+    ga.addParam('sysparm_org_id', organizationSysId);
+
+    ga.getXMLAnswer(function(answer) {
+
+        console.log('BE Type Response = ' + answer);
+
+        var beTypes = [];
+        try {
+            beTypes = answer ? JSON.parse(answer) : [];
+        } catch (e) {
+            beTypes = [];
+        }
+
+        // nothing came back: keep the form's options and the saved value
+        if (!beTypes || !beTypes.length) {
+            console.warn('BE Type: no BE types returned for this importer ' +
+                '(blocked call or none configured) - options left unchanged');
+            return;
+        }
+
+        g_form.clearOptions(FIELD);
+
+        var currentValueExists = false;
+        for (var i = 0; i < beTypes.length; i++) {
+            g_form.addOption(FIELD, beTypes[i].value, beTypes[i].label);
+            if (beTypes[i].value == currentBEType) {
+                currentValueExists = true;
+            }
+        }
+
+        if (currentValueExists) {
+            g_form.setValue(FIELD, currentBEType);
+        } else if (currentBEType) {
+            // saved value is not one of this importer's BE types:
+            // keep it visible so the record is not silently changed
+            g_form.addOption(FIELD, currentBEType, g_form.getDisplayValue(FIELD) || currentBEType);
+            g_form.setValue(FIELD, currentBEType);
+        }
+    });
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-20 09:45:11</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>cd8b2f7d933acb10a36507dbd7373c0e</sys_id>
+        <sys_mod_count>5</sys_mod_count>
+        <sys_name>onLoadBETypes</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_cd8b2f7d933acb10a36507dbd7373c0e</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-03 06:45:31</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <type>onLoad</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

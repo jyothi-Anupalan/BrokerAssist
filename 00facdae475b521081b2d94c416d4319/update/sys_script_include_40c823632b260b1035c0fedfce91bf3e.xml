@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>public</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.OrganizationBETypeAjax</api_name>
+        <caller_access/>
+        <client_callable>true</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>OrganizationBETypeAjax</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var OrganizationBETypeAjax = Class.create();
+
+OrganizationBETypeAjax.prototype = Object.extendsObject(global.AbstractAjaxProcessor, {
+
+    getBETypes: function() {
+
+        var organizationSysId = this.getParameter('sysparm_org_id');
+
+        if (!organizationSysId) {
+            return '[]';
+        }
+
+        var organizationGR = new GlideRecord(
+            'x_satr_project_a_0_organization_directory'
+        );
+
+        if (!organizationGR.get(organizationSysId)) {
+            return '[]';
+        }
+
+        var beTypes = organizationGR.getValue('be_type');
+
+        gs.info(
+            'OrganizationBETypeAjax - Organization = ' +
+            organizationGR.getDisplayValue()
+        );
+
+        gs.info(
+            'OrganizationBETypeAjax - BE Types = ' +
+            beTypes
+        );
+
+        if (!beTypes) {
+            return '[]';
+        }
+
+        var values = beTypes.split(',');
+        var result = [];
+
+        for (var i = 0; i < values.length; i++) {
+
+            var value = values[i].trim();
+
+            if (!value) {
+                continue;
+            }
+
+            var choiceGR = new GlideRecord('sys_choice');
+
+            choiceGR.addQuery(
+                'name',
+                'x_satr_project_a_0_transaction'
+            );
+
+            choiceGR.addQuery(
+                'element',
+                'type_of_bill_of_entry'
+            );
+
+            choiceGR.addQuery(
+                'value',
+                value
+            );
+
+            choiceGR.addQuery(
+                'inactive',
+                false
+            );
+
+            choiceGR.query();
+
+            if (choiceGR.next()) {
+
+                result.push({
+                    value: value,
+                    label: choiceGR.getValue('label')
+                });
+
+            } else {
+
+                result.push({
+                    value: value,
+                    label: value
+                });
+            }
+        }
+
+        return JSON.stringify(result);
+    },
+
+    type: 'OrganizationBETypeAjax'
+});]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-13 09:47:18</sys_created_on>
+        <sys_id>40c823632b260b1035c0fedfce91bf3e</sys_id>
+        <sys_mod_count>13</sys_mod_count>
+        <sys_name>OrganizationBETypeAjax</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_40c823632b260b1035c0fedfce91bf3e</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-14 07:18:05</sys_updated_on>
+    </sys_script_include>
+</record_update>

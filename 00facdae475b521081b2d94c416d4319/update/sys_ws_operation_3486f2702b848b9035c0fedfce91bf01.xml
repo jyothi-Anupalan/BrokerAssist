@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ws_operation">
+    <sys_ws_operation action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <consumes>application/json,application/xml,text/xml</consumes>
+        <consumes_customized>false</consumes_customized>
+        <default_operation_uri/>
+        <enforce_acl/>
+        <http_method>GET</http_method>
+        <name>GetData</name>
+        <operation_script><![CDATA[(function process( /*RESTAPIRequest*/ request, /*RESTAPIResponse*/ response) {
+    try {
+
+        var branchSysId = request.queryParams.branch_sys_id || request.body.data.branch_sys_id;
+
+        if (!branchSysId) {
+            response.setStatus(400);
+            response.setBody({
+                status: "error",
+                message: "Branch_sys_id is required"
+            });
+            return;
+        }
+
+        var gr = new GlideRecord('x_satr_project_a_0_branches');
+        gr.addQuery('sys_id', branchSysId);
+        gr.addQuery("status", "approved");
+        gr.query();
+        var results = [];
+        while (gr.next()) {
+
+            var userEmails = [];
+            var userGR = new GlideRecord('sys_user');
+            userGR.addQuery('u_branches', gr.sys_id);
+            userGR.query();
+
+            while (userGR.next()) {
+                if (userGR.email) {
+                    userEmails.push(userGR.getValue('email'));
+                }
+            }
+
+            var contactDetails = {};
+            var contact = gr.getValue('primary_contact');
+            if (contact) {
+
+                var contactGR = new GlideRecord('customer_contact'); // verify table
+                if (contactGR.get(contact)) {
+
+                    contactDetails.name = contactGR.getValue('name');
+                    contactDetails.contact_number = contactGR.getValue('mobile_phone');
+                    contactDetails.id_type = contactGR.getDisplayValue('u_type_of_id_proof');
+                    contactDetails.id_number = contactGR.getValue('u_id_proof_number');
+
+                }
+            }
+
+            var adCodeGR = new GlideRecord('x_satr_project_a_0_bank_master');
+            adCodeGR.addQuery('branch_serial_code', gr.sys_id);
+            adCodeGR.query();
+            if (adCodeGR.next()) {
+                code = adCodeGR.getValue('bank_dealer_ad_code');
+            }
+
+            var record = {
+                org_name: gr.getDisplayValue('organization_name'),
+                name: gr.getValue('branch_name'),
+                ad_code: code,
+                sezuserid: gr.getValue('sez_user_id'),
+                sezpassword: gr.getElement('sez_password').getDecryptedValue(),
+                agent_emails: userEmails,
+                primary_contact: contactDetails,
+                sez_merged_docs: gr.getValue('merge_sez_documents')
+            };
+
+            results.push(record);
+        }
+
+        response.setStatus(200);
+        response.setBody({
+            status: "success",
+            count: results.length,
+            data: results
+        });
+
+    } catch (ex) {
+
+        response.setStatus(500);
+        response.setBody({
+            status: "error",
+            message: ex.message
+        });
+    }
+
+
+
+})(request, response);]]></operation_script>
+        <operation_uri>/api/x_satr_project_a_0/sez_branch_info</operation_uri>
+        <produces>application/json,application/xml,text/xml</produces>
+        <produces_customized>false</produces_customized>
+        <relative_path>/</relative_path>
+        <request_example/>
+        <requires_acl_authorization>true</requires_acl_authorization>
+        <requires_authentication>true</requires_authentication>
+        <requires_snc_internal_role>true</requires_snc_internal_role>
+        <short_description/>
+        <support_trailing_slash>false</support_trailing_slash>
+        <sys_class_name>sys_ws_operation</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-04-02 10:36:15</sys_created_on>
+        <sys_id>3486f2702b848b9035c0fedfce91bf01</sys_id>
+        <sys_mod_count>10</sys_mod_count>
+        <sys_name>GetData</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ws_operation_3486f2702b848b9035c0fedfce91bf01</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-09 05:52:48</sys_updated_on>
+        <web_service_definition display_value="SEZ_Branch_Info">0f36ba302b848b9035c0fedfce91bfb8</web_service_definition>
+        <web_service_version/>
+    </sys_ws_operation>
+</record_update>

@@ -1,0 +1,1135 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller($scope, $rootScope) {
+
+    var c = this;
+
+    // the mode the server actually returned (By lines on first load);
+    // Drift first = only the drifting (red) part numbers
+    c.sortMode = c.data.sortMode || 'lines';
+
+    // ============================================================
+    // SORT + PAGINATION
+    // Sorting is now done server-side (over ALL folded parts, not
+    // just the current page), so changing sort mode re-fetches from
+    // page 1 - same c.server.get() + angular.extend(c.data, ...)
+    // pattern used by the Itemised Ledger Table widget's pagination,
+    // which keeps Angular's binding to the original data object
+    // intact instead of reassigning c.data.
+    // ============================================================
+
+    // the parent can hand this widget a fresh data object - follow it
+    $scope.$watch(function() {
+        return $scope.data;
+    }, function(newData) {
+        if (newData && newData !== c.data) {
+            c.data = newData;
+            c.sortMode = c.data.sortMode || c.sortMode;
+        }
+    });
+
+    // every own server call carries the parent's filters + sub-tab
+    function withFilters(request) {
+        return angular.extend({}, c.data.appliedFilters || {}, request);
+    }
+
+    // SUB-TAB (All lines / Nil BCD / Master drift) clicked in the
+    // parent: reload with it, from page 1.
+    var offSubTab = $rootScope.$on('itemisedLedger.subTabChanged', function(evt, p) {
+
+        if (!p) {
+            return;
+        }
+
+        c.data.appliedFilters = angular.extend({}, c.data.appliedFilters || {}, {
+            subTab: p.subTab || 'all',
+            driftCodes: p.driftCodes || ''
+        });
+
+        c.server.get(withFilters({
+            sortMode: c.sortMode,
+            itemPage: 1
+        })).then(function(response) {
+
+            angular.extend(c.data, response.data);
+
+        });
+
+    });
+
+    $scope.$on('$destroy', offSubTab);
+
+    c.setSort = function(mode) {
+
+        c.sortMode = mode;
+
+        c.server.get(withFilters({
+            sortMode: mode,
+            itemPage: 1
+        })).then(function(response) {
+
+            angular.extend(c.data, response.data);
+            c.sortMode = c.data.sortMode || mode;
+
+        });
+    };
+
+    c.goToItemPage = function(pageNum) {
+
+        if (pageNum < 1 || pageNum > c.data.itemTotalPages) {
+            return;
+        }
+
+        c.server.get(withFilters({
+            sortMode: c.sortMode,
+            itemPage: pageNum
+        })).then(function(response) {
+
+            angular.extend(c.data, response.data);
+
+        });
+    };
+
+    c.prevItemPage = function() {
+
+        c.goToItemPage(c.data.itemPage - 1);
+    };
+
+    c.nextItemPage = function() {
+
+        c.goToItemPage(c.data.itemPage + 1);
+    };
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   WIDGET 4 : "Item Master"
+   sys_id: ba23df222b9bc71035c0fedfce91bf55
+   Paste this ENTIRE block into WIDGET 4's CSS.
+   ========================================================= */
+
+.imm-wrap {
+    display: block !important;
+}
+
+
+/* =========================================================
+   INFO BANNER
+   ========================================================= */
+
+.imm-info-banner {
+    padding: 12px 16px !important;
+    margin-bottom: 14px !important;
+
+    background: #EAF2FC !important;
+    border-radius: 6px !important;
+
+    font-size: 12.5px !important;
+    line-height: 1.55 !important;
+    color: #1D6BC6 !important;
+}
+
+.imm-info-banner b {
+    color: #0B5FBA !important;
+}
+
+
+.imm-pending-note {
+    font-size: 11px !important;
+    line-height: 1.4 !important;
+    color: #92400E !important;
+    background: #FFFBEB !important;
+    border: 1px solid #FDE68A !important;
+    border-radius: 6px !important;
+    padding: 8px 14px !important;
+    margin-bottom: 14px !important;
+}
+
+
+/* =========================================================
+   CARD
+   ========================================================= */
+
+.imm-card {
+    background: #FFFFFF !important;
+    border: 1px solid #E4E7EC !important;
+    border-radius: 6px !important;
+
+    overflow: hidden !important;
+}
+
+
+/* =========================================================
+   TOOLBAR
+   ========================================================= */
+
+.imm-toolbar {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: wrap !important;
+
+    gap: 12px !important;
+
+    padding: 14px 16px !important;
+
+    border-bottom: 1px solid #E4E7EC !important;
+}
+
+.imm-toolbar-title {
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    color: #1B2A47 !important;
+
+    white-space: nowrap !important;
+}
+
+.imm-sort-btns {
+    display: flex !important;
+    flex-wrap: wrap !important;
+
+    gap: 8px !important;
+}
+
+.imm-sort-btn {
+    height: 28px !important;
+
+    padding: 0 12px !important;
+
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 4px !important;
+
+    background: #FFFFFF !important;
+
+    color: #43536E !important;
+
+    font-family: inherit !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+
+    cursor: pointer !important;
+
+    white-space: nowrap !important;
+}
+
+.imm-sort-btn:hover {
+    border-color: #1D6BC6 !important;
+    color: #1D6BC6 !important;
+}
+
+.imm-sort-btn-active {
+    background: #1D6BC6 !important;
+    border-color: #1D6BC6 !important;
+    color: #FFFFFF !important;
+}
+
+.imm-sort-btn-active:hover {
+    color: #FFFFFF !important;
+}
+
+
+/* =========================================================
+   TABLE
+   ========================================================= */
+
+.imm-table-scroll {
+    width: 100% !important;
+
+    max-height: 620px !important;
+
+    overflow-x: auto !important;
+    overflow-y: auto !important;
+
+    box-sizing: border-box !important;
+}
+
+.imm-table {
+    width: 100% !important;
+
+    border-collapse: collapse !important;
+
+    font-size: 12px !important;
+}
+
+.imm-table th {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 2 !important;
+
+    background: #FFFFFF !important;
+
+    text-align: left !important;
+
+    padding: 10px 12px !important;
+
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    color: #1B2A47 !important;
+
+    letter-spacing: 0.2px !important;
+
+    border-bottom: 2px solid #E4E7EC !important;
+
+    white-space: nowrap !important;
+}
+
+.imm-table th.imm-num {
+    text-align: right !important;
+}
+
+.imm-table td {
+    padding: 10px 12px !important;
+
+    vertical-align: top !important;
+
+    color: #43536E !important;
+
+    border-bottom: 1px solid #EDF0F4 !important;
+
+    max-width: 320px !important;
+}
+
+.imm-table td.imm-num {
+    text-align: right !important;
+
+    white-space: nowrap !important;
+
+    color: #1B2A47 !important;
+    font-weight: 600 !important;
+}
+
+.imm-table tbody tr:hover td {
+    background: #F5F8FB !important;
+}
+
+.imm-row-drift td {
+    background: #FDEDEC !important;
+}
+
+.imm-row-drift:hover td {
+    background: #FBE1DF !important;
+}
+
+.imm-part-link {
+    color: #1D6BC6 !important;
+    text-decoration: none !important;
+    font-weight: 700 !important;
+
+    white-space: nowrap !important;
+}
+
+.imm-part-link:hover {
+    text-decoration: underline !important;
+}
+
+.imm-drift-value {
+    color: #C0392B !important;
+    font-weight: 700 !important;
+
+    white-space: nowrap !important;
+}
+
+.imm-spread {
+    color: #B9770E !important;
+    font-weight: 700 !important;
+}
+
+.imm-spread-none {
+    color: #C3CAD6 !important;
+}
+
+
+/* =========================================================
+   DRIFT TAGS
+   ========================================================= */
+
+.imm-tag {
+    display: inline-block !important;
+
+    font-size: 11px !important;
+    font-weight: 700 !important;
+
+    white-space: nowrap !important;
+
+    margin-right: 6px !important;
+}
+
+.imm-tag-origin {
+    color: #C0392B !important;
+}
+
+.imm-tag-hsn {
+    color: #C0392B !important;
+}
+
+.imm-tag-price {
+    padding: 2px 8px !important;
+
+    background: #FEF5E7 !important;
+    color: #B9770E !important;
+
+    border-radius: 10px !important;
+}
+
+.imm-tag-stable {
+    padding: 2px 8px !important;
+
+    background: #E6F6EE !important;
+    color: #1E8E5A !important;
+
+    border-radius: 10px !important;
+}
+
+
+/* =========================================================
+   PAGINATION
+   ========================================================= */
+
+.imm-pagination {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+
+    gap: 6px !important;
+
+    padding: 12px 16px !important;
+
+    border-top: 1px solid #E4E7EC !important;
+    background: #FFFFFF !important;
+}
+
+.imm-page-numbers {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+
+    gap: 4px !important;
+}
+
+.imm-page-arrow,
+.imm-page-num {
+    height: 28px !important;
+    min-width: 28px !important;
+
+    padding: 0 8px !important;
+
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 5px !important;
+
+    background: #FFFFFF !important;
+
+    color: #43536E !important;
+
+    font-family: inherit !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+
+    cursor: pointer !important;
+
+    box-sizing: border-box !important;
+
+    transition: background 0.15s ease !important;
+}
+
+.imm-page-arrow:hover:not(:disabled),
+.imm-page-num:hover:not(.imm-page-num-active) {
+    background: #EAF2FC !important;
+}
+
+.imm-page-arrow:disabled {
+    color: #C3CAD6 !important;
+    border-color: #EDF0F4 !important;
+    cursor: not-allowed !important;
+}
+
+.imm-page-num-active {
+    background: #EAF2FC !important;
+    border-color: #1D6BC6 !important;
+    color: #1D6BC6 !important;
+}
+
+.imm-page-info {
+    margin-left: 8px !important;
+
+    color: #6C7A8E !important;
+
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+
+    white-space: nowrap !important;
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id>item_master</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Item_Master</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal,x_satr_project_a_0.Customer Support,x_satr_project_a_0.special agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.agent</roles>
+        <script><![CDATA[(function() {
+
+    // ============================================================
+    // ITEM MASTER - SERVER SCRIPT
+    //
+    // Table: x_satr_project_a_0_item_details
+    // Confirmed fields used here: item_code, item_description, hsn
+    // (CTH), cntry_of_orig (Country of Origin).
+    //
+    // This is a FOLD, not a stored table: group every item_details
+    // row by item_code and produce one row per distinct part number.
+    // HSN / COO are folded as the set of DISTINCT values seen across
+    // every line for that part number - if more than one distinct
+    // value shows up, that's drift (same part declared under two
+    // CTHs, or sourced from two countries), joined with " / " and
+    // flagged via driftTags, same as the original mockup's style.
+    //
+    // Unit Price Low/High are folded as the min/max of unit_price
+    // seen across every line for that part number. Assessable /
+    // Duty are folded as the SUM of assessable_value_inr and
+    // duty_payable_inr across every line for that part number.
+    //
+    // ITEM CODE / ITEM DESCRIPTION / ITEMS / BOE COUNT / HSN / COO /
+    // UNIT PRICE LOW / HIGH / SPREAD / ASSESSABLE / DUTY / FIRST SEEN /
+    // LAST SEEN are all live.
+    //
+    // BOE COUNT (renamed from "BES" this pass): the number of DISTINCT
+    // transactions (item_details.transaction, i.e. Bills of Entry) that
+    // carry this item_code - not the raw line count (one BoE can carry
+    // the same part on multiple lines).
+    //
+    // SPREAD (added this pass): ((unit price high - unit price low) /
+    // unit price low) * 100, i.e. percentage price variance across
+    // every line seen for that part number. '—' when there's no low
+    // price to divide by (no priced lines at all, or low price is 0).
+    //
+    // FIRST SEEN / LAST SEEN (added this pass): the earliest and latest
+    // sys_created_on among every item_details row carrying this
+    // item_code - i.e. when this part number was first and most
+    // recently entered into the item_details table, shown as dates.
+    //
+    // ROW SCOPE (added this pass): item_details rows are now
+    // restricted to the logged-in user's authorized branches, same
+    // rule as the "Item Register Overview" and "Itemised Ledger
+    // Table" widgets: sys_user.u_branches (comma-separated
+    // x_satr_project_a_0_branches sys_ids for gs.getUserID()) drives
+    // transaction.x_satr_project_a_0_importer_nameIN<ids>^transaction.active=true
+    // applied via item_details.transaction. If the user has no
+    // u_branches value, NOTHING is returned (never unscoped) - this
+    // also fixes the previously-noted issue where the distinct part
+    // count / total lines didn't match "645 / 1,195".
+    //
+    // TOP FILTER BAR (added this pass): input.importer / input.origin /
+    // input.search, passed straight through from the parent "Itemised
+    // Ledger" widget's shared filter bar - same input shape and same
+    // field mapping as the Itemised Ledger Table widget:
+    //   importer -> transaction.organization_name
+    //   origin   -> cntry_of_orig
+    //   search   -> OR-matched (CONTAINS) across item_code, hsn, cth
+    //     and invoice_item.consignor_name
+    // ============================================================
+
+    input = input || {};
+    options = options || {};
+
+    // When this widget is embedded by a parent via $sp.getWidget(sysId,
+    // paramsObject), that paramsObject arrives here as 'options', NOT
+    // 'input' - 'input' is only populated by this widget's OWN client
+    // c.server.get()/update() calls. Fall back to options so the parent
+    // "Updated Itemized Ledger" filter bar's importer/origin/search reach
+    // this widget the same way they already reach Item Register Overview.
+    input.importer = input.importer || options.importer || '';
+    input.origin = input.origin || options.origin || '';
+    input.search = input.search || options.search || '';
+
+    // ============================================================
+    // NEW PARENT FILTERS: Location / Item Code / HSN / Incoterms / Trx Dt
+    // (sent by the parent "Updated_Itemized_ledger" filter bar)
+    // Empty / 'all' = no filter for that field.
+    // ============================================================
+    input.branch = input.branch || options.branch || '';
+    input.itemCode = input.itemCode || options.itemCode || '';
+    input.hsn = input.hsn || options.hsn || '';
+    input.incoterms = input.incoterms || options.incoterms || '';
+    input.trxDateRange = input.trxDateRange || options.trxDateRange || '';
+    input.trxDateFrom = input.trxDateFrom || options.trxDateFrom || '';
+    input.trxDateTo = input.trxDateTo || options.trxDateTo || '';
+
+    // Sub-tab from the parent: 'all' / 'nilBcd' / 'masterDrift'
+    // (same rules as the Overview and Itemised Ledger):
+    //   Nil BCD      = only lines whose bcd_rate parses to exactly 0
+    //   Master drift = only lines of the drifting item codes the
+    //                  Overview worked out (driftCodes)
+    input.subTab = input.subTab || options.subTab || 'all';
+    if (input.subTab !== 'nilBcd' && input.subTab !== 'masterDrift') { input.subTab = 'all'; }
+    input.driftCodes = input.driftCodes || options.driftCodes || '';
+    if (typeof input.driftCodes !== 'string') {
+        input.driftCodes = (input.driftCodes || []).join(',');
+    }
+    var subTabDriftSet = {};
+    input.driftCodes.split(',').forEach(function(dcv) {
+        if (dcv) { subTabDriftSet[dcv] = true; }
+    });
+
+    function passesSubTab(rec) {
+        if (input.subTab === 'nilBcd') {
+            var rateNum = parseFloat(rec.getValue('bcd_rate'));
+            return !isNaN(rateNum) && rateNum === 0;
+        }
+        if (input.subTab === 'masterDrift') {
+            return !!subTabDriftSet[rec.getValue('item_code')];
+        }
+        return true;
+    }
+
+    // The parent's filters arrive as OPTIONS only on the parent's
+    // render; this widget's own paging / sort calls send them back
+    // from here so they are not lost (same as the Itemised Ledger).
+    data.appliedFilters = {
+        importer:     input.importer,
+        origin:       input.origin,
+        search:       input.search,
+        branch:       input.branch,
+        itemCode:     input.itemCode,
+        hsn:          input.hsn,
+        incoterms:    input.incoterms,
+        trxDateRange: input.trxDateRange,
+        trxDateFrom:  input.trxDateFrom,
+        trxDateTo:    input.trxDateTo,
+        subTab:       input.subTab,
+        driftCodes:   input.driftCodes
+    };
+
+    function trxDateEncodedQuery() {
+        var field = 'transaction.sys_created_on';
+        var range = input.trxDateRange;
+        var map = {
+            today:         'javascript:gs.beginningOfToday()@javascript:gs.endOfToday()',
+            yesterday:     'javascript:gs.beginningOfYesterday()@javascript:gs.endOfYesterday()',
+            this_week:     'javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()',
+            last_week:     'javascript:gs.beginningOfLastWeek()@javascript:gs.endOfLastWeek()',
+            this_month:    'javascript:gs.beginningOfThisMonth()@javascript:gs.endOfThisMonth()',
+            last_month:    'javascript:gs.beginningOfLastMonth()@javascript:gs.endOfLastMonth()',
+            last_3_months: 'javascript:gs.monthsAgoStart(3)@javascript:gs.endOfToday()'
+        };
+
+        if (range && range !== 'custom') {
+            return map[range] ? field + 'BETWEEN' + map[range] : '';
+        }
+
+        var re = /^\d{4}-\d{2}-\d{2}$/;
+        if (range === 'custom' && re.test(input.trxDateFrom) && re.test(input.trxDateTo)) {
+            return field + 'BETWEENjavascript:gs.dateGenerate("' + input.trxDateFrom +
+                '","00:00:00")@javascript:gs.dateGenerate("' + input.trxDateTo + '","23:59:59")';
+        }
+        return '';
+    }
+
+    // Applies the new filters to an item_details GlideRecord / GlideAggregate.
+    // Location, Incoterms and Trx Dt live on the parent transaction record.
+    function applyParentFilters(gr, skip) {
+        skip = skip || '';
+
+        if (input.branch && input.branch !== 'all' && skip !== 'branch') {
+            gr.addQuery('transaction.x_satr_project_a_0_importer_name', input.branch);
+        }
+
+        if (input.itemCode && input.itemCode !== 'all' && skip !== 'itemCode') {
+            gr.addQuery('item_code', input.itemCode);
+        }
+
+        if (input.hsn && input.hsn !== 'all' && skip !== 'hsn') {
+            gr.addQuery('hsn', input.hsn);
+        }
+
+        if (input.incoterms && input.incoterms !== 'all' && skip !== 'incoterms') {
+            gr.addQuery('transaction.terms_of_invoice', input.incoterms);
+        }
+
+        if (skip !== 'trxDate') {
+            var dq = trxDateEncodedQuery();
+            if (dq) {
+                gr.addEncodedQuery(dq);
+            }
+        }
+    }
+
+    // ============================================================
+    // PAGINATION (added this pass): same "Rows X-Y of Z" pager as
+    // the Itemised Ledger Table widget, but windowed against the
+    // full FOLDED part list (distinct part numbers), not raw lines -
+    // every item_details row still has to be scanned to build the
+    // fold regardless of which page of parts is being shown.
+    // ============================================================
+
+    var PAGE_SIZE = 20;
+
+    var itemPage = parseInt(input.itemPage, 10) || 1;
+    if (itemPage < 1) { itemPage = 1; }
+
+    // opens on 'lines' (every part number); 'drift' = Drift first, which
+    // shows ONLY the part numbers with HSN or Country of Origin drift
+    var sortMode = input.sortMode || 'lines';
+
+    var userBranchIds = '';
+    var userGr = new GlideRecord('sys_user');
+    if (userGr.get(gs.getUserID())) {
+        userBranchIds = userGr.getValue('u_branches') || '';
+    }
+
+    // only items whose transaction has a BE number
+    var ITEM_SCOPE_ENCODED_QUERY = 'transaction.x_satr_project_a_0_importer_nameIN' + userBranchIds +
+        '^transaction.active=true^transaction.be_numberISNOTEMPTY';
+
+    function applyTopFilters(gr) {
+
+        // LIKE instead of exact equality - the dropdown value coming
+        // from the Overview widget's importerChoices/originChoices may
+        // differ from the raw stored field in case or surrounding
+        // whitespace, and LIKE performs a case-insensitive substring
+        // match instead of a brittle exact string comparison.
+        if (input.importer) {
+            gr.addQuery('transaction.organization_name', 'LIKE', input.importer);
+        }
+
+        if (input.origin && input.origin !== 'all') {
+            gr.addQuery('cntry_of_orig', 'LIKE', input.origin);
+        }
+
+        if (input.search) {
+            var searchCond = gr.addQuery('item_code', 'CONTAINS', input.search);
+            searchCond.addOrCondition('hsn', 'CONTAINS', input.search);
+            searchCond.addOrCondition('cth', 'CONTAINS', input.search);
+            searchCond.addOrCondition('invoice_item.consignor_name', 'CONTAINS', input.search);
+        }
+
+        // New parent filters (Location / Item Code / HSN / Incoterms / Trx Dt)
+        applyParentFilters(gr);
+    }
+
+    var partMap = {};
+    var partOrder = [];
+    var totalLines = 0;
+
+    if (userBranchIds) {
+
+        var gr = new GlideRecord('x_satr_project_a_0_item_details');
+        gr.addEncodedQuery(ITEM_SCOPE_ENCODED_QUERY);
+        applyTopFilters(gr);
+        gr.query();
+
+        while (gr.next()) {
+            // Selected sub-tab (Nil BCD / Master drift)
+            if (!passesSubTab(gr)) {
+                continue;
+            }
+
+            totalLines++;
+
+            var code = gr.getDisplayValue('item_code');
+            if (!code) {
+                // Blank item_code isn't a real part number - folding
+                // thousands of unrelated blank-code lines into one fake
+                // "part" produces a nonsensical pile of HSN/COO values,
+                // so these lines are excluded from the Item Master fold
+                // entirely (they still count toward totalLines above).
+                continue;
+            }
+
+            var description = gr.getDisplayValue('item_description') || '—';
+
+            if (!partMap[code]) {
+                partMap[code] = {
+                    partNumber: code,
+                    description: description,
+                    itemsCount: 0,
+                    boeCount: 0,
+                    transactionSet: {},
+                    hsnSet: {},
+                    hsnList: [],
+                    cooSet: {},
+                    cooList: [],
+                    unitPriceLowRaw: null,
+                    unitPriceHighRaw: null,
+                    spread: '—',
+                    assessableValueTotal: 0,
+                    dutyValueTotal: 0,
+                    firstSeenRaw: null,
+                    firstSeen: '—',
+                    lastSeenRaw: null,
+                    lastSeen: '—',
+                    driftTags: []
+                };
+                partOrder.push(code);
+            }
+
+            var part = partMap[code];
+            part.itemsCount++;
+
+            var transactionId = gr.getValue('transaction');
+            if (transactionId && !part.transactionSet[transactionId]) {
+                part.transactionSet[transactionId] = true;
+                part.boeCount++;
+            }
+
+            var createdRaw = gr.getValue('sys_created_on');
+            if (createdRaw) {
+                if (part.firstSeenRaw === null || createdRaw < part.firstSeenRaw) {
+                    part.firstSeenRaw = createdRaw;
+                }
+                if (part.lastSeenRaw === null || createdRaw > part.lastSeenRaw) {
+                    part.lastSeenRaw = createdRaw;
+                }
+            }
+
+            var hsnValue = gr.getDisplayValue('hsn');
+            if (hsnValue && !part.hsnSet[hsnValue]) {
+                part.hsnSet[hsnValue] = true;
+                part.hsnList.push(hsnValue);
+            }
+
+            var cooValue = gr.getDisplayValue('cntry_of_orig');
+            if (cooValue && !part.cooSet[cooValue]) {
+                part.cooSet[cooValue] = true;
+                part.cooList.push(cooValue);
+            }
+
+            var unitPriceRaw = gr.getValue('unit_price');
+            if (unitPriceRaw !== '' && unitPriceRaw !== null) {
+                var unitPrice = parseFloat(unitPriceRaw);
+                if (!isNaN(unitPrice)) {
+                    if (part.unitPriceLowRaw === null || unitPrice < part.unitPriceLowRaw) {
+                        part.unitPriceLowRaw = unitPrice;
+                    }
+                    if (part.unitPriceHighRaw === null || unitPrice > part.unitPriceHighRaw) {
+                        part.unitPriceHighRaw = unitPrice;
+                    }
+                }
+            }
+
+            part.assessableValueTotal += parseFloat(gr.getValue('assessable_value_inr')) || 0;
+            part.dutyValueTotal += parseFloat(gr.getValue('duty_payable_inr')) || 0;
+        }
+    }
+
+    function formatIndianNumber(num) {
+        var numStr = Math.round(num).toString();
+        var lastThree = numStr.substring(numStr.length - 3);
+        var otherNumbers = numStr.substring(0, numStr.length - 3);
+        if (otherNumbers !== '') {
+            lastThree = ',' + lastThree;
+        }
+        return otherNumbers.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + lastThree;
+    }
+
+    function formatDateOnly(rawDateTime) {
+        if (!rawDateTime) {
+            return '—';
+        }
+        var datePart = rawDateTime.split(' ')[0]; // sys_created_on raw value: "yyyy-MM-dd HH:mm:ss"
+        var pieces = datePart.split('-');
+        if (pieces.length === 3) {
+            return pieces[2] + '-' + pieces[1] + '-' + pieces[0]; // dd-MM-yyyy
+        }
+        return datePart;
+    }
+
+    var DRIFT_VALUES_SHOWN = 5;
+
+    function joinDriftValues(list) {
+        if (!list.length) {
+            return '—';
+        }
+        if (list.length <= DRIFT_VALUES_SHOWN) {
+            return list.join(' / ');
+        }
+        return list.slice(0, DRIFT_VALUES_SHOWN).join(' / ') +
+            ' + ' + (list.length - DRIFT_VALUES_SHOWN) + ' more';
+    }
+
+    var itemRows = [];
+    for (var i = 0; i < partOrder.length; i++) {
+        var row = partMap[partOrder[i]];
+
+        row.hsn = joinDriftValues(row.hsnList);
+        row.coo = joinDriftValues(row.cooList);
+        row.isHsnDrift = row.hsnList.length > 1;
+        row.isOriginDrift = row.cooList.length > 1;
+
+        if (row.unitPriceLowRaw === null) {
+            row.unitPriceLow = '—';
+            row.unitPriceHigh = '—';
+            row.spread = '—';
+        } else {
+            row.unitPriceLow = row.unitPriceLowRaw.toFixed(2);
+            row.unitPriceHigh = row.unitPriceHighRaw.toFixed(2);
+
+            // Spread % = ((highest - lowest) / (highest + lowest)) * 100,
+            // computed from the actual highest and lowest unit_price of the
+            // part (not the 2-decimal display copies).
+            var highest = row.unitPriceHighRaw;
+            var lowest = row.unitPriceLowRaw;
+            row.spread = ((highest + lowest) > 0) ?
+                (((highest - lowest) / (highest + lowest)) * 100).toFixed(2) + '%' :
+                '—';
+        }
+        delete row.unitPriceLowRaw;
+        delete row.unitPriceHighRaw;
+
+        row.firstSeen = formatDateOnly(row.firstSeenRaw);
+        row.lastSeen = formatDateOnly(row.lastSeenRaw);
+        delete row.firstSeenRaw;
+        delete row.lastSeenRaw;
+
+        row.assessableValue = formatIndianNumber(row.assessableValueTotal);
+        row.dutyValue = formatIndianNumber(row.dutyValueTotal);
+
+        if (row.isHsnDrift) {
+            row.driftTags.push('HSN');
+        }
+        if (row.isOriginDrift) {
+            row.driftTags.push('Origin');
+        }
+        row.hasDrift = row.isHsnDrift || row.isOriginDrift;
+
+        delete row.hsnSet;
+        delete row.cooSet;
+        delete row.hsnList;
+        delete row.cooList;
+        delete row.transactionSet;
+
+        itemRows.push(row);
+    }
+
+    // ============================================================
+    // SORT (server-side, before paging) - 'drift' isn't computed yet,
+    // so it falls back to itemsCount (line count) descending, same
+    // fallback the client used when sorting was done entirely
+    // client-side. Sorting has to happen here, before the page is
+    // sliced off below, or switching sort mode would only reorder
+    // whatever 20 rows are already on the current page.
+    // ============================================================
+
+    function sortRows(a, b) {
+        if (sortMode === 'partNo') {
+            return a.partNumber < b.partNumber ? -1 : (a.partNumber > b.partNumber ? 1 : 0);
+        }
+        if (sortMode === 'value') {
+            return b.assessableValueTotal - a.assessableValueTotal;
+        }
+        // 'lines' and the 'drift' fallback both sort by line count desc.
+        return b.itemsCount - a.itemsCount;
+    }
+    itemRows.sort(sortRows);
+
+    // Drift first: keep only the drifting (red) part numbers - more than
+    // one HSN or more than one Country of Origin - most lines first.
+    var allPartCount = itemRows.length;
+    var driftPartCount = 0;
+    for (var dr = 0; dr < itemRows.length; dr++) {
+        if (itemRows[dr].hasDrift) { driftPartCount++; }
+    }
+    if (sortMode === 'drift') {
+        itemRows = itemRows.filter(function(r) { return r.hasDrift; });
+    }
+    data.driftOnly = (sortMode === 'drift');
+    data.driftPartCount = driftPartCount;
+
+    var totalPartCount = itemRows.length;
+    var totalItemPages = Math.max(1, Math.ceil(totalPartCount / PAGE_SIZE));
+    if (itemPage > totalItemPages) { itemPage = totalItemPages; }
+
+    var itemWindowStart = (itemPage - 1) * PAGE_SIZE;
+    var pageRows = itemRows.slice(itemWindowStart, itemWindowStart + PAGE_SIZE);
+
+    // badge / title keep the full part count; paging uses the rows shown
+    data.distinctPartCount = allPartCount;
+    data.itemMasterCountDisplay = formatIndianNumber(allPartCount);
+    data.totalLines = totalLines;
+    data.itemRows = pageRows;
+    data.pendingColumnsNote = 'All columns are live: Item Code, Item Description, Items, BoE Count, HSN, COO, Unit Price Low/High, Spread, Assessable, Duty, First Seen and Last Seen. "Drift first" shows only the part numbers with HSN or Country of Origin drift (the red rows), most lines first.';
+
+    data.sortMode = sortMode;
+    data.itemPage = itemPage;
+    data.itemTotalPages = totalItemPages;
+    data.itemTotalCount = totalPartCount;
+    data.itemRowStart = totalPartCount === 0 ? 0 : itemWindowStart + 1;
+    data.itemRowEnd = Math.min(itemPage * PAGE_SIZE, totalPartCount);
+
+    var ITEM_PAGE_WINDOW = 10;
+    var itemPageWindowStart = Math.max(1, itemPage - Math.floor(ITEM_PAGE_WINDOW / 2));
+    var itemPageWindowEnd = Math.min(totalItemPages, itemPageWindowStart + ITEM_PAGE_WINDOW - 1);
+    itemPageWindowStart = Math.max(1, itemPageWindowEnd - ITEM_PAGE_WINDOW + 1);
+
+    var itemPageNumbers = [];
+    for (var ip = itemPageWindowStart; ip <= itemPageWindowEnd; ip++) {
+        itemPageNumbers.push(ip);
+    }
+    data.itemPageNumbers = itemPageNumbers;
+
+    gs.info('ITEM_LEDGER_DEBUG widget4 distinctPartCount=' + totalPartCount +
+        ' | totalLines=' + totalLines +
+        ' | itemPage=' + itemPage + ' of ' + totalItemPages + ' sortMode=' + sortMode +
+        ' | filters importer=' + (input.importer || '(none)') +
+        ' origin=' + (input.origin || '(none)') +
+        ' search=' + (input.search || '(none)') +
+        ' | userBranchIds=' + (userBranchIds ? userBranchIds : '(none - no rows returned)') +
+        ' | first row=' + JSON.stringify(pageRows[0]));
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-16 12:24:06</sys_created_on>
+        <sys_id>ba23df222b9bc71035c0fedfce91bf55</sys_id>
+        <sys_mod_count>26</sys_mod_count>
+        <sys_name>Item_Master</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_ba23df222b9bc71035c0fedfce91bf55</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-14 06:20:08</sys_updated_on>
+        <template><![CDATA[<!-- =====================================================
+     WIDGET 4 : "Item Master"
+     sys_id: ba23df222b9bc71035c0fedfce91bf55
+     Paste this ENTIRE block into WIDGET 4's HTML Template.
+
+     LIVE DATA: rows now come from data.itemRows (Server Script
+     folds x_satr_project_a_0_item_details by item_code). Only
+     ITEM CODE / ITEM DESCRIPTION / ITEMS are live for now - every
+     other column is a placeholder until wired next.
+     ===================================================== -->
+
+<div class="imm-wrap">
+
+    <div class="imm-info-banner">
+        <b>The master is a fold, never a stored record.</b> Each row below is computed from every ledger line
+        carrying that part number &mdash; master(partNo) = fold(ledger rows). A master that is written and
+        overwritten in place cannot show drift, because the previous value is gone. Drift is the whole reason
+        to hold the ledger at line grain.
+    </div>
+
+    <div class="imm-pending-note" ng-if="data.pendingColumnsNote">
+        {{data.pendingColumnsNote}}
+    </div>
+
+    <div class="imm-card">
+
+        <div class="imm-toolbar">
+
+            <div class="imm-toolbar-title">Item master &mdash; {{data.distinctPartCount}} part numbers folded from {{data.totalLines}} ledger lines <span ng-if="data.driftOnly"> &middot; showing {{data.driftPartCount}} with drift</span> &middot; page {{data.itemPage}} of {{data.itemTotalPages}}</div>
+
+            <div class="imm-sort-btns">
+                <button class="imm-sort-btn" ng-class="{'imm-sort-btn-active': (data.sortMode || c.sortMode) === 'drift'}" ng-click="c.setSort('drift')">Drift first</button>
+                <button class="imm-sort-btn" ng-class="{'imm-sort-btn-active': (data.sortMode || c.sortMode) === 'value'}" ng-click="c.setSort('value')">By value</button>
+                <button class="imm-sort-btn" ng-class="{'imm-sort-btn-active': (data.sortMode || c.sortMode) === 'lines'}" ng-click="c.setSort('lines')">By lines</button>
+                <button class="imm-sort-btn" ng-class="{'imm-sort-btn-active': (data.sortMode || c.sortMode) === 'partNo'}" ng-click="c.setSort('partNo')">By part no</button>
+            </div>
+
+        </div>
+
+        <div class="imm-table-scroll">
+
+            <table class="imm-table">
+
+                <thead>
+                    <tr>
+                        <th>ITEM CODE</th>
+                        <th> ITEM DESCRIPTION</th>
+                        <th class="imm-num">ITEMS</th>
+                        <th class="imm-num">BOE COUNT</th>
+                        <th>HSN</th>
+                        <th>COO</th>
+                        <th class="imm-num">UNIT PRICE LOW</th>
+                        <th class="imm-num">HIGH</th>
+                        <th class="imm-num">SPREAD</th>
+                        <th class="imm-num">ASSESSABLE &#8377;</th>
+                        <th class="imm-num">DUTY &#8377;</th>
+                        <th>FIRST SEEN</th>
+                        <th>LAST SEEN</th>
+                        <th>DRIFT</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    <tr ng-repeat="row in data.itemRows" ng-class="{'imm-row-drift': row.hasDrift}">
+                        <td><a href="javascript:void(0)" class="imm-part-link">{{row.partNumber}}</a></td>
+                        <td>{{row.description}}</td>
+                        <td class="imm-num">{{row.itemsCount}}</td>
+                        <td class="imm-num">{{row.boeCount}}</td>
+                        <td ng-class="{'imm-drift-value': row.isHsnDrift}">{{row.hsn}}</td>
+                        <td ng-class="{'imm-drift-value': row.isOriginDrift}">{{row.coo}}</td>
+                        <td class="imm-num">{{row.unitPriceLow}}</td>
+                        <td class="imm-num">{{row.unitPriceHigh}}</td>
+                        <td class="imm-num">{{row.spread}}</td>
+                        <td class="imm-num">{{row.assessableValue}}</td>
+                        <td class="imm-num">{{row.dutyValue}}</td>
+                        <td>{{row.firstSeen}}</td>
+                        <td>{{row.lastSeen}}</td>
+                        <td>
+                            <span class="imm-tag imm-tag-stable" ng-if="row.driftTags.length === 0">stable</span>
+                            <span class="imm-tag" ng-class="{'imm-tag-origin': tag === 'Origin', 'imm-tag-hsn': tag === 'HSN', 'imm-tag-price': tag === 'Unit price'}" ng-repeat="tag in row.driftTags">{{tag}}</span>
+                        </td>
+                    </tr>
+
+                    <tr ng-if="!data.itemRows.length">
+                        <td colspan="14" style="text-align:center; padding:24px;">{{data.driftOnly ? 'No part numbers with HSN or Country of Origin drift for the current filters' : 'No part numbers for the current filters'}}</td>
+                    </tr>
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+        <div class="imm-pagination">
+
+            <button type="button"
+                    class="imm-page-arrow"
+                    ng-click="c.goToItemPage(1)"
+                    ng-disabled="data.itemPage === 1">&laquo;</button>
+
+            <button type="button"
+                    class="imm-page-arrow"
+                    ng-click="c.prevItemPage()"
+                    ng-disabled="data.itemPage === 1">&lsaquo;</button>
+
+            <div class="imm-page-numbers">
+                <button type="button"
+                        class="imm-page-num"
+                        ng-repeat="pageNum in data.itemPageNumbers"
+                        ng-class="{'imm-page-num-active': pageNum === data.itemPage}"
+                        ng-click="c.goToItemPage(pageNum)">{{pageNum}}</button>
+            </div>
+
+            <button type="button"
+                    class="imm-page-arrow"
+                    ng-click="c.nextItemPage()"
+                    ng-disabled="data.itemPage === data.itemTotalPages">&rsaquo;</button>
+
+            <button type="button"
+                    class="imm-page-arrow"
+                    ng-click="c.goToItemPage(data.itemTotalPages)"
+                    ng-disabled="data.itemPage === data.itemTotalPages">&raquo;</button>
+
+            <span class="imm-page-info">Rows {{data.itemRowStart}} - {{data.itemRowEnd}} of {{data.itemTotalCount}}</span>
+
+        </div>
+
+    </div>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

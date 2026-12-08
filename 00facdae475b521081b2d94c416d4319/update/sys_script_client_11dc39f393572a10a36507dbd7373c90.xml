@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description>The Commission amount should be exceed the 12.5 %</description>
+        <field>commission_amount</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>CommissionAmountShouldNotExceed12.5</name>
+        <order/>
+        <script><![CDATA[// function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+//     if (isLoading) {
+//         return;
+//     }
+
+
+//     g_form.getReference('invoice_currency', function(invoiceCurrencyRef) {
+
+
+//         function toNumber(val) {
+//             if (!val) return 0;
+//             return Number(val.replace(/,/g, '')) || 0;
+//         }
+
+//         var invoiceExportRate = toNumber(invoiceCurrencyRef.u_rate_export);
+//         var invoiceValue = toNumber(g_form.getValue('product_value'));
+//         var freight = toNumber(g_form.getValue('freight_amount'));
+//         var insurance = toNumber(g_form.getValue('insurance_amount'));
+//         var commission = toNumber(newValue); // take updated commission value
+
+//         // FOB = (Invoice Value * Export Rate) - Freight - Insurance
+//         var fobValue = (invoiceValue * invoiceExportRate) - freight - insurance;
+
+//         // Max Commission = 12.5% of FOB
+//         var maxCommission = fobValue * 0.125;
+
+
+//         // Validation
+//         if (commission > maxCommission) {
+//             // g_form.showFieldMsg(
+//             //     'commission_amount',
+//             //     "Commission cannot exceed 12.5% of FOB value. Max allowed: " + maxCommission.toFixed(2),
+//             //     'error'
+//             // );
+// 			g_form.addInfoMessage("*As per circular no. 64/2003 limit for commission to the extent of 12.5% of the FOB value");
+
+
+//             // g_form.setValue('commission_amount', maxCommission.toFixed(2));
+//         } else if (commission > 0) {
+//             g_form.hideFieldMsg('commission_amount', true);
+//             //g_form.addInfoMessage("Commission is valid.");
+//         }
+//     });
+// } 
+
+function onLoad(control, oldValue, newValue, isLoading) {
+    if (isLoading) return;
+
+    function toNumber(val) {
+        return parseFloat(String(val || "0").replace(/,/g, '')) || 0;
+    }
+	
+    var commission = toNumber(newValue);
+    var invoiceValue = toNumber(g_form.getValue('product_value'));
+    var freight = toNumber(g_form.getValue('freight_amount'));
+    var insurance = toNumber(g_form.getValue('insurance_amount'));
+	var sys_id=g_form.getUniqueValue();
+	//g_form.addErrorMessage(sys_id);
+    var ga = new GlideAjax('LoadDetails');
+    ga.addParam('sysparm_name', 'getCommission');
+    ga.addParam('sysparm_trans_id',sys_id);
+    ga.addParam('sysparm_currency_id', invoiceValue);
+
+    ga.getXMLAnswer(function(answer) {
+        // var rate = parseFloat(answer) || 0;
+
+        // if (rate <= 0) {
+        //   // g_form.addInfoMessage("Debug: Rate missing or zero. Skipping commission validation.");
+        //     return;
+        // }
+
+    //     var fob = (invoiceValue * rate) - freight - insurance;
+    //     var maxComm = fob * 0.125; // 12.5%
+	// 	//g_form.addErrorMessage("Max_commission"+maxComm+"commission"+commission+"Fob"+);
+
+    //    // g_form.addInfoMessage("Debug: rate=" + rate + ", FOB=" + fob + ", MaxCommission=" + maxComm + ", Commission=" + commission);
+
+    //     if (fob <= 0) {
+    //        // g_form.addInfoMessage("Debug: FOB <= 0. Skipping validation.");
+    //         return;
+    //     }
+	//g_form.addErrorMessage("hello"+answer);
+	if(answer==="true")
+	{
+		//g_form.addErrorMessage("hello World");
+		//g_form.addInfoMessage("*As per circular no. 64/2003 limit for commission to the extent of 12.5% of the FOB value");
+		  g_form.showFieldMsg('commission_amount', '*As per circular no. 64/2003 limit for commission to the extent of 12.5% of the FOB value');
+	}
+	else
+	{
+		 g_form.hideFieldMsg('commission_amount', true);
+	}
+
+        // if (commission > maxComm) {
+        //     g_form.addInfoMessage("*As per circular no. 64/2003 limit for commission to the extent of 12.5% of the FOB value");
+        // } 
+    });
+}
+]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-18 11:00:40</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>11dc39f393572a10a36507dbd7373c90</sys_id>
+        <sys_mod_count>96</sys_mod_count>
+        <sys_name>CommissionAmountShouldNotExceed12.5</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_11dc39f393572a10a36507dbd7373c90</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-06-12 05:51:36</sys_updated_on>
+        <table>x_satr_project_a_0_export_invoice</table>
+        <type>onLoad</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_item_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_item_details">transaction.type_of_bill_of_entry=X^exbond_quantityISNOTEMPTY^EQ<item display_value="Ex-Bond" endquery="false" field="transaction.type_of_bill_of_entry" goto="false" newquery="false" operator="=" or="false" value="X"/>
+            <item endquery="false" field="exbond_quantity" goto="false" newquery="false" operator="ISNOTEMPTY" or="false" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>QuanitycalcExbond</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+
+    // Add your code here
+    var in_quantity = parseFloat(current.inbond_quantity);
+    var ex_quantity = parseFloat(current.exbond_quantity) || 0;
+    var unit_price = parseFloat(current.unit_price);
+    var pr_ex = parseFloat(previous.exbond_quantity) || 0;
+    // if (isNaN(in_quantity) || isNaN(ex_quantity) || isNaN(unit_price)) {
+    //     gs.addErrorMessage("In-Bond Quantity, Ex-Bond Quantity, and Unit Price must be provided.");
+    //     current.setAbortAction(true);
+    //     return;
+    // }
+
+
+    // if (ex_quantity > in_quantity) {
+    //     gs.addErrorMessage("Ex-Bond Quantity cannot exceed In-Bond Quantity.");
+    //     current.setAbortAction(true);
+    //     return;
+    // }
+
+    // Perform calculations
+    current.balance_quantity = parseFloat(current.balance_quantity) - ex_quantity + pr_ex;
+    // in_quantity - ex_quantity;
+    current.quantit0 = parseFloat(ex_quantity);
+    current.item_value = unit_price * ex_quantity;
+    var itemGr = new GlideRecord('x_satr_project_a_0_transaction');
+    itemGr.addQuery('into_bond', current.transaction.into_bond);
+    itemGr.query();
+    while (itemGr.next()) {
+        var tranGr = new GlideRecord('x_satr_project_a_0_item_details');
+        tranGr.addQuery('transaction', itemGr.sys_id);
+		tranGr.addQuery('sys_id',current.sys_id);
+        tranGr.query();
+        while (tranGr.next()) {
+            //gs.addInfoMessage('hiii');
+			gs.info("Item Serial Number  : "+ tranGr.item_serial_no);
+            tranGr.balance_quantity = current.balance_quantity;
+            //gs.addInfoMessage('hiii ='+ currentR.balance_quantity);
+            tranGr.update();
+        }
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-25 06:56:03</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>fdde51c493032610a36507dbd7373ccc</sys_id>
+        <sys_mod_count>30</sys_mod_count>
+        <sys_name>QuanitycalcExbond</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_fdde51c493032610a36507dbd7373ccc</sys_update_name>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-12-27 13:21:25</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=fdde51c493032610a36507dbd7373ccc"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>fdde51c493032610a36507dbd7373ccc</id>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-25 06:56:02</sys_created_on>
+        <sys_id>129f59c493032610a36507dbd7373caf</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-07-25 06:56:02</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

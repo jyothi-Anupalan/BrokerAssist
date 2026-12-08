@@ -1,0 +1,813 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function($scope) {
+  /* widget controller */
+  var c = this;
+
+  // Initialize filter model object
+  $scope.searchQuery = '';
+  
+  /**
+   * Custom filter function to evaluate search query inputs 
+   * across multiple data keys dynamically.
+   */
+  $scope.certificateFilter = function(cert) {
+    if (!$scope.searchQuery) {
+      return true;
+    }
+    
+    var query = $scope.searchQuery.toLowerCase();
+    
+    var nameMatch = cert.name && cert.name.toLowerCase().indexOf(query) !== -1;
+    var refMatch = cert.ref && cert.ref.toLowerCase().indexOf(query) !== -1;
+    var classMatch = cert.class && cert.class.toLowerCase().indexOf(query) !== -1;
+    var typeMatch = cert.type && cert.type.toLowerCase().indexOf(query) !== -1;
+    
+    return nameMatch || refMatch || classMatch || typeMatch;
+  };
+
+  /**
+   * Action click event processor when selecting a certificate row
+   * for its consumption ledger ledger tracking view.
+   */
+  $scope.selectCertificate = function(cert) {
+    // Console log for local debugging execution context
+    console.log('Selected Certificate Ledger record Profile:', cert.name);
+    
+    // Broadcast context to parent panels or nested widgets if active
+    $scope.$emit('lbc_certificate_selected', {
+      certificate: cert
+    });
+  };
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* ============================================================
+   LICENCE/BOND/CERTIFICATE - DASHBOARD MANAGEMENT STYLE
+   ============================================================ */
+
+.lbc-dash {
+  --lbc-bg: #f9fafb;
+  --lbc-card: #ffffff;
+  --lbc-ink: #111827;
+  --lbc-ink2: #4b5563;
+  --lbc-line: #e5e7eb;
+  --lbc-soft: #f3f4f6;
+  
+  /* Status Color Assets */
+  --lbc-red: #dc2626;
+  --lbc-redbg: #fee2e2;
+  --lbc-org: #d97706;
+  --lbc-orgbg: #fef3c7;
+  --lbc-amb: #b45309;
+  --lbc-ambbg: #fef3c7;
+  --lbc-grn: #047857;
+  --lbc-grnbg: #d1fae5;
+  --lbc-blue: #1d4ed8;
+  --lbc-bluebg: #dbeafe;
+
+  font-family: 'Public Sans', system-ui, -apple-system, sans-serif;
+  color: var(--lbc-ink);
+  background-color: var(--lbc-bg);
+  padding: 16px;
+}
+
+/* ============================================================
+   ANALYTICS BLOCKS GRID SYSTEM
+   ============================================================ */
+.lbc-top-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+@media (max-width: 1024px) {
+  .lbc-top-grid { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 640px) {
+  .lbc-top-grid { grid-template-columns: 1fr; }
+}
+
+.lbc-stat-card {
+  background: var(--lbc-card);
+  border: 1px solid var(--lbc-line);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+}
+
+.lbc-card-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--lbc-ink);
+  margin-bottom: 14px;
+}
+
+/* 1. Donut Custom Layout element */
+.lbc-donut-container {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 100%;
+}
+
+.lbc-donut-chart {
+  width: 90px;
+  height: 90px;
+  border-radius: 50%;
+  background: conic-gradient(var(--lbc-blue) 0% 16.6%, var(--lbc-grn) 16.6% 100%);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lbc-donut-chart::before {
+  content: "";
+  position: absolute;
+  width: 62px;
+  height: 62px;
+  background: var(--lbc-card);
+  border-radius: 50%;
+}
+
+.lbc-donut-number {
+  position: relative;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--lbc-ink);
+}
+
+.lbc-donut-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.lbc-legend-item {
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+}
+
+.lbc-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 8px;
+  display: inline-block;
+}
+.lbc-dot-green { background-color: var(--lbc-grn); }
+.lbc-dot-blue { background-color: var(--lbc-blue); }
+
+.lbc-legend-item .lbc-lbl { color: var(--lbc-ink2); flex-grow: 1; }
+.lbc-legend-item .lbc-val { font-weight: 600; color: var(--lbc-ink); }
+
+/* 2. Progress / Aging Component items */
+.lbc-consume-list, .lbc-ageing-list, .lbc-exposure-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  justify-content: center;
+  height: 100%;
+}
+
+.lbc-consume-meta, .lbc-exposure-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+}
+.lbc-exposure-row {
+  padding-bottom: 4px;
+  border-bottom: 1px solid dashed var(--lbc-soft);
+}
+.lbc-exposure-row .lbc-lbl { color: var(--lbc-ink2); }
+.lbc-exposure-row .lbc-unit { font-size: 11px; opacity: 0.7; block-size: min-content;}
+.lbc-exposure-row .lbc-val { font-weight: 600; }
+
+.lbc-progress-bg {
+  width: 100%;
+  height: 8px;
+  background: var(--lbc-soft);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-top: 4px;
+}
+.lbc-progress-fill { height: 100%; }
+.lbc-bg-blue { background-color: var(--lbc-blue); }
+.lbc-bg-grn { background-color: var(--lbc-grn); }
+.lbc-bg-amb { background-color: var(--lbc-org); }
+
+.lbc-sub-note {
+  font-size: 11.5px;
+  color: var(--lbc-ink2);
+  margin-top: 8px;
+  line-height: 1.3;
+}
+
+/* Aging horizontal lines */
+.lbc-ageing-row {
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+}
+.lbc-ageing-row .lbc-lbl { width: 110px; color: var(--lbc-ink2); flex-shrink: 0; }
+.lbc-age-bar-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.lbc-age-bar {
+  flex-grow: 1;
+  height: 6px;
+  background: var(--lbc-soft);
+  border-radius: 3px;
+  position: relative;
+}
+.lbc-age-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: #cbd5e1;
+}
+.lbc-ageing-row .lbc-val { font-weight: 600; width: 12px; text-align: right; }
+
+/* ============================================================
+   FILTERS SUBSECTION BAR
+   ============================================================ */
+.lbc-filters-bar {
+  display: flex;
+  gap: 10px;
+  background: #ffffff;
+  padding: 10px 14px;
+  border: 1px solid var(--lbc-line);
+  border-radius: 6px 6px 0 0;
+  flex-wrap: wrap;
+}
+
+.lbc-search-box {
+  flex-grow: 1;
+  min-width: 200px;
+}
+.lbc-search-box input {
+  width: 100%;
+  padding: 6px 12px;
+  font-size: 13px;
+  border: 1px solid var(--lbc-line);
+  border-radius: 4px;
+  outline: none;
+}
+
+.lbc-selects {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.lbc-selects select {
+  padding: 6px 24px 6px 10px;
+  font-size: 13px;
+  border: 1px solid var(--lbc-line);
+  border-radius: 4px;
+  background: #ffffff;
+  color: var(--lbc-ink2);
+}
+
+.lbc-filter-status {
+  font-size: 12.5px;
+  color: var(--lbc-ink2);
+  padding: 8px 4px;
+  margin-bottom: 10px;
+}
+
+/* ============================================================
+   TABLE REGISTRY DESIGN EXTENSION
+   ============================================================ */
+.lbc-card {
+  background-color: var(--lbc-card);
+  border: 1px solid var(--lbc-line);
+  border-radius: 6px;
+  margin-bottom: 16px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+}
+
+.lbc-card-h {
+  padding: 14px;
+  border-bottom: 1px solid var(--lbc-line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.lbc-h-left { display: flex; align-items: center; gap: 8px; }
+.lbc-badge-illustrative {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.lbc-badge-illustrative-sm {
+  background: #fffbeb;
+  color: #b45309;
+  padding: 0px 4px;
+  border-radius: 3px;
+  font-size: 10px;
+  border: 1px solid #fde68a;
+  margin-left: 4px;
+}
+
+.lbc-h-right { color: var(--lbc-ink); font-size: 13px; }
+.lbc-h-right .lbc-subtext { color: var(--lbc-ink2); }
+
+.lbc-tw { overflow-x: auto; }
+.lbc-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left;}
+
+.lbc-table th {
+  background: var(--lbc-soft);
+  color: var(--lbc-ink2);
+  font-weight: 500;
+  padding: 10px 14px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--lbc-line);
+}
+
+.lbc-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--lbc-line);
+  vertical-align: top;
+}
+
+/* Certificate Meta Details formatting */
+.lbc-cert-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lbc-prefix-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 4px;
+  border-radius: 3px;
+}
+.lbc-tag-REG { background: #e0f2fe; color: #0369a1; }
+.lbc-tag-EU { background: #e0f1ea; color: var(--lbc-grn); }
+
+.lbc-cert-subline {
+  font-size: 12px;
+  color: var(--lbc-ink2);
+  margin-top: 4px;
+}
+
+/* Status Chips mappings */
+.lbc-chip {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.lbc-chip.lbc-Valid, .lbc-chip.lbc-ok { background-color: #d1fae5; color: #065f46; }
+.lbc-chip.lbc-In-use, .lbc-chip.lbc-info { background-color: #eff6ff; color: #1e40af; }
+
+/* Date Columns Countdown Pill badges */
+.lbc-date-main { font-weight: 500; }
+.lbc-countdown-pill {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  margin: 4px 0;
+}
+.lbc-pill-warn { background: #ffedd5; color: #c2410c; }
+.lbc-pill-safe { background: #e2f1e9; color: #1b7556; }
+
+.lbc-date-meta {
+  font-size: 11px;
+  color: var(--lbc-ink2);
+}
+
+/* Mini Embedded Progress bars for consumable quantities */
+.lbc-table-progress-bg {
+  width: 120px;
+  height: 6px;
+  background: var(--lbc-soft);
+  border-radius: 3px;
+  margin: 4px 0;
+  overflow: hidden;
+}
+.lbc-table-progress-fill {
+  height: 100%;
+  background: var(--lbc-blue);
+}
+
+/* Action Control items */
+.lbc-action-btn {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+}
+.lbc-btn-review { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+.lbc-btn-clear { background: #e6f4ea; color: #137333; }
+
+/* Bottom Drawer container styling */
+.lbc-accordion-bottom {
+  background: #ffffff;
+  border: 1px solid var(--lbc-line);
+  padding: 12px 14px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id>license_certificates_tab</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>License_Certificates_Tab</name>
+        <option_schema/>
+        <public>false</public>
+        <roles/>
+        <script><![CDATA[(function() {
+
+    /* =====================================================
+       DATA CONFIGURATION & METRICS
+       Updated schema to feed the expanded grid analytics panel 
+       and detailed structured fields matching the dashboard UI references.
+       ===================================================== */
+
+    data.isIllustrative = true;
+
+    // Total metric aggregations computed dynamically from the array below
+    data.summary = {
+        totalCount: 6,
+        validCount: 5,
+        inUseCount: 1,
+        euConsumptionPercentage: 40
+    };
+
+    // Ageing metrics tracking buckets 
+    data.expiryAgeing = {
+        expired: 0,
+        within30: 0,
+        days31_60: 1,
+        days61_90: 0,
+        moreThan90: 5,
+        noDate: 0
+    };
+
+    // Exposure counter triggers
+    data.expiryExposure = {
+        consumptionInUse: 1,
+        balanceLapsing60: 0,
+        consumptionLapsedWithBalance: 0,
+        registrationsExpiring60: 1,
+        registrationsExpiredOverdue: 0
+    };
+
+    // Refactored Certificate Register array elements with accurate payload details
+    data.certificates = [
+        {
+            type: 'REG',
+            name: 'DSC – authorised signatory 1',
+            ref: 'Class 3 · ICEGATE',
+            class: 'Registration Entity',
+            status: 'Valid',
+            statusLabel: 'Valid',
+            expires: '20 Nov 2026',
+            daysLeft: 45,
+            urgency: 'warn', // Orange/Red warning accent color
+            consumptionPercent: null,
+            consumedText: 'Date only',
+            linkedBond: '—',
+            needsReview: true
+        },
+        {
+            type: 'REG',
+            name: 'WHO-GMP certificate – Unit 1',
+            ref: 'Visakhapatnam',
+            class: 'Registration Entity',
+            status: 'Valid',
+            statusLabel: 'Valid',
+            expires: '14 Jan 2027',
+            daysLeft: 100,
+            urgency: 'safe', // Green accent color
+            consumptionPercent: null,
+            consumedText: 'Date only',
+            linkedBond: '—',
+            needsReview: false
+        },
+        {
+            type: 'REG',
+            name: 'RCMC – Pharmexcil',
+            ref: 'RCMC/HL',
+            class: 'Registration Entity',
+            status: 'Valid',
+            statusLabel: 'Valid',
+            expires: '31 Mar 2027',
+            daysLeft: 176,
+            urgency: 'safe',
+            consumptionPercent: null,
+            consumedText: 'Date only',
+            linkedBond: '—',
+            needsReview: false
+        },
+        {
+            type: 'EU',
+            name: 'End-use Certificate',
+            ref: 'EUC-HL-26-011',
+            class: 'Consumption Item',
+            status: 'In-use',
+            statusLabel: 'In use',
+            expires: '31 May 2027',
+            daysLeft: 237,
+            urgency: 'safe',
+            consumptionPercent: 40,
+            consumedQty: '600',
+            totalQty: '1,500',
+            linkedBond: 'None linked',
+            needsReview: true
+        },
+        {
+            type: 'REG',
+            name: 'DSC – authorised signatory 2',
+            ref: 'Class 3 · ICEGATE',
+            class: 'Registration Entity',
+            status: 'Valid',
+            statusLabel: 'Valid',
+            expires: '02 Jun 2027',
+            daysLeft: 239,
+            urgency: 'safe',
+            consumptionPercent: null,
+            consumedText: 'Date only',
+            linkedBond: '—',
+            needsReview: false
+        },
+        {
+            type: 'REG',
+            name: 'IEC annual update',
+            ref: 'IEC 0997003006',
+            class: 'Registration Entity',
+            status: 'Valid',
+            statusLabel: 'Valid',
+            expires: '30 Jun 2027',
+            daysLeft: 267,
+            urgency: 'safe',
+            consumptionPercent: null,
+            consumedText: 'Date only',
+            linkedBond: '—',
+            needsReview: false
+        }
+    ];
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>harshitha@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-23 05:42:03</sys_created_on>
+        <sys_id>c0f95c622b44db1035c0fedfce91bfeb</sys_id>
+        <sys_mod_count>7</sys_mod_count>
+        <sys_name>License_Certificates_Tab</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_c0f95c622b44db1035c0fedfce91bfeb</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-23 10:52:04</sys_updated_on>
+        <template><![CDATA[<div class="lbc-dash">
+
+    <!-- =====================================================
+         ANALYTICS TOP GRID (From Reference Images)
+         ===================================================== -->
+    <div class="lbc-top-grid">
+
+        <!-- Card 1: Where certificates stand -->
+        <div class="lbc-stat-card">
+            <div class="lbc-card-title">Where certificates stand</div>
+            <div class="lbc-donut-container">
+                <div class="lbc-donut-chart">
+                    <span class="lbc-donut-number">6</span>
+                </div>
+                <div class="lbc-donut-legend">
+                    <div class="lbc-legend-item">
+                        <span class="lbc-dot lbc-dot-green"></span>
+                        <span class="lbc-lbl">Valid or issued</span>
+                        <span class="lbc-val">5</span>
+                    </div>
+                    <div class="lbc-legend-item">
+                        <span class="lbc-dot lbc-dot-blue"></span>
+                        <span class="lbc-lbl">In use</span>
+                        <span class="lbc-val">1</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Card 2: Consumption by certificate type -->
+        <div class="lbc-stat-card">
+            <div class="lbc-card-title">Consumption by certificate type</div>
+            <div class="lbc-consume-list">
+                <div class="lbc-consume-row">
+                    <div class="lbc-consume-meta">
+                        <span class="lbc-lbl">EU · End-use</span>
+                        <span class="lbc-val">40%</span>
+                    </div>
+                    <div class="lbc-progress-bg">
+                        <div class="lbc-progress-fill lbc-bg-blue" style="width: 40%;"></div>
+                    </div>
+                </div>
+                <div class="lbc-sub-note">
+                    Share of each certificate type's quantity or duty value consumed.
+                </div>
+            </div>
+        </div>
+
+        <!-- Card 3: Expiry ageing -->
+        <div class="lbc-stat-card">
+            <div class="lbc-card-title">Expiry ageing</div>
+            <div class="lbc-ageing-list">
+                <div class="lbc-ageing-row">
+                    <span class="lbc-lbl">Expired</span>
+                    <div class="lbc-age-bar-wrapper">
+                        <div class="lbc-age-bar"><div class="lbc-age-fill" style="width: 0%;"></div></div>
+                        <span class="lbc-val">0</span>
+                    </div>
+                </div>
+                <div class="lbc-ageing-row">
+                    <span class="lbc-lbl">Within 30 days</span>
+                    <div class="lbc-age-bar-wrapper">
+                        <div class="lbc-age-bar"><div class="lbc-age-fill" style="width: 0%;"></div></div>
+                        <span class="lbc-val">0</span>
+                    </div>
+                </div>
+                <div class="lbc-ageing-row">
+                    <span class="lbc-lbl">31–60 days</span>
+                    <div class="lbc-age-bar-wrapper">
+                        <div class="lbc-age-bar"><div class="lbc-age-fill lbc-bg-amb" style="width: 20%;"></div></div>
+                        <span class="lbc-val">1</span>
+                    </div>
+                </div>
+                <div class="lbc-ageing-row">
+                    <span class="lbc-lbl">61–90 days</span>
+                    <div class="lbc-age-bar-wrapper">
+                        <div class="lbc-age-bar"><div class="lbc-age-fill" style="width: 0%;"></div></div>
+                        <span class="lbc-val">0</span>
+                    </div>
+                </div>
+                <div class="lbc-ageing-row">
+                    <span class="lbc-lbl">More than 90 days</span>
+                    <div class="lbc-age-bar-wrapper">
+                        <div class="lbc-age-bar"><div class="lbc-age-fill lbc-bg-grn" style="width: 100%;"></div></div>
+                        <span class="lbc-val">5</span>
+                    </div>
+                </div>
+                <div class="lbc-ageing-row">
+                    <span class="lbc-lbl">No date</span>
+                    <div class="lbc-age-bar-wrapper">
+                        <div class="lbc-age-bar"><div class="lbc-age-fill" style="width: 0%;"></div></div>
+                        <span class="lbc-val">0</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Card 4: Expiry exposure -->
+        <div class="lbc-stat-card">
+            <div class="lbc-card-title">Expiry exposure</div>
+            <div class="lbc-exposure-list">
+                <div class="lbc-exposure-row">
+                    <span class="lbc-lbl">Consumption certificates in use</span>
+                    <span class="lbc-val">1</span>
+                </div>
+                <div class="lbc-exposure-row">
+                    <span class="lbc-lbl">Balance lapsing within 60 days <span class="lbc-unit">certificates</span></span>
+                    <span class="lbc-val">0</span>
+                </div>
+                <div class="lbc-exposure-row">
+                    <span class="lbc-lbl">Consumption certificates lapsed with balance</span>
+                    <span class="lbc-val">0</span>
+                </div>
+                <div class="lbc-exposure-row">
+                    <span class="lbc-lbl">Registrations expiring within 60 days</span>
+                    <span class="lbc-val">1</span>
+                </div>
+                <div class="lbc-exposure-row">
+                    <span class="lbc-lbl">Registrations expired or overdue</span>
+                    <span class="lbc-val">0</span>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+
+    <!-- =====================================================
+         FILTERS BAR
+         ===================================================== -->
+    <div class="lbc-filters-bar">
+        <div class="lbc-search-box">
+            <input type="text" placeholder="Search certificate, number or type">
+        </div>
+        <div class="lbc-selects">
+            <select><option>Consumption certificate</option></select>
+            <select><option>All types</option></select>
+            <select><option>Any stage</option></select>
+            <select><option>Any next date</option></select>
+            <select><option>Next date</option></select>
+        </div>
+    </div>
+    <div class="lbc-filter-status">
+        No filters applied · 6 of 6 certificates
+    </div>
+
+
+    <!-- =====================================================
+         CERTIFICATE REGISTER TABLE
+         ===================================================== -->
+    <div class="lbc-card">
+
+        <div class="lbc-card-h">
+            <div class="lbc-h-left">
+                <strong>Certificate register</strong>
+                <span class="lbc-badge-illustrative">Illustrative</span>
+            </div>
+            <div class="lbc-h-right">
+                Hetero Labs Limited · <span class="lbc-subtext">select a certificate for its consumption ledger</span>
+            </div>
+        </div>
+
+        <div class="lbc-tw">
+            <table class="lbc-table">
+                <thead>
+                    <tr>
+                        <th>Certificate</th>
+                        <th>Class</th>
+                        <th>Stage</th>
+                        <th>Next date</th>
+                        <th>Consumed</th>
+                        <th>Linked bond</th>
+                        <th>Review</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <!-- Row Loop Integration -->
+                    <tr ng-repeat="cert in data.certificates">
+                        <td>
+                            <div class="lbc-cert-name-cell">
+                                <span class="lbc-prefix-tag" ng-class="'lbc-tag-' + cert.type">{{cert.type || 'REG'}}</span>
+                                <strong>{{cert.name}}</strong>
+                            </div>
+                            <div class="lbc-cert-subline">
+                                {{cert.ref}} <span class="lbc-badge-illustrative-sm">Illustrative</span>
+                            </div>
+                        </td>
+                        <td>{{cert.class || 'Registration Entity'}}</td>
+                        <td>
+                            <span class="lbc-chip" ng-class="'lbc-' + cert.status">
+                                {{cert.statusLabel || 'Valid'}}
+                            </span>
+                        </td>
+                        <td>
+                            <div class="lbc-date-main">{{cert.expires}}</div>
+                            <div class="lbc-countdown-pill" ng-class="'lbc-pill-' + cert.urgency">
+                                In {{cert.daysLeft || '45'}}d
+                            </div>
+                            <div class="lbc-date-meta">Expires</div>
+                        </td>
+                        <td>
+                            <!-- Standard string fallbacks -->
+                            <div ng-if="!cert.consumptionPercent">{{cert.consumedText || 'Date only'}}</div>
+                            <!-- Display progress metrics if certificate type is consumable items -->
+                            <div ng-if="cert.consumptionPercent">
+                                <div><strong>{{cert.consumptionPercent}}%</strong></div>
+                                <div class="lbc-table-progress-bg">
+                                    <div class="lbc-table-progress-fill" ng-style="{'width': cert.consumptionPercent + '%'}"></div>
+                                </div>
+                                <div class="lbc-cert-subline">{{cert.consumedQty}} KGS of {{cert.totalQty}} KGS</div>
+                            </div>
+                        </td>
+                        <td>{{cert.linkedBond || '—'}}</td>
+]]></template>
+    </sp_widget>
+</record_update>

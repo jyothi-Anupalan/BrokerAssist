@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field>ritc_hsn_code</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>IfNFEIChangeRodtepHSN</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+    if (isLoading || !newValue) return;
+
+	g_form.addInfoMessage("HSN Code changed: " + newValue);
+
+    // Get scheme_code reference
+    g_form.getReference('scheme_code', function(schemeRef) {
+        // If scheme is NFEI → skip population
+        if (schemeRef.u_scheme_description == 'NFEI') {
+            g_form.addInfoMessage("Scheme is NFEI → skipping HSN rate/RODTEP population.");
+            return;
+        }
+
+        // Populate UOM from HSN
+        g_form.getReference('ritc_hsn_code', function(ref) {
+            if (ref.u_uom) {
+                g_form.setValue('sqc_uom', ref.u_uom);
+            }
+
+            var hsn = ref.u_hsn_code;
+            var transaction = g_form.getValue('export_transaction');
+            var ga = new GlideAjax('LoadDetails');
+            ga.addParam('sysparm_name', 'rodtepAutopopulation');
+            ga.addParam('sysparm_hsn', hsn);
+            ga.addParam('sysparm_transaction', transaction);
+            ga.getXMLAnswer(function(response) {
+                var obj = JSON.parse(response);
+                if(obj.u_rate_as_age_of_fob) {
+                    var rate = (parseFloat(obj.u_rate_as_age_of_fob) * 100).toFixed(1);
+                    g_form.setValue('rate', rate);
+                }
+                if(obj.u_rodtep_claim) {
+                    var rodTep = obj.u_rodtep_claim.toLowerCase().replace(/ /g, "_");
+                    g_form.setValue('rodtep_claim', rodTep);
+                }
+                if(obj.u_cap_rs_per_uqc) g_form.setValue('cap_value', obj.u_cap_rs_per_uqc);
+
+                g_form.addInfoMessage("Rate and RODTEP populated from HSN: " + hsn);
+            });
+        });
+    });
+}
+
+]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-09-08 11:18:57</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>4d1b466a2b3b621035c0fedfce91bf62</sys_id>
+        <sys_mod_count>26</sys_mod_count>
+        <sys_name>IfNFEIChangeRodtepHSN</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_4d1b466a2b3b621035c0fedfce91bf62</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2026-01-16 10:27:46</sys_updated_on>
+        <table>x_satr_project_a_0_export_item_details</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

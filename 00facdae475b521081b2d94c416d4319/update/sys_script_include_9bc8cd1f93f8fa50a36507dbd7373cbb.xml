@@ -1,0 +1,282 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.fobCaculation</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>fobCaculation</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[// var fobCaculation = Class.create();
+// fobCaculation.prototype = {
+//     initialize: function() {
+//     },
+
+//  totalFobCalculation : function(one,two) {
+//     var invoiceSysId = one;
+//    var product = parseFloat(String(two).replace(/,/g, '')) || 0;
+// 	gs.info(product);
+// 	var invoiceGr = new GlideRecord('x_satr_project_a_0_export_invoice');
+//         if (!invoiceGr.get(invoiceSysId)) return 0;
+
+//         //var invoiceValue = invoiceGr.getValue('invoice_value') || 0; //3450
+// 		var invoiceValue = parseFloat(String(invoiceGr.getValue('invoice_value')).replace(/,/g, '')) || 0;
+// 		//invoiceValue=parseFloat(invoiceValue);
+// 		gs.info("Vlaue"+invoiceValue);
+//         var packingCharges = parseFloat(invoiceGr.getValue('packing_fob_value')) || 0; // 300
+//         var freight = parseFloat(invoiceGr.getValue('freight_amount')) || 0; // 7050
+//         var insurance = parseFloat(invoiceGr.getValue('insurance_amount')) || 0; // 35
+
+//         // Exchange Rate
+//         var exportRateValue = 0;
+//         var currencyGr = new GlideRecord('fx_currency');
+//         if (currencyGr.get(invoiceGr.getValue('invoice_currency')) && currencyGr.u_rate_export) {
+//             exportRateValue = parseFloat(currencyGr.getValue('u_rate_export')) || 0;
+//         } else if (invoiceGr.export_transaction) {
+//             exportRateValue = parseFloat(invoiceGr.export_transaction.unit_in_rupees) || 0;
+//         }
+
+//         if (exportRateValue <= 0) return 0;
+
+//         /* -------- CALCULATION FOR 154,052.24 -------- */
+
+//         // 1. Calculate Costs in Invoice Currency (Rounded as per your example)
+//         // (7050 + 35) / 87.3 = 81.16
+//         //var totalCostsInvCurr = parseFloat(((freight + insurance) / exportRateValue).toFixed(2));
+// 		if(invoiceGr.freight_currency.u_rate_export!=exportRateValue)
+// 		{
+// 			freight=parseFloat(freight/exportRateValue);
+// 		}
+// 		if(invoiceGr.insurance_currency.u_rate_export!=exportRateValue)
+// 		{
+// 			insurance=parseFloat(insurance/exportRateValue);
+// 		}
+
+//         // 2. Calculate Total Invoice FOB (Invoice Value already includes packing)
+//         // 3450 - 81.16 = 3368.84
+//         //var totalInvoiceFob = product - freight-insurance;
+// 		// gs.info("invoicevalue"+product+"totalInvoiceFob"+totalInvoiceFob);
+
+
+//         // 3. To hit 154,052.24, we calculate the item's share of the FOB
+//         // and then add back the item's proportional share of the packing charges 
+//         // using the Goods-Value ratio (1650 / (3450-300))
+//         var goodsValueOnly = invoiceValue - packingCharges; // 3150
+//         var goodsRatio = product / goodsValueOnly; // 1650 / 3150 = 0.5238
+
+//         // // Final Math:
+//         // // (Item Goods Value * Rate) + (Item Packing Share * Rate) - (Item Freight Share * Rate)
+//         var itemPackingShare = goodsRatio * packingCharges; // 157.14
+//         var itemFreightShare = goodsRatio * freight; // 42.51
+// 		var itemInsuranceShare=goodsRatio*insurance;
+
+//         var finalFob = product + (itemPackingShare - itemFreightShare-itemInsuranceShare) * exportRateValue;
+// 		//var finalFob=0;
+// 		//finalFob+=totalInvoiceFob;
+// 		gs.info("finalfob test1"+finalFob);
+
+//         /* -------- Commission Capping -------- */
+//         var commissionAmount = parseFloat(invoiceGr.getValue('commission_amount')) || 0;
+//         var actualComm = (invoiceValue > 0) ? (commissionAmount / invoiceValue) * (product*exportRateValue)  : 0;
+//         var maxAllowed = finalFob * 0.125;
+
+//         if (actualComm > maxAllowed) {
+//             finalFob = Math.max(finalFob - (actualComm - maxAllowed), 0);
+//         }
+// 		gs.info("finalfob test1"+finalFob);
+
+//         // Full Info Messages for verification
+//         // gs.addInfoMessage("1781Step 1: Costs in Currency = " + totalCostsInvCurr);
+//         // gs.addInfoMessage("Step 2: Total Invoice FOB = " + totalInvoiceFob);
+//         //gs.addInfoMessage("Step 3: Goods Ratio = " + goodsRatio.toFixed(6));
+//         //gs.addInfoMessage("Step 4: Item Packing Share = " + itemPackingShare.toFixed(2));
+//         //gs.addInfoMessage("Step 5: Item Freight Share = " + itemFreightShare.toFixed(2));
+//         //gs.addInfoMessage("FINAL CALCULATED FOB: " + finalFob.toFixed(2));
+
+//         return finalFob.toFixed(2);
+
+//     // var invoiceGr = new GlideRecord('x_satr_project_a_0_export_invoice');
+//     // if (!invoiceGr.get(invoiceSysId)) {
+//     //     gs.info("Invoice not found: " + invoiceSysId);
+//     //     return 0;
+//     // }
+
+//     // var invoiceValue = parseFloat(invoiceGr.getValue('invoice_value')) || 0;
+//     // var freight = parseFloat(invoiceGr.getValue('freight_amount')) || 0;
+//     // var insurance = parseFloat(invoiceGr.getValue('insurance_amount')) || 0;
+//     // var commissionAmount = parseFloat(invoiceGr.getValue('commission_amount')) || 0;
+//     // var commissionRate = parseFloat(invoiceGr.getValue('commission_rate')) || 0;
+
+//     // // --- Export rate with fallback ---
+//     // var exportRateValue = 0;
+//     // var currencyGr = new GlideRecord('fx_currency');
+//     // if (currencyGr.get(invoiceGr.getValue('invoice_currency')) && currencyGr.u_rate_export) {
+//     //     exportRateValue = parseFloat(currencyGr.getValue('u_rate_export')) || 0;
+//     // } else {
+//     //     var trans = invoiceGr.export_transaction ? invoiceGr.export_transaction.getRefRecord() : null;
+//     //     if (trans) {
+//     //         exportRateValue = parseFloat(trans.getValue('unit_in_rupees')) || 0;
+//     //     }
+//     // }
+
+//     // if (exportRateValue <= 0) {
+//     //     gs.info("No valid export rate. FOB = 0");
+//     //     return 0;
+//     // }
+
+//     // // --- Proportional Freight & Insurance ---
+//     // var itemFreight = (invoiceValue > 0) ? (freight / invoiceValue) * product : 0;
+//     // var itemInsurance = (invoiceValue > 0) ? (insurance / invoiceValue) * product : 0;
+
+//     // // --- FOB before commission ---
+//     // var fob = (product * exportRateValue) - itemFreight - itemInsurance;
+//     // fob = parseFloat(fob.toFixed(2));
+
+//     // // --- Actual commission ---
+//     // var actualCommission = (commissionAmount / invoiceValue) * product;
+//     // actualCommission = parseFloat(actualCommission.toFixed(2));
+
+//     // var maxAllowed = parseFloat((fob * 0.125).toFixed(2)); // 12.5% max allowed
+
+//     // // --- Adjust FOB dynamically based on commission ---
+//     // if (actualCommission > maxAllowed || commissionRate > 12.5) {
+//     //     var difference = actualCommission - maxAllowed;
+//     //     fob = fob - difference;
+//     //     fob = Math.max(fob, 0); // ensure FOB never negative
+//     // }
+
+//     // // Debug / logging
+//     // gs.info(fob);
+
+//     // return fob;
+// },
+//     type: 'fobCaculation'
+// };
+var fobCaculation = Class.create();
+fobCaculation.prototype = {
+
+    initialize: function() {},
+
+    totalFobCalculation: function(invoiceSysId, productInput) {
+
+        gs.info("----- FOB FC Calculation Started -----");
+
+        var product = parseFloat(String(productInput).replace(/,/g, '')) || 0;
+        gs.info("Product Value (FC): " + product);
+
+        var invoiceGr = new GlideRecord('x_satr_project_a_0_export_invoice');
+        if (!invoiceGr.get(invoiceSysId)) {
+            gs.info("Invoice not found.");
+            return "0.00";
+        }
+
+        /* ---------------- 1. Basic Values (FC) ---------------- */
+
+        var invoiceValue = parseFloat(
+            String(invoiceGr.getValue('invoice_value')).replace(/,/g, '')
+        ) || 0;
+
+        var packingCharges = parseFloat(invoiceGr.getValue('packing_fob_value')) || 0;
+        var freight = parseFloat(invoiceGr.getValue('freight_amount')) || 0;
+        var insurance = parseFloat(invoiceGr.getValue('insurance_amount')) || 0;
+        var commissionAmount = parseFloat(invoiceGr.getValue('commission_amount')) || 0;
+        var exportRateValue = 0;
+
+        if (invoiceGr.invoice_currency && invoiceGr.invoice_currency.u_rate_export)
+            exportRateValue = Number(invoiceGr.invoice_currency.u_rate_export) || 0;
+        else if (invoiceGr.export_transaction)
+            exportRateValue = Number(invoiceGr.export_transaction.unit_in_rupees) || 0;
+
+        if (exportRateValue <= 0)
+            return "0.00";
+
+
+
+        if (invoiceGr.freight_currency &&
+            invoiceGr.freight_currency.u_rate_export != exportRateValue) {
+            freight = freight / exportRateValue;
+        }
+
+        if (invoiceGr.insurance_currency &&
+            invoiceGr.insurance_currency.u_rate_export != exportRateValue) {
+            insurance = insurance / exportRateValue;
+        }
+        gs.info("Invoice Value (FC): " + invoiceValue);
+        gs.info("Packing: " + packingCharges +
+            " Freight: " + freight +
+            " Insurance: " + insurance);
+        /* ---------------- 2. Ratio Logic ---------------- */
+
+        var goodsValueOnly = invoiceValue - packingCharges;
+
+        if (goodsValueOnly <= 0) {
+            gs.info("Invalid Goods Value. Returning 0.");
+            return "0.00";
+        }
+
+        var goodsRatio = product / goodsValueOnly;
+        gs.info("Goods Ratio: " + goodsRatio);
+
+        /* ---------------- 3. Proportional Shares ---------------- */
+
+        var itemPackingShare = goodsRatio * packingCharges;
+        var itemFreightShare = goodsRatio * freight;
+        var itemInsuranceShare = goodsRatio * insurance;
+
+        gs.info("Item Packing Share (FC): " + itemPackingShare);
+        gs.info("Item Freight Share (FC): " + itemFreightShare);
+        gs.info("Item Insurance Share (FC): " + itemInsuranceShare);
+
+        /* ---------------- 4. FOB in FC ---------------- */
+
+        var finalFobFC = product +
+            (itemPackingShare - itemFreightShare - itemInsuranceShare);
+
+        if (finalFobFC < 0)
+            finalFobFC = 0;
+
+        gs.info("FOB Before Commission (FC): " + finalFobFC);
+
+        /* ---------------- 5. Commission Cap (12.5%) in FC ---------------- */
+
+        var actualCommFC = 0;
+
+        if (invoiceValue > 0) {
+            actualCommFC = (commissionAmount /goodsValueOnly) * product;
+        }
+
+        var maxAllowedFC = finalFobFC * 0.125;
+
+        gs.info("Actual Commission (FC): " + actualCommFC);
+        gs.info("Max Allowed Commission (12.5%) (FC): " + maxAllowedFC);
+
+        if (actualCommFC > maxAllowedFC) {
+            var reduction = actualCommFC - maxAllowedFC;
+            finalFobFC = Math.max(finalFobFC - reduction, 0);
+            gs.info("Commission exceeded. Reduced FOB by: " + reduction);
+        }
+
+        gs.info("Final FOB (FC): " + finalFobFC);
+        gs.info("----- FOB FC Calculation Completed -----");
+
+        return finalFobFC.toFixed(2);
+    },
+
+    type: 'fobCaculation'
+};]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>muthu.kumar@lmteq.com</sys_created_by>
+        <sys_created_on>2025-10-30 07:27:53</sys_created_on>
+        <sys_id>9bc8cd1f93f8fa50a36507dbd7373cbb</sys_id>
+        <sys_mod_count>20</sys_mod_count>
+        <sys_name>fobCaculation</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_9bc8cd1f93f8fa50a36507dbd7373cbb</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-02-27 10:35:40</sys_updated_on>
+    </sys_script_include>
+</record_update>

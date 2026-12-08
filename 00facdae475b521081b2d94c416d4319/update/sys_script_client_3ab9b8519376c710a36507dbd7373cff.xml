@@ -1,0 +1,939 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field/>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Product Master At transcation level</name>
+        <order/>
+        <script><![CDATA[function onLoad() {
+
+    // --------------------------------------------------
+    // DO NOT RUN FOR NEW RECORD
+    // --------------------------------------------------
+
+    if (g_form.isNewRecord()) {
+        return;
+    }
+
+
+    // ==================================================
+    // STEP 1: PRODUCT MASTER CHECK
+    // ==================================================
+
+    var gal = new GlideAjax("LoadDetails");
+
+    gal.addParam(
+        "sysparm_name",
+        "ProductMaster"
+    );
+
+    gal.addParam(
+        "sys_id",
+        g_form.getUniqueValue()
+    );
+
+    gal.getXMLAnswer(function(response) {
+
+        if (!response) {
+            return;
+        }
+
+
+        // --------------------------------------------------
+        // PARSE PRODUCT MASTER RESPONSE
+        // --------------------------------------------------
+
+        var productMasterItems = [];
+
+        try {
+
+            productMasterItems = JSON.parse(response);
+
+        } catch (e) {
+
+            console.error(
+                "LoadDetails ProductMaster Error: " +
+                e.message
+            );
+
+            return;
+        }
+
+
+        // --------------------------------------------------
+        // NO MISSING PRODUCT MASTER
+        // --------------------------------------------------
+
+        if (
+            !productMasterItems ||
+            !Array.isArray(productMasterItems) ||
+            productMasterItems.length === 0
+        ) {
+            return;
+        }
+
+
+        // ==================================================
+        // BUILD PRODUCT MASTER MESSAGE
+        // ==================================================
+
+        var pmHtml = "";
+
+
+        // --------------------------------------------------
+        // MAIN CONTAINER
+        // --------------------------------------------------
+
+        pmHtml += '<div class="custom-product-master-message" ';
+        pmHtml += 'style="';
+        pmHtml += 'background:#ffffff !important;';
+        pmHtml += 'border:1px solid #ffcdd2 !important;';
+        pmHtml += 'border-left:5px solid #d32f2f !important;';
+        pmHtml += 'border-radius:8px !important;';
+        pmHtml += 'padding:16px !important;';
+        pmHtml += 'margin:0 !important;';
+        pmHtml += 'color:#263238 !important;';
+        pmHtml += 'box-shadow:0 2px 6px rgba(0,0,0,0.08) !important;';
+        pmHtml += '">';
+
+
+        // --------------------------------------------------
+        // HEADER
+        // --------------------------------------------------
+
+       // --------------------------------------------------
+// HNS REQUIRED
+// --------------------------------------------------
+
+pmHtml += '<div style="';
+pmHtml += 'font-size:16px;';
+pmHtml += 'font-weight:600;';
+pmHtml += 'color:#c62828 !important;';
+pmHtml += 'margin-bottom:8px;';
+pmHtml += '">';
+
+pmHtml += '⚠ HSN Required';
+
+pmHtml += '</div>';
+
+
+// --------------------------------------------------
+// DESCRIPTION
+// --------------------------------------------------
+
+pmHtml += '<div style="';
+pmHtml += 'font-size:13px;';
+pmHtml += 'line-height:20px;';
+pmHtml += 'color:#455a64 !important;';
+pmHtml += 'margin-bottom:12px;';
+pmHtml += '">';
+
+pmHtml +=
+    'The item does not exist in the Product Master.';
+
+pmHtml += '</div>';
+
+
+// --------------------------------------------------
+// HNS REQUEST
+// --------------------------------------------------
+
+pmHtml += '<div style="';
+pmHtml += 'font-size:13px;';
+pmHtml += 'line-height:20px;';
+pmHtml += 'color:#263238 !important;';
+pmHtml += '">';
+
+pmHtml +=
+    '<b>Please provide the HSN details for this item.</b>';
+
+pmHtml += '</div>';
+
+
+// --------------------------------------------------
+// HNS TEAM MESSAGE
+// --------------------------------------------------
+
+pmHtml += '<div style="';
+pmHtml += 'margin-top:12px;';
+pmHtml += 'padding:10px;';
+pmHtml += 'background:#fff8e1 !important;';
+pmHtml += 'border:1px solid #ffcc80 !important;';
+pmHtml += 'border-radius:5px;';
+pmHtml += 'font-size:12px;';
+pmHtml += 'color:#5d4037 !important;';
+pmHtml += '">';
+
+pmHtml +=
+    '<b>Action Required:</b> HSN team, please provide the HSN details for this item.';
+
+pmHtml += '</div>';
+
+
+// --------------------------------------------------
+// FOOTER
+// --------------------------------------------------
+
+pmHtml += '<div style="';
+pmHtml += 'margin-top:12px;';
+pmHtml += 'padding-top:10px;';
+pmHtml += 'border-top:1px solid #eeeeee;';
+pmHtml += 'font-size:12px;';
+pmHtml += 'color:#78909c !important;';
+pmHtml += '">';
+
+pmHtml +=
+    'Once the HSN details are received, the Product Master will be created.';
+
+pmHtml += '</div>';
+
+
+// --------------------------------------------------
+// CLOSE CONTAINER
+// --------------------------------------------------
+
+pmHtml += '</div>';
+
+        // --------------------------------------------------
+        // DISPLAY PRODUCT MASTER MESSAGE
+        // --------------------------------------------------
+
+        g_form.addErrorMessage(pmHtml);
+
+    });
+
+
+    // ==================================================
+    // STEP 2: REGULATORY COMPLIANCE CHECK
+    // ==================================================
+
+    var ga = new GlideAjax("LoadDetails");
+
+    ga.addParam(
+        "sysparm_name",
+        "getMissingDocs"
+    );
+
+    ga.addParam(
+        "sysparm_transaction",
+        g_form.getUniqueValue()
+    );
+
+
+    // --------------------------------------------------
+    // GET RESPONSE
+    // --------------------------------------------------
+
+    ga.getXMLAnswer(function(response) {
+
+        if (
+            !response ||
+            response.trim() === ""
+        ) {
+            return;
+        }
+
+
+        // --------------------------------------------------
+        // PARSE RESPONSE
+        // --------------------------------------------------
+
+        var data;
+
+        try {
+
+            data = JSON.parse(response);
+
+        } catch (e) {
+
+            console.error(
+                "Regulatory Compliance - Invalid JSON response:",
+                response
+            );
+
+            return;
+        }
+
+
+        // --------------------------------------------------
+        // EMPTY DATA
+        // --------------------------------------------------
+
+        if (
+            !data ||
+            !Array.isArray(data) ||
+            data.length === 0
+        ) {
+            return;
+        }
+
+
+        // ==================================================
+        // IMPORTANT FIX
+        // CHECK ONLY FOR ACTUAL MISSING DOCUMENTS
+        // ==================================================
+
+        var validItems = [];
+
+        for (
+            var x = 0;
+            x < data.length;
+            x++
+        ) {
+
+            var currentItem = data[x];
+
+            if (
+                currentItem &&
+                Array.isArray(currentItem.missing_docs) &&
+                currentItem.missing_docs.length > 0
+            ) {
+
+                validItems.push(currentItem);
+            }
+        }
+
+
+        // --------------------------------------------------
+        // NO ACTUAL MISSING DOCUMENTS
+        // DO NOT DISPLAY ANYTHING
+        // --------------------------------------------------
+
+        if (validItems.length === 0) {
+            return;
+        }
+
+
+        // --------------------------------------------------
+        // GET LOGGED-IN USER CLASS
+        // --------------------------------------------------
+
+        var userSysClassName = "";
+
+        for (
+            var u = 0;
+            u < data.length;
+            u++
+        ) {
+
+            if (
+                data[u] &&
+                data[u].user_sys_class_name
+            ) {
+
+                userSysClassName =
+                    data[u].user_sys_class_name;
+
+                break;
+            }
+        }
+
+
+        // --------------------------------------------------
+        // CONTACT USER
+        // --------------------------------------------------
+
+        var isContact =
+            userSysClassName == "customer_contact";
+
+
+        // ==================================================
+        // BUILD REGULATORY COMPLIANCE MESSAGE
+        // ==================================================
+
+        var html = "";
+
+
+        // --------------------------------------------------
+        // MAIN CONTAINER
+        // --------------------------------------------------
+
+        html += '<div class="custom-compliance-message" ';
+        html += 'style="';
+        html += 'background:#ffffff !important;';
+        html += 'border:1px solid #d9e2ec !important;';
+        html += 'border-left:5px solid #1976d2 !important;';
+        html += 'border-radius:8px !important;';
+        html += 'padding:16px !important;';
+        html += 'margin:0 !important;';
+        html += 'color:#263238 !important;';
+        html += 'box-shadow:0 2px 6px rgba(0,0,0,0.08) !important;';
+        html += '">';
+
+
+        // --------------------------------------------------
+        // HEADER
+        // --------------------------------------------------
+
+        html += '<div style="';
+        html += 'font-size:16px;';
+        html += 'font-weight:600;';
+        html += 'color:#1565c0 !important;';
+        html += 'margin-bottom:8px;';
+        html += '">';
+
+        html += "]]>📋<![CDATA[ Regulatory Compliance Alert";
+
+        html += "</div>";
+
+
+        // --------------------------------------------------
+        // DESCRIPTION
+        // --------------------------------------------------
+
+        html += '<div style="';
+        html += 'font-size:13px;';
+        html += 'line-height:20px;';
+        html += 'color:#455a64 !important;';
+        html += 'margin-bottom:14px;';
+        html += '">';
+
+        html +=
+            "The following mandatory document(s) are missing in the Product Master:";
+
+        html += "</div>";
+
+
+        // --------------------------------------------------
+        // TABLE WRAPPER
+        // --------------------------------------------------
+
+        html += '<div style="';
+        html += 'width:100%;';
+        html += 'overflow-x:auto;';
+        html += '">';
+
+
+        // --------------------------------------------------
+        // TABLE
+        // --------------------------------------------------
+
+        html += '<table style="';
+        html += 'width:100%;';
+        html += 'border-collapse:collapse;';
+        html += 'font-size:13px;';
+        html += 'background:#ffffff !important;';
+        html += 'color:#263238 !important;';
+        html += '">';
+
+
+        // --------------------------------------------------
+        // TABLE HEADER
+        // --------------------------------------------------
+
+        html += "<thead>";
+
+        html += '<tr style="background:#e3f2fd !important;">';
+
+
+        // --------------------------------------------------
+        // S.NO
+        // --------------------------------------------------
+
+        html += '<th style="';
+        html += 'border:1px solid #cfd8dc;';
+        html += 'padding:9px 10px;';
+        html += 'text-align:center;';
+        html += 'color:#1565c0 !important;';
+        html += 'font-weight:600;';
+        html += 'white-space:nowrap;';
+        html += '">';
+
+        html += "S.No";
+
+        html += "</th>";
+
+
+        // --------------------------------------------------
+        // STATUS
+        // --------------------------------------------------
+
+        html += '<th style="';
+        html += 'border:1px solid #cfd8dc;';
+        html += 'padding:9px 10px;';
+        html += 'text-align:center;';
+        html += 'color:#1565c0 !important;';
+        html += 'font-weight:600;';
+        html += 'white-space:nowrap;';
+        html += '">';
+
+        html += "Status";
+
+        html += "</th>";
+
+
+        // --------------------------------------------------
+        // ITEM CODE
+        // --------------------------------------------------
+
+        html += '<th style="';
+        html += 'border:1px solid #cfd8dc;';
+        html += 'padding:9px 10px;';
+        html += 'text-align:left;';
+        html += 'color:#1565c0 !important;';
+        html += 'font-weight:600;';
+        html += 'white-space:nowrap;';
+        html += '">';
+
+        html += "Item Code";
+
+        html += "</th>";
+
+
+        // --------------------------------------------------
+        // ITEM DESCRIPTION
+        // --------------------------------------------------
+
+        html += '<th style="';
+        html += 'border:1px solid #cfd8dc;';
+        html += 'padding:9px 10px;';
+        html += 'text-align:left;';
+        html += 'color:#1565c0 !important;';
+        html += 'font-weight:600;';
+        html += 'white-space:nowrap;';
+        html += '">';
+
+        html += "Item Description";
+
+        html += "</th>";
+
+
+        // --------------------------------------------------
+        // PRODUCT MASTER
+        // --------------------------------------------------
+
+        html += '<th style="';
+        html += 'border:1px solid #cfd8dc;';
+        html += 'padding:9px 10px;';
+        html += 'text-align:left;';
+        html += 'color:#1565c0 !important;';
+        html += 'font-weight:600;';
+        html += 'white-space:nowrap;';
+        html += '">';
+
+        html += "Product Master";
+
+        html += "</th>";
+
+
+        // --------------------------------------------------
+        // MISSING DOCUMENTS
+        // --------------------------------------------------
+
+        html += '<th style="';
+        html += 'border:1px solid #cfd8dc;';
+        html += 'padding:9px 10px;';
+        html += 'text-align:left;';
+        html += 'color:#1565c0 !important;';
+        html += 'font-weight:600;';
+        html += '">';
+
+        html += "Missing Documents";
+
+        html += "</th>";
+
+        html += "</tr>";
+
+        html += "</thead>";
+
+
+        // ==================================================
+        // TABLE BODY
+        // ==================================================
+
+        html += "<tbody>";
+
+        var serialNo = 1;
+
+
+        // --------------------------------------------------
+        // LOOP ONLY THROUGH VALID ITEMS
+        // --------------------------------------------------
+
+        for (
+            var i = 0;
+            i < validItems.length;
+            i++
+        ) {
+
+            var item = validItems[i];
+
+
+            // --------------------------------------------------
+            // BUILD PRODUCT MASTER URL
+            // --------------------------------------------------
+
+            var productMasterUrl = "";
+
+
+            if (item.product_master_sys_id) {
+
+                if (isContact) {
+
+                    // CONTACT USER
+                    // ACP PORTAL MOBILE VIEW
+
+                    productMasterUrl =
+                        "https://sarvatrdev.service-now.com/acp" +
+                        "?id=form" +
+                        "&table=x_satr_project_a_0_product_master" +
+                        "&sys_id=" +
+                        encodeURIComponent(
+                            item.product_master_sys_id
+                        ) +
+                        "&view=mobile";
+
+                } else {
+
+                    // OTHER USERS
+                    // NORMAL SERVICENOW FORM
+
+                    productMasterUrl =
+                        "/x_satr_project_a_0_product_master.do?sys_id=" +
+                        encodeURIComponent(
+                            item.product_master_sys_id
+                        );
+                }
+            }
+
+
+            // ==================================================
+            // ROW
+            // ==================================================
+
+            html += "<tr>";
+
+
+            // --------------------------------------------------
+            // S.NO
+            // --------------------------------------------------
+
+            html += '<td style="';
+            html += 'border:1px solid #e0e6eb;';
+            html += 'padding:9px 10px;';
+            html += 'vertical-align:top;';
+            html += 'text-align:center;';
+            html += 'color:#455a64 !important;';
+            html += 'font-weight:500;';
+            html += '">';
+
+            html += serialNo++;
+
+            html += "</td>";
+
+
+            // --------------------------------------------------
+            // STATUS
+            // --------------------------------------------------
+
+            html += '<td style="';
+            html += 'border:1px solid #e0e6eb;';
+            html += 'padding:9px 10px;';
+            html += 'vertical-align:top;';
+            html += 'text-align:center;';
+            html += 'color:#455a64 !important;';
+            html += 'font-weight:500;';
+            html += '">';
+
+            html += item.status || "N/A";
+
+            html += "</td>";
+
+
+            // --------------------------------------------------
+            // ITEM CODE
+            // --------------------------------------------------
+
+            html += '<td style="';
+            html += 'border:1px solid #e0e6eb;';
+            html += 'padding:9px 10px;';
+            html += 'vertical-align:top;';
+            html += '">';
+
+
+            if (item.product_master_sys_id) {
+
+                html += '<a href="';
+                html += productMasterUrl;
+                html += '" target="_blank" ';
+                html += 'onclick="event.stopPropagation();" ';
+                html += 'style="';
+                html += 'color:#1976d2 !important;';
+                html += 'font-weight:600;';
+                html += 'text-decoration:none;';
+                html += '">';
+
+                html +=
+                    item.item_code || "N/A";
+
+                html += "</a>";
+
+            } else {
+
+                html +=
+                    item.item_code || "N/A";
+            }
+
+
+            html += "</td>";
+
+
+            // --------------------------------------------------
+            // ITEM DESCRIPTION
+            // --------------------------------------------------
+
+            html += '<td style="';
+            html += 'border:1px solid #e0e6eb;';
+            html += 'padding:9px 10px;';
+            html += 'vertical-align:top;';
+            html += '">';
+
+
+            if (item.product_master_sys_id) {
+
+                html += '<a href="';
+                html += productMasterUrl;
+                html += '" target="_blank" ';
+                html += 'onclick="event.stopPropagation();" ';
+                html += 'style="';
+                html += 'color:#1976d2 !important;';
+                html += 'font-weight:600;';
+                html += 'text-decoration:none;';
+                html += '">';
+
+                html +=
+                    item.item_description || "N/A";
+
+                html += "</a>";
+
+            } else {
+
+                html +=
+                    item.item_description || "N/A";
+            }
+
+
+            html += "</td>";
+
+
+            // ==================================================
+            // PRODUCT MASTER
+            // ==================================================
+
+            html += '<td style="';
+            html += 'border:1px solid #e0e6eb;';
+            html += 'padding:9px 10px;';
+            html += 'vertical-align:top;';
+            html += '">';
+
+
+            if (
+                item.product_master_sys_id &&
+                item.product_master_number
+            ) {
+
+                html += '<a href="';
+                html += productMasterUrl;
+                html += '" target="_blank" ';
+                html += 'onclick="event.stopPropagation();" ';
+                html += 'style="';
+                html += 'color:#1976d2 !important;';
+                html += 'font-weight:600;';
+                html += 'text-decoration:none;';
+                html += '">';
+
+                html +=
+                    item.product_master_number;
+
+                html += "</a>";
+
+            } else {
+
+                html += '<span style="';
+                html += 'color:#d32f2f !important;';
+                html += 'font-weight:500;';
+                html += '">';
+
+                html +=
+                    "Product Master not found";
+
+                html += "</span>";
+            }
+
+
+            html += "</td>";
+
+
+            // ==================================================
+            // MISSING DOCUMENTS
+            // ==================================================
+
+            html += '<td style="';
+            html += 'border:1px solid #e0e6eb;';
+            html += 'padding:9px 10px;';
+            html += 'vertical-align:top;';
+            html += '">';
+
+
+            for (
+                var j = 0;
+                j < item.missing_docs.length;
+                j++
+            ) {
+
+                var documentName =
+                    item.missing_docs[j];
+
+
+                // --------------------------------------------------
+                // SKIP EMPTY DOCUMENT NAME
+                // --------------------------------------------------
+
+                if (
+                    documentName === null ||
+                    documentName === undefined ||
+                    documentName === ""
+                ) {
+                    continue;
+                }
+
+
+                if (item.product_master_sys_id) {
+
+                    html += '<a href="';
+                    html += productMasterUrl;
+                    html += '" target="_blank" ';
+                    html += 'onclick="event.stopPropagation();" ';
+                    html += 'style="';
+
+                    html += "display:inline-block;";
+                    html += "margin:3px 5px 3px 0;";
+                    html += "padding:5px 9px;";
+                    html += "background:#fff8e1 !important;";
+                    html += "border:1px solid #ffcc80 !important;";
+                    html += "color:#ef6c00 !important;";
+                    html += "border-radius:4px;";
+                    html += "text-decoration:none;";
+                    html += "font-weight:600;";
+                    html += "font-size:12px;";
+
+                    html += '">';
+
+                    html +=
+                        documentName;
+
+                    html += "</a>";
+
+                } else {
+
+                    html += '<span style="';
+                    html += "display:inline-block;";
+                    html += "margin:3px 5px 3px 0;";
+                    html += "padding:5px 9px;";
+                    html += "background:#fff8e1 !important;";
+                    html += "border:1px solid #ffcc80 !important;";
+                    html += "color:#ef6c00 !important;";
+                    html += "border-radius:4px;";
+                    html += "font-weight:600;";
+                    html += "font-size:12px;";
+                    html += '">';
+
+                    html +=
+                        documentName;
+
+                    html += "</span>";
+                }
+            }
+
+
+            html += "</td>";
+
+            html += "</tr>";
+        }
+
+
+        // --------------------------------------------------
+        // CLOSE TABLE
+        // --------------------------------------------------
+
+        html += "</tbody>";
+
+        html += "</table>";
+
+        html += "</div>";
+
+
+        // --------------------------------------------------
+        // FOOTER
+        // --------------------------------------------------
+
+        html += '<div style="';
+        html += 'margin-top:12px;';
+        html += 'padding-top:10px;';
+        html += 'border-top:1px solid #eeeeee;';
+        html += 'font-size:12px;';
+        html += 'color:#78909c !important;';
+        html += '">';
+
+        html +=
+            "Click the Item Code, Product Master, or document name " +
+            "to open the Product Master.";
+
+        html += "</div>";
+
+
+        // --------------------------------------------------
+        // CLOSE CONTAINER
+        // --------------------------------------------------
+
+        html += "</div>";
+
+
+        // ==================================================
+        // DISPLAY MESSAGE
+        // ==================================================
+
+        if (isContact) {
+
+            // CONTACT USER
+            // ERROR MESSAGE
+
+            g_form.addErrorMessage(html);
+
+        } else {
+
+            // OTHER USERS
+            // INFO MESSAGE
+
+            g_form.addInfoMessage(html);
+        }
+
+    });
+
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-18 07:31:34</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>3ab9b8519376c710a36507dbd7373cff</sys_id>
+        <sys_mod_count>38</sys_mod_count>
+        <sys_name>Product Master At transcation level</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_3ab9b8519376c710a36507dbd7373cff</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-07 10:38:22</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <type>onLoad</type>
+        <ui_type>0</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

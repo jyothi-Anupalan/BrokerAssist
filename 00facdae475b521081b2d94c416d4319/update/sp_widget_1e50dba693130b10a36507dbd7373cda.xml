@@ -1,0 +1,2140 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[
+api.controller = function($scope, $rootScope, $window) {
+    var c = this;
+
+    c.loadingPage = false;
+    c.pageError = '';
+
+    // =========================================================
+    // PCP HEADER FILTERS
+    // Keep the selected filters for pagination requests.
+    // =========================================================
+
+    c.data.headerFilters = c.data.headerFilters || {};
+
+    var latestRequestId = 0;
+
+    // Matrix sort is kept on the controller (c.data is replaced on
+    // every load) and sent with every page / filter request.
+    c.matrixSort = { by: '', dir: 'desc' };
+
+    function loadPage(page, filters) {
+        var request = angular.extend(
+            {
+                page: page
+            },
+            filters || {},
+            {
+                sortBy: c.matrixSort.by,
+                sortDir: c.matrixSort.dir
+            }
+        );
+
+        c.loadingPage = true;
+        c.pageError = '';
+
+        var requestId = ++latestRequestId;
+
+        return c.server.get(request).then(function(response) {
+            if (requestId !== latestRequestId) {
+                return;
+            }
+
+            if (response && response.data) {
+                c.data = response.data;
+                c.data.headerFilters = angular.copy(filters || {});
+                c.pageError = '';
+            } else {
+                c.pageError = 'No data was returned for the selected page.';
+            }
+        }).catch(function(error) {
+            console.error(
+                'PGA Clearance Matrix: Failed to load data.',
+                error
+            );
+
+            c.pageError = 'Unable to load data. Please try again.';
+        }).finally(function() {
+            c.loadingPage = false;
+        });
+    }
+
+    // =========================================================
+    // PCP HEADER FILTER CHANGE
+    // The same event used by the PCP Product Master widget.
+    // =========================================================
+
+    var filterListener = $rootScope.$on(
+        'pcpOverviewFilters.changed',
+        function(event, filters) {
+            c.data.headerFilters = angular.copy(filters || {});
+
+            // Every new filter selection starts from page 1.
+            loadPage(1, c.data.headerFilters);
+        }
+    );
+
+    // The tab is created when it is opened - apply the filters
+    // already selected in the PCP Header.
+    (function applyCurrentHeaderFilters() {
+        var current = $rootScope.pcpHeaderFilters;
+        if (!current) {
+            return;
+        }
+        for (var key in current) {
+            if (current.hasOwnProperty(key) && current[key]) {
+                c.data.headerFilters = angular.copy(current);
+                loadPage(1, c.data.headerFilters);
+                return;
+            }
+        }
+    })();
+
+    // =========================================================
+    // PAGINATION
+    // Retain the selected header filters on every page request.
+    // =========================================================
+
+    c.goToPage = function(page) {
+        page = parseInt(page, 10);
+
+        var totalPages = parseInt(c.data.totalPages, 10) || 0;
+        var currentPage = parseInt(c.data.currentPage, 10) || 1;
+
+        if (
+            isNaN(page) ||
+            page < 1 ||
+            page > totalPages ||
+            page === currentPage ||
+            c.loadingPage
+        ) {
+            return;
+        }
+
+        loadPage(page, c.data.headerFilters || {});
+    };
+
+    // =========================================================
+    // COLUMN SORTING
+    // Matrix: sorted on the server across ALL matching products,
+    //         back to page 1.
+    // Clearance register: all rows are already loaded, so it is
+    //         sorted in the browser.
+    // Click a header to sort ascending, click again to reverse.
+    // =========================================================
+
+    c.sortMatrix = function(key) {
+        if (c.loadingPage) {
+            return;
+        }
+
+        // First click: most agencies first (desc), then reverse.
+        // Products without agencies stay last either way.
+        c.matrixSort = {
+            by: key,
+            dir: (c.matrixSort.by === key && c.matrixSort.dir === 'desc') ? 'asc' : 'desc'
+        };
+
+        loadPage(1, c.data.headerFilters || {});
+    };
+
+    c.clearanceSort = { by: '', dir: 'asc' };
+
+    c.sortClearance = function(key) {
+        c.clearanceSort = {
+            by: key,
+            dir: (c.clearanceSort.by === key && c.clearanceSort.dir === 'asc') ? 'desc' : 'asc'
+        };
+    };
+
+    // Text compare with empty values last (both directions)
+    c.clearanceComparator = function(a, b) {
+        var va = a.value;
+        var vb = b.value;
+        var emptyA = va === '' || va === null || va === undefined;
+        var emptyB = vb === '' || vb === null || vb === undefined;
+
+        if (emptyA && emptyB) return 0;
+        if (emptyA) return c.clearanceSort.dir === 'desc' ? -1 : 1;
+        if (emptyB) return c.clearanceSort.dir === 'desc' ? 1 : -1;
+
+        if (typeof va === 'number' && typeof vb === 'number') {
+            return va - vb;
+        }
+
+        return String(va).toLowerCase().localeCompare(
+            String(vb).toLowerCase(), undefined, { numeric: true }
+        );
+    };
+
+    c.sortIndicator = function(state, key) {
+        if (state.by !== key) {
+            return '⇅';
+        }
+        return state.dir === 'asc' ? '▲' : '▼';
+    };
+
+    // =========================================================
+    // OPEN RECORD
+    // Clicking a row in either table opens that product's
+    // Product Master form - same address the portal already uses
+    // for Product Master records:
+    //   /acp?id=form&table=x_satr_project_a_0_product_master
+    //        &sys_id=...&view=mobile
+    // Built only from the current browser address, so it does not
+    // depend on widget options (this widget is embedded in the
+    // PCP Header) and works on dev, test and prod.
+    // Ctrl / Cmd click opens it in a new tab.
+    // =========================================================
+
+    var RECORD_TABLE = 'x_satr_project_a_0_product_master';
+    var RECORD_PAGE = 'form';
+    var RECORD_VIEW = 'mobile';
+
+    c.recordLink = function(sysId) {
+        if (!sysId) {
+            return '';
+        }
+
+        var portalPath = $window.location.pathname || '/acp';
+
+        return portalPath +
+            '?id=' + RECORD_PAGE +
+            '&table=' + RECORD_TABLE +
+            '&sys_id=' + encodeURIComponent(sysId) +
+            '&view=' + RECORD_VIEW;
+    };
+
+    c.openRecord = function(sysId, $event) {
+        var url = c.recordLink(sysId);
+
+        if (!url) {
+            console.warn('PCP PGA & Certifications: row has no product sys_id.');
+            return;
+        }
+
+        if ($event) {
+            $event.preventDefault();
+            $event.stopPropagation();
+        }
+
+        if ($event && ($event.ctrlKey || $event.metaKey)) {
+            $window.open(url, '_blank');
+        } else {
+            $window.location.assign(url);
+        }
+    };
+
+    // =========================================================
+    // CLEANUP
+    // =========================================================
+
+    $scope.$on('$destroy', function() {
+        if (filterListener) {
+            filterListener();
+        }
+    });
+};
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>
+/* =========================================================
+   PCP PGA &amp; CERTIFICATIONS
+   PRODUCT MASTER WIDGET 3 UI REFERENCE
+   COMPLETE SCOPED CSS
+   ========================================================= */
+
+.pcp-agency-widget,
+.pcp-agency-widget *,
+.pcp-agency-widget *::before,
+.pcp-agency-widget *::after {
+    box-sizing: border-box;
+}
+
+.pcp-agency-widget {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0 8px 10px;
+    background: #eef1f6;
+    color: #172033;
+    font-family: "Segoe UI", Arial, sans-serif;
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-x: hidden;
+}
+
+/* =========================================================
+   COMMON CARD UI
+   ========================================================= */
+
+.pcp-agency-widget .pcp-agency-card {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    background: #ffffff;
+    border: 1px solid #d7dee9;
+    border-top: 3px solid #2f80ed;
+    border-radius: 4px;
+    box-shadow: none;
+    overflow: hidden;
+}
+
+.pcp-agency-widget .matrix-card {
+    border-top: 1px solid #d7dee9;
+}
+
+.pcp-agency-widget .clearance-card {
+    border-top: 1px solid #d7dee9;
+}
+
+.pcp-agency-widget .agency-reference-card {
+    border-top: 1px solid #d7dee9;
+}
+
+/* =========================================================
+   CARD HEADER
+   ========================================================= */
+
+.pcp-agency-widget .pcp-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    min-height: 46px;
+    padding: 10px 18px;
+    background: #eaf0f9;
+    border-bottom: 1px solid #d7dee9;
+}
+
+.pcp-agency-widget .pcp-card-header h2 {
+    margin: 0;
+    padding: 0;
+    color: #14233b;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.pcp-agency-widget .pcp-card-header &gt; span {
+    color: #71809a;
+    font-size: 10px;
+    font-weight: 400;
+    line-height: 1.3;
+    text-align: right;
+}
+
+/* =========================================================
+   MAIN PGA MATRIX
+   HORIZONTAL SCROLLING
+   ========================================================= */
+
+.pcp-agency-widget .pcp-agency-table-wrapper {
+    display: block;
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    height: 450px;
+    min-height: 450px;
+    max-height: 450px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    background: #ffffff;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #c4ccd8 #eef1f6;
+}
+
+.pcp-agency-widget .pcp-agency-table {
+    width: max-content;
+    min-width: 2400px;
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+    background: #ffffff;
+    color: #172033;
+}
+
+.pcp-agency-widget .pcp-agency-table th,
+.pcp-agency-widget .pcp-agency-table td {
+    padding: 8px 13px;
+    border-right: 0;
+    border-bottom: 1px solid #e3e8ef;
+    text-align: left;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+
+.pcp-agency-widget .pcp-agency-table th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    height: 37px;
+    background: #f5f7fa;
+    border-top: 1px solid #d7dee9;
+    border-bottom: 1px solid #d7dee9;
+    color: #6e7d98;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.55px;
+    line-height: 1.2;
+    text-transform: uppercase;
+    white-space: normal;
+}
+
+.pcp-agency-widget .pcp-agency-table td {
+    background: #ffffff;
+    color: #172033;
+    font-size: 11px;
+    line-height: 1.45;
+}
+
+.pcp-agency-widget .pcp-agency-table tbody tr:nth-child(even) td {
+    background: #fbfcfe;
+}
+
+.pcp-agency-widget .pcp-agency-table tbody tr:hover td {
+    background: #f5f8fd;
+}
+
+/* =========================================================
+   MATRIX COLUMN WIDTHS
+   ========================================================= */
+
+.pcp-agency-widget .pcp-agency-table .agency-col-cth,
+.pcp-agency-widget .pcp-agency-table .agency-cth {
+    width: 115px;
+    min-width: 115px;
+    color: #07549e;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.pcp-agency-widget .pcp-agency-table .agency-col-description,
+.pcp-agency-widget .pcp-agency-table .agency-description {
+    width: 245px;
+    min-width: 245px;
+    white-space: normal;
+}
+
+.pcp-agency-widget .pcp-agency-table .agency-col-hsn,
+.pcp-agency-widget .pcp-agency-table .agency-hsn {
+    width: 115px;
+    min-width: 115px;
+    white-space: nowrap;
+}
+
+.pcp-agency-widget .pcp-agency-table th:nth-child(n+4):not(:last-child),
+.pcp-agency-widget .pcp-agency-table td:nth-child(n+4):not(:last-child) {
+    width: 112px;
+    min-width: 112px;
+}
+
+.pcp-agency-widget .pcp-agency-table .agency-col-expiry,
+.pcp-agency-widget .pcp-agency-table .agency-expiry {
+    width: 175px;
+    min-width: 175px;
+}
+
+.pcp-agency-widget .agency-expiry,
+.pcp-agency-widget .clearance-expiry-value {
+    white-space: normal;
+}
+
+.pcp-agency-widget .expiry-date {
+    display: block;
+    color: #172033;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: normal;
+}
+
+.pcp-agency-widget .expiry-detail {
+    display: block;
+    margin-top: 3px;
+    color: #71809a;
+    font-size: 10px;
+    white-space: normal;
+}
+
+/* =========================================================
+   MATRIX SCROLLBAR
+   ========================================================= */
+
+.pcp-agency-widget .pcp-agency-table-wrapper::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+}
+
+.pcp-agency-widget .pcp-agency-table-wrapper::-webkit-scrollbar-track {
+    background: #eef1f6;
+}
+
+.pcp-agency-widget .pcp-agency-table-wrapper::-webkit-scrollbar-thumb {
+    background: #c4ccd8;
+    border-radius: 4px;
+}
+
+.pcp-agency-widget .pcp-agency-table-wrapper::-webkit-scrollbar-thumb:hover {
+    background: #aeb8c6;
+}
+
+/* =========================================================
+   STATUS BADGES
+   ========================================================= */
+
+.pcp-agency-widget .agency-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    max-width: 100%;
+    padding: 4px 7px;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.pcp-agency-widget .badge-symbol {
+    flex: 0 0 auto;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.pcp-agency-widget .badge-valid {
+    color: #08784f;
+    background: #e4f4ed;
+    border-color: #c4e7d5;
+}
+
+.pcp-agency-widget .badge-expiring {
+    color: #185c9d;
+    background: #e6effb;
+    border-color: #c6daf6;
+}
+
+.pcp-agency-widget .badge-missing {
+    color: #986000;
+    background: #fff0d8;
+    border-color: #efd7a4;
+}
+
+.pcp-agency-widget .badge-expired {
+    color: #c9342d;
+    background: #fde7e5;
+    border-color: #f3c5c8;
+}
+
+.pcp-agency-widget .agency-dash {
+    display: inline-block;
+    color: #71809a;
+    text-align: center;
+}
+
+/* =========================================================
+   MATRIX PAGINATION
+   ========================================================= */
+
+.pcp-agency-widget .pcp-matrix-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 8px 10px;
+    border-top: 1px solid #e3e8ef;
+    background: #ffffff;
+}
+
+.pcp-agency-widget .pcp-pagination-pages {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.pcp-agency-widget .pcp-pagination-pages button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 26px;
+    height: 26px;
+    padding: 0 6px;
+    border: 1px solid #d5dce6;
+    border-radius: 4px;
+    background: #ffffff;
+    color: #344054;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 24px;
+    text-align: center;
+    cursor: pointer;
+}
+
+.pcp-agency-widget .pcp-pagination-pages button:hover:not(:disabled) {
+    background: #f5f8fd;
+    border-color: #b8c6da;
+}
+
+.pcp-agency-widget .pcp-pagination-pages button.active {
+    background: #eaf2ff;
+    border-color: #2f6fd6;
+    color: #1f5fbf;
+    font-weight: 600;
+    cursor: default;
+}
+
+.pcp-agency-widget .pcp-pagination-pages button:disabled,
+.pcp-agency-widget .pcp-pagination-pages button:disabled:hover {
+    background: #ffffff;
+    border-color: #e3e8ef;
+    color: #b5bfcc;
+    cursor: default;
+}
+
+.pcp-agency-widget .pcp-pagination-count {
+    color: #667085;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.pcp-agency-widget .pcp-matrix-empty-note {
+    padding: 10px 12px;
+    border-top: 1px solid #e3e8ef;
+    background: #ffffff;
+    color: #71809a;
+    font-size: 11px;
+}
+
+/* =========================================================
+   BOTTOM CARDS
+   ========================================================= */
+
+.pcp-agency-widget .pcp-agency-bottom-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2.2fr) minmax(240px, 0.8fr);
+    gap: 14px;
+    margin-top: 13px;
+    align-items: stretch;
+}
+
+.pcp-agency-widget .pcp-agency-bottom-grid &gt; .pcp-agency-card {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 450px;
+    min-height: 450px;
+    max-height: 450px;
+    min-width: 0;
+}
+
+/* =========================================================
+   CLEARANCE REGISTER
+   SAME UI STYLE AS CLEARANCE MATRIX
+   ========================================================= */
+
+.pcp-agency-widget .clearance-card {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 450px;
+    min-height: 450px;
+    max-height: 450px;
+    min-width: 0;
+    background: #ffffff;
+    border: 1px solid #d7dee9;
+    border-top: 1px solid #d7dee9;
+    border-radius: 4px;
+    box-shadow: none;
+    overflow: hidden;
+}
+
+/* Clearance header */
+
+.pcp-agency-widget .clearance-card .pcp-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    min-height: 46px;
+    padding: 10px 18px;
+    background: #eaf0f9;
+    border-bottom: 1px solid #d7dee9;
+}
+
+.pcp-agency-widget .clearance-card .pcp-card-header h2 {
+    margin: 0;
+    padding: 0;
+    color: #14233b;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.pcp-agency-widget .clearance-card .pcp-card-header &gt; span {
+    color: #71809a;
+    font-size: 10px;
+    font-weight: 400;
+    line-height: 1.3;
+    text-align: right;
+}
+
+/* Clearance table wrapper */
+
+.pcp-agency-widget .pcp-clearance-table-wrapper {
+    display: block;
+    flex: 1 1 0;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+    max-height: none;
+    position: relative;
+    overflow-x: auto;
+    overflow-y: auto;
+    background: #ffffff;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #c4ccd8 #eef1f6;
+}
+
+/* Clearance table */
+
+.pcp-agency-widget .pcp-clearance-table {
+    display: table;
+    width: 100%;
+    min-width: 650px;
+    max-width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+    background: #ffffff;
+    color: #172033;
+}
+
+/* Clearance cells */
+
+.pcp-agency-widget .pcp-clearance-table th,
+.pcp-agency-widget .pcp-clearance-table td {
+    padding: 8px 6px;
+    border-right: 0;
+    border-bottom: 1px solid #e3e8ef;
+    text-align: left;
+    vertical-align: middle;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+}
+
+/* Sticky clearance header */
+
+.pcp-agency-widget .pcp-clearance-table th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #f5f7fa;
+    border-top: 1px solid #d7dee9;
+    border-bottom: 1px solid #d7dee9;
+    color: #6e7d98;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    line-height: 1.2;
+    text-transform: uppercase;
+}
+
+/* Clearance body rows */
+
+.pcp-agency-widget .pcp-clearance-table td {
+    background: #ffffff;
+    color: #172033;
+    font-size: 11px;
+    line-height: 1.45;
+}
+
+.pcp-agency-widget .pcp-clearance-table tbody tr:nth-child(even) td {
+    background: #fbfcfe;
+}
+
+.pcp-agency-widget .pcp-clearance-table tbody tr:hover td {
+    background: #f5f8fd;
+}
+
+/* Clearance column widths */
+
+.pcp-agency-widget .pcp-clearance-table .clearance-item-code {
+    width: 17%;
+}
+
+.pcp-agency-widget .pcp-clearance-table .clearance-description {
+    width: 23%;
+}
+
+.pcp-agency-widget .pcp-clearance-table .clearance-hsn {
+    width: 14%;
+}
+
+.pcp-agency-widget .pcp-clearance-table .clearance-agency {
+    width: 19%;
+}
+
+.pcp-agency-widget .pcp-clearance-table .clearance-status {
+    width: 13%;
+}
+
+.pcp-agency-widget .pcp-clearance-table .clearance-expiry {
+    width: 14%;
+}
+
+/* =========================================================
+   CLEARANCE REGISTER ITEM CODE
+   BLUE TEXT LIKE PRODUCT MASTER REFERENCE
+   ========================================================= */
+
+.pcp-agency-widget .pcp-clearance-table .clearance-item-code-value,
+.pcp-agency-widget .pcp-clearance-table td.clearance-item-code,
+.pcp-agency-widget .pcp-clearance-table .clearance-item-code-value * {
+    color: #07549e !important;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* Clearance description */
+
+.pcp-agency-widget .clearance-description-value {
+    color: #172033;
+    line-height: 1.45;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* Clearance HSN */
+
+.pcp-agency-widget .clearance-hsn-value {
+    color: #172033;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* Clearance agency name */
+
+.pcp-agency-widget .clearance-agency-name {
+    color: #405574;
+    font-weight: 600;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* Clearance status */
+
+.pcp-agency-widget .clearance-status-value {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* Clearance status badges */
+
+.pcp-agency-widget .pcp-clearance-table .agency-badge {
+    max-width: 100%;
+    padding: 4px 5px;
+    font-size: 10px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* Clearance expiry */
+
+.pcp-agency-widget .clearance-expiry-value {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.pcp-agency-widget .clearance-expiry-value .expiry-date {
+    display: block;
+    color: #172033;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: normal;
+}
+
+.pcp-agency-widget .clearance-expiry-value .expiry-detail {
+    display: block;
+    margin-top: 3px;
+    color: #71809a;
+    font-size: 10px;
+    white-space: normal;
+}
+
+/* Clearance scrollbar */
+
+.pcp-agency-widget .pcp-clearance-table-wrapper::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+}
+
+.pcp-agency-widget .pcp-clearance-table-wrapper::-webkit-scrollbar-track {
+    background: #eef1f6;
+}
+
+.pcp-agency-widget .pcp-clearance-table-wrapper::-webkit-scrollbar-thumb {
+    background: #c4ccd8;
+    border-radius: 4px;
+}
+
+.pcp-agency-widget .pcp-clearance-table-wrapper::-webkit-scrollbar-thumb:hover {
+    background: #aeb8c6;
+}
+
+/* =========================================================
+   AGENCY REFERENCE
+   ALL 20 ENTRIES
+   ========================================================= */
+
+.pcp-agency-widget .agency-reference-card {
+    min-width: 0;
+}
+
+.pcp-agency-widget .agency-reference-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 8px 14px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    background: #ffffff;
+    scrollbar-width: thin;
+    scrollbar-color: #c4ccd8 #eef1f6;
+    -webkit-overflow-scrolling: touch;
+}
+
+.pcp-agency-widget .agency-reference-body ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.pcp-agency-widget .agency-reference-body li {
+    padding: 8px 0;
+    border-bottom: 1px solid #e3e8ef;
+    color: #50627e;
+    font-size: 11px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.pcp-agency-widget .agency-reference-body li:last-child {
+    border-bottom: 0;
+}
+
+.pcp-agency-widget .agency-reference-body li strong {
+    color: #0f3d68;
+    font-weight: 600;
+}
+
+/* Agency reference scrollbar */
+
+.pcp-agency-widget .agency-reference-body::-webkit-scrollbar {
+    width: 7px;
+}
+
+.pcp-agency-widget .agency-reference-body::-webkit-scrollbar-track {
+    background: #eef1f6;
+}
+
+.pcp-agency-widget .agency-reference-body::-webkit-scrollbar-thumb {
+    background: #c4ccd8;
+    border-radius: 4px;
+}
+
+.pcp-agency-widget .agency-reference-body::-webkit-scrollbar-thumb:hover {
+    background: #aeb8c6;
+}
+
+/* =========================================================
+   EMPTY STATES
+   ========================================================= */
+
+.pcp-agency-widget .agency-empty {
+    padding: 18px 13px !important;
+    color: #71809a !important;
+    text-align: center !important;
+    font-size: 11px;
+}
+
+/* =========================================================
+   RESPONSIVE LAYOUT
+   ========================================================= */
+
+@media (max-width: 1200px) {
+    .pcp-agency-widget .pcp-card-header {
+        padding-left: 12px;
+        padding-right: 12px;
+    }
+
+    .pcp-agency-widget .pcp-agency-table th,
+    .pcp-agency-widget .pcp-agency-table td {
+        padding-left: 10px;
+        padding-right: 10px;
+    }
+}
+
+@media (max-width: 900px) {
+    .pcp-agency-widget .pcp-agency-bottom-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .pcp-agency-widget .pcp-agency-bottom-grid &gt; .pcp-agency-card {
+        height: 450px;
+        min-height: 450px;
+        max-height: 450px;
+    }
+
+    .pcp-agency-widget .pcp-card-header {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 3px;
+    }
+
+    .pcp-agency-widget .pcp-card-header &gt; span {
+        text-align: left;
+    }
+}
+
+@media (max-width: 700px) {
+    .pcp-agency-widget {
+        padding-left: 5px;
+        padding-right: 5px;
+    }
+
+    .pcp-agency-widget .pcp-card-header {
+        min-height: 42px;
+        padding: 10px;
+    }
+
+    .pcp-agency-widget .pcp-card-header h2 {
+        font-size: 12px;
+    }
+
+    .pcp-agency-widget .pcp-card-header &gt; span {
+        font-size: 9px;
+    }
+
+    .pcp-agency-widget .pcp-matrix-pagination {
+        justify-content: center;
+    }
+
+    .pcp-agency-widget .pcp-pagination-pages button {
+        min-width: 24px;
+        height: 24px;
+        font-size: 10px;
+        line-height: 22px;
+    }
+
+    .pcp-agency-widget .pcp-pagination-count {
+        font-size: 10px;
+    }
+
+    .pcp-agency-widget .pcp-agency-bottom-grid {
+        gap: 10px;
+        margin-top: 10px;
+    }
+}
+
+
+/* =========================================================
+   SINGLE "PGA AGENCIES" COLUMN
+   Replaces the 20 individual agency columns: every selected
+   agency is listed in one cell with its status badge, so the
+   table fits the card instead of scrolling 2400px wide.
+   ========================================================= */
+
+.pcp-agency-widget .pcp-agency-table {
+    width: 100%;
+    min-width: 900px;
+    table-layout: auto;
+}
+
+.pcp-agency-widget .pcp-agency-table-wrapper {
+    overflow-y: auto;
+}
+
+.pcp-agency-widget .pcp-agency-table th:nth-child(n+4):not(:last-child),
+.pcp-agency-widget .pcp-agency-table td:nth-child(n+4):not(:last-child) {
+    width: auto;
+    min-width: 0;
+}
+
+.pcp-agency-widget .pcp-agency-table .agency-col-pga,
+.pcp-agency-widget .pcp-agency-table .agency-pga {
+    min-width: 320px;
+    white-space: normal;
+}
+
+.pcp-agency-widget .agency-pga-badge {
+    margin: 2px 4px 2px 0;
+    white-space: nowrap;
+}
+
+.pcp-agency-widget .agency-pga-name {
+    font-weight: 700;
+}
+
+.pcp-agency-widget .agency-pga-status {
+    font-weight: 500;
+}
+
+
+/* =========================================================
+   SORTABLE COLUMN HEADERS
+   Click a header to sort; click again to reverse.
+   ========================================================= */
+
+.pcp-agency-widget th.sortable {
+    cursor: pointer;
+    user-select: none;
+}
+
+.pcp-agency-widget th.sortable:hover {
+    color: #1f5fbf !important;
+    background: #edf3fc !important;
+}
+
+.pcp-agency-widget th.sortable .sort-ind {
+    display: inline-block;
+    margin-left: 4px;
+    font-size: 9px;
+    color: #b5bfcc;
+    vertical-align: middle;
+}
+
+.pcp-agency-widget th.sortable.sorted {
+    color: #1f5fbf !important;
+}
+
+.pcp-agency-widget th.sortable.sorted .sort-ind {
+    color: #1f5fbf;
+}
+
+
+/* =========================================================
+   OPEN RECORD - rows in both tables are clickable
+   ========================================================= */
+
+.pcp-agency-widget .pcp-open-row {
+    cursor: pointer;
+}
+
+.pcp-agency-widget .pcp-open-row:hover td {
+    background: #edf3fc !important;
+}
+
+.pcp-agency-widget .pcp-record-link,
+.pcp-agency-widget .pcp-record-link:visited {
+    color: #07549e;
+    font-family: Consolas, "Courier New", monospace;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.pcp-agency-widget .pcp-record-link:hover,
+.pcp-agency-widget .pcp-record-link:focus {
+    color: #0b5fae;
+    text-decoration: underline;
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>pcp_pga_certification</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>PCP PGA &amp; Certifications</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal,x_satr_project_a_0.agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.special agent,x_satr_project_a_0.admin,x_satr_project_a_0.KAM,x_satr_project_a_0.Customer Support</roles>
+        <script><![CDATA[
+(function() {
+    var PRODUCT_TABLE = 'x_satr_project_a_0_product_master';
+    var SANCHIT_TABLE = 'x_satr_project_a_0_e_sanchit_master';
+    var SANCHIT_EXPIRY_FIELD = 'expiry_date';
+    var PAGE_SIZE = 10;
+
+    input = input || {};
+
+    // Record links (opened from both tables)
+    data.productTable = PRODUCT_TABLE;
+    data.linkPage = (options && options.page) ? options.page : 'form';
+
+    // =========================================================
+    // PCP HEADER FILTERS
+    // Same seven filters as PCP Product Master.
+    // =========================================================
+
+    var HEADER_FILTER_FIELDS = [
+        { key: 'status', column: 'status' },
+        { key: 'hsn', column: 'harmonized_system_hs_code' },
+        { key: 'importer', column: 'organization' },
+        // Location = branch sys_id chosen in the PCP Header
+        // (user's u_branches), matched on the product's branch.
+        { key: 'location', column: 'branch_serial_number' },
+        { key: 'itemCode', column: 'item_code' },
+        // Item Description is a free-text search: "contains".
+        { key: 'description', column: 'item_description', contains: true },
+        { key: 'materialGroup', column: 'material_group_category' }
+    ];
+
+    var headerFilters = {};
+
+    HEADER_FILTER_FIELDS.forEach(function(config) {
+        var value = input[config.key];
+
+        headerFilters[config.key] =
+            value !== undefined && value !== null
+                ? String(value)
+                : '';
+    });
+
+    data.headerFilters = headerFilters;
+
+    // Validate filter fields before querying.
+    var productMeta = new GlideRecord(PRODUCT_TABLE);
+    var validHeaderFilters = [];
+
+    HEADER_FILTER_FIELDS.forEach(function(config) {
+        if (productMeta.isValidField(config.column)) {
+            validHeaderFilters.push(config);
+        } else {
+            gs.warn(
+                'PCP PGA & Certifications: Header filter field "' +
+                config.column + '" does not exist on ' + PRODUCT_TABLE
+            );
+        }
+    });
+
+    function applyHeaderFilters(gr) {
+        validHeaderFilters.forEach(function(config) {
+            var value = headerFilters[config.key];
+
+            if (!value) {
+                return;
+            }
+
+            if (config.contains) {
+                gr.addQuery(config.column, 'CONTAINS', value);
+            } else {
+                gr.addQuery(config.column, value);
+            }
+        });
+    }
+
+    // =========================================================
+    // PGA COMPLIANCE FIELD MAPPINGS
+    // =========================================================
+
+    var PGA_COMPLIANCE_FIELDS = [
+        { key: 'bis', label: 'BIS', boolField: 'bis', choiceField: 'select_document_bis', existingDocField: 'existing_document_bis', attachmentField: 'bis_document', endDateField: 'end_date_bis' },
+        { key: 'sims', label: 'SIMS', boolField: 'sims', choiceField: 'select_doucment_sims', existingDocField: 'existing_document_sims', attachmentField: 'sims_document', endDateField: 'end_date_sims' },
+        { key: 'chims', label: 'CHIMS', boolField: 'chims', choiceField: 'select_doucment_chims', existingDocField: 'existing_document_chims', attachmentField: 'chims_document', endDateField: 'end_date_chims' },
+        { key: 'epr', label: 'EPR', boolField: 'epr', choiceField: 'select_doucment_epr', existingDocField: 'existing_document_epr', attachmentField: 'epr_document', endDateField: 'end_date_epr' },
+        { key: 'lmpc', label: 'LMPC', boolField: 'lmpc', choiceField: 'select_doucment_lmpc', existingDocField: 'existing_document_lmpc', attachmentField: 'lmpc_document', endDateField: 'end_date_lmpc' },
+        { key: 'fssai', label: 'FSSAI', boolField: 'fssai', choiceField: 'select_doucment_fssai', existingDocField: 'existing_document_fssai', attachmentField: 'fssai_document', endDateField: 'end_date_fssai' },
+        { key: 'drug_license', label: 'DRUG LICENSE', boolField: 'drug_license', choiceField: 'select_doucment_drug_license', existingDocField: 'existing_document_drug_license', attachmentField: 'drug_license_document', endDateField: 'end_date_drug_license' },
+        { key: 'cdsco_license', label: 'CDSCO', boolField: 'cdsco_license', choiceField: 'select_doucment_cdsco_license', existingDocField: 'existing_document_cdsco_license', attachmentField: 'cdsco_license_document', endDateField: 'end_date_cdsco_license' },
+        { key: 'md_15', label: 'MD-15', boolField: 'md_15', choiceField: 'select_doucment', existingDocField: 'existing_document_md_15', attachmentField: 'md_15_document', endDateField: 'end_date_md_15' },
+        { key: 'restrictied_license', label: 'RL', boolField: 'restrictied_license', choiceField: 'select_doucment_restrictied_license', existingDocField: 'existing_document_restrictied_license', attachmentField: 'restrictied_license_document', endDateField: 'end_date_restrictied_license' },
+        { key: 'nfmims', label: 'NFMIMS', boolField: 'nfmims', choiceField: 'select_document_nfmims', existingDocField: 'existing_document_nfmims', attachmentField: 'nfmims_document', endDateField: 'end_date_nfmims' },
+        { key: 'pims', label: 'PIMS', boolField: 'pims', choiceField: 'select_document_pims', existingDocField: 'existing_document_pims', attachmentField: 'pims_document', endDateField: 'end_date_pims' },
+        { key: 'peso', label: 'PESO', boolField: 'peso', choiceField: 'select_document_peso', existingDocField: 'existing_document_peso', attachmentField: 'peso_document', endDateField: 'end_date_peso' },
+        { key: 'cpcb', label: 'CPCB', boolField: 'cpcb', choiceField: 'select_document_cpcb', existingDocField: 'existing_document_cpcb', attachmentField: 'cpcb_document', endDateField: 'end_date_cpcb' },
+        { key: 'dgca', label: 'DGCA', boolField: 'dgca', choiceField: 'select_document_dgca', existingDocField: 'existing_document_dgca', attachmentField: 'dgca_document', endDateField: 'end_date_dgca' },
+        { key: 'council_of_leather_exports', label: 'COUNCIL OF LEATHER EXPORTS', boolField: 'council_of_leather_exports', choiceField: 'select_doucment_council_of_leather_exports', existingDocField: 'existing_document_council_of_leather_exports', attachmentField: 'council_of_leather_exports_document', endDateField: 'end_date_council_of_leather_exports' },
+        { key: 'tec', label: 'TEC', boolField: 'tec', choiceField: 'select_doucment_tec', existingDocField: 'existing_document_tec', attachmentField: 'te0', endDateField: 'end_date_tec' },
+        { key: 'tea_board', label: 'PICC', boolField: 'tea_board', choiceField: 'select_doucment_tea_board', existingDocField: 'existing_document_tea_board', attachmentField: 'tea_board_document', endDateField: 'end_date_tea_board' },
+        { key: 'tobacco_board', label: 'COTPA', boolField: 'tobacco_board', choiceField: 'select_doucment_tobacco_board', existingDocField: 'existing_document_tobacco_board', attachmentField: 'tobacco_board_document', endDateField: 'end_date_tobacco_board' },
+        { key: 'rubber_board', label: 'RUBBER BOARD', boolField: 'rubber_board', choiceField: 'select_document_rubber_board', existingDocField: 'existing_document_rubber_board', attachmentField: 'rubber_board_document', endDateField: 'end_date_rubber_board' }
+    ];
+
+    data.pgaColumns = [];
+
+    for (var i = 0; i < PGA_COMPLIANCE_FIELDS.length; i++) {
+        data.pgaColumns.push({
+            key: PGA_COMPLIANCE_FIELDS[i].key,
+            label: PGA_COMPLIANCE_FIELDS[i].label
+        });
+    }
+
+    // ------------------------------------------------------------
+    // ORGANIZATION SCOPE - LOGGED-IN USER
+    // Only products of the user's own organizations
+    // (sys_user.u_organization), matched on the product's
+    // organization field. This replaces the old default-branch
+    // (sys_user.u_branches) restriction. A user with no
+    // organization sees no records.
+    // When u_organization and the product's organization field
+    // point at different tables, the same organization is found
+    // by its name.
+    // ------------------------------------------------------------
+    function getUserOrganizationIds(productTable) {
+        var ids = [];
+        var seenIds = {};
+        var u = new GlideRecord('sys_user');
+        if (!u.get(gs.getUserID())) {
+            return ids;
+        }
+        var raw = String(u.getValue('u_organization') || '').split(',')
+            .map(function(v) { return v.replace(/^\s+|\s+$/g, ''); })
+            .filter(function(v) { return !!v; });
+        if (!raw.length) {
+            return ids;
+        }
+        var refTable = function(table, element) {
+            var d = new GlideRecord('sys_dictionary');
+            d.addQuery('name', table);
+            d.addQuery('element', element);
+            d.query();
+            return d.next() ? (d.getValue('reference') || '') : '';
+        };
+        var userOrgTable = refTable('sys_user', 'u_organization');
+        var productOrgTable = refTable(productTable, 'organization');
+        var add = function(id) {
+            if (id && !seenIds[id]) { seenIds[id] = true; ids.push(id); }
+        };
+        if (!userOrgTable || !productOrgTable || userOrgTable === productOrgTable) {
+            raw.forEach(add);
+            return ids;
+        }
+        // different tables: match the organization by its name
+        var displayField = '';
+        var dd = new GlideRecord('sys_dictionary');
+        dd.addQuery('name', productOrgTable);
+        dd.addQuery('display', true);
+        dd.query();
+        if (dd.next()) { displayField = dd.getValue('element'); }
+        var src = new GlideRecord(userOrgTable);
+        src.addQuery('sys_id', 'IN', raw.join(','));
+        src.query();
+        while (src.next()) {
+            var name = src.getDisplayValue();
+            var dst = new GlideRecord(productOrgTable);
+            var field = displayField || (dst.isValidField('organization_name') ? 'organization_name' : 'name');
+            dst.addQuery(field, name);
+            dst.setLimit(1);
+            dst.query();
+            if (dst.next()) { add(dst.getUniqueValue()); }
+        }
+        return ids;
+    }
+
+    var userOrganizations = getUserOrganizationIds(PRODUCT_TABLE).join(',');
+
+    function applyOrganizationFilter(gr) {
+        if (!userOrganizations) {
+            gr.addQuery('sys_id', '-1');
+            return;
+        }
+
+        gr.addQuery('organization', 'IN', userOrganizations);
+        gr.addQuery('active', true);
+    }
+
+    // Apply organization scope and the selected header filters.
+    function applyProductFilters(gr) {
+        applyOrganizationFilter(gr);
+        applyHeaderFilters(gr);
+    }
+
+    var requestedPage = parseInt(
+        input.page !== undefined && input.page !== null
+            ? input.page
+            : 1,
+        10
+    );
+
+    if (isNaN(requestedPage) || requestedPage < 1) {
+        requestedPage = 1;
+    }
+
+    // =========================================================
+    // TOTAL PRODUCT COUNT AND MATRIX PAGINATION
+    // =========================================================
+
+    var countGR = new GlideAggregate(PRODUCT_TABLE);
+    applyProductFilters(countGR);
+    countGR.addAggregate('COUNT');
+    countGR.query();
+
+    var totalRows = 0;
+
+    if (countGR.next()) {
+        totalRows =
+            parseInt(countGR.getAggregate('COUNT'), 10) || 0;
+    }
+
+    var totalPages = Math.ceil(totalRows / PAGE_SIZE);
+
+    var currentPage = totalPages > 0
+        ? Math.min(requestedPage, totalPages)
+        : 1;
+
+    var startIndex = (currentPage - 1) * PAGE_SIZE;
+    var endIndex = Math.min(startIndex + PAGE_SIZE, totalRows);
+
+    data.totalRows = totalRows;
+    data.pageSize = PAGE_SIZE;
+    data.currentPage = currentPage;
+    data.totalPages = totalPages;
+    data.startRow = totalRows > 0 ? startIndex + 1 : 0;
+    data.endRow = endIndex;
+    data.pageNumbers = [];
+
+    var firstPage = Math.floor((currentPage - 1) / 10) * 10 + 1;
+    var lastPage = Math.min(firstPage + 9, totalPages);
+
+    for (var pg = firstPage; pg <= lastPage; pg++) {
+        data.pageNumbers.push(pg);
+    }
+
+    // =========================================================
+    // DATE AND STATUS HELPERS
+    // =========================================================
+
+    function dateOnly(value) {
+        if (!value) return '';
+        return (value + '').split(/[ T]/)[0];
+    }
+
+    function daysBetween(fromDate, toDate) {
+        if (!fromDate || !toDate) return null;
+
+        var from = new GlideDateTime();
+        var to = new GlideDateTime();
+
+        from.setValue(fromDate + ' 00:00:00');
+        to.setValue(toDate + ' 00:00:00');
+
+        return Math.round(
+            (to.getNumericValue() - from.getNumericValue()) /
+            86400000
+        );
+    }
+
+    function formatDate(value) {
+        if (!value) return '—';
+
+        var parts = value.split('-');
+
+        if (parts.length !== 3) return value;
+
+        var months = [
+            'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+            'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+        ];
+
+        return parts[2] + ' ' +
+            (months[parseInt(parts[1], 10) - 1] || parts[1]) +
+            ' ' + parts[0];
+    }
+
+    var today = new GlideDateTime().getDate().toString();
+
+    function isChecked(gr, field) {
+        var value = gr.getValue(field);
+        return value === 'true' || value === '1';
+    }
+
+    function getDocumentChoice(gr, cfg) {
+        var raw = (gr.getValue(cfg.choiceField) || '').toLowerCase();
+        var display = (gr.getDisplayValue(cfg.choiceField) || '').toLowerCase();
+        var choice = raw + ' ' + display;
+
+        var documentId = gr.getValue(cfg.existingDocField) || '';
+        var attachment = gr.getValue(cfg.attachmentField) || '';
+
+        if (choice.indexOf('existing') !== -1) {
+            return {
+                path: 'existing',
+                documentId: documentId,
+                attachment: '',
+                endDate: ''
+            };
+        }
+
+        if (choice.indexOf('new') !== -1) {
+            return {
+                path: 'new',
+                documentId: '',
+                attachment: attachment,
+                endDate: dateOnly(gr.getValue(cfg.endDateField))
+            };
+        }
+
+        if (documentId) {
+            return {
+                path: 'existing',
+                documentId: documentId,
+                attachment: '',
+                endDate: ''
+            };
+        }
+
+        if (attachment) {
+            return {
+                path: 'new',
+                documentId: '',
+                attachment: attachment,
+                endDate: dateOnly(gr.getValue(cfg.endDateField))
+            };
+        }
+
+        return {
+            path: '',
+            documentId: '',
+            attachment: '',
+            endDate: ''
+        };
+    }
+
+    // =========================================================
+    // LOAD ALL PRODUCTS MATCHING THE SAME FILTERS
+    // Do not use chooseWindow: the clearance register needs
+    // every product matching the active filters.
+    // =========================================================
+
+    var products = [];
+    var documentIds = {};
+    var documentIdList = [];
+
+    if (totalRows > 0) {
+        var productGR = new GlideRecord(PRODUCT_TABLE);
+
+        applyProductFilters(productGR);
+
+        productGR.orderBy('item_code');
+        productGR.orderBy('sys_id');
+        productGR.query();
+
+        while (productGR.next()) {
+            var product = {
+                sys_id: productGR.getUniqueValue(),
+                item_code: productGR.getValue('item_code') || '',
+                item_description: productGR.getValue('item_description') || '',
+                hsn: productGR.getDisplayValue('harmonized_system_hs_code') || '',
+                statuses: {},
+                nextExpiryDateOnly: '',
+                nextExpiryLabel: ''
+            };
+
+            for (var f = 0; f < PGA_COMPLIANCE_FIELDS.length; f++) {
+                var cfg = PGA_COMPLIANCE_FIELDS[f];
+
+                if (!isChecked(productGR, cfg.boolField)) {
+                    product.statuses[cfg.key] = null;
+                    continue;
+                }
+
+                var choiceInfo = getDocumentChoice(productGR, cfg);
+
+                if (
+                    choiceInfo.path === 'existing' &&
+                    choiceInfo.documentId &&
+                    !documentIds[choiceInfo.documentId]
+                ) {
+                    documentIds[choiceInfo.documentId] = true;
+                    documentIdList.push(choiceInfo.documentId);
+                }
+
+                product.statuses[cfg.key] = {
+                    selected: true,
+                    path: choiceInfo.path,
+                    documentId: choiceInfo.documentId,
+                    attachment: choiceInfo.attachment,
+                    endDate: choiceInfo.endDate
+                };
+            }
+
+            products.push(product);
+        }
+    }
+
+    // =========================================================
+    // FETCH REFERENCED DOCUMENT EXPIRY DATES
+    // =========================================================
+
+    var expiryByDocument = {};
+
+    if (documentIdList.length > 0) {
+        var sanchitGR = new GlideRecord(SANCHIT_TABLE);
+        sanchitGR.addQuery('sys_id', 'IN', documentIdList.join(','));
+        sanchitGR.query();
+
+        while (sanchitGR.next()) {
+            expiryByDocument[sanchitGR.getUniqueValue()] =
+                dateOnly(sanchitGR.getValue(SANCHIT_EXPIRY_FIELD));
+        }
+    }
+
+    // =========================================================
+    // STATUS CLASSIFICATION
+    // =========================================================
+
+    function makeStatus(type, symbol, label, expiryDate) {
+        return {
+            type: type,
+            symbol: symbol,
+            label: label,
+            expiryDateOnly: expiryDate || ''
+        };
+    }
+
+    function classifyStatus(info) {
+        if (!info || !info.selected) return null;
+
+        var exists = false;
+        var expiryDate = '';
+
+        if (info.path === 'existing') {
+            var id = info.documentId || '';
+
+            if (
+                id &&
+                Object.prototype.hasOwnProperty.call(expiryByDocument, id)
+            ) {
+                exists = true;
+                expiryDate = expiryByDocument[id] || '';
+            }
+        } else if (info.path === 'new' && info.attachment) {
+            exists = true;
+            expiryDate = info.endDate || '';
+        }
+
+        if (!exists) {
+            return makeStatus('missing', '×', 'Doc Missing', '');
+        }
+
+        if (!expiryDate) {
+            return makeStatus('expired', '×', 'Expired', '');
+        }
+
+        var remaining = daysBetween(today, expiryDate);
+
+        if (remaining === null || remaining < 0) {
+            return makeStatus('expired', '×', 'Expired', expiryDate);
+        }
+
+        if (remaining <= 7) {
+            return makeStatus('expiring', '◔', 'Expiring', expiryDate);
+        }
+
+        return makeStatus('valid', '✓', 'Valid', expiryDate);
+    }
+
+    // =========================================================
+    // PARTNER-GOVERNMENT-AGENCY CLEARANCE MATRIX
+    // Every matching product is turned into a matrix row first,
+    // so a header click can sort ALL rows (not just this page)
+    // before the page is cut out.
+    // =========================================================
+
+    var allMatrixRows = [];
+
+    for (var p = 0; p < products.length; p++) {
+        var productRow = products[p];
+
+        var row = {
+            sys_id: productRow.sys_id,
+            item_code: productRow.item_code,
+            item_description: productRow.item_description,
+            hsn: productRow.hsn,
+            // PGA Agencies: one column listing every selected
+            // agency with its status (same idea as the Product
+            // Master's single "PGA Agencies" column).
+            agencies: [],
+            next_expiry: {
+                date: '—',
+                detail: ''
+            },
+            nextExpirySort: ''
+        };
+
+        for (var k = 0; k < PGA_COMPLIANCE_FIELDS.length; k++) {
+            var field = PGA_COMPLIANCE_FIELDS[k];
+            var status = classifyStatus(productRow.statuses[field.key]);
+
+            row[field.key] = status;
+
+            if (status) {
+                row.agencies.push({
+                    key: field.key,
+                    label: field.label,
+                    type: status.type,
+                    symbol: status.symbol,
+                    statusLabel: status.label
+                });
+            }
+
+            if (
+                status &&
+                status.expiryDateOnly &&
+                (
+                    !productRow.nextExpiryDateOnly ||
+                    status.expiryDateOnly < productRow.nextExpiryDateOnly
+                )
+            ) {
+                productRow.nextExpiryDateOnly = status.expiryDateOnly;
+                productRow.nextExpiryLabel = field.label;
+            }
+        }
+
+        if (productRow.nextExpiryDateOnly) {
+            var daysToExpiry = daysBetween(
+                today,
+                productRow.nextExpiryDateOnly
+            );
+
+            row.nextExpirySort = productRow.nextExpiryDateOnly;
+
+            row.next_expiry = {
+                date: formatDate(productRow.nextExpiryDateOnly),
+                detail: '(' + productRow.nextExpiryLabel + ', ' +
+                    (
+                        daysToExpiry === null
+                            ? ''
+                            : (
+                                daysToExpiry < 0
+                                    ? 'overdue'
+                                    : daysToExpiry + ' d'
+                            )
+                    ) + ')'
+            };
+        }
+
+        allMatrixRows.push(row);
+    }
+
+    // ---------------------------------------------------------
+    // MATRIX SORT (header click)
+    // item_code / item_description / hsn: text
+    // agencies: number of agencies, then their names
+    // next_expiry: date (rows without an expiry go last)
+    // Empty values always sort last, in both directions.
+    // ---------------------------------------------------------
+
+    // Only PGA Agencies is sortable. Products WITH agencies always
+    // come before products without (both directions):
+    //   desc (first click) = most agencies first
+    //   asc  (second click) = fewest agencies first
+    var matrixSortBy = input.sortBy === 'agencies' ? 'agencies' : '';
+    var matrixSortDir = input.sortDir === 'asc' ? 'asc' : 'desc';
+
+    data.sortBy = matrixSortBy;
+    data.sortDir = matrixSortDir;
+
+    function matrixSortValue(row) {
+        if (matrixSortBy === 'agencies') {
+            return row.agencies.length
+                ? ('0000' + row.agencies.length).slice(-4) + '|' +
+                  row.agencies.map(function(a) { return a.label; }).join(',')
+                : '';
+        }
+        if (matrixSortBy === 'next_expiry') {
+            return row.nextExpirySort || '';
+        }
+        return (row[matrixSortBy] || '').toString();
+    }
+
+    if (matrixSortBy) {
+        allMatrixRows.sort(function(a, b) {
+            var va = matrixSortValue(a);
+            var vb = matrixSortValue(b);
+
+            if (!va && !vb) return 0;
+            if (!va) return 1;
+            if (!vb) return -1;
+
+            var cmp = va.toLowerCase().localeCompare(
+                vb.toLowerCase(), undefined, { numeric: true }
+            );
+
+            return matrixSortDir === 'desc' ? -cmp : cmp;
+        });
+    }
+
+    data.matrix = allMatrixRows.slice(startIndex, endIndex);
+
+    data.matrixLimit = PAGE_SIZE;
+    data.matrixLimitReached = endIndex < totalRows;
+
+    // =========================================================
+    // CLEARANCE REGISTER
+    // Uses all products matching the active header filters.
+    // =========================================================
+
+    data.clearance = [];
+
+    // Status order for sorting: most urgent first
+    var STATUS_RANK = { expired: 1, missing: 2, expiring: 3, valid: 4 };
+
+    for (var cp = 0; cp < products.length; cp++) {
+        var clearanceProduct = products[cp];
+
+        for (var cf = 0; cf < PGA_COMPLIANCE_FIELDS.length; cf++) {
+            var clearanceField = PGA_COMPLIANCE_FIELDS[cf];
+            var info = clearanceProduct.statuses[clearanceField.key];
+
+            if (!info || !info.selected) continue;
+
+            var clearanceStatus = classifyStatus(info);
+            if (!clearanceStatus) continue;
+
+            var expiry = clearanceStatus.expiryDateOnly || '';
+            var expiryDetail = '';
+
+            if (expiry) {
+                var daysRemaining = daysBetween(today, expiry);
+
+                if (daysRemaining !== null) {
+                    expiryDetail = daysRemaining < 0
+                        ? '(overdue)'
+                        : '(' + daysRemaining + ' d)';
+                }
+            }
+
+            data.clearance.push({
+                // Sort keys used by the Clearance register headers
+                seq: data.clearance.length,
+                statusRank: STATUS_RANK[clearanceStatus.type] || 9,
+                expirySort: expiry || '',
+                row_id: clearanceProduct.sys_id + '_' + clearanceField.key,
+                product_sys_id: clearanceProduct.sys_id,
+                item_code: clearanceProduct.item_code,
+                description: clearanceProduct.item_description,
+                hsn: clearanceProduct.hsn,
+                agency: clearanceField.label,
+                status: {
+                    type: clearanceStatus.type,
+                    symbol: clearanceStatus.symbol,
+                    label: clearanceStatus.label
+                },
+                expiry: {
+                    date: expiry ? formatDate(expiry) : '—',
+                    detail: expiryDetail
+                }
+            });
+        }
+    }
+
+    // =========================================================
+    // AGENCY REFERENCE
+    // =========================================================
+
+    data.agencyReference = [
+        { code: 'BIS', description: 'Check applicable Indian standards, certification and Quality Control Order requirements for the product.' },
+        { code: 'SIMS', description: 'Check Steel Import Monitoring System registration and applicable steel import reporting requirements.' },
+        { code: 'CHIMS', description: 'Check applicable Chemicals Import Monitoring System registration and chemical import reporting requirements.' },
+        { code: 'EPR', description: 'Check Extended Producer Responsibility obligations, registrations and applicable waste-management rules.' },
+        { code: 'LMPC', description: 'Check Legal Metrology packaged-commodity declarations and importer or packer requirements, where applicable.' },
+        { code: 'FSSAI', description: 'Check food import licensing, product approvals and applicable food safety requirements.' },
+        { code: 'DRUG LICENSE', description: 'Check applicable drug import licence, product registration and regulatory approval requirements.' },
+        { code: 'CDSCO', description: 'Check applicable medical device, drug or cosmetics import permissions and registration requirements.' },
+        { code: 'MD-15', description: 'Check whether the relevant medical-device import licence and supporting approvals are required.' },
+        { code: 'RL', description: 'Check the specific restricted-licence requirement and the authority responsible for the product.' },
+        { code: 'NFMIMS', description: 'Check applicable non-ferrous metal import monitoring registration and reporting requirements.' },
+        { code: 'PIMS', description: 'Check applicable paper import monitoring registration and import reporting requirements.' },
+        { code: 'PESO', description: 'Check applicable petroleum, explosives, pressure-vessel or hazardous-material permissions.' },
+        { code: 'CPCB', description: 'Check applicable environmental permissions, producer responsibility and pollution-control requirements.' },
+        { code: 'DGCA', description: 'Check applicable aviation or civil aviation equipment permissions and regulatory requirements.' },
+        { code: 'COUNCIL OF LEATHER EXPORTS', description: 'Check the applicable leather-sector registration, certification or export-related documentation.' },
+        { code: 'TEC', description: 'Check applicable telecom equipment testing, certification and conformity requirements.' },
+        { code: 'PICC', description: 'Check the applicable tea-board or commodity-specific registration and documentation for the product.' },
+        { code: 'COTPA', description: 'Check applicable tobacco-product restrictions, packaging declarations and regulatory requirements.' },
+        { code: 'RUBBER BOARD', description: 'Check applicable rubber-sector registration, import conditions and supporting documentation.' }
+    ];
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-16 12:11:27</sys_created_on>
+        <sys_id>1e50dba693130b10a36507dbd7373cda</sys_id>
+        <sys_mod_count>40</sys_mod_count>
+        <sys_name>PCP PGA &amp; Certifications</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_1e50dba693130b10a36507dbd7373cda</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-19 13:23:58</sys_updated_on>
+        <template><![CDATA[
+<div class="pcp-agency-widget">
+
+    <!-- PARTNER-GOVERNMENT-AGENCY CLEARANCE MATRIX -->
+    <div class="pcp-agency-card matrix-card">
+
+        <div class="pcp-card-header">
+            <h2>Partner-government-agency clearance matrix</h2>
+            <span>product × agency · status on as-of date</span>
+        </div>
+
+        <div class="pcp-agency-table-wrapper">
+            <table class="pcp-agency-table">
+                <thead>
+                    <tr>
+                        <th class="agency-col-cth">ITEM CODE</th>
+                        <th class="agency-col-description">DESCRIPTION</th>
+                        <th class="agency-col-hsn">HSN</th>
+                        <th class="agency-col-pga sortable"
+                            ng-class="{'sorted': c.matrixSort.by == 'agencies'}"
+                            ng-click="c.sortMatrix('agencies')"
+                            title="Sort: products with PGA agencies first">PGA AGENCIES<span class="sort-ind">{{c.sortIndicator(c.matrixSort, 'agencies')}}</span></th>
+                        <th class="agency-col-expiry">NEXT EXPIRY</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    <tr ng-repeat="item in c.data.matrix track by item.sys_id"
+                        class="pcp-open-row"
+                        ng-click="c.openRecord(item.sys_id, $event)"
+                        ng-attr-title="Open {{item.item_code || 'record'}}">
+                        <td class="agency-cth">
+                            <a class="pcp-record-link"
+                               target="_self"
+                               ng-href="{{c.recordLink(item.sys_id)}}"
+                               ng-click="c.openRecord(item.sys_id, $event)">{{item.item_code || '—'}}</a>
+                        </td>
+
+                        <td class="agency-description"
+                            title="{{item.item_description}}">
+                            {{item.item_description || '—'}}
+                        </td>
+
+                        <td class="agency-hsn">{{item.hsn || '—'}}</td>
+
+                        <td class="agency-pga">
+                            <span class="agency-badge agency-pga-badge"
+                                  ng-repeat="agency in item.agencies track by agency.key"
+                                  ng-class="'badge-' + agency.type"
+                                  title="{{agency.label}} · {{agency.statusLabel}}">
+                                <span class="badge-symbol">{{agency.symbol}}</span>
+                                <span class="agency-pga-name">{{agency.label}}</span>
+                                <span class="agency-pga-status">· {{agency.statusLabel}}</span>
+                            </span>
+
+                            <span class="agency-dash" ng-if="!item.agencies.length">
+                                —
+                            </span>
+                        </td>
+
+                        <td class="agency-expiry">
+                            <span class="expiry-date">
+                                {{item.next_expiry.date || '—'}}
+                            </span>
+                            <span class="expiry-detail"
+                                  ng-if="item.next_expiry.detail">
+                                {{item.next_expiry.detail}}
+                            </span>
+                        </td>
+                    </tr>
+
+                    <tr ng-if="!c.data.matrix || !c.data.matrix.length">
+                        <td class="agency-empty"
+                            colspan="5">
+                            No product master records found.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="pcp-matrix-empty-note" ng-if="c.pageError">
+            {{c.pageError}}
+        </div>
+
+        <div class="pcp-matrix-pagination" ng-if="c.data.totalRows > 0">
+            <div class="pcp-pagination-pages">
+                <button type="button"
+                        ng-click="c.goToPage(1)"
+                        ng-disabled="c.data.currentPage <= 1 || c.loadingPage"
+                        aria-label="First page">«</button>
+
+                <button type="button"
+                        ng-click="c.goToPage(c.data.currentPage - 1)"
+                        ng-disabled="c.data.currentPage <= 1 || c.loadingPage"
+                        aria-label="Previous page">‹</button>
+
+                <button type="button"
+                        ng-repeat="page in c.data.pageNumbers track by page"
+                        ng-click="c.goToPage(page)"
+                        ng-disabled="c.loadingPage"
+                        ng-class="{'active': page === c.data.currentPage}"
+                        ng-attr-aria-current="{{page === c.data.currentPage ? 'page' : undefined}}">
+                    {{page}}
+                </button>
+
+                <button type="button"
+                        ng-click="c.goToPage(c.data.currentPage + 1)"
+                        ng-disabled="c.data.currentPage >= c.data.totalPages || c.loadingPage"
+                        aria-label="Next page">›</button>
+
+                <button type="button"
+                        ng-click="c.goToPage(c.data.totalPages)"
+                        ng-disabled="c.data.currentPage >= c.data.totalPages || c.loadingPage"
+                        aria-label="Last page">»</button>
+            </div>
+
+            <div class="pcp-pagination-count">
+                <span ng-if="c.loadingPage">Loading page…</span>
+                <span ng-if="!c.loadingPage">
+                    Rows {{c.data.startRow}} - {{c.data.endRow}}
+                    of {{c.data.totalRows}}
+                </span>
+            </div>
+        </div>
+
+        <div class="pcp-matrix-empty-note" ng-if="!c.data.totalRows">
+            No matching product records found.
+        </div>
+    </div>
+
+    <!-- BOTTOM GRID -->
+    <div class="pcp-agency-bottom-grid">
+
+        <!-- CLEARANCE REGISTER -->
+        <div class="pcp-agency-card clearance-card">
+            <div class="pcp-card-header">
+                <h2>Clearance register</h2>
+                <span>product × agency · compliance status and expiry</span>
+            </div>
+
+            <div class="pcp-clearance-table-wrapper">
+                <table class="pcp-clearance-table">
+                    <thead>
+                        <tr>
+                            <th class="clearance-item-code">ITEM CODE</th>
+                            <th class="clearance-description">DESCRIPTION</th>
+                            <th class="clearance-hsn">HSN</th>
+                            <th class="clearance-agency">AGENCY</th>
+                            <th class="clearance-status sortable"
+                            ng-class="{'sorted': c.clearanceSort.by == 'statusRank'}"
+                            ng-click="c.sortClearance('statusRank')"
+                            title="Sort by Status">STATUS<span class="sort-ind">{{c.sortIndicator(c.clearanceSort, 'statusRank')}}</span></th>
+                            <th class="clearance-expiry sortable"
+                            ng-class="{'sorted': c.clearanceSort.by == 'expirySort'}"
+                            ng-click="c.sortClearance('expirySort')"
+                            title="Sort by Expiry">EXPIRY<span class="sort-ind">{{c.sortIndicator(c.clearanceSort, 'expirySort')}}</span></th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        <tr ng-repeat="item in c.data.clearance | orderBy:(c.clearanceSort.by || 'seq'):(c.clearanceSort.dir == 'desc'):c.clearanceComparator track by item.row_id"
+                            class="pcp-open-row"
+                            ng-click="c.openRecord(item.product_sys_id, $event)"
+                            ng-attr-title="Open {{item.item_code || 'record'}}">
+                            <td class="clearance-item-code-value">
+                                <a class="pcp-record-link"
+                                   target="_self"
+                                   ng-href="{{c.recordLink(item.product_sys_id)}}"
+                                   ng-click="c.openRecord(item.product_sys_id, $event)">{{item.item_code || '—'}}</a>
+                            </td>
+
+                            <td class="clearance-description-value"
+                                title="{{item.description}}">
+                                {{item.description || '—'}}
+                            </td>
+
+                            <td class="clearance-hsn-value">
+                                {{item.hsn || '—'}}
+                            </td>
+
+                            <td class="clearance-agency-name">
+                                {{item.agency || '—'}}
+                            </td>
+
+                            <td class="clearance-status-value">
+                                <span class="agency-badge"
+                                      ng-if="item.status"
+                                      ng-class="'badge-' + item.status.type">
+                                    <span class="badge-symbol">
+                                        {{item.status.symbol}}
+                                    </span>
+                                    {{item.status.label}}
+                                </span>
+
+                                <span class="agency-dash" ng-if="!item.status">
+                                    —
+                                </span>
+                            </td>
+
+                            <td class="clearance-expiry-value">
+                                <span class="expiry-date">
+                                    {{item.expiry.date || '—'}}
+                                </span>
+                                <span class="expiry-detail"
+                                      ng-if="item.expiry.detail">
+                                    {{item.expiry.detail}}
+                                </span>
+                            </td>
+                        </tr>
+
+                        <tr ng-if="!c.data.clearance || !c.data.clearance.length">
+                            <td colspan="6" class="agency-empty">
+                                No clearance register records found.
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- AGENCY REFERENCE: ALL 20 COMPLIANCES -->
+        <div class="pcp-agency-card agency-reference-card">
+            <div class="pcp-card-header">
+                <h2>Agency reference</h2>
+                <span>{{c.data.agencyReference.length}} compliances</span>
+            </div>
+
+            <div class="agency-reference-body">
+                <ul>
+                    <li ng-repeat="agency in c.data.agencyReference track by agency.code">
+                        <strong>{{agency.code}}</strong>
+                        <span> — {{agency.description}}</span>
+                    </li>
+                </ul>
+
+                <div class="agency-empty"
+                     ng-if="!c.data.agencyReference || !c.data.agencyReference.length">
+                    No agency reference records found.
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

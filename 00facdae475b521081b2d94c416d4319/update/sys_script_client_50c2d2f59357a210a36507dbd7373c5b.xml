@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description>Calculate the Commission amount when Currency is changed  according to the Commission s currency</description>
+        <field>commission_currency</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Commission amountOnChange ofCurrency(ET)</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+    if (isLoading || newValue === '') return;
+
+    // Skip if this currency was auto-set from invoice
+    if (g_form.getValue('commission_currency_auto_set') === 'true') {
+        g_form.setValue('commission_currency_auto_set', ''); // reset the flag
+        return; // skip calculation for auto-populated change
+    }
+
+    // Show Export Rate for commission currency
+    g_form.getReference('commission_currency', function(response) {
+        var exchange_rate = parseFloat(response.u_rate_export || 0);
+        g_form.showFieldMsg('commission_currency', 'Export Rate: ' + exchange_rate, 'info');
+        setTimeout(function() {
+            g_form.hideFieldMsg('commission_currency', true);
+        }, 10000);
+    });
+
+    var invoiceValue = parseFloat(g_form.getValue('product_value') || 0);
+    var invoiceCurrency = g_form.getValue('invoice_currency');
+    var commissionRate = parseFloat(g_form.getValue('commission_rate') || 0);
+
+  
+    if (!commissionRate || commissionRate <= 0) {
+        return;
+    }
+
+    var commissionCurrency = g_form.getValue('commission_currency');
+    var transaction = g_form.getValue('export_transaction');
+
+    var gaCommission = new GlideAjax('LoadDetails');
+    gaCommission.addParam('sysparm_name', 'calculateF_I_Export');
+    gaCommission.addParam('sysparm_invoice', invoiceValue);
+    gaCommission.addParam('sysparm_invoiceCurrency', invoiceCurrency);
+    gaCommission.addParam('sysparm_currency', commissionCurrency);
+    gaCommission.addParam('sysparm_rate', commissionRate);
+    gaCommission.addParam('sysparm_transaction', transaction);
+
+    gaCommission.getXMLAnswer(function(response) {
+        if (response) {
+            g_form.setValue('commission_amount', response);
+        }
+    });
+}
+]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-12 07:28:21</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>50c2d2f59357a210a36507dbd7373c5b</sys_id>
+        <sys_mod_count>5</sys_mod_count>
+        <sys_name>Commission amountOnChange ofCurrency(ET)</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_50c2d2f59357a210a36507dbd7373c5b</sys_update_name>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-09-21 16:11:32</sys_updated_on>
+        <table>x_satr_project_a_0_export_invoice</table>
+        <type>onChange</type>
+        <ui_type>0</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

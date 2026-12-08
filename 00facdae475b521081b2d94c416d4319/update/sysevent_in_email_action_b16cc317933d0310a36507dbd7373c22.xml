@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sysevent_in_email_action">
+    <sysevent_in_email_action action="INSERT_OR_UPDATE">
+        <action>record_action</action>
+        <active>true</active>
+        <assignment_operator/>
+        <condition_script/>
+        <description/>
+        <event_name>email.read</event_name>
+        <filter_condition table="sys_email">subjectSTARTSWITHAmmendment processed^EQ<item endquery="false" field="subject" goto="false" newquery="false" operator="STARTSWITH" or="false" value="Ammendment processed"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <from/>
+        <name>B/E Amendment ACK</name>
+        <order>100</order>
+        <reply_email/>
+        <required_roles/>
+        <script><![CDATA[(function runAction(/*GlideRecord*/ current, /*GlideRecord*/ event, /*EmailWrapper*/ email, /*ScopedEmailLogger*/ logger, /*EmailClassifier*/ classifier) {
+var body = email.body_text;
+var beNumber;
+
+var match = body.match(/BE\s*no\.?\s*(\d+)/i);
+
+if (match) {
+     beNumber= match[1]; // Replace with your actual field name
+}
+
+
+var gr=new GlideRecord("x_satr_project_a_0_transaction");
+gr.addQuery("be_number",beNumber);
+gr.query();
+if(gr.next())
+{
+	gr.agent_state=10;
+	gr.update();
+	gs.info("The State is updaing to the Be Amd ACk"+beNumber);
+	// Update to Stage 11
+	 gr.agent_state = 11;
+        gr.update();
+
+        gs.info("The State is updated to Stage 11 for BE: " + beNumber);
+      
+}
+  gr.agent_state = 11;
+        gr.update();
+
+        gs.info("The State is updated to Stage 11 for BE: " + beNumber);
+	// Implement email action here
+
+})(current, event, email, logger, classifier);]]></script>
+        <stop_processing>true</stop_processing>
+        <sys_class_name>sysevent_in_email_action</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-06 06:17:23</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>b16cc317933d0310a36507dbd7373c22</sys_id>
+        <sys_mod_count>7</sys_mod_count>
+        <sys_name>B/E Amendment ACK</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sysevent_in_email_action_b16cc317933d0310a36507dbd7373c22</sys_update_name>
+        <sys_updated_by>madhuri@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-10-17 06:43:52</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <template/>
+        <type>new</type>
+    </sysevent_in_email_action>
+</record_update>

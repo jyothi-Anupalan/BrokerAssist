@@ -1,0 +1,979 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_item_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_item_details">item_codeISNOTEMPTY^EQ<item endquery="false" field="item_code" goto="false" newquery="false" operator="ISNOTEMPTY" or="false" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>updateItemDetailsBasedOnProductMaster</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[// (function executeRule(current, previous /*null when async*/) {
+
+//     // --------------------------------------------------
+//     // HELPER: Append a note to the Transaction's remarks
+//     // --------------------------------------------------
+
+//     function appendTransactionRemark(transactionSysId, message) {
+
+//         var traGrRemarks = new GlideRecord(
+//             'x_satr_project_a_0_transaction'
+//         );
+
+//         if (!traGrRemarks.get(transactionSysId)) {
+//             return;
+//         }
+
+//         var existingRemarks =
+//             traGrRemarks.getValue('remarks') || '';
+
+//         traGrRemarks.remarks = existingRemarks ?
+//             (existingRemarks + '\n' + message) :
+//             message;
+
+//         traGrRemarks.update();
+//     }
+
+
+//     // --------------------------------------------------
+//     // HELPER: Check whether attachment already exists
+//     // --------------------------------------------------
+
+//     function alreadyCopiedToTransaction(
+//         esanchitSysId,
+//         transactionSysId
+//     ) {
+
+//         var sourceAttachmentGR = new GlideRecord(
+//             'sys_attachment'
+//         );
+
+//         sourceAttachmentGR.addQuery(
+//             'table_name',
+//             'x_satr_project_a_0_e_sanchit_master'
+//         );
+
+//         sourceAttachmentGR.addQuery(
+//             'table_sys_id',
+//             esanchitSysId
+//         );
+
+//         sourceAttachmentGR.query();
+
+//         while (sourceAttachmentGR.next()) {
+
+//             var checkGR = new GlideRecord(
+//                 'sys_attachment'
+//             );
+
+//             checkGR.addQuery(
+//                 'table_name',
+//                 'x_satr_project_a_0_transaction'
+//             );
+
+//             checkGR.addQuery(
+//                 'table_sys_id',
+//                 transactionSysId
+//             );
+
+//             checkGR.addQuery(
+//                 'file_name',
+//                 sourceAttachmentGR.getValue(
+//                     'file_name'
+//                 )
+//             );
+
+//             checkGR.query();
+
+//             if (checkGR.hasNext()) {
+//                 return true;
+//             }
+//         }
+
+//         return false;
+//     }
+
+
+//     // --------------------------------------------------
+//     // HELPER: Check whether task already exists
+//     // FOR THE CURRENT ITEM ONLY
+//     // --------------------------------------------------
+
+//     function taskAlreadyExists(
+//         transactionSysId,
+//         currentItemSysId
+//     ) {
+
+//         var existingTask = new GlideRecord(
+//             'x_satr_project_a_0_import_transaction_task'
+//         );
+
+//         existingTask.addQuery(
+//             'transaction',
+//             transactionSysId
+//         );
+
+//         existingTask.addQuery(
+//             'item_details',
+//             currentItemSysId
+//         );
+
+//         existingTask.setLimit(1);
+//         existingTask.query();
+
+//         if (existingTask.next()) {
+
+//             gs.info(
+//                 'Product Master BR | Task already exists for current item. ' +
+//                 'Item=' + currentItemSysId +
+//                 ' | Existing Task=' +
+//                 existingTask.getDisplayValue('number')
+//             );
+
+//             return true;
+//         }
+
+//         return false;
+//     }
+
+
+//     // --------------------------------------------------
+//     // STEP 1: Check FTA Instruction
+//     // --------------------------------------------------
+
+//     var isFTA = false;
+
+//     var insGR = new GlideRecord(
+//         'x_satr_project_a_0_instruction'
+//     );
+
+//     insGR.addQuery(
+//         'transaction',
+//         current.transaction
+//     );
+
+//     insGR.addQuery(
+//         'instruction_type',
+//         'FTA'
+//     );
+
+//     insGR.query();
+
+//     if (insGR.hasNext()) {
+//         isFTA = true;
+//     }
+
+
+//     // --------------------------------------------------
+//     // STEP 2: Get Transaction
+//     // --------------------------------------------------
+
+//     var transactionGR = new GlideRecord(
+//         'x_satr_project_a_0_transaction'
+//     );
+
+//     if (!transactionGR.get(
+//         current.getValue('transaction')
+//     )) {
+
+//         gs.addErrorMessage(
+//             'ERROR: Transaction record not found'
+//         );
+
+//         return;
+//     }
+
+
+//     // --------------------------------------------------
+//     // STEP 3: Get Organization
+//     // --------------------------------------------------
+
+//     var organization1 =
+//         transactionGR.getValue(
+//             'organization_name'
+//         ) || '';
+
+
+//     // --------------------------------------------------
+//     // STEP 4: Get Product Master
+//     // --------------------------------------------------
+
+//     var productMaster = new GlideRecord(
+//         'x_satr_project_a_0_product_master'
+//     );
+
+//     productMaster.addQuery(
+//         'item_code',
+//         current.getValue('item_code')
+//     );
+
+//     productMaster.addQuery(
+//         'organization',
+//         organization1
+//     );
+
+//     productMaster.addQuery(
+//         'status',
+//         'approved'
+//     );
+
+//     productMaster.query();
+
+
+//     // --------------------------------------------------
+//     // PRODUCT MASTER FOUND - APPROVED
+//     // --------------------------------------------------
+
+//     if (productMaster.next()) {
+
+//         current.setValue(
+//             'pm_found',
+//             '1'
+//         );
+
+//         gs.info(
+//             'Product Master BR | Product Master FOUND. ' +
+//             'item_code="' +
+//             current.getValue('item_code') +
+//             '" organization="' +
+//             organization1 +
+//             '" Product Master sys_id=' +
+//             productMaster.getUniqueValue()
+//         );
+
+//     } else {
+
+//         // --------------------------------------------------
+//         // PRODUCT MASTER NOT FOUND AS APPROVED
+//         // --------------------------------------------------
+
+//         gs.info(
+//             'Product Master BR | No approved Product Master found. ' +
+//             'item_code="' +
+//             current.getValue('item_code') +
+//             '" organization="' +
+//             organization1 +
+//             '" line_item=' +
+//             current.getUniqueValue()
+//         );
+
+
+//         // --------------------------------------------------
+//         // CHECK PRODUCT MASTER WITH ANY STATUS
+//         // --------------------------------------------------
+
+//         var pmAnyStatus = new GlideRecord(
+//             'x_satr_project_a_0_product_master'
+//         );
+
+//         pmAnyStatus.addQuery(
+//             'item_code',
+//             current.getValue('item_code')
+//         );
+
+//         pmAnyStatus.addQuery(
+//             'organization',
+//             organization1
+//         );
+
+//         pmAnyStatus.query();
+
+
+//         // --------------------------------------------------
+//         // PRODUCT MASTER EXISTS WITH ANY STATUS
+//         // --------------------------------------------------
+
+//         if (pmAnyStatus.next()) {
+
+//             current.setValue(
+//                 'pm_found',
+//                 '1'
+//             );
+
+//             gs.info(
+//                 'Product Master BR | Product Master exists, ' +
+//                 'but status is "' +
+//                 pmAnyStatus.getValue('status') +
+//                 '" instead of approved. sys_id=' +
+//                 pmAnyStatus.getUniqueValue()
+//             );
+
+//             // IMPORTANT:
+//             // Product Master exists, so DO NOT create task.
+//             return;
+
+//         } else {
+
+//             // --------------------------------------------------
+//             // NO PRODUCT MASTER EXISTS AT ALL
+//             // --------------------------------------------------
+
+//             gs.info(
+//                 'Product Master BR | No Product Master exists at all. ' +
+//                 'Creating/checking task for current item: ' +
+//                 current.getDisplayValue('item_code')
+//             );
+
+
+//             // --------------------------------------------------
+//             // GET IMPORTER
+//             // --------------------------------------------------
+
+//             var importerSysId =
+//                 transactionGR.getValue(
+//                     'x_satr_project_a_0_importer_name'
+//                 );
+
+//             if (!importerSysId) {
+//                 return;
+//             }
+
+
+//             // --------------------------------------------------
+//             // GET IMPORTER BRANCH
+//             // --------------------------------------------------
+
+//             var importerGR = new GlideRecord(
+//                 'x_satr_project_a_0_branches'
+//             );
+
+//             if (!importerGR.get(importerSysId)) {
+//                 return;
+//             }
+
+
+//             // --------------------------------------------------
+//             // GET PRIMARY CONTACT
+//             // --------------------------------------------------
+
+//             var primaryContact =
+//                 importerGR.getValue(
+//                     'primary_contact'
+//                 );
+
+//             if (!primaryContact) {
+//                 return;
+//             }
+
+
+//             // --------------------------------------------------
+//             // CHECK EXISTING TASK
+//             // CURRENT ITEM ONLY
+//             // --------------------------------------------------
+
+//             var transactionSysId =
+//                 transactionGR.getUniqueValue();
+
+//             var currentItemSysId =
+//                 current.getUniqueValue();
+
+//             if (taskAlreadyExists(
+//                 transactionSysId,
+//                 currentItemSysId
+//             )) {
+
+//                 gs.info(
+//                     'Product Master BR | Duplicate task prevented. ' +
+//                     'Current Item=' +
+//                     current.getDisplayValue('item_code')
+//                 );
+
+//                 return;
+//             }
+
+
+//             // --------------------------------------------------
+//             // CREATE TASK
+//             // --------------------------------------------------
+
+//             var taskGR = new GlideRecord(
+//                 'x_satr_project_a_0_import_transaction_task'
+//             );
+
+//             taskGR.initialize();
+
+
+//             // --------------------------------------------------
+//             // SET TRANSACTION
+//             // --------------------------------------------------
+
+//             taskGR.setValue(
+//                 'transaction',
+//                 transactionSysId
+//             );
+
+
+//             // --------------------------------------------------
+//             // SET CURRENT ITEM
+//             // --------------------------------------------------
+
+//             taskGR.setValue(
+//                 'item_details',
+//                 currentItemSysId
+//             );
+
+
+//             // --------------------------------------------------
+//             // SET ASSIGNED TO
+//             // --------------------------------------------------
+
+//             if (taskGR.isValidField('assigned_to')) {
+
+//                 taskGR.setValue(
+//                     'assigned_to',
+//                     primaryContact
+//                 );
+//             }
+// 			taskGR.setValue("type_of_task","Product Master");
+
+
+//             // --------------------------------------------------
+//             // SET DESCRIPTION
+//             // --------------------------------------------------
+
+//             if (
+//                 taskGR.isValidField(
+//                     'short_description'
+//                 )
+//             ) {
+
+//                 taskGR.setValue(
+//                     'short_description',
+//                     'Item Code is not available In Product Master: ' +
+//                     current.getDisplayValue(
+//                         'item_code'
+//                     ) +
+//                     ' and Organization: ' +
+//                     transactionGR.getDisplayValue(
+//                         ' organization_name '
+//                     )+" Transcation "+transactionGR.number
+//                 );
+//             }
+// 			taskGR.setValue("priority","1");
+
+
+//             // --------------------------------------------------
+//             // INSERT TASK
+//             // --------------------------------------------------
+
+//             var newTaskSysId = taskGR.insert();
+
+//             if (newTaskSysId) {
+
+//                 gs.info(
+//                     'Product Master BR | Task created successfully. ' +
+//                     'Task=' +
+//                     taskGR.getDisplayValue('number') +
+//                     ' | Current Item=' +
+//                     current.getDisplayValue('item_code') +
+//                     ' | Transaction=' +
+//                     transactionSysId
+//                 );
+
+//             } else {
+
+//                 gs.error(
+//                     'Product Master BR | Failed to create task. ' +
+//                     'Current Item=' +
+//                     current.getDisplayValue('item_code') +
+//                     ' | Transaction=' +
+//                     transactionSysId
+//                 );
+//             }
+
+//             return;
+//         }
+//     }
+
+
+//     // --------------------------------------------------
+//     // STEP 5: Basic Fields
+//     // --------------------------------------------------
+
+//     var material_type =
+//         productMaster.getValue(
+//             'material_type'
+//         ) || '';
+
+
+
+
+// var currentDescription =
+//     current.getValue('generic_description');
+
+// var productMasterDescription =
+//     productMaster.getValue('generic_description');
+
+// if (!currentDescription) {
+// 	//gs.addErrorMessage("hello");
+
+//     current.setValue(
+//         'generic_description',
+//         productMasterDescription || ''
+//     );
+// }
+
+
+//     current.hsn =
+//         productMaster.getValue(
+//             'harmonized_system_hs_code'
+//         ) || '';
+
+
+//     current.uom =
+//         productMaster.getValue(
+//             'base_unit_of_measure_uom'
+//         ) || '';
+
+
+//     // --------------------------------------------------
+//     // STEP 6: HSN Reference
+//     // --------------------------------------------------
+
+//     var hsnRec =
+//         current.hsn.getRefRecord();
+
+
+//     // --------------------------------------------------
+//     // STEP 7: BCD
+//     // --------------------------------------------------
+
+//     if (!isFTA) {
+
+//         if (productMaster.bcd) {
+
+//             current.bcd =
+//                 productMaster.bcd || '';
+
+//             current.bcd_sl_no =
+//                 productMaster.bcd.u_serial_number || '';
+
+//             current.bcd_rate =
+//                 productMaster.bcd.u_rate || '';
+
+//         } else if (!current.bcd) {
+
+//             current.bcd_rate =
+//                 hsnRec.u_standard_rate || '';
+//         }
+//     }
+
+
+//     // --------------------------------------------------
+//     // STEP 8: AIDC
+//     // --------------------------------------------------
+
+//     if (productMaster.aidc) {
+
+//         current.aidc =
+//             productMaster.aidc || '';
+
+//         current.aidc_sl_no =
+//             productMaster.aidc.u_serial_no || '';
+
+//         current.aidc_rate =
+//             productMaster.aidc.u_rate || '';
+
+//     } else if (!current.aidc) {
+
+//         current.aidc_rate =
+//             hsnRec.u_standard_rate || '';
+//     }
+
+
+//     // --------------------------------------------------
+//     // STEP 9: SWS
+//     // --------------------------------------------------
+
+//     if (productMaster.sws) {
+
+//         current.sws =
+//             productMaster.sws || '';
+
+//         current.social_welfare_surch_sl_no =
+//             productMaster.sws.u_serial_no || '';
+
+//         current.social_welfare_surch_rate =
+//             productMaster.sws.u_rate || '';
+
+//     } else {
+
+//         current.social_welfare_surch_rate = 10;
+//     }
+
+
+//     // --------------------------------------------------
+//     // STEP 10: IGST
+//     // --------------------------------------------------
+
+//     if (productMaster.igst) {
+
+//         current.igst =
+//             productMaster.igst || '';
+
+//         current.igst_sl_no =
+//             productMaster.igst.u_serial_no || '';
+
+//         current.igst_duty =
+//             productMaster.igst.u_rate || '';
+
+//     } else if (!current.igst) {
+
+//         current.igst_duty =
+//             hsnRec.u_standard_rate || '';
+//     }
+
+
+//     // --------------------------------------------------
+//     // STEP 11: Document Fields
+//     // --------------------------------------------------
+
+//     var docFields = [
+
+//         "existing_document_bis",
+//         "existing_document_cdsco_license",
+//         "existing_document_chims",
+//         "existing_document_council_of_leather_exp",
+//         "existing_document_cpcb",
+//         "existing_document_dgca",
+//         "existing_document_drug_license",
+//         "existing_document_epr",
+//         "existing_document_fssai",
+//         "existing_document_lmpc",
+//         "existing_document_md_15",
+//         "existing_document_nfmims",
+//         "existing_document_peso",
+//         "existing_document_pims",
+//         "existing_document_restrictied_license",
+//         "existing_document_rubber_board",
+//         "existing_document_sims",
+//         "existing_document_tea_board",
+//         "existing_document_tec",
+//         "existing_document_tobacco_board"
+//     ];
+
+
+//     // --------------------------------------------------
+//     // STEP 12: Prevent Duplicate Documents
+//     // --------------------------------------------------
+
+//     var processedDocs = {};
+
+
+//     // --------------------------------------------------
+//     // STEP 13: Process Documents
+//     // --------------------------------------------------
+
+//     for (
+//         var i = 0;
+//         i < docFields.length;
+//         i++
+//     ) {
+
+//         var docId =
+//             productMaster.getValue(
+//                 docFields[i]
+//             );
+
+
+//         // --------------------------------------------------
+//         // Skip Empty / Duplicate
+//         // --------------------------------------------------
+
+//         if (
+//             !docId ||
+//             processedDocs[docId]
+//         ) {
+//             continue;
+//         }
+
+//         processedDocs[docId] = true;
+
+
+//         // --------------------------------------------------
+//         // Get E-Sanchit Master
+//         // --------------------------------------------------
+
+//         var e_sanchit =
+//             new GlideRecord(
+//                 'x_satr_project_a_0_e_sanchit_master'
+//             );
+
+//         if (!e_sanchit.get(docId)) {
+//             continue;
+//         }
+
+
+//         // --------------------------------------------------
+//         // Issue Date Validation
+//         // --------------------------------------------------
+
+//         var issue_date =
+//             e_sanchit.getValue(
+//                 'issue_date'
+//             );
+
+//         if (!issue_date) {
+
+//             var noIssueDateMsg =
+//                 'No issue date found for document: ' +
+//                 e_sanchit.getDisplayValue(
+//                     'document_name'
+//                 ) +
+//                 ' (Product Master: ' +
+//                 productMaster.getValue(
+//                     'number'
+//                 ) +
+//                 ')';
+
+
+//             gs.addErrorMessage(
+//                 noIssueDateMsg
+//             );
+
+
+//             appendTransactionRemark(
+//                 current.transaction.toString(),
+//                 noIssueDateMsg
+//             );
+
+
+//             continue;
+//         }
+
+
+//         // --------------------------------------------------
+//         // Expiry Date Validation
+//         // --------------------------------------------------
+
+//         var end_date =
+//             e_sanchit.getValue(
+//                 'expiry_date'
+//             );
+
+
+//         if (end_date) {
+
+//             var today =
+//                 new GlideDate();
+
+//             var expiryDate =
+//                 new GlideDate();
+
+//             expiryDate.setValue(
+//                 end_date
+//             );
+
+
+//             if (
+//                 expiryDate.compareTo(
+//                     today
+//                 ) <= 0
+//             ) {
+
+//                 var expiredMsg =
+//                     "Document expired - expiry date must be greater than today's date. Document: " +
+//                     e_sanchit.getDisplayValue(
+//                         'document_name'
+//                     );
+
+
+//                 gs.addErrorMessage(
+//                     expiredMsg
+//                 );
+
+
+//                 appendTransactionRemark(
+//                     current.transaction.toString(),
+//                     expiredMsg
+//                 );
+
+
+//                 continue;
+//             }
+//         }
+
+
+//         // --------------------------------------------------
+//         // Get E-Sanchit Record
+//         // --------------------------------------------------
+
+//         var gr =
+//             new GlideRecord(
+//                 'x_satr_project_a_0_e_sanchit_master'
+//             );
+
+//         if (!gr.get(docId)) {
+//             continue;
+//         }
+
+
+//         // --------------------------------------------------
+//         // Update E-Sanchit Transaction
+//         // --------------------------------------------------
+
+//         gr.transaction_name =
+//             current.transaction;
+
+//         gr.setWorkflow(false);
+
+//         gr.update();
+
+
+//         // --------------------------------------------------
+//         // Copy Attachments
+//         // --------------------------------------------------
+
+//         if (
+//             alreadyCopiedToTransaction(
+//                 gr.getUniqueValue(),
+//                 current.transaction.toString()
+//             )
+//         ) {
+
+//             gs.info(
+//                 'Product Master BR | Attachment already present ' +
+//                 'on Transaction, skipping re-copy. ' +
+//                 'Source E-Sanchit: ' +
+//                 gr.getUniqueValue() +
+//                 ' | Target Transaction: ' +
+//                 current.transaction.toString()
+//             );
+
+//         } else {
+
+//             var gsa =
+//                 new GlideSysAttachment();
+
+
+//             gs.getSession().putClientData(
+//                 'x_satr_project_a_0_skip_esanchit_attachment_br',
+//                 'true'
+//             );
+
+
+//             try {
+
+//                 var copiedAttachments =
+//                     gsa.copy(
+//                         'x_satr_project_a_0_e_sanchit_master',
+//                         gr.getUniqueValue(),
+//                         'x_satr_project_a_0_transaction',
+//                         current.transaction.toString()
+//                     );
+
+
+//                 gs.info(
+//                     'Product Master BR | Attachments copied successfully. ' +
+//                     'Source E-Sanchit: ' +
+//                     gr.getUniqueValue() +
+//                     ' | Target Transaction: ' +
+//                     current.transaction.toString() +
+//                     ' | Result: ' +
+//                     copiedAttachments
+//                 );
+
+
+//             } catch (ex) {
+
+//                 gs.error(
+//                     'Product Master BR | Attachment copy failed. ' +
+//                     'Source E-Sanchit: ' +
+//                     gr.getUniqueValue() +
+//                     ' | Target Transaction: ' +
+//                     current.transaction.toString() +
+//                     ' | Error: ' +
+//                     ex
+//                 );
+
+
+//             } finally {
+
+//                 gs.getSession().putClientData(
+//                     'x_satr_project_a_0_skip_esanchit_attachment_br',
+//                     ''
+//                 );
+//             }
+//         }
+//     }
+
+
+//     // --------------------------------------------------
+//     // STEP 14: HSN Validation
+//     // --------------------------------------------------
+
+//     if (
+//         current.hsn !=
+//         productMaster.harmonized_system_hs_code
+//     ) {
+
+//         gs.info(
+//             'HSN Code is not matching with product master'
+//         );
+//     }
+
+
+// })(current, previous);
+(function executeRule(current, previous /*null when async*/) {
+
+    // LoadDetails.updateItemsFromProductMaster has already applied the
+    // Product Master to the item it is saving
+    if (gs.getSession().getClientData(ProductMasterItemSync.SKIP_FLAG) == 'true') {
+        return;
+    }
+
+    new ProductMasterItemSync().applyToItem(current);
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-31 07:51:35</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>9aa1ecce2bcf261035c0fedfce91bf06</sys_id>
+        <sys_mod_count>178</sys_mod_count>
+        <sys_name>updateItemDetailsBasedOnProductMaster</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_9aa1ecce2bcf261035c0fedfce91bf06</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-31 05:12:50</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=9aa1ecce2bcf261035c0fedfce91bf06"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>9aa1ecce2bcf261035c0fedfce91bf06</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-31 07:51:35</sys_created_on>
+        <sys_id>e6d52c422b03661035c0fedfce91bfdf</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-07-31 07:51:35</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

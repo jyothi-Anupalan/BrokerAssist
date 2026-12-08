@@ -1,0 +1,3824 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller($scope, $rootScope, $window, $document, $http, $timeout, spUtil) {
+
+    var c = this;
+
+    c.columnMode = 'key';
+    c.pageSize = 100;
+    c.expandedRow = null;
+
+    // Every server call carries the parent's filters (Trx Dt, Importer,
+    // Location ...) that this table was rendered with - see
+    // data.appliedFilters in the server script.
+    function withFilters(request) {
+        return angular.extend({}, c.data.appliedFilters || {}, request);
+    }
+
+    // Column mode (Key / Populated / All) is resolved server-side, since
+    // 'populated'/'all' add extra columns built from confirmed fields the
+    // server already has in hand - round-trip the same way pagination does.
+    c.setColumnMode = function(mode) {
+
+        // remembered for this page visit - see KEEP THE CHOSEN VIEW
+        $rootScope.illColumnMode = mode;
+        c.switchingMode = true;
+
+        c.server.get(withFilters({
+            columnMode: mode,
+            itemPage: c.data.itemPage
+        })).then(function(response) {
+
+            angular.extend(c.data, response.data);
+            c.columnMode = response.data.columnMode;
+            c.expandedRow = null;
+            c.switchingMode = false;
+
+        }, function() {
+
+            c.switchingMode = false;
+
+        });
+    };
+
+    // The expanded detail row (CONSIGNMENT / ITEM HISTORY / FULL RECORD)
+    // only makes sense in 'key' mode - Populated/All already show those
+    // same fields (and more) as main-table columns, so row clicks are a
+    // no-op in those two modes.
+    c.toggleDetail = function(beNo) {
+
+        if (c.columnMode !== 'key') {
+            return;
+        }
+
+        c.expandedRow = (c.expandedRow === beNo) ? null : beNo;
+    };
+
+
+    // ============================================================
+    // TABLE PAGINATION
+    // Same pattern used across this project's other paginated
+    // widgets: c.server.get({itemPage}) merges the response into
+    // c.data (via angular.extend, never reassigning c.data itself,
+    // so Angular's binding to the original data object stays
+    // intact), then any expanded detail row is collapsed since its
+    // row index no longer refers to the same record after the page
+    // changes.
+    // ============================================================
+
+    c.goToItemPage = function(pageNum) {
+
+        if (pageNum < 1 || pageNum > c.data.itemTotalPages) {
+            return;
+        }
+
+        c.server.get(withFilters({
+            itemPage: pageNum,
+            columnMode: c.columnMode
+        })).then(function(response) {
+
+            angular.extend(c.data, response.data);
+            c.expandedRow = null;
+
+        });
+
+    };
+
+    c.prevItemPage = function() {
+
+        c.goToItemPage(c.data.itemPage - 1);
+    };
+
+    c.nextItemPage = function() {
+
+        c.goToItemPage(c.data.itemPage + 1);
+    };
+
+
+    // ============================================================
+    // EXPORT MENU (Excel Export / CSV Export)
+    // Same method as the PCP Product Master widget: fetch the
+    // platform list export (/<table>_list.do?...&XLSX or &CSV) and
+    // save it. The server builds the query (same scope + filters as
+    // this table) and the field list (current view's columns).
+    // ============================================================
+
+    c.exportMenuOpen = false;
+
+    c.exporting = false;
+
+    c.toggleExportMenu = function($event) {
+
+        if ($event) {
+            $event.stopPropagation();
+        }
+
+        c.exportMenuOpen = !c.exportMenuOpen;
+    };
+
+    // Close the menu when clicking anywhere else on the page
+    function closeExportMenu() {
+
+        if (c.exportMenuOpen) {
+
+            $scope.$applyAsync(function() {
+                c.exportMenuOpen = false;
+            });
+        }
+    }
+
+    $document.on('click', closeExportMenu);
+
+    $scope.$on('$destroy', function() {
+        $document.off('click', closeExportMenu);
+    });
+
+    function fileTimestamp() {
+
+        var now = new Date();
+
+        function pad(n) {
+            return (n < 10 ? '0' : '') + n;
+        }
+
+        return '(' +
+            pad(now.getDate()) + '-' +
+            pad(now.getMonth() + 1) + '-' +
+            now.getFullYear() + '_' +
+            pad(now.getHours()) + '_' +
+            pad(now.getMinutes()) + '_' +
+            pad(now.getSeconds()) +
+            ')';
+    }
+
+    c.exportData = function(format) {
+
+        c.exportMenuOpen = false;
+
+        if (c.exporting) {
+            return;
+        }
+
+        var fileType = format === 'csv' ? 'CSV' : 'XLSX';
+
+        var exportUrl =
+            '/' + c.data.exportTable + '_list.do' +
+            '?sysparm_query=' + (c.data.exportQueryEncoded || '') +
+            '&sysparm_fields=' + (c.data.exportFields || '') +
+            '&' + fileType;
+
+        c.exporting = true;
+
+        $http.get(exportUrl, {
+            responseType: 'arraybuffer'
+        }).then(function(response) {
+
+            var mimeType = fileType === 'XLSX'
+                ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                : 'text/csv';
+
+            var blob = new Blob([response.data], { type: mimeType });
+
+            var fileName =
+                (c.data.exportTitle || 'Itemised_Ledger') + '_' + fileTimestamp() +
+                (fileType === 'XLSX' ? '.xlsx' : '.csv');
+
+            if ($window.navigator && $window.navigator.msSaveOrOpenBlob) {
+
+                $window.navigator.msSaveOrOpenBlob(blob, fileName);
+
+                c.exporting = false;
+
+                return;
+            }
+
+            var downloadUrl = $window.URL.createObjectURL(blob);
+
+            var link = $window.document.createElement('a');
+
+            link.style.display = 'none';
+            link.href = downloadUrl;
+            link.download = fileName;
+
+            $window.document.body.appendChild(link);
+
+            link.click();
+
+            $timeout(function() {
+
+                c.exporting = false;
+
+                $window.document.body.removeChild(link);
+
+                $window.URL.revokeObjectURL(downloadUrl);
+
+            }, 100);
+
+        }, function(error) {
+
+            c.exporting = false;
+
+            spUtil.addErrorMessage('Export failed. Please try again.');
+
+            console.error('Itemised Ledger export failed:', error);
+        });
+    };
+
+
+    // ============================================================
+    // KEEP THE CHOSEN VIEW (All / Populated / Key) ACROSS FILTERS
+    // Applying a filter in the parent reloads this table in Key. If
+    // All or Populated was chosen earlier on this page, switch
+    // straight back to it (same call as the buttons).
+    // A fresh page load still opens in Key.
+    // ============================================================
+
+    // SUB-TAB (All lines / Nil BCD / Master drift) clicked in the
+    // parent: reload this table with it, from page 1.
+    var offSubTab = $rootScope.$on('itemisedLedger.subTabChanged', function(evt, p) {
+
+        if (!p) {
+            return;
+        }
+
+        c.data.appliedFilters = angular.extend({}, c.data.appliedFilters || {}, {
+            subTab: p.subTab || 'all',
+            driftCodes: p.driftCodes || ''
+        });
+
+        c.server.get(withFilters({
+            itemPage: 1,
+            columnMode: c.columnMode
+        })).then(function(response) {
+
+            angular.extend(c.data, response.data);
+            c.expandedRow = null;
+
+        });
+
+    });
+
+    $scope.$on('$destroy', offSubTab);
+
+    // The filter can hand this widget a fresh data object instead of
+    // rebuilding it - follow it so the table and the buttons agree.
+    $scope.$watch(function() {
+        return $scope.data;
+    }, function(newData) {
+        if (newData && newData !== c.data) {
+            c.data = newData;
+        }
+    });
+
+    // Whenever the table arrives in a different view than the one
+    // chosen (e.g. Key columns after a filter), switch back to it.
+    $scope.$watch(function() {
+        return (c.data && c.data.columnMode) || 'key';
+    }, function(shownMode) {
+        var wanted = $rootScope.illColumnMode || 'key';
+        if (shownMode !== wanted && !c.switchingMode) {
+            c.setColumnMode(wanted);
+        } else if (!c.switchingMode) {
+            c.columnMode = shownMode;
+        }
+    });
+
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>
+/* =========================================================
+   ADD THIS NEW BLOCK - pagination bar below the table.
+   ========================================================= */
+
+.ill-pagination {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+
+    gap: 6px !important;
+
+    padding: 12px 16px !important;
+
+    border-top: 1px solid #E4E7EC !important;
+    background: #FFFFFF !important;
+}
+
+.ill-page-numbers {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+
+    gap: 4px !important;
+}
+
+.ill-page-arrow,
+.ill-page-num {
+    height: 28px !important;
+    min-width: 28px !important;
+
+    padding: 0 8px !important;
+
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 5px !important;
+
+    background: #FFFFFF !important;
+
+    color: #43536E !important;
+
+    font-family: inherit !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+
+    cursor: pointer !important;
+
+    box-sizing: border-box !important;
+
+    transition: background 0.15s ease !important;
+}
+
+.ill-page-arrow:hover:not(:disabled),
+.ill-page-num:hover:not(.ill-page-num-active) {
+    background: #EAF2FC !important;
+}
+
+.ill-page-arrow:disabled {
+    color: #C3CAD6 !important;
+    border-color: #EDF0F4 !important;
+    cursor: not-allowed !important;
+}
+
+.ill-page-num-active {
+    background: #EAF2FC !important;
+    border-color: #1D6BC6 !important;
+    color: #1D6BC6 !important;
+}
+
+.ill-page-info {
+    margin-left: 8px !important;
+
+    color: #6C7A8E !important;
+
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+
+    white-space: nowrap !important;
+}
+
+/* =========================================================
+   WIDGET 3 : "Itemised Ledger Table"
+   sys_id: e63d32aa2bd7c71035c0fedfce91bf25
+   Paste this ENTIRE block into WIDGET 3's CSS.
+   ========================================================= */
+
+.ill-wrap {
+    display: block !important;
+    box-sizing: border-box !important;
+
+    border: 1px solid #E4E7EC !important;
+    border-radius: 6px !important;
+
+    overflow: hidden !important;
+
+    background: #FFFFFF !important;
+}
+
+
+.ill-pending-note {
+    font-size: 11px !important;
+    line-height: 1.4 !important;
+    color: #92400E !important;
+    background: #FFFBEB !important;
+    border-bottom: 1px solid #FDE68A !important;
+    padding: 6px 14px !important;
+}
+
+
+/* =========================================================
+   TOOLBAR
+   ========================================================= */
+
+.ill-toolbar {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: wrap !important;
+
+    gap: 12px !important;
+
+    padding: 14px 16px !important;
+
+    background: #F5F8FB !important;
+    border-bottom: 1px solid #E4E7EC !important;
+}
+
+.ill-toolbar-title {
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    color: #1B2A47 !important;
+
+    white-space: nowrap !important;
+}
+
+.ill-toolbar-controls {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+
+    gap: 8px !important;
+}
+
+.ill-columns-label {
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    color: #94A0B2 !important;
+
+    letter-spacing: 0.4px !important;
+
+    margin-right: 2px !important;
+}
+
+.ill-col-btn {
+    height: 28px !important;
+
+    padding: 0 12px !important;
+
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 4px !important;
+
+    background: #FFFFFF !important;
+
+    color: #43536E !important;
+
+    font-family: inherit !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+
+    cursor: pointer !important;
+
+    white-space: nowrap !important;
+}
+
+.ill-col-btn:hover {
+    border-color: #1D6BC6 !important;
+    color: #1D6BC6 !important;
+}
+
+.ill-col-btn-active {
+    background: #1D6BC6 !important;
+    border-color: #1D6BC6 !important;
+    color: #FFFFFF !important;
+}
+
+.ill-col-btn-active:hover {
+    color: #FFFFFF !important;
+}
+
+.ill-pager-sep {
+    width: 1px !important;
+    height: 20px !important;
+
+    background: #DBDFE7 !important;
+
+    margin: 0 4px !important;
+}
+
+.ill-pager-btn {
+    height: 28px !important;
+
+    padding: 0 12px !important;
+
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 4px !important;
+
+    background: #FFFFFF !important;
+
+    color: #1D6BC6 !important;
+
+    font-family: inherit !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+
+    cursor: pointer !important;
+
+    white-space: nowrap !important;
+}
+
+.ill-pager-btn:hover {
+    background: #EAF2FC !important;
+}
+
+.ill-pager-btn:disabled {
+    color: #C3CAD6 !important;
+    cursor: not-allowed !important;
+}
+
+.ill-pager-btn:disabled:hover {
+    background: #FFFFFF !important;
+}
+
+.ill-pager-info {
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    color: #43536E !important;
+
+    white-space: nowrap !important;
+}
+
+
+/* =========================================================
+   TABLE
+   ========================================================= */
+
+.ill-table-scroll {
+    width: 100% !important;
+
+    max-height: 620px !important;
+
+    overflow-x: auto !important;
+    overflow-y: auto !important;
+
+    box-sizing: border-box !important;
+}
+
+.ill-table-scroll-expanded {
+    max-height: none !important;
+    overflow-y: visible !important;
+}
+
+.ill-table-scroll-expanded .ill-table th {
+    position: static !important;
+}
+
+.ill-table {
+    width: 100% !important;
+
+    border-collapse: collapse !important;
+
+    font-size: 12px !important;
+
+    white-space: nowrap !important;
+}
+
+.ill-table th {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 2 !important;
+
+    background: #FFFFFF !important;
+
+    text-align: left !important;
+
+    padding: 10px 12px !important;
+
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    color: #1B2A47 !important;
+
+    text-transform: uppercase !important;
+    letter-spacing: 0.2px !important;
+
+    border-bottom: 2px solid #E4E7EC !important;
+
+    white-space: nowrap !important;
+}
+
+.ill-table th.ill-num {
+    text-align: right !important;
+}
+
+.ill-table td {
+    padding: 10px 12px !important;
+
+    vertical-align: top !important;
+
+    color: #43536E !important;
+
+    white-space: normal !important;
+
+    border-bottom: 1px solid #EDF0F4 !important;
+
+    max-width: 260px !important;
+}
+
+.ill-table td.ill-num {
+    text-align: right !important;
+
+    white-space: nowrap !important;
+
+    color: #1B2A47 !important;
+    font-weight: 600 !important;
+
+    max-width: 160px !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+.ill-table td.ill-mono {
+    font-weight: 700 !important;
+    color: #1B2A47 !important;
+
+    white-space: nowrap !important;
+
+    max-width: 200px !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+.ill-table tbody tr:hover td {
+    background: #F5F8FB !important;
+}
+
+.ill-clickable-row {
+    cursor: pointer !important;
+}
+
+.ill-be-link {
+    color: #1D6BC6 !important;
+    font-weight: 700 !important;
+}
+
+
+/* =========================================================
+   FLAGS + ACTION
+   ========================================================= */
+
+.ill-flag-clean {
+    display: inline-block !important;
+
+    padding: 2px 10px !important;
+
+    background: #E6F6EE !important;
+    color: #1E8E5A !important;
+
+    font-size: 11px !important;
+    font-weight: 700 !important;
+
+    border-radius: 12px !important;
+
+    white-space: nowrap !important;
+}
+
+.ill-action-link {
+    color: #1D6BC6 !important;
+    text-decoration: none !important;
+    font-weight: 700 !important;
+
+    white-space: nowrap !important;
+}
+
+.ill-action-link:hover {
+    text-decoration: underline !important;
+}
+
+
+/* =========================================================
+   FOOTER TOTAL ROW
+   ========================================================= */
+
+.ill-total-row td {
+    position: sticky !important;
+    bottom: 0 !important;
+
+    background: #EAF2FC !important;
+
+    font-weight: 700 !important;
+    color: #1B2A47 !important;
+
+    border-top: 2px solid #C7DCF4 !important;
+    border-bottom: none !important;
+
+    white-space: nowrap !important;
+}
+
+.ill-total-row td.ill-num {
+    color: #0B5FBA !important;
+}
+
+
+/* =========================================================
+   EXPANDED ROW DETAIL PANEL
+   ========================================================= */
+
+.ill-row-expanded td {
+    background: #EAF2FC !important;
+}
+
+.ill-detail-cell {
+    background: #F5F8FB !important;
+
+    padding: 20px 24px !important;
+
+    white-space: normal !important;
+
+    border-bottom: 2px solid #DBDFE7 !important;
+}
+
+.illd-wrap {
+    display: block !important;
+
+    max-width: none !important;
+}
+
+.illd-cols {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 20px !important;
+
+    margin-bottom: 20px !important;
+}
+
+.illd-col {
+    background: #FFFFFF !important;
+    border: 1px solid #E4E7EC !important;
+    border-radius: 6px !important;
+
+    padding: 14px 16px !important;
+}
+
+.illd-col-header {
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    color: #6C7A8E !important;
+
+    letter-spacing: 0.4px !important;
+
+    margin-bottom: 10px !important;
+
+    padding-bottom: 8px !important;
+
+    border-bottom: 1px solid #EDF0F4 !important;
+}
+
+.illd-field {
+    display: flex !important;
+    align-items: baseline !important;
+    justify-content: space-between !important;
+
+    gap: 12px !important;
+
+    padding: 4px 0 !important;
+
+    font-size: 12px !important;
+}
+
+.illd-field-spacer {
+    height: 8px !important;
+
+    border-top: 1px solid #EDF0F4 !important;
+
+    margin: 8px 0 !important;
+}
+
+.illd-label {
+    color: #94A0B2 !important;
+
+    white-space: nowrap !important;
+}
+
+.illd-value {
+    color: #1B2A47 !important;
+    font-weight: 600 !important;
+
+    text-align: right !important;
+}
+
+.illd-value-strong {
+    color: #0B5FBA !important;
+    font-weight: 700 !important;
+}
+
+.illd-value-total {
+    color: #1E8E5A !important;
+    font-weight: 700 !important;
+}
+
+.illd-value-muted {
+    color: #C0392B !important;
+    font-weight: 600 !important;
+    font-style: italic !important;
+}
+
+.illd-ok-banner {
+    background: #E6F6EE !important;
+    border-left: 3px solid #1E8E5A !important;
+    border-radius: 4px !important;
+
+    padding: 10px 12px !important;
+
+    font-size: 12px !important;
+    line-height: 1.5 !important;
+    color: #1E6B47 !important;
+}
+
+
+/* ---------- part history table ---------- */
+
+.illd-history-header {
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    color: #1B2A47 !important;
+
+    letter-spacing: 0.3px !important;
+
+    margin-bottom: 8px !important;
+}
+
+.illd-history-table {
+    width: 100% !important;
+
+    border-collapse: collapse !important;
+
+    background: #FFFFFF !important;
+    border: 1px solid #E4E7EC !important;
+    border-radius: 6px !important;
+
+    font-size: 12px !important;
+
+    margin-bottom: 24px !important;
+}
+
+.illd-history-table th {
+    text-align: left !important;
+
+    padding: 8px 12px !important;
+
+    font-size: 10.5px !important;
+    font-weight: 700 !important;
+    color: #6C7A8E !important;
+
+    background: #F5F8FB !important;
+
+    border-bottom: 1px solid #E4E7EC !important;
+
+    white-space: nowrap !important;
+}
+
+.illd-history-table th.ill-num {
+    text-align: right !important;
+}
+
+.illd-history-table td {
+    padding: 8px 12px !important;
+
+    color: #43536E !important;
+
+    border-bottom: 1px solid #EDF0F4 !important;
+
+    white-space: nowrap !important;
+}
+
+.illd-history-table td.ill-num {
+    text-align: right !important;
+    color: #1B2A47 !important;
+    font-weight: 600 !important;
+}
+
+.illd-history-current td {
+    background: #EAF2FC !important;
+    font-weight: 700 !important;
+}
+
+
+/* ---------- full record: bands ---------- */
+
+.illd-band-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+    align-items: start !important;
+
+    width: 100% !important;
+}
+
+.illd-band-card {
+    background: #FFFFFF !important;
+    border: 1px solid #E4E7EC !important;
+    border-radius: 6px !important;
+
+    padding: 12px 14px !important;
+
+    align-self: start !important;
+
+    min-width: 0 !important;
+}
+
+.illd-band-card-header {
+    display: flex !important;
+    align-items: baseline !important;
+    justify-content: space-between !important;
+    flex-wrap: wrap !important;
+
+    gap: 8px !important;
+
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    color: #1B2A47 !important;
+
+    letter-spacing: 0.3px !important;
+
+    margin-bottom: 8px !important;
+
+    padding-bottom: 6px !important;
+
+    border-bottom: 1px solid #EDF0F4 !important;
+
+    grid-column: 1 / -1 !important;
+}
+
+.illd-band-count {
+    font-size: 10.5px !important;
+    font-weight: 600 !important;
+    color: #94A0B2 !important;
+
+    white-space: nowrap !important;
+}
+
+.illd-bfield {
+    display: flex !important;
+    align-items: baseline !important;
+    justify-content: space-between !important;
+
+    gap: 10px !important;
+
+    padding: 3px 0 !important;
+
+    font-size: 11.5px !important;
+}
+
+.illd-blabel {
+    color: #6C7A8E !important;
+
+    white-space: nowrap !important;
+}
+
+.illd-bvalue {
+    color: #1D6BC6 !important;
+    font-weight: 600 !important;
+
+    text-align: right !important;
+
+    word-break: break-word !important;
+}
+
+.illd-bvalue-empty {
+    color: #C3CAD6 !important;
+    font-weight: 400 !important;
+}
+
+.illd-schema-note {
+    margin-top: 16px !important;
+
+    padding-top: 12px !important;
+
+    border-top: 1px solid #E4E7EC !important;
+
+    font-size: 11px !important;
+    font-style: italic !important;
+    line-height: 1.5 !important;
+    color: #94A0B2 !important;
+}
+
+
+/* =========================================================
+   EXPORT BUTTON + MENU (same as PCP Product Master)
+   Sits left of the COLUMNS buttons in the toolbar.
+   ========================================================= */
+
+.pm-export {
+    position: relative;
+    margin-right: 8px;
+}
+
+.pm-export-btn {
+    height: 28px;
+
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+
+    padding: 0 13px;
+
+    border: 1px solid #c9d3e1;
+    border-radius: 5px;
+
+    background: #ffffff;
+
+    color: #1f5fbf;
+
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+
+    cursor: pointer;
+
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.pm-export-btn:hover,
+.pm-export-btn.open {
+    background: #f2f6fd;
+    border-color: #8fabd6;
+}
+
+.pm-export-btn[disabled] {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.pm-export-icon {
+    width: 14px;
+    height: 14px;
+}
+
+.pm-export-caret {
+    width: 10px;
+    height: 10px;
+
+    transition: transform 0.15s ease;
+}
+
+.pm-export-btn.open .pm-export-caret {
+    transform: rotate(180deg);
+}
+
+.pm-export-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+
+    z-index: 20;
+
+    width: 250px;
+
+    padding: 6px;
+
+    background: #ffffff;
+
+    border: 1px solid #d7dee9;
+    border-radius: 8px;
+
+    box-shadow: 0 10px 28px rgba(20, 35, 59, 0.16);
+}
+
+.pm-export-menu-head {
+    padding: 6px 8px 8px 8px;
+
+    border-bottom: 1px solid #edf0f4;
+    margin-bottom: 4px;
+
+    color: #71809a;
+
+    font-size: 10px;
+    font-weight: 600;
+
+    letter-spacing: 0.4px;
+
+    text-transform: uppercase;
+}
+
+.pm-export-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    padding: 8px;
+
+    border-radius: 6px;
+
+    color: #172033;
+
+    text-decoration: none;
+
+    transition: background-color 0.12s ease;
+}
+
+.pm-export-item:hover,
+.pm-export-item:focus {
+    background: #f2f6fd;
+
+    color: #172033;
+
+    text-decoration: none;
+}
+
+.pm-file-badge {
+    flex: 0 0 34px;
+
+    height: 34px;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    border-radius: 6px;
+
+    font-size: 10px;
+    font-weight: 700;
+
+    letter-spacing: 0.3px;
+}
+
+.pm-file-xls {
+    background: #e4f4ed;
+    color: #08784f;
+}
+
+.pm-file-csv {
+    background: #e6effb;
+    color: #185c9d;
+}
+
+.pm-export-text {
+    display: flex;
+    flex-direction: column;
+
+    min-width: 0;
+}
+
+.pm-export-title {
+    color: #172033;
+
+    font-size: 12px;
+    font-weight: 600;
+
+    line-height: 1.3;
+}
+
+.pm-export-sub {
+    color: #71809a;
+
+    font-size: 10px;
+
+    line-height: 1.4;
+}
+
+@media (max-width: 700px) {
+    .pm-export-menu {
+        width: 220px;
+    }
+}
+
+
+/* Let the Export menu drop below the card even when only a few
+   lines are shown (the table keeps its own scroll box); round the
+   toolbar's top corners so the card looks exactly the same. */
+.ill-wrap {
+    overflow: visible !important;
+}
+
+.ill-toolbar {
+    border-radius: 6px 6px 0 0 !important;
+}
+
+/* =========================================================
+   SAME FONT + WEIGHT FOR EVERY CELL EXCEPT ITEM CODE
+   (numbers, HSN, pinned and Populated/All columns were bold).
+   Alignment (numbers right) and the Item Code link are unchanged.
+   ========================================================= */
+
+.ill-table &gt; tbody &gt; tr &gt; td:not(:first-child),
+.ill-table &gt; tbody &gt; tr &gt; td.ill-num,
+.ill-table &gt; tbody &gt; tr &gt; td.ill-mono:not(:first-child) {
+    font-family: inherit !important;
+    font-weight: 400 !important;
+    color: #43536E !important;
+}
+
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id>itemised_ledger</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Itemised_ledger</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal,x_satr_project_a_0.Customer Support,x_satr_project_a_0.special agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.agent</roles>
+        <script><![CDATA[(function() {
+
+    // ============================================================
+    // ITEMISED LEDGER TABLE - SERVER SCRIPT
+    //
+    // Table: x_satr_project_a_0_item_details
+    // Confirmed fields used here: item_code, item_description,
+    // quantit0 (Quantity - yes, "quantit0" with a zero, confirmed
+    // from the form), unit_price, assessable_value_inr,
+    // duty_payable_inr, bcd_amount, hsn, cntry_of_orig.
+    //
+    // Transaction No / Transaction Date come from the parent
+    // Transaction record (item_details.transaction ->
+    // x_satr_project_a_0_transaction), confirmed fields: number
+    // (e.g. "IMP096694") and sys_created_on. Read via a batched
+    // lookup (not a direct getValue('transaction.number') dot-walk)
+    // because a direct string dot-walk into the Transaction table
+    // silently returned blank for every row earlier in this project
+    // (same issue we hit with transaction.terms_of_invoice) - this
+    // 2-step pattern avoids that. The same batched lookup is now
+    // also used to pull be_number, be_date, organization_name,
+    // x_satr_project_a_0_importer_name.branch_name and
+    // terms_of_invoice for the CONSIGNMENT panel / ITEM AND
+    // VALUATION panel / FULL RECORD bands below.
+    //
+    // BE No / BE Date are a SEPARATE pair of columns from Transaction
+    // No/Date - the transaction number ("IMP...") is not the customs
+    // BE number, so the MAIN TABLE columns stay pending their own
+    // field confirmation (unchanged in this pass). The confirmed
+    // Transaction fields be_number/be_date ARE used inside the
+    // expanded detail row (CONSIGNMENT panel + ICEGATE band) below.
+    //
+    // FIX (this pass): the SWS amount was previously read from a
+    // guessed field name 'sws_amount', which does not exist in the
+    // item_details dictionary. The confirmed field is
+    // 'social_welfare_surch_amount' (column label "SWS Amt") - fixed
+    // here since the same value now also feeds the CDF band's
+    // "SWS Duty Amount" field and the ITEM AND VALUATION panel.
+    //
+    // STILL PENDING on the MAIN TABLE (not guessed - left blank on
+    // purpose until confirmed, to avoid showing wrong data):
+    //   - BE No / BE Date, Importer Name / Consignor Name columns -
+    //     also live on the Transaction record but their exact
+    //     column-level wiring was out of scope for this pass (only
+    //     the expanded detail row was wired). Left exactly as before.
+    //
+    // ROW SCOPE (added this pass): item_details rows are now
+    // restricted to the logged-in user's authorized branches, same
+    // rule as the sibling "Item Register Overview" and "Cycle Time
+    // Analysis" widgets:
+    //   sys_user.u_branches (comma-separated x_satr_project_a_0_branches
+    //   sys_ids for gs.getUserID()) drives
+    //   transaction.x_satr_project_a_0_importer_nameIN<ids>^transaction.active=true
+    //   applied via item_details.transaction. If the user has no
+    //   u_branches value, NOTHING is returned (never unscoped).
+    //
+    // TOP FILTER BAR (added this pass): input.importer / input.origin /
+    // input.search, passed straight through from the parent
+    // "Itemised Ledger" widget's shared filter bar (same input shape
+    // it already sends to the "Item Register Overview" widget) -
+    //   importer -> transaction.organization_name (same field the
+    //     CONSIGNMENT panel's "Importer" row and the ICEGATE band's
+    //     "Importer" field already display, confirmed above)
+    //   origin   -> cntry_of_orig (same item-level field already
+    //     used for the COO column and the ITEM AND VALUATION panel)
+    //   search   -> OR-matched (CONTAINS) across item_code, hsn, cth
+    //     and invoice_item.consignor_name (the same consignor field
+    //     already used by the CONSIGNMENT panel above)
+    // Applied identically to both the COUNT pass and the windowed
+    // row query, so pagination totals stay correct under a filter.
+    // ============================================================
+
+    // ============================================================
+    // FULL RECORD - now grouped into 3 fixed cards (replaces the
+    // previous 7 mockup-extraction bands: Anupalan / ICEGATE /
+    // Organization Directory / Invoice Details / Instruction /
+    // Shipping Details / CDF). CDF is dropped entirely - its fields
+    // (BCD/HLTH/CVD/Sec.Higher-Edu-Cess/IGST/SWS notification+rate
+    // columns, CIF/shipment totals) are no longer shown anywhere on
+    // this row. Values are wired to the same confirmed GlideRecord
+    // fields the old bands already used; nothing below is a new guess.
+    // ============================================================
+
+    var BAND_DEFS = [
+        { key: 'shipment', label: 'Shipment Details', fields: [
+            'Trx No', 'Trx Dt', 'BoE No', 'BoE Dt', 'Custom House', 'Type of BE',
+            'HAWB/HBL No', 'HAWB/HBL Dt', 'AWB/BL No', 'AWB/BL Dt', 'Port of Origin',
+            'IGM No', 'IGM Dt', 'No of Pkgs', 'Unit (Pkgs)', 'Gross Wt', 'Unit (Weight)',
+            'Marks & Nos'
+        ] },
+        { key: 'invoice', label: 'Invoice Details', fields: [
+            'Consignor Name', 'Consignor Address', 'Country of Shipment', 'Country of Origin',
+            'Invoice No', 'Invoice Dt', 'Invoice Currency', 'Freight Amount', 'Insurance Amount',
+            'Misc Amount', 'Item Code', 'Item Description', 'Item Country of Origin', 'Item Qty',
+            'Item Qty Unit', 'Item Unit Price'
+        ] },
+        { key: 'organization', label: 'Organization Details', fields: [
+            'Importer Name', 'Importer Address', 'Importer Branch Name', 'GSTIN No', 'State',
+            'SVB Ref No', 'SVB Loading Basis', 'SVB Loading Stat'
+        ] }
+    ];
+
+    // Fields matched with confidence against the item_details dictionary
+    // (54de707d-sys_dictionary_...xml), the Transaction dictionary
+    // (1b7667d4-sys_dictionary_...transaction.xml), the Invoice Details
+    // dictionary (9d2577b3-sys_dictionary_...invoice_details.xml) and the
+    // IGM Detail dictionary (4b187626-sys_dictionary_...igm_detail.xml).
+    // Everything else in BAND_DEFS above is intentionally left unmapped
+    // (-> '—') rather than guessed.
+    //
+    //   Shipment Details    : Trx No/Trx Dt -> the transaction number/date
+    //                         (same as before, not separate fields); BoE
+    //                         No/Dt -> Transaction be_number/be_date; Type
+    //                         of BE -> Transaction type_of_bill_of_entry;
+    //                         HAWB/HBL No -> IGM Detail hawb_hbl_no; AWB/BL
+    //                         No -> IGM Detail mawb_mbl_no (both confirmed
+    //                         by the user); Port of Origin -> Transaction
+    //                         x_satr_project_a_0_port_of_origin; IGM No/Dt ->
+    //                         IGM Detail igm_no/igm_date (joined via
+    //                         Transaction's igm_details reference); No of
+    //                         Pkgs -> IGM Detail total_number_of_packages
+    //                         (confirmed - NOT Transaction's
+    //                         airwaybill_packages); Gross Wt ->
+    //                         item_details.gross_wt (exact label match).
+    //                         Custom House, HAWB/HBL Dt, AWB/BL Dt, Unit
+    //                         (Pkgs), Unit (Weight), Marks & Nos - no
+    //                         confirmed column label in any of the four
+    //                         dictionaries checked so far - left pending.
+    //   Invoice Details     : Consignor Name -> invoice_item.consignor_name;
+    //                         Consignor Address -> Invoice Details
+    //                         consignor_address; Country of Shipment ->
+    //                         Transaction x_satr_project_a_0_country_of_consignment;
+    //                         Country of Origin -> reuses the same
+    //                         item_details.cntry_of_orig value already
+    //                         shown as "Country of origin" in the ITEM AND
+    //                         VALUATION panel above (no separate
+    //                         transaction-level country-of-origin field is
+    //                         confirmed to exist, so this is the same
+    //                         value, not a distinct one); Invoice Currency ->
+    //                         Invoice Details invoice_currency; Insurance
+    //                         Amount -> Transaction insurance_amount; Misc
+    //                         Amount -> Invoice Details
+    //                         miscellaneous_charges_amount; Item
+    //                         Code/Description/Country of Origin/Qty/Unit
+    //                         Price reuse the same item-level fields as the
+    //                         main table & ITEM AND VALUATION panel.
+    //                         Invoice Dt, Freight Amount, Item Qty Unit -
+    //                         checked the Invoice Details / item_details
+    //                         dictionaries, no matching column label found -
+    //                         left pending.
+    //   Organization Details: Importer Name -> Transaction
+    //                         organization_name; Importer Address ->
+    //                         Transaction x_satr_project_a_0_address_ip
+    //                         (column label "Importer Address"); Importer
+    //                         Branch Name -> per explicit instruction, shows
+    //                         Transaction x_satr_project_a_0_importer_name's
+    //                         own display value (the branch serial no,
+    //                         confirmed to be the branch reference); GSTIN
+    //                         No -> Transaction x_satr_project_a_0_gstin
+    //                         (NOT the plain 'gstin' field, which shares the
+    //                         same column label but is the wrong field);
+    //                         State -> Transaction.state; SVB Ref No ->
+    //                         Invoice Details svb_reference_no. SVB Loading
+    //                         Basis/Stat - checked the Transaction and
+    //                         Invoice Details dictionaries, no unambiguous
+    //                         column label match - left pending.
+
+    function buildBandsForRow(valueMap) {
+        var bands = [];
+        for (var b = 0; b < BAND_DEFS.length; b++) {
+            var def = BAND_DEFS[b];
+            var fields = [];
+            var populated = 0;
+            for (var f = 0; f < def.fields.length; f++) {
+                var label = def.fields[f];
+                var val = valueMap[label];
+                if (val === undefined || val === null || val === '') {
+                    val = '—';
+                }
+                if (val !== '—') {
+                    populated++;
+                }
+                fields.push({ label: label, value: val });
+            }
+            bands.push({
+                key: def.key,
+                label: def.label,
+                totalCount: def.fields.length,
+                populatedCount: populated,
+                fields: fields
+            });
+        }
+        return bands;
+    }
+
+    function formatIndianNumber(num) {
+        var numStr = Math.round(num).toString();
+        var lastThree = numStr.substring(numStr.length - 3);
+        var otherNumbers = numStr.substring(0, numStr.length - 3);
+        if (otherNumbers !== '') {
+            lastThree = ',' + lastThree;
+        }
+        return otherNumbers.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + lastThree;
+    }
+
+    // getDisplayValue() on a field that is blank/undefined returns '' -
+    // this just normalizes that to the widget's '—' convention.
+    function displayOrDash(gr, field) {
+        var v = gr.getDisplayValue(field);
+        return (v === null || v === undefined || v === '') ? '—' : v;
+    }
+
+    // First field (in the order given) that exists and has a value.
+    function displayFirstOf(gr, fields) {
+        for (var fi = 0; fi < fields.length; fi++) {
+            if (gr.isValidField(fields[fi])) {
+                var fv = displayOrDash(gr, fields[fi]);
+                if (fv !== '—') { return fv; }
+            }
+        }
+        return '—';
+    }
+
+    // Invoice Details values used by the expanded row (field names as on
+    // the Invoice Details form: invoice_date, freight_amoun0,
+    // insurance_amoun0 - with a zero - etc.)
+    function readInvoiceInfo(invGr) {
+        return {
+            consignorName: displayOrDash(invGr, 'consignor_name'),
+            consignorAddress: displayOrDash(invGr, 'consignor_address'),
+            invoiceCurrency: displayOrDash(invGr, 'invoice_currency'),
+            productValue: displayOrDash(invGr, 'product_value'),
+            miscCharges: displayOrDash(invGr, 'miscellaneous_charges_amount'),
+            svbRefNo: displayOrDash(invGr, 'svb_reference_no'),
+            invoiceNumber: displayOrDash(invGr, 'invoice_number'),
+            invoiceDate: displayOrDash(invGr, 'invoice_date'),
+            freightAmount: displayOrDash(invGr, 'freight_amoun0'),
+            freightCurrency: displayOrDash(invGr, 'freight_currency'),
+            insuranceAmount: displayOrDash(invGr, 'insurance_amoun0'),
+            insuranceCurrency: displayOrDash(invGr, 'insurance_currency')
+        };
+    }
+
+    input = input || {};
+    options = options || {};
+
+    // When this widget is embedded by a parent via $sp.getWidget(sysId,
+    // paramsObject), that paramsObject arrives here as 'options', NOT
+    // 'input' - 'input' is only populated by this widget's OWN client
+    // c.server.get()/update() calls. Fall back to options so the parent
+    // "Updated Itemized Ledger" filter bar's importer/origin/search reach
+    // this widget the same way they already reach Item Register Overview.
+    input.importer = input.importer || options.importer || '';
+    input.origin = input.origin || options.origin || '';
+    input.search = input.search || options.search || '';
+
+    // ============================================================
+    // NEW PARENT FILTERS: Location / Item Code / HSN / Incoterms / Trx Dt
+    // (sent by the parent "Updated_Itemized_ledger" filter bar)
+    // Empty / 'all' = no filter for that field.
+    // ============================================================
+    input.branch = input.branch || options.branch || '';
+    input.itemCode = input.itemCode || options.itemCode || '';
+    input.itemDescription = input.itemDescription || options.itemDescription || '';
+    input.hsn = input.hsn || options.hsn || '';
+    input.incoterms = input.incoterms || options.incoterms || '';
+    input.trxDateRange = input.trxDateRange || options.trxDateRange || '';
+    input.trxDateFrom = input.trxDateFrom || options.trxDateFrom || '';
+    input.trxDateTo = input.trxDateTo || options.trxDateTo || '';
+
+    // Sub-tab from the parent: 'all' / 'nilBcd' / 'masterDrift'.
+    // driftCodes = the drifting item codes the Overview worked out.
+    input.subTab = input.subTab || options.subTab || 'all';
+    if (input.subTab !== 'nilBcd' && input.subTab !== 'masterDrift') { input.subTab = 'all'; }
+    input.driftCodes = input.driftCodes || options.driftCodes || [];
+    if (typeof input.driftCodes === 'string') {
+        input.driftCodes = input.driftCodes ? input.driftCodes.split(',') : [];
+    }
+
+    // The parent passes its filters as OPTIONS only when it renders this
+    // widget. This widget's own c.server.get() calls (paging, Key/Populated/
+    // All) do not carry those options, so the filters (Trx Dt "This Month",
+    // Importer, Location ...) were silently dropped from page 2 onwards.
+    // Send the filters actually used back to the client; the client
+    // includes them in every server call it makes.
+    data.appliedFilters = {
+        importer:     input.importer,
+        origin:       input.origin,
+        search:       input.search,
+        branch:       input.branch,
+        itemCode:     input.itemCode,
+        itemDescription: input.itemDescription,
+        hsn:          input.hsn,
+        incoterms:    input.incoterms,
+        trxDateRange: input.trxDateRange,
+        trxDateFrom:  input.trxDateFrom,
+        trxDateTo:    input.trxDateTo,
+        subTab:       input.subTab,
+        driftCodes:   input.driftCodes
+    };
+
+    function trxDateEncodedQuery() {
+        var field = 'transaction.sys_created_on';
+        var range = input.trxDateRange;
+        var map = {
+            today:         'javascript:gs.beginningOfToday()@javascript:gs.endOfToday()',
+            yesterday:     'javascript:gs.beginningOfYesterday()@javascript:gs.endOfYesterday()',
+            this_week:     'javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()',
+            last_week:     'javascript:gs.beginningOfLastWeek()@javascript:gs.endOfLastWeek()',
+            this_month:    'javascript:gs.beginningOfThisMonth()@javascript:gs.endOfThisMonth()',
+            last_month:    'javascript:gs.beginningOfLastMonth()@javascript:gs.endOfLastMonth()',
+            last_3_months: 'javascript:gs.monthsAgoStart(3)@javascript:gs.endOfToday()'
+        };
+
+        if (range && range !== 'custom') {
+            return map[range] ? field + 'BETWEEN' + map[range] : '';
+        }
+
+        var re = /^\d{4}-\d{2}-\d{2}$/;
+        if (range === 'custom' && re.test(input.trxDateFrom) && re.test(input.trxDateTo)) {
+            return field + 'BETWEENjavascript:gs.dateGenerate("' + input.trxDateFrom +
+                '","00:00:00")@javascript:gs.dateGenerate("' + input.trxDateTo + '","23:59:59")';
+        }
+        return '';
+    }
+
+    // Applies the new filters to an item_details GlideRecord / GlideAggregate.
+    // Location, Incoterms and Trx Dt live on the parent transaction record.
+    function applyParentFilters(gr, skip) {
+        skip = skip || '';
+
+        if (input.branch && input.branch !== 'all' && skip !== 'branch') {
+            gr.addQuery('transaction.x_satr_project_a_0_importer_name', input.branch);
+        }
+
+        if (input.itemCode && input.itemCode !== 'all' && skip !== 'itemCode') {
+            gr.addQuery('item_code', input.itemCode);
+        }
+
+        // Item Description - free-text "contains" filter from the parent bar
+        if (input.itemDescription && skip !== 'itemDescription') {
+            gr.addQuery('item_description', 'CONTAINS', input.itemDescription);
+        }
+
+        if (input.hsn && input.hsn !== 'all' && skip !== 'hsn') {
+            gr.addQuery('hsn', input.hsn);
+        }
+
+        if (input.incoterms && input.incoterms !== 'all' && skip !== 'incoterms') {
+            gr.addQuery('transaction.terms_of_invoice', input.incoterms);
+        }
+
+        if (skip !== 'trxDate') {
+            var dq = trxDateEncodedQuery();
+            if (dq) {
+                gr.addEncodedQuery(dq);
+            }
+        }
+    }
+
+    var PAGE_SIZE = 20;
+    var HISTORY_LIMIT = 10;
+
+    // ============================================================
+    // MAIN TABLE COLUMN MODE (Key / Populated / All)
+    // FULL_COLUMN_DEFS now comes from Field_Mapping.xlsx (109 rows,
+    // each an explicit "Label -> backend field" confirmation) instead
+    // of the earlier mockup-derived guesswork - every column here has
+    // a real, given backend source (see the tx/item field reads below
+    // and keyedValues further down). 'num' just controls right-align
+    // for amount/rate/qty-style columns.
+    //
+    // A few of these use a DIFFERENT backend field than one already
+    // proven correct elsewhere in this widget for a same-sounding
+    // column (e.g. this sheet's "Quantity" is item_details.quantity_sale,
+    // while the MAIN TABLE's QTY column uses the already-confirmed
+    // quantit0; "Item Description" here is item_details.description vs
+    // the MAIN TABLE's item_description; "Unit Price" here is
+    // unit_price_sale vs the MAIN TABLE's unit_price; "Assessable Value
+    // (INR)" here is assessable_value vs the MAIN TABLE's
+    // assessable_value_inr; "Item Code" here is transaction.item_code vs
+    // the MAIN TABLE's item_details.item_code; "Duty Payable (INR)" here
+    // is duty_payable vs the MAIN TABLE's duty_payable_inr). Rather than
+    // silently pick a winner, both are shown side by side (this sheet's
+    // version as its own extra column) so any mismatch is visible and
+    // can be confirmed rather than guessed.
+    //
+    // 'key' mode leaves the existing MAIN TABLE columns completely
+    // unchanged; 'populated'/'all' both show this full 109-column set
+    // (this sheet has no separate "known-empty" fact the way the old
+    // mockup export did, so there's no smaller Populated subset here -
+    // both buttons show the same columns for now).
+    // ============================================================
+
+    var FULL_COLUMN_DEFS = [
+        { key: "docItemNo", label: "ITEM No", num: false },
+        { key: "docItemDt", label: "ITEM Dt", num: false },
+        { key: "docTrxNo", label: "Trx No", num: false },
+        { key: "docTrxDt", label: "Trx Dt", num: false },
+        { key: "docBoeNo", label: "BoE No", num: false },
+        { key: "docBoeDt", label: "BoE Dt", num: false },
+        { key: "docBeType", label: "BE Type", num: false },
+        { key: "docCustomHouse", label: "Custom House", num: false },
+        { key: "docImporterName", label: "Importer Name", num: false },
+        { key: "docImporterAddress", label: "Importer Address", num: false },
+        { key: "docBranchSlNo", label: "Branch Sl No", num: false },
+        { key: "docBranchName", label: "Branch Name", num: false },
+        { key: "docGstin", label: "GSTIN", num: false },
+        { key: "docInsuranceRate", label: "Insurance Rate", num: true },
+        { key: "docInsuranceAmount", label: "Insurance Amount", num: true },
+        { key: "docInsuranceCurrency", label: "Insurance Currency", num: false },
+        { key: "docExchangeRate", label: "Exchange Rate", num: true },
+        { key: "docSchemes", label: "Schemes", num: false },
+        { key: "docSchemeType", label: "Scheme Type", num: false },
+        { key: "docSvbStatus", label: "SVB Status", num: false },
+        { key: "docSvbReferenceNo", label: "SVB Reference No.", num: false },
+        { key: "docSvbDate", label: "SVB Date", num: false },
+        { key: "docConsignorName", label: "Consignor Name", num: false },
+        { key: "docConsignorAddress", label: "Consignor Address", num: false },
+        { key: "docCountryOfShipment", label: "Country of Shipment", num: false },
+        { key: "docCountryOfOrigin", label: "Country of Origin", num: false },
+        { key: "docInvoiceNo", label: "Invoice No", num: false },
+        { key: "docInvoiceDt", label: "Invoice Dt", num: false },
+        { key: "docPoNo", label: "PO No.", num: false },
+        { key: "docInvoiceCurrency", label: "Invoice Currency", num: false },
+        { key: "docMiscChargesAmount", label: "MISC Charges Amount", num: true },
+        { key: "docMiscChargesCurrency", label: "MISC Charges Currency", num: false },
+        { key: "docItemSlNo", label: "Item Sl. No", num: false },
+        { key: "docItemCode", label: "Item Code", num: false },
+        { key: "docItemDescription", label: "Item Description", num: false },
+        { key: "docCth", label: "CTH", num: false },
+        { key: "docQuantity", label: "Quantity", num: true },
+        { key: "docUom", label: "UOM", num: false },
+        { key: "docUnitPrice", label: "Unit Price", num: true },
+        { key: "docItemValue", label: "Item Value", num: true },
+        { key: "docFreightAmount", label: "Freight Amount", num: true },
+        { key: "docFreightCurrency", label: "Freight Currency", num: false },
+        { key: "docIncoTermsToi", label: "Inco Terms/TOI", num: false },
+        { key: "docAwbBlNo", label: "AWB/BL No", num: false },
+        { key: "docAwbBlDt", label: "AWB/BL Dt", num: false },
+        { key: "docHawbHblNo", label: "HAWB/HBL No", num: false },
+        { key: "docHawbHblDt", label: "HAWB/HBL Dt", num: false },
+        { key: "docIgmNo", label: "IGM No", num: false },
+        { key: "docIgmDt", label: "IGM Dt", num: false },
+        { key: "docTotalNoOfPkgs", label: "Total No. of Pkgs", num: false },
+        { key: "docPkgsUom", label: "Pkgs UOM", num: false },
+        { key: "docGrossWtUnit", label: "Gross Wt. Unit", num: false },
+        { key: "docGrossWt", label: "Gross Wt", num: false },
+        { key: "docMarksNos", label: "Marks & Nos", num: false },
+        { key: "docShipperRefNo", label: "Shipper Ref No", num: false },
+        { key: "docReImportSbNo", label: "Re-Import SB No", num: false },
+        { key: "docReImportSbDt", label: "Re-Import SB Dt", num: false },
+        { key: "docAssessableValueInr", label: "Assessable Value (INR)", num: true },
+        { key: "docBcdNotfn", label: "BCD Notfn", num: false },
+        { key: "docBcdSlNo", label: "BCD Sl No", num: false },
+        { key: "docBcdRate", label: "BCD Rate (%)", num: true },
+        { key: "docBcdAmt", label: "BCD Amt", num: true },
+        { key: "docSwsNotfn", label: "SWS Notfn", num: false },
+        { key: "docSwsSlNo", label: "SWS Sl No", num: false },
+        { key: "docSwsRate", label: "SWS Rate (%)", num: true },
+        { key: "docSwsAmt", label: "SWS Amt", num: true },
+        { key: "docHealthCessNotfn", label: "Health CESS Notfn", num: false },
+        { key: "docHealthCessSlNo", label: "Health CESS Sl No", num: false },
+        { key: "docHealthCessRate", label: "Health CESS Rate(%)", num: true },
+        { key: "docHealthCessAmt", label: "Health CESS Amt", num: true },
+        { key: "docSafeguardDutyNotfn", label: "Safeguard Duty Notfn", num: false },
+        { key: "docSafeguardDutySlNo", label: "Safeguard Duty Sl No", num: false },
+        { key: "docSafeguardDutyRate", label: "Safeguard Duty Rate (%)", num: true },
+        { key: "docSafeguardDutyAmt", label: "Safeguard Duty Amt", num: true },
+        { key: "docDutyPayableInr", label: "Duty Payable (INR)", num: true },
+        { key: "docAntiDumpingNotfn", label: "Anti-Dumping Notfn", num: false },
+        { key: "docAntiDumpingSlNo", label: "Anti-Dumping Sl No", num: false },
+        { key: "docAntiDumpingItemSlNo", label: "Anti-Dumping Item Sl. No", num: false },
+        { key: "docAntiDumpingDuty", label: "Anti-Dumping Duty (%)", num: true },
+        { key: "docAntiDumpingAmt", label: "Anti-Dumping Amt", num: true },
+        { key: "docCvdNotfn", label: "CVD Notfn", num: false },
+        { key: "docCvdSlNo", label: "CVD Sl No", num: false },
+        { key: "docCvdItemSlNo", label: "CVD Item Sl. No", num: false },
+        { key: "docCvdDuty", label: "CVD Duty (%)", num: true },
+        { key: "docCvdAmt", label: "CVD Amt", num: true },
+        { key: "docCompensationCessSlNo", label: "Compensation CESS Sl No", num: false },
+        { key: "docCompensationCessNotfn", label: "Compensation CESS Notfn", num: false },
+        { key: "docCompensationCessExemption", label: "Compensation CESS Exemption", num: false },
+        { key: "docCompensationCessEffectiveDuty", label: "Compensation CESS Effective Duty", num: true },
+        { key: "docCompensationCessAmt", label: "Compensation CESS Amt", num: true },
+        { key: "docEximScheme", label: "EXIM Scheme", num: false },
+        { key: "docEducationCessSlNo", label: "Education CESS Sl No", num: false },
+        { key: "docEducationCessRate", label: "Education CESS Rate (%)", num: true },
+        { key: "docEducationCessNotfn", label: "Education CESS Notfn", num: false },
+        { key: "docEducationCessAmt", label: "Education CESS Amt", num: true },
+        { key: "docIgstNotfn", label: "IGST Notfn No", num: false },
+        { key: "docIgstSlNo", label: "IGST Sl No", num: false },
+        { key: "docIgstDuty", label: "IGST Duty Rate", num: true },
+        { key: "docIgstExemption", label: "IGST Exemp", num: false },
+        { key: "docIgstCustomsDuty", label: "IGST Exemp Notfn No", num: false },
+        { key: "docIgstCustomsDutySlNo", label: "IGST Exemp Notfn Sl No", num: false },
+        { key: "docIgstEffectiveDuty", label: "IGST Exemp Duty Rate", num: true },
+        { key: "docIgstAmt", label: "IGST Amount", num: true },
+        { key: "docIgstPaid", label: "IGST Paid", num: false },
+        { key: "docIgstForegoneDuty", label: "IGST Foregone Duty", num: true },
+        { key: "docLicenceSlNo", label: "Licence Sl. No", num: false },
+        { key: "docLicenceItemNo", label: "Licence Item No", num: false },
+        { key: "docLicenceDate", label: "Licence Date", num: false },
+        { key: "docSecAndHigherEdCessSlNo", label: "Sec And Higher Ed. CESS Sl No", num: false },
+        { key: "docSecAndHigherEdCessRate", label: "Sec And Higher Ed. CESS Rate (%)", num: true },
+        { key: "docSecAndHigherEdCessNotfn", label: "Sec And Higher Ed. CESS Notfn", num: false },
+        { key: "docSecAndHigherEdCessAmt", label: "Sec And Higher Ed. CESS Amt", num: true },
+        { key: "docSourceCountry", label: "Source Country", num: false },
+        { key: "docPortOfLoading", label: "Port of Loading", num: false },
+    ];
+
+    var columnMode = input.columnMode || 'key';
+    if (columnMode !== 'populated' && columnMode !== 'all') { columnMode = 'key'; }
+
+    // These few DO use the exact same backend field as an existing fixed
+    // MAIN TABLE column, so they're skipped entirely (a true duplicate,
+    // not just a similar-sounding one) rather than shown twice.
+    var DUPLICATE_OF_KEY_COLUMN = {
+        docTrxNo: true, docTrxDt: true, docBoeNo: true, docBoeDt: true,
+        docImporterName: true, docCountryOfOrigin: true,
+        // "Consignor Name" repeated the fixed CONSIGNOR NAME column in All
+        docConsignorName: true,
+        // These repeated the fixed ITEM CODE / ITEM DESCRIPTION / QTY /
+        // UNIT PRICE columns in All
+        docItemCode: true,
+        docItemDescription: true,
+        docQuantity: true,
+        docUnitPrice: true,
+        // repeated the fixed ASSESSABLE VALUE column in All
+        docAssessableValueInr: true
+    };
+
+    // In Populated/All these three sit right next to their partner
+    // column in the fixed MAIN TABLE (ITEM NO after ITEM CODE, IMPORTER
+    // ADDRESS after IMPORTER NAME, CONSIGNOR ADDRESS after CONSIGNOR
+    // NAME) via row.pinnedColumns, so they're left out of the appended
+    // extra columns rather than shown twice.
+    var PINNED_BESIDE_KEY_COLUMN = {
+        docItemNo: true, docImporterAddress: true, docConsignorAddress: true
+    };
+    var showPinnedColumns = (columnMode === 'populated' || columnMode === 'all');
+
+    // Populated = the mockup's own "Populated 72" set (columns with data
+    // in the real 1,195-row export), mapped onto this sheet's columns, in
+    // the mockup's column order. Of its 72: 17 are already fixed Key
+    // columns, 2 are pinned (Importer Address, Consignor Address), and
+    // the 39 below map to a Field_Mapping column. The rest have no
+    // matching column in the mapping sheet (GST State, SVB Loading
+    // Basis/Perc, Prod Insu, Exim Code, Prd Misc Charges, MRP, Tot
+    // Assessable Value Of Shipment, Total Product Duty, Actual CIF
+    // Value, Prod Freight, CVD Amt, CVD/IGST Duty Rate) so they can't be
+    // shown yet. Two are closest-label matches rather than exact:
+    // SVB Loading Stat -> SVB Status, Port Of Origin -> Port of Loading.
+    var POPULATED_EXTRA_KEYS = [
+        'docBranchName', 'docBranchSlNo', 'docGstin', 'docInsuranceAmount',
+        'docInsuranceCurrency', 'docSvbReferenceNo', 'docSvbStatus', 'docExchangeRate',
+        'docCountryOfShipment', 'docInvoiceNo', 'docInvoiceDt', 'docInvoiceCurrency',
+        'docMiscChargesAmount', 'docUom', 'docItemValue',
+        'docMiscChargesCurrency', 'docBeType', 'docFreightAmount', 'docFreightCurrency',
+        'docIncoTermsToi', 'docAwbBlNo', 'docAwbBlDt', 'docHawbHblNo', 'docHawbHblDt',
+        'docPortOfLoading', 'docIgmNo', 'docIgmDt', 'docTotalNoOfPkgs', 'docPkgsUom',
+        'docGrossWt', 'docGrossWtUnit', 'docMarksNos',
+        'docShipperRefNo', 'docReImportSbNo', 'docReImportSbDt', 'docIgstNotfn',
+        'docIgstSlNo', 'docIgstExemption', 'docSwsRate', 'docCth'
+    ];
+
+    var columnDefByKey = {};
+    for (var cd = 0; cd < FULL_COLUMN_DEFS.length; cd++) {
+        columnDefByKey[FULL_COLUMN_DEFS[cd].key] = FULL_COLUMN_DEFS[cd];
+    }
+
+    var visibleExtraColumnDefs = [];
+    if (columnMode === 'populated') {
+        for (var pk = 0; pk < POPULATED_EXTRA_KEYS.length; pk++) {
+            if (columnDefByKey[POPULATED_EXTRA_KEYS[pk]]) {
+                visibleExtraColumnDefs.push(columnDefByKey[POPULATED_EXTRA_KEYS[pk]]);
+            }
+        }
+    } else if (columnMode === 'all') {
+        for (var vc = 0; vc < FULL_COLUMN_DEFS.length; vc++) {
+            var vcKey = FULL_COLUMN_DEFS[vc].key;
+            if (!DUPLICATE_OF_KEY_COLUMN[vcKey] && !PINNED_BESIDE_KEY_COLUMN[vcKey]) {
+                visibleExtraColumnDefs.push(FULL_COLUMN_DEFS[vc]);
+            }
+        }
+    }
+
+
+    var itemPage = parseInt(input.itemPage, 10) || 1;
+    if (itemPage < 1) { itemPage = 1; }
+
+    // ============================================================
+    // BRANCH / ACTIVE SCOPING
+    // Same rule as the "Item Register Overview" (5e0fe2ee2b57c71035
+    // c0fedfce91bfb2) and "Cycle Time Analysis" widgets: a user's
+    // authorized branches come from sys_user.u_branches (comma
+    // separated x_satr_project_a_0_branches sys_ids). item_details
+    // is scoped through its parent transaction. No u_branches value
+    // -> no rows, ever (never an unscoped query).
+    // ============================================================
+
+    var userBranchIds = '';
+    var userGr = new GlideRecord('sys_user');
+    if (userGr.get(gs.getUserID())) {
+        // trimmed, blank entries dropped
+        userBranchIds = (userGr.getValue('u_branches') || '')
+            .split(',')
+            .map(function(id) { return id.replace(/^\s+|\s+$/g, ''); })
+            .filter(function(id) { return !!id; })
+            .join(',');
+    }
+
+    var ledgerRows = [];
+    var rowCount = 0;
+    var transactionIds = {};
+    var invoiceItemIds = {};
+    var itemCodeSet = {};
+
+    // only items whose transaction has a BE number
+    var ITEM_SCOPE_ENCODED_QUERY = 'transaction.x_satr_project_a_0_importer_nameIN' + userBranchIds +
+        '^transaction.active=true^transaction.be_numberISNOTEMPTY';
+
+    // ============================================================
+    // TOP FILTER BAR - applies identically to the COUNT pass and
+    // the windowed row query below, so pagination stays correct.
+    // Empty/'all' values are treated as "no filter" for that field.
+    // ============================================================
+
+    function applyTopFilters(gaOrGr) {
+
+        // Exact match. The parent filter bar sends the organization's
+        // sys_id (and the raw stored COO value), so LIKE never matched:
+        // LIKE on the organization_name reference compares against the
+        // organization's NAME, not its sys_id, which emptied the table
+        // as soon as an Importer was picked. Same rule as the Overview
+        // and Item Master tabs.
+        if (input.importer) {
+            gaOrGr.addQuery('transaction.organization_name', input.importer);
+        }
+
+        if (input.origin && input.origin !== 'all') {
+            gaOrGr.addQuery('cntry_of_orig', input.origin);
+        }
+
+        if (input.search) {
+            var searchCond = gaOrGr.addQuery('item_code', 'CONTAINS', input.search);
+            searchCond.addOrCondition('hsn', 'CONTAINS', input.search);
+            searchCond.addOrCondition('cth', 'CONTAINS', input.search);
+            searchCond.addOrCondition('invoice_item.consignor_name', 'CONTAINS', input.search);
+        }
+
+        // New parent filters (Location / Item Code / HSN / Incoterms / Trx Dt)
+        applyParentFilters(gaOrGr);
+
+        // Sub-tab: Nil BCD / Master drift
+        applySubTab(gaOrGr);
+    }
+
+    // ============================================================
+    // SUB-TAB (All lines / Nil BCD / Master drift)
+    // Same rules as the Overview:
+    //   Nil BCD      = bcd_rate parses to exactly 0 (blank excluded)
+    //   Master drift = item_code is one of the drifting codes the
+    //                  Overview found (more than one HSN or COO, or a
+    //                  unit-price spread above 25%)
+    // ============================================================
+
+    var subTabReady = false;
+    var nilBcdRateValues = [];
+
+    function applySubTab(gaOrGr) {
+        if (!subTabReady || input.subTab === 'all') {
+            return;
+        }
+        if (input.subTab === 'nilBcd') {
+            if (nilBcdRateValues.length) {
+                gaOrGr.addQuery('bcd_rate', 'IN', nilBcdRateValues.join(','));
+            } else {
+                gaOrGr.addQuery('sys_id', '-1');
+            }
+        } else if (input.subTab === 'masterDrift') {
+            if (input.driftCodes.length) {
+                gaOrGr.addQuery('item_code', 'IN', input.driftCodes.join(','));
+            } else {
+                gaOrGr.addQuery('sys_id', '-1');
+            }
+        }
+    }
+
+    // stored bcd_rate values that mean 0% ("0", "0.0", "0.00" ...)
+    if (userBranchIds && input.subTab === 'nilBcd') {
+        var rateGa = new GlideAggregate('x_satr_project_a_0_item_details');
+        rateGa.addEncodedQuery(ITEM_SCOPE_ENCODED_QUERY);
+        applyTopFilters(rateGa);
+        rateGa.groupBy('bcd_rate');
+        rateGa.query();
+        while (rateGa.next()) {
+            var rateRaw = rateGa.getValue('bcd_rate');
+            var rateNum = parseFloat(rateRaw);
+            if (rateRaw !== null && rateRaw !== '' && !isNaN(rateNum) && rateNum === 0) {
+                nilBcdRateValues.push(rateRaw);
+            }
+        }
+    }
+    subTabReady = true;
+
+    var totalItemCount = 0;
+    var totalItemPages = 1;
+
+    // Export (Excel / CSV) - filled in below when the user has branches
+    data.exportTable = 'x_satr_project_a_0_item_details';
+    data.exportTitle = 'Itemised_Ledger';
+    data.exportQueryEncoded = '';
+    data.exportFields = '';
+
+    if (userBranchIds) {
+
+        // Cheap COUNT-only pass (no row hydration) to size the pager,
+        // using the exact same scope + filters as the windowed query below.
+        var countGa = new GlideAggregate('x_satr_project_a_0_item_details');
+        countGa.addEncodedQuery(ITEM_SCOPE_ENCODED_QUERY);
+        applyTopFilters(countGa);
+        countGa.addAggregate('COUNT');
+        countGa.query();
+        if (countGa.next()) {
+            totalItemCount = parseInt(countGa.getAggregate('COUNT'), 10) || 0;
+        }
+
+        totalItemPages = Math.max(1, Math.ceil(totalItemCount / PAGE_SIZE));
+        if (itemPage > totalItemPages) { itemPage = totalItemPages; }
+
+        var itemWindowStart = (itemPage - 1) * PAGE_SIZE;
+        var itemWindowEnd = itemWindowStart + PAGE_SIZE;
+
+        var gr = new GlideRecord('x_satr_project_a_0_item_details');
+        gr.addEncodedQuery(ITEM_SCOPE_ENCODED_QUERY);
+        applyTopFilters(gr);
+        gr.orderByDesc('sys_created_on');
+        gr.chooseWindow(itemWindowStart, itemWindowEnd);
+        gr.query();
+
+        while (gr.next()) {
+            rowCount++;
+
+            var qty = parseFloat(gr.getValue('quantit0')) || 0;
+            var unitPrice = parseFloat(gr.getValue('unit_price')) || 0;
+            var assessableValue = parseFloat(gr.getValue('assessable_value_inr')) || 0;
+            var bcdAmount = parseFloat(gr.getValue('bcd_amount')) || 0;
+            // FIX: was 'sws_amount' (not a real field on item_details) -
+            // the confirmed field is 'social_welfare_surch_amount'.
+            var swsAmount = parseFloat(gr.getValue('social_welfare_surch_amount')) || 0;
+            var igstAmount = parseFloat(gr.getValue('igst_amount')) || 0;
+            var totalDuty = parseFloat(gr.getValue('duty_payable_inr')) || 0;
+
+            var transactionId = gr.getValue('transaction') || '';
+            if (transactionId) {
+                transactionIds[transactionId] = true;
+            }
+
+            var invoiceItemId = gr.getValue('invoice_item') || '';
+            if (invoiceItemId) {
+                invoiceItemIds[invoiceItemId] = true;
+            }
+
+            var rawItemCode = gr.getValue('item_code') || '';
+            if (rawItemCode) {
+                itemCodeSet[rawItemCode] = true;
+            }
+
+            var hsnVal = displayOrDash(gr, 'hsn');
+            var cthVal = displayOrDash(gr, 'cth');
+            var hsnCthParts = [];
+            if (hsnVal !== '—') { hsnCthParts.push(hsnVal); }
+            if (cthVal !== '—') { hsnCthParts.push(cthVal); }
+            var hsnCthCombined = hsnCthParts.length ? hsnCthParts.join(' / ') : '—';
+
+            ledgerRows.push({
+                sysId: gr.getValue('sys_id'),
+                itemCodeRaw: rawItemCode,
+                transactionId: transactionId,
+                invoiceItemId: invoiceItemId,
+                transactionNo: '',
+                transactionDate: '',
+                beNo: '—',
+                beDate: '—',
+                importerName: '',
+                consignorName: '',
+                itemCountryOfOrigin: gr.getDisplayValue('cntry_of_orig') || '—',
+                partNumber: gr.getDisplayValue('item_code') || '—',
+                productDesc: gr.getDisplayValue('item_description') || '—',
+                cth: gr.getDisplayValue('hsn') || '—',
+                qtyDisplay: qty ? qty.toString() : '—',
+                unitPriceDisplay: unitPrice ? unitPrice.toFixed(2) : '—',
+                assessableValueDisplay: formatIndianNumber(assessableValue),
+                bcdAmountDisplay: formatIndianNumber(bcdAmount),
+                swsAmountDisplay: formatIndianNumber(swsAmount),
+                igstAmountDisplay: formatIndianNumber(igstAmount),
+                totalDutyDisplay: formatIndianNumber(totalDuty),
+                flag: 'clean',
+
+                // ---- fields needed after the batched lookups below ----
+                _qty: qty,
+                _unitPrice: unitPrice,
+                _assessableValue: assessableValue,
+                _bcdAmount: bcdAmount,
+                _swsAmount: swsAmount,
+                _igstAmount: igstAmount,
+                _totalDuty: totalDuty,
+                _hsnCthCombined: hsnCthCombined,
+                // Raw display values captured straight off this row's own
+                // GlideRecord while it's in hand, so the assemble step below
+                // doesn't need to re-query item_details per row.
+                _raw: {
+                    licDate: displayOrDash(gr, 'licence_date'),
+                    grossWt: displayOrDash(gr, 'gross_wt'),
+                    eduCessAmt: displayOrDash(gr, 'education_cess_amount'),
+                    eduCessRate: displayOrDash(gr, 'education_cess_rate'),
+                    bcdNotNo: displayOrDash(gr, 'bcd'),
+                    bcdNotnSNo: displayOrDash(gr, 'bcd_sl_no'),
+                    bcdDutyRate: displayOrDash(gr, 'bcd_rate'),
+                    hlthNotNo: displayOrDash(gr, 'health_cess'),
+                    hlthNotSrNo: displayOrDash(gr, 'health_cess_sl_no'),
+                    hlthNotRate: displayOrDash(gr, 'health_cess_rate'),
+                    cvdNotNo: displayOrDash(gr, 'custom_cvd'),
+                    cvdNotnSNo: displayOrDash(gr, 'customs_cvd_sl_no'),
+                    cvdDutyRate: displayOrDash(gr, 'cvd_duty'),
+                    secHigherEduCessNotn: displayOrDash(gr, 'sec_higher_ed_cess'),
+                    secHigherEduCessNotnSNo: displayOrDash(gr, 'sec_higher_ed_cess_sl_no'),
+                    secHigherEduCessRate: displayOrDash(gr, 'sec_higher_ed_cess_rate'),
+                    secHigherEduCessAmount: displayOrDash(gr, 'sec_higher_ed_cess_amount'),
+                    igstNotNo: displayOrDash(gr, 'igst'),
+                    igstNotnSNo: displayOrDash(gr, 'igst_sl_no'),
+                    igstExempNotnType: displayOrDash(gr, 'exemption'),
+                    swsNotNo: displayOrDash(gr, 'sws'),
+                    swsNotnSNo: displayOrDash(gr, 'social_welfare_surch_sl_no'),
+                    swsDutyRate: displayOrDash(gr, 'social_welfare_surch_rate'),
+                    actualDebitDuty: displayOrDash(gr, 'duty_debited'),
+                    // Item Qty Unit (item field uom)
+                    uom: displayOrDash(gr, 'uom')
+                },
+
+                // Field_Mapping.xlsx additions (Populated/All extra columns) -
+                // item-level fields not already covered by _raw above.
+                _doc: {
+                    cth: cthVal,
+                    docItemNo: displayOrDash(gr, 'number'),
+                    docItemDt: displayOrDash(gr, 'sys_created_on'),
+                    docCustomHouse: displayOrDash(gr, 'custom_house'),
+                    docItemSlNo: displayOrDash(gr, 'item_sl_no'),
+                    docItemDescription: displayOrDash(gr, 'description'),
+                    docQuantity: displayOrDash(gr, 'quantity_sale'),
+                    docUom: displayOrDash(gr, 'uo0'),
+                    docUnitPrice: displayOrDash(gr, 'unit_price_sale'),
+                    docItemValue: displayOrDash(gr, 'item_value'),
+                    docAssessableValueInr: displayOrDash(gr, 'assessable_value'),
+                    docHealthCessNotfn: displayOrDash(gr, 'health_cess_notfn'),
+                    docHealthCessAmt: displayOrDash(gr, 'health_cess_amt'),
+                    docDutyPayableInr: displayOrDash(gr, 'duty_payable'),
+                    docAntiDumpingAmt: displayOrDash(gr, 'add_amount'),
+                    docAntiDumpingDuty: displayOrDash(gr, 'anti_dumping_duty'),
+                    docAntiDumpingItemSlNo: displayOrDash(gr, 'anti_dumping_item_sl_no'),
+                    docAntiDumpingNotfn: displayOrDash(gr, 'anti_dumping'),
+                    docAntiDumpingSlNo: displayOrDash(gr, 'anti_dumping_sl_no'),
+                    // Customs CVD (item_details form, Customs CVD section)
+                    docCvdNotfn: displayOrDash(gr, 'custom_cvd'),
+                    docCvdSlNo: displayOrDash(gr, 'customs_cvd_sl_no'),
+                    docCvdItemSlNo: displayOrDash(gr, 'cvd_item_sl_no'),
+                    docCvdDuty: displayOrDash(gr, 'cvd_duty'),
+                    docCvdAmt: displayOrDash(gr, 'cvd_amount'),
+                    docBcdNotfn: displayOrDash(gr, 'bcd_notfn'),
+                    docBcdAmt: displayOrDash(gr, 'bcd_amt'),
+                    docCompensationCessSlNo: displayOrDash(gr, 'compensation_cess_sl_no'),
+                    docCompensationCessNotfn: displayOrDash(gr, 'compensation_cess_notfn'),
+                    docCompensationCessExemption: displayOrDash(gr, 'compensation_cess_exemption'),
+                    docCompensationCessEffectiveDuty: displayOrDash(gr, 'compensation_cess_effective_duty'),
+                    docCompensationCessAmt: displayOrDash(gr, 'compensation_cess_amt'),
+                    docEximScheme: displayOrDash(gr, 'exim_scheme'),
+                    docEducationCessSlNo: displayOrDash(gr, 'education_cess_sl_no'),
+                    docEducationCessNotfn: displayOrDash(gr, 'education_cess_notfn'),
+                    docEducationCessAmt: displayOrDash(gr, 'education_cess_amt'),
+                    docIgstSlNo: displayFirstOf(gr, ['igst_sl_no']),
+                    docIgstPaid: displayOrDash(gr, 'igst_paid'),
+                    docIgstNotfn: displayFirstOf(gr, ['igst', 'igst_notfn']),
+                    docIgstForegoneDuty: displayOrDash(gr, 'igst_foregone_duty'),
+                    docIgstExemption: displayFirstOf(gr, ['exemption', 'igst_exemption']),
+                    docIgstEffectiveDuty: displayFirstOf(gr, ['effective_duty', 'igst_effective_duty']),
+                    docIgstDuty: displayFirstOf(gr, ['igst_duty']),
+                    docIgstCustomsDutySlNo: displayFirstOf(gr, ['custom_duty_sl_no', 'igst_customs_duty_sl_no']),
+                    docIgstCustomsDuty: displayFirstOf(gr, ['custom_duty', 'igst_customs_duty']),
+                    docLicenceSlNo: displayOrDash(gr, 'licence_sl_no'),
+                    docLicenceItemNo: displayOrDash(gr, 'licence_item_no'),
+                    docSwsSlNo: displayOrDash(gr, 'sws_sl_no'),
+                    docSwsRate: displayOrDash(gr, 'sws_rate'),
+                    docSwsNotfn: displayOrDash(gr, 'sws_notfn'),
+                    docSwsAmt: displayOrDash(gr, 'sws_amt'),
+                    docSafeguardDutySlNo: displayOrDash(gr, 'safeguard_duty_sl_no'),
+                    docSafeguardDutyRate: displayOrDash(gr, 'safeguard_duty_rate'),
+                    docSafeguardDutyNotfn: displayOrDash(gr, 'safeguard_duty_notfn'),
+                    docSecAndHigherEdCessSlNo: displayOrDash(gr, 'sec_and_higher_ed_cess_sl_no'),
+                    docSecAndHigherEdCessRate: displayOrDash(gr, 'sec_and_higher_ed_cess_rate'),
+                    docSecAndHigherEdCessNotfn: displayOrDash(gr, 'sec_and_higher_ed_cess_notfn'),
+                    docSecAndHigherEdCessAmt: displayOrDash(gr, 'sec_and_higher_ed_cess_amt'),
+                    docSafeguardDutyAmt: displayOrDash(gr, 'safeguard_duty_amt'),
+                    docSourceCountry: displayOrDash(gr, 'source_country'),
+                    docIgstAmt: displayFirstOf(gr, ['igst_amount', 'igst_amt']),
+                },
+
+                consignment: {
+                    jobNo: '—',
+                    beNoDate: '—',
+                    typeOfBe: '—',
+                    importer: '—',
+                    branch: '—',
+                    gstinState: '—',
+                    iec: '—',
+                    consignor: '—',
+                    countryOfShip: '—',
+                    portOfOrigin: '—',
+                    mawbHawb: '—',
+                    igmNo: '—',
+                    packagesWeight: '—'
+                },
+                itemValuation: {
+                    partNumber: gr.getDisplayValue('item_code') || '—',
+                    description: gr.getDisplayValue('item_description') || '—',
+                    cthDeclared: gr.getDisplayValue('hsn') || '—',
+                    countryOfOriginItem: gr.getDisplayValue('cntry_of_orig') || '—',
+                    invoiceNo: gr.getDisplayValue('invoice_item') || '—',
+                    currencyExRate: '—',
+                    incoterm: '—',
+                    qtyUnitPrice: (qty ? qty.toString() : '—') + (qty && unitPrice ? ' @ ' + unitPrice.toFixed(2) : ''),
+                    assessableValue: '₹' + formatIndianNumber(assessableValue),
+                    bcd: '₹' + formatIndianNumber(bcdAmount),
+                    sws: '₹' + formatIndianNumber(swsAmount),
+                    igst: '₹' + formatIndianNumber(igstAmount),
+                    totalDuty: '₹' + formatIndianNumber(totalDuty)
+                },
+                partHistory: [],
+                bands: [] // filled in after batched lookups, see below
+            });
+        }
+
+        // ============================================================
+        // PART HISTORY - other item_details rows sharing the same
+        // item_code, under the SAME branch/active scope (not re-filtered
+        // by the top filter bar - history is meant to show the part's
+        // full history regardless of the current importer/origin/search
+        // selection), excluding the row's own sys_id. Computed up-front
+        // for all loaded rows (one extra query) rather than lazily
+        // per-expand, matching the rest of this widget's
+        // "compute everything server-side" style.
+        // ============================================================
+
+        var itemCodeList = Object.keys(itemCodeSet);
+        var historyByItemCode = {};
+
+        if (itemCodeList.length) {
+            var histGr = new GlideRecord('x_satr_project_a_0_item_details');
+            histGr.addEncodedQuery('item_codeIN' + itemCodeList.join(',') +
+                '^transaction.x_satr_project_a_0_importer_nameIN' + userBranchIds +
+                '^transaction.active=true^transaction.be_numberISNOTEMPTY');
+            histGr.orderByDesc('sys_created_on');
+            histGr.setLimit(itemCodeList.length * (HISTORY_LIMIT + 5));
+            histGr.query();
+
+            while (histGr.next()) {
+                var hCode = histGr.getValue('item_code') || '';
+                if (!hCode) { continue; }
+
+                var hTxId = histGr.getValue('transaction') || '';
+                if (hTxId) { transactionIds[hTxId] = true; }
+
+                if (!historyByItemCode[hCode]) {
+                    historyByItemCode[hCode] = [];
+                }
+                historyByItemCode[hCode].push({
+                    sysId: histGr.getValue('sys_id'),
+                    transactionId: hTxId,
+                    assessableValueDisplay: formatIndianNumber(parseFloat(histGr.getValue('assessable_value_inr')) || 0),
+                    unitPriceDisplay: (parseFloat(histGr.getValue('unit_price')) || 0).toFixed(2),
+                    bcdRateDisplay: displayOrDash(histGr, 'bcd_rate'),
+                    originDisplay: displayOrDash(histGr, 'cntry_of_orig'),
+                    cthDisplay: displayOrDash(histGr, 'hsn')
+                });
+            }
+        }
+
+        // ============================================================
+        // BATCHED LOOKUP - transaction fields (no. / date / BE no. /
+        // BE date / importer / branch / incoterm). One query for every
+        // distinct transaction touched by either the main rows or the
+        // part-history rows.
+        // ============================================================
+
+        var transactionIdList = Object.keys(transactionIds);
+        var transactionInfo = {};
+
+        var igmDetailIds = {};
+
+        if (transactionIdList.length) {
+            var txGr = new GlideRecord('x_satr_project_a_0_transaction');
+            txGr.addQuery('sys_id', 'IN', transactionIdList.join(','));
+            txGr.query();
+
+            while (txGr.next()) {
+                var igmDetailId = txGr.getValue('igm_details') || '';
+                if (igmDetailId) {
+                    igmDetailIds[igmDetailId] = true;
+                }
+
+                transactionInfo[txGr.getValue('sys_id')] = {
+                    number: txGr.getDisplayValue('number') || '—',
+                    date: txGr.getDisplayValue('sys_created_on') || '—',
+                    beNumber: displayOrDash(txGr, 'be_number'),
+                    beDate: displayOrDash(txGr, 'be_date'),
+                    organizationName: displayOrDash(txGr, 'organization_name'),
+                    // x_satr_project_a_0_importer_name is confirmed (despite
+                    // its name) to be the BRANCH reference; dot-walk to
+                    // x_satr_project_a_0_branches.branch_name for its display.
+                    branchName: displayOrDash(txGr, 'x_satr_project_a_0_importer_name.branch_name'),
+                    // Same reference field's own display value (column
+                    // label "Branch Sl No" in the Transaction dictionary).
+                    branchSlNo: displayOrDash(txGr, 'x_satr_project_a_0_importer_name'),
+                    incoterm: displayOrDash(txGr, 'terms_of_invoice'),
+
+                    // ---- newly wired this pass (Transaction dictionary) ----
+                    typeOfBe: displayOrDash(txGr, 'type_of_bill_of_entry'),
+                    // Confirmed by the user against the actual Transaction
+                    // form: the real GSTIN field is x_satr_project_a_0_gstin
+                    // (there's also a plain 'gstin' field with the same
+                    // column label, which was the earlier wrong guess).
+                    // 'state' (plain field on Transaction) pairs with it for
+                    // the "GSTIN / state" combined display.
+                    gstin: displayOrDash(txGr, 'x_satr_project_a_0_gstin'),
+                    state: displayOrDash(txGr, 'state'),
+                    // Confirmed: IEC = Importer Exporter Code
+                    // (x_satr_project_a_0_importer_exporter_code) - the
+                    // plain 'iec' field used earlier was the wrong guess.
+                    iec: displayOrDash(txGr, 'x_satr_project_a_0_importer_exporter_code'),
+                    countryOfShipment: displayOrDash(txGr, 'x_satr_project_a_0_country_of_consignment'),
+                    portOfOrigin: displayOrDash(txGr, 'x_satr_project_a_0_port_of_origin'),
+                    exchangeRate: displayOrDash(txGr, 'exchange_rate'),
+                    insuranceAmount: displayOrDash(txGr, 'insurance_amount'),
+                    insuranceCurrency: displayOrDash(txGr, 'insurance_currency'),
+                    importerAddress: displayOrDash(txGr, 'x_satr_project_a_0_address_ip'),
+
+                    // ---- Field_Mapping.xlsx additions (Populated/All extra columns) ----
+                    docBranchName: displayOrDash(txGr, 'branch_id'),
+                    docInsuranceRate: displayOrDash(txGr, 'insurance_rate'),
+                    // transaction.schemes (true/false field) - shown exactly as
+                    // stored: true / false (an unticked/empty box is false,
+                    // same as the backend form)
+                    docSchemes: (function(v) {
+                        v = String(v || '').toLowerCase();
+                        return (v === 'true' || v === '1') ? 'true' : 'false';
+                    })(txGr.getValue('schemes')),
+                    docSchemeType: displayOrDash(txGr, 'scheme_type'),
+                    docSvbStatus: displayOrDash(txGr, 'svb_status'),
+                    docSvbReferenceNo: displayOrDash(txGr, 'svb_reference_no'),
+                    docSvbDate: displayOrDash(txGr, 'svb_date'),
+                    docConsignorName: displayOrDash(txGr, 'consignor_name'),
+                    docConsignorAddress: displayOrDash(txGr, 'consignor_address'),
+                    docCountryOfShipment: displayOrDash(txGr, 'country_of_shipment'),
+                    docInvoiceNo: displayOrDash(txGr, 'invoice_no'),
+                    docInvoiceDt: displayOrDash(txGr, 'invoice_date'),
+                    docPoNo: displayOrDash(txGr, 'po_no'),
+                    docInvoiceCurrency: displayOrDash(txGr, 'invoice_currency'),
+                    docProductValue: displayOrDash(txGr, 'product_value'),
+                    docMiscChargesAmount: displayOrDash(txGr, 'misc_charges_amount'),
+                    docMiscChargesCurrency: displayOrDash(txGr, 'misc_charges_currency'),
+                    docItemCode: displayOrDash(txGr, 'item_code'),
+                    docFreightAmount: displayOrDash(txGr, 'freight_amount'),
+                    docFreightCurrency: displayOrDash(txGr, 'freight_currency'),
+                    docIncoTermsToi: displayOrDash(txGr, 'inco_terms'),
+                    docAwbBlDt: displayOrDash(txGr, 'awb_bl_dt'),
+                    docHawbHblNo: displayOrDash(txGr, 'hawb_hbl_no'),
+                    docHawbHblDt: displayOrDash(txGr, 'hawb_hbl_dt'),
+                    docAwbBlNo: displayOrDash(txGr, 'awb_bl_no'),
+                    docIgmNo: displayOrDash(txGr, 'igm_no'),
+                    docIgmDt: displayOrDash(txGr, 'igm_date'),
+                    docTotalNoOfPkgs: displayOrDash(txGr, 'total_no_of_pkgs'),
+                    docPkgsUom: displayOrDash(txGr, 'pkgs_uom'),
+                    docGrossWtUnit: displayOrDash(txGr, 'gross_wt_unit'),
+                    docGrossWt: displayOrDash(txGr, 'gross_wt'),
+                    docMarksNos: displayOrDash(txGr, 'marks_nos'),
+                    docMarksNumbers: displayOrDash(txGr, 'marks_and_numbers'),
+                    docCif: displayOrDash(txGr, 'cif'),
+                    docPortOfLoading: displayOrDash(txGr, 'port_of_loading'),
+
+                    igmDetailId: igmDetailId
+                };
+            }
+        }
+
+        // ============================================================
+        // BATCHED LOOKUP - IGM Detail (x_satr_project_a_0_igm_detail),
+        // joined via the Transaction record's own 'igm_details' reference
+        // (confirmed field, reference_qual on that field ties it back to
+        // the owning transaction's sys_id via the IGM Detail 'igm' field).
+        // One query for every distinct IGM Detail record referenced by the
+        // transactions collected above.
+        // ============================================================
+
+        // Transactions with no igm_details reference: find their IGM
+        // Detail through the back-link (igm_detail.igm -> transaction),
+        // the way the instance's own business rules link them.
+        var txNoIgm = [];
+        for (var tni in transactionInfo) {
+            if (!transactionInfo[tni].igmDetailId) { txNoIgm.push(tni); }
+        }
+        var igmLinkProbe = new GlideRecord('x_satr_project_a_0_igm_detail');
+        if (txNoIgm.length && igmLinkProbe.isValidField('igm')) {
+            var igmBack = new GlideRecord('x_satr_project_a_0_igm_detail');
+            igmBack.addQuery('igm', 'IN', txNoIgm.join(','));
+            igmBack.query();
+            while (igmBack.next()) {
+                var igmBackTx = igmBack.getValue('igm');
+                if (igmBackTx && transactionInfo[igmBackTx] && !transactionInfo[igmBackTx].igmDetailId) {
+                    transactionInfo[igmBackTx].igmDetailId = igmBack.getUniqueValue();
+                    igmDetailIds[igmBack.getUniqueValue()] = true;
+                }
+            }
+        }
+
+        var igmDetailIdList = Object.keys(igmDetailIds);
+        var igmInfo = {};
+
+        if (igmDetailIdList.length) {
+            var igmGr = new GlideRecord('x_satr_project_a_0_igm_detail');
+            igmGr.addQuery('sys_id', 'IN', igmDetailIdList.join(','));
+            igmGr.query();
+
+            while (igmGr.next()) {
+                igmInfo[igmGr.getValue('sys_id')] = {
+                    igmNo: displayOrDash(igmGr, 'igm_no'),
+                    igmDate: displayOrDash(igmGr, 'igm_date'),
+                    // Confirmed by the user: MAWB = mawb_mbl_no, HAWB =
+                    // hawb_hbl_no (the master_airway_bill_no/
+                    // house_airway_bill_no fields used earlier were wrong
+                    // guesses). No confirmed date field for either, so
+                    // those stay pending rather than guessed.
+                    mawbNo: displayOrDash(igmGr, 'mawb_mbl_no'),
+                    hawbNo: displayOrDash(igmGr, 'hawb_hbl_no'),
+                    // Confirmed by the user: Packages = total_number_of_packages.
+                    numberOfPackages: displayOrDash(igmGr, 'total_number_of_packages'),
+                    // Confirmed from the IGM Detail form:
+                    packagesUnit: displayOrDash(igmGr, 'packages_unit'),
+                    grossWeight: displayOrDash(igmGr, 'gross_weight'),
+                    grossWeightUnit: displayOrDash(igmGr, 'gross_weight_unit'),
+                    marksNos: displayOrDash(igmGr, 'marks_nos'),
+                    mawbDate: displayOrDash(igmGr, 'mawb_mbl_dt'),
+                    hawbDate: displayOrDash(igmGr, 'hawb_hbl_dt')
+                };
+            }
+        }
+
+        // ============================================================
+        // BATCHED LOOKUP - invoice_details.consignor_name (confirmed
+        // field, same dot-walk target already used by the sibling
+        // "Item Register Overview" widget's search filter).
+        // ============================================================
+
+        var invoiceItemIdList = Object.keys(invoiceItemIds);
+        var invoiceInfo = {};
+
+        if (invoiceItemIdList.length) {
+            var invGr = new GlideRecord('x_satr_project_a_0_invoice_details');
+            invGr.addQuery('sys_id', 'IN', invoiceItemIdList.join(','));
+            invGr.query();
+
+            while (invGr.next()) {
+                invoiceInfo[invGr.getValue('sys_id')] = readInvoiceInfo(invGr);
+            }
+        }
+
+        // Lines with no invoice_item link: their transaction's Invoice
+        // Details record via the back-link invoice_details.transaction_number
+        // (how the instance's own business rules link them).
+        var invoiceInfoByTx = {};
+        var invTxNeed = [];
+        var invTxSeen = {};
+        for (var ivr = 0; ivr < ledgerRows.length; ivr++) {
+            var ivRow = ledgerRows[ivr];
+            if (ivRow.transactionId && !invoiceInfo[ivRow.invoiceItemId] && !invTxSeen[ivRow.transactionId]) {
+                invTxSeen[ivRow.transactionId] = true;
+                invTxNeed.push(ivRow.transactionId);
+            }
+        }
+        var invLinkProbe = new GlideRecord('x_satr_project_a_0_invoice_details');
+        if (invTxNeed.length && invLinkProbe.isValidField('transaction_number')) {
+            var invBack = new GlideRecord('x_satr_project_a_0_invoice_details');
+            invBack.addQuery('transaction_number', 'IN', invTxNeed.join(','));
+            invBack.query();
+            while (invBack.next()) {
+                var invBackTx = invBack.getValue('transaction_number');
+                if (invBackTx && !invoiceInfoByTx[invBackTx]) {
+                    invoiceInfoByTx[invBackTx] = readInvoiceInfo(invBack);
+                }
+            }
+        }
+
+        // ============================================================
+        // POPULATED / ALL COLUMNS - FIND THE DATA WHERE IT REALLY IS
+        //
+        // Field_Mapping.xlsx gives each column a backend name, mostly as
+        // "transaction.<field>" or an item_details field. Several of
+        // those names either do not exist on that table or are empty
+        // there, while the same data IS on a related record (Invoice
+        // Details / IGM Detail / the item row) - the cards in the
+        // expanded row already read it from there.
+        //
+        // For every column that came back blank, look in this order:
+        //   1. the mapped field on its mapped table (as given)
+        //   2. the SAME field name on the related tables
+        //      (transaction, invoice_details, igm_detail, item_details)
+        //   3. the field this widget already confirmed for that data
+        //      (aliases below)
+        // Only fields that exist on a table are read (isValidField), in
+        // one batched query per table for the rows on this page.
+        // ============================================================
+
+        // [mapped table, mapped field, extra confirmed aliases 'table.field']
+        var COLUMN_SOURCES = {
+            docInsuranceRate:     ['tx', 'insurance_rate'],
+            docInsuranceAmount:   ['tx', 'insurance_amount', 'inv.insurance_amoun0', 'inv.insurance_amount'],
+            docInsuranceCurrency: ['tx', 'insurance_currency'],
+            docExchangeRate:      ['tx', 'exchange_rate'],
+            // docSchemes is NOT listed here on purpose: it is read only
+            // from transaction.schemes (true / false) above.
+            docSchemeType:        ['item', 'scheme_type', 'tx.scheme_type'],
+            docSvbStatus:         ['tx', 'svb_status'],
+            docSvbReferenceNo:    ['tx', 'svb_reference_no'],
+            docSvbDate:           ['tx', 'svb_date'],
+            docConsignorAddress:  ['tx', 'consignor_address'],
+            docCountryOfShipment: ['tx', 'country_of_shipment', 'tx.x_satr_project_a_0_country_of_consignment'],
+            docInvoiceNo:         ['tx', 'invoice_no', 'inv.invoice_number', 'item.invoice_item'],
+            docInvoiceDt:         ['tx', 'invoice_date'],
+            docPoNo:              ['tx', 'po_no'],
+            docInvoiceCurrency:   ['tx', 'invoice_currency'],
+            docProductValue:      ['tx', 'product_value'],
+            docMiscChargesAmount: ['tx', 'misc_charges_amount', 'inv.miscellaneous_charges_amount'],
+            docMiscChargesCurrency: ['tx', 'misc_charges_currency', 'inv.miscellaneous_charges_currency'],
+            docItemCode:          ['tx', 'item_code', 'item.item_code'],
+            docFreightAmount:     ['tx', 'freight_amount', 'inv.freight_amoun0', 'inv.freight_amount'],
+            docFreightCurrency:   ['tx', 'freight_currency'],
+            docIncoTermsToi:      ['tx', 'inco_terms', 'tx.terms_of_invoice'],
+            docAwbBlDt:           ['tx', 'awb_bl_dt', 'igm.mawb_mbl_dt', 'igm.master_airway_bill_date', 'igm.master_bill_of_lading_date'],
+            docHawbHblNo:         ['tx', 'hawb_hbl_no', 'igm.house_airway_bill_no', 'igm.house_bill_of_lading_no'],
+            docHawbHblDt:         ['tx', 'hawb_hbl_dt', 'igm.house_airway_bill_date'],
+            docAwbBlNo:           ['tx', 'awb_bl_no', 'igm.mawb_mbl_no', 'igm.master_airway_bill_no', 'igm.master_bill_of_lading_no'],
+            docIgmNo:             ['tx', 'igm_no'],
+            docIgmDt:             ['tx', 'igm_date'],
+            docTotalNoOfPkgs:     ['tx', 'total_no_of_pkgs', 'igm.total_number_of_packages'],
+            docPkgsUom:           ['tx', 'pkgs_uom', 'igm.packages_unit'],
+            docGrossWtUnit:       ['tx', 'gross_wt_unit', 'igm.gross_weight_unit'],
+            docGrossWt:           ['tx', 'gross_wt', 'igm.gross_weight'],
+            docMarksNos:          ['tx', 'marks_nos', 'igm.marks_nos'],
+            // read from whichever record (transaction, invoice, IGM,
+            // item) carries the field
+            docShipperRefNo:      ['tx', 'etr'],
+            docReImportSbNo:      ['tx', 're_import_sb_no'],
+            docReImportSbDt:      ['tx', 're_import_sb_dt'],
+            docMarksNumbers:      ['tx', 'marks_and_numbers', 'igm.marks_nos'],
+            docCif:               ['tx', 'cif'],
+            docPortOfLoading:     ['tx', 'port_of_loading', 'tx.x_satr_project_a_0_port_of_origin'],
+            docBranchName:        ['tx', 'branch_id'],
+
+            docCustomHouse:       ['item', 'custom_house', 'inv.custom_house'],
+            docItemSlNo:          ['item', 'item_sl_no'],
+            docItemDescription:   ['item', 'description', 'item.item_description'],
+            docQuantity:          ['item', 'quantity_sale', 'item.quantit0'],
+            docUom:               ['item', 'uo0'],
+            docUnitPrice:         ['item', 'unit_price_sale', 'item.unit_price'],
+            docItemValue:         ['item', 'item_value'],
+            docAssessableValueInr: ['item', 'assessable_value', 'item.assessable_value_inr'],
+            docHealthCessSlNo:    ['item', 'health_cess_sl_no'],
+            docHealthCessRate:    ['item', 'health_cess_rate'],
+            docHealthCessNotfn:   ['item', 'health_cess_notfn', 'item.health_cess'],
+            docHealthCessAmt:     ['item', 'health_cess_amt', 'item.health_cess_amount'],
+            docDutyPayableInr:    ['item', 'duty_payable', 'item.duty_payable_inr'],
+            docAntiDumpingAmt:    ['item', 'add_amount', 'item.anti_dumping_amount'],
+            docAntiDumpingDuty:   ['item', 'anti_dumping_duty'],
+            docAntiDumpingItemSlNo: ['item', 'anti_dumping_item_sl_no'],
+            docAntiDumpingNotfn:  ['item', 'anti_dumping'],
+            docAntiDumpingSlNo:   ['item', 'anti_dumping_sl_no'],
+            docCvdNotfn:          ['item', 'custom_cvd'],
+            docCvdSlNo:           ['item', 'customs_cvd_sl_no'],
+            docCvdItemSlNo:       ['item', 'cvd_item_sl_no'],
+            docCvdDuty:           ['item', 'cvd_duty'],
+            docCvdAmt:            ['item', 'cvd_amount'],
+            docBcdSlNo:           ['item', 'bcd_sl_no'],
+            docBcdRate:           ['item', 'bcd_rate'],
+            docBcdNotfn:          ['item', 'bcd_notfn', 'item.bcd'],
+            docBcdAmt:            ['item', 'bcd_amt', 'item.bcd_amount'],
+            docCompensationCessSlNo: ['item', 'compensation_cess_sl_no'],
+            docCompensationCessNotfn: ['item', 'compensation_cess_notfn'],
+            docCompensationCessExemption: ['item', 'compensation_cess_exemption'],
+            docCompensationCessEffectiveDuty: ['item', 'compensation_cess_effective_duty'],
+            docCompensationCessAmt: ['item', 'compensation_cess_amt', 'item.compensation_cess_amount'],
+            docEximScheme:        ['item', 'exim_scheme'],
+            docEducationCessSlNo: ['item', 'education_cess_sl_no'],
+            docEducationCessRate: ['item', 'education_cess_rate'],
+            docEducationCessNotfn: ['item', 'education_cess_notfn'],
+            docEducationCessAmt:  ['item', 'education_cess_amt', 'item.education_cess_amount'],
+            docIgstSlNo:          ['item', 'igst_sl_no'],
+            docIgstPaid:          ['item', 'igst_paid'],
+            docIgstNotfn:         ['item', 'igst', 'item.igst_notfn'],
+            docIgstForegoneDuty:  ['item', 'igst_foregone_duty'],
+            docIgstExemption:     ['item', 'exemption', 'item.igst_exemption'],
+            docIgstEffectiveDuty: ['item', 'effective_duty', 'item.igst_effective_duty'],
+            docIgstDuty:          ['item', 'igst_duty'],
+            docIgstCustomsDutySlNo: ['item', 'custom_duty_sl_no', 'item.igst_customs_duty_sl_no'],
+            docIgstCustomsDuty:   ['item', 'custom_duty', 'item.igst_customs_duty'],
+            docLicenceSlNo:       ['item', 'licence_sl_no'],
+            docLicenceItemNo:     ['item', 'licence_item_no'],
+            docLicenceDate:       ['item', 'licence_date'],
+            docSwsSlNo:           ['item', 'sws_sl_no', 'item.social_welfare_surch_sl_no'],
+            docSwsRate:           ['item', 'sws_rate', 'item.social_welfare_surch_rate'],
+            docSwsNotfn:          ['item', 'sws_notfn', 'item.sws'],
+            docSwsAmt:            ['item', 'sws_amt', 'item.social_welfare_surch_amount'],
+            docSafeguardDutySlNo: ['item', 'safeguard_duty_sl_no'],
+            docSafeguardDutyRate: ['item', 'safeguard_duty_rate'],
+            docSafeguardDutyNotfn: ['item', 'safeguard_duty_notfn', 'item.safeguard_duty'],
+            docSafeguardDutyAmt:  ['item', 'safeguard_duty_amt', 'item.safeguard_duty_amount'],
+            docSecAndHigherEdCessSlNo: ['item', 'sec_and_higher_ed_cess_sl_no', 'item.sec_higher_ed_cess_sl_no'],
+            docSecAndHigherEdCessRate: ['item', 'sec_and_higher_ed_cess_rate', 'item.sec_higher_ed_cess_rate'],
+            docSecAndHigherEdCessNotfn: ['item', 'sec_and_higher_ed_cess_notfn', 'item.sec_higher_ed_cess'],
+            docSecAndHigherEdCessAmt: ['item', 'sec_and_higher_ed_cess_amt', 'item.sec_higher_ed_cess_amount'],
+            docSourceCountry:     ['item', 'manufacture_s_source_country', 'item.source_country'],
+            docIgstAmt:           ['item', 'igst_amount', 'item.igst_amt']
+        };
+
+        var SRC_TABLE = {
+            tx:   'x_satr_project_a_0_transaction',
+            inv:  'x_satr_project_a_0_invoice_details',
+            igm:  'x_satr_project_a_0_igm_detail',
+            item: 'x_satr_project_a_0_item_details'
+        };
+        var SRC_ORDER = ['tx', 'inv', 'igm', 'item'];
+
+        var srcProbe = {};
+        function srcHas(src, field) {
+            if (!srcProbe[src]) {
+                srcProbe[src] = new GlideRecord(SRC_TABLE[src]);
+            }
+            return srcProbe[src].isValidField(field);
+        }
+
+        // ------------------------------------------------------------
+        // LABEL MATCH - last resort when neither the mapped name nor the
+        // known aliases hold data: fields on the four related tables
+        // (and the tables they extend) whose dictionary LABEL matches
+        // the column heading, e.g. "SVB Status", "Marks & Nos".
+        // Abbreviations are treated as the full word (Dt = Date,
+        // No = Number, Amt = Amount, Notfn = Notification, ...).
+        // ------------------------------------------------------------
+
+        var LABEL_WORDS = {
+            dt: 'date', no: 'number', nos: 'numbers', num: 'number', amt: 'amount',
+            notfn: 'notification', notn: 'notification', sl: 'serial', sr: 'serial',
+            pkgs: 'packages', pkg: 'package', wt: 'weight', qty: 'quantity',
+            uom: 'unit', curr: 'currency', ref: 'reference', misc: 'miscellaneous',
+            ed: 'education', addl: 'additional'
+        };
+
+        function normLabel(text) {
+            var words = String(text || '').toLowerCase()
+                .replace(/&/g, ' and ')
+                .replace(/\(inr\)|\(%\)|%/g, ' ')
+                .replace(/[^a-z0-9]+/g, ' ')
+                .trim().split(' ');
+            var out = [];
+            for (var w = 0; w < words.length; w++) {
+                if (words[w]) {
+                    out.push(LABEL_WORDS[words[w]] || words[w]);
+                }
+            }
+            return out.join('');
+        }
+
+        var labelIndex = null;     // normalized label -> [{src, field}]
+
+        function buildLabelIndex() {
+            labelIndex = {};
+            for (var li = 0; li < SRC_ORDER.length; li++) {
+                var lSrc = SRC_ORDER[li];
+                var lTables = [SRC_TABLE[lSrc]];
+                try {
+                    var hier = new GlideTableHierarchy(SRC_TABLE[lSrc]).getTables();
+                    lTables = [];
+                    for (var ht = 0; ht < hier.length; ht++) {
+                        lTables.push(String(hier[ht]));
+                    }
+                } catch (eh) {}
+                var dict = new GlideRecord('sys_dictionary');
+                dict.addQuery('name', 'IN', lTables.join(','));
+                dict.addNotNullQuery('element');
+                dict.query();
+                while (dict.next()) {
+                    var nl = normLabel(dict.getValue('column_label'));
+                    if (!nl) { continue; }
+                    if (!labelIndex[nl]) { labelIndex[nl] = []; }
+                    labelIndex[nl].push({ src: lSrc, field: dict.getValue('element') });
+                }
+            }
+        }
+
+        // ordered list of {src, field} to try for one column
+        function columnCandidates(spec, label) {
+            var out = [];
+            var seen = {};
+            function add(src, field) {
+                var k = src + '.' + field;
+                if (!seen[k] && srcHas(src, field)) {
+                    seen[k] = true;
+                    out.push({ src: src, field: field });
+                }
+            }
+            add(spec[0], spec[1]);
+            for (var o = 0; o < SRC_ORDER.length; o++) {
+                add(SRC_ORDER[o], spec[1]);
+            }
+            for (var a = 2; a < spec.length; a++) {
+                var parts = spec[a].split('.');
+                add(parts[0], parts[1]);
+            }
+            if (label) {
+                if (!labelIndex) { buildLabelIndex(); }
+                var matches = labelIndex[normLabel(label)] || [];
+                // mapped table first, then the others
+                for (var m1 = 0; m1 < matches.length; m1++) {
+                    if (matches[m1].src === spec[0]) { add(matches[m1].src, matches[m1].field); }
+                }
+                for (var m2 = 0; m2 < matches.length; m2++) {
+                    add(matches[m2].src, matches[m2].field);
+                }
+            }
+            return out;
+        }
+
+        // Renamed IGST headers keep matching on their original labels,
+        // so the data found for them doesn't change.
+        var LOOKUP_LABEL = {
+            docIgstNotfn: 'IGST Notfn',
+            docIgstDuty: 'IGST Duty',
+            docIgstExemption: 'IGST Exemption',
+            docIgstCustomsDuty: 'IGST Customs Duty',
+            docIgstCustomsDutySlNo: 'IGST Customs Duty Sl No',
+            docIgstEffectiveDuty: 'IGST Effective Duty',
+            docIgstAmt: 'IGST Amt'
+        };
+
+        function columnLabel(key) {
+            if (LOOKUP_LABEL[key]) { return LOOKUP_LABEL[key]; }
+            return columnDefByKey[key] ? columnDefByKey[key].label : '';
+        }
+
+        var columnFallbacks = {};      // row sysId -> { docKey: value }
+        var missingMapped = [];
+
+        if (visibleExtraColumnDefs.length) {
+
+            var candByKey = {};
+            var fieldsBySrc = { tx: {}, inv: {}, igm: {}, item: {} };
+
+            for (var ck in COLUMN_SOURCES) {
+                var spec = COLUMN_SOURCES[ck];
+                if (!srcHas(spec[0], spec[1])) {
+                    missingMapped.push(SRC_TABLE[spec[0]] + '.' + spec[1]);
+                }
+                candByKey[ck] = columnCandidates(spec, columnLabel(ck));
+                for (var cc = 0; cc < candByKey[ck].length; cc++) {
+                    fieldsBySrc[candByKey[ck][cc].src][candByKey[ck][cc].field] = true;
+                }
+            }
+
+            // ids of the records behind this page's rows
+            var idsBySrc = { tx: {}, inv: {}, igm: {}, item: {} };
+            for (var fr = 0; fr < ledgerRows.length; fr++) {
+                var fRow = ledgerRows[fr];
+                var fTx = transactionInfo[fRow.transactionId];
+                if (fRow.sysId) { idsBySrc.item[fRow.sysId] = true; }
+                if (fRow.transactionId) { idsBySrc.tx[fRow.transactionId] = true; }
+                if (fRow.invoiceItemId) { idsBySrc.inv[fRow.invoiceItemId] = true; }
+                if (fTx && fTx.igmDetailId) { idsBySrc.igm[fTx.igmDetailId] = true; }
+            }
+
+            // Back-links for rows whose own reference is empty:
+            //   IGM Detail.igm                     -> its transaction
+            //   Invoice Details.transaction_number -> its transaction
+            // (both are how the instance's own business rules link them)
+            var igmByTx = {};
+            var invByTx = {};
+            var txNeedIgm = [];
+            var txNeedInv = [];
+            for (var bl = 0; bl < ledgerRows.length; bl++) {
+                var bRow = ledgerRows[bl];
+                var bTx = transactionInfo[bRow.transactionId];
+                if (bRow.transactionId && !(bTx && bTx.igmDetailId)) { txNeedIgm.push(bRow.transactionId); }
+                if (bRow.transactionId && !bRow.invoiceItemId) { txNeedInv.push(bRow.transactionId); }
+            }
+            if (txNeedIgm.length && srcHas('igm', 'igm')) {
+                var bIgm = new GlideRecord(SRC_TABLE.igm);
+                bIgm.addQuery('igm', 'IN', txNeedIgm.join(','));
+                bIgm.query();
+                while (bIgm.next()) {
+                    var bIgmTx = bIgm.getValue('igm');
+                    if (bIgmTx && !igmByTx[bIgmTx]) {
+                        igmByTx[bIgmTx] = bIgm.getUniqueValue();
+                        idsBySrc.igm[igmByTx[bIgmTx]] = true;
+                    }
+                }
+            }
+            if (txNeedInv.length && srcHas('inv', 'transaction_number')) {
+                var bInv = new GlideRecord(SRC_TABLE.inv);
+                bInv.addQuery('transaction_number', 'IN', txNeedInv.join(','));
+                bInv.query();
+                while (bInv.next()) {
+                    var bInvTx = bInv.getValue('transaction_number');
+                    if (bInvTx && !invByTx[bInvTx]) {
+                        invByTx[bInvTx] = bInv.getUniqueValue();
+                        idsBySrc.inv[invByTx[bInvTx]] = true;
+                    }
+                }
+            }
+
+            // one batched read per table: values[src][sys_id][field]
+            var srcValues = { tx: {}, inv: {}, igm: {}, item: {} };
+            for (var sv = 0; sv < SRC_ORDER.length; sv++) {
+                var src = SRC_ORDER[sv];
+                var fieldList = Object.keys(fieldsBySrc[src]);
+                var idList = Object.keys(idsBySrc[src]);
+                if (!fieldList.length || !idList.length) { continue; }
+                var sGr = new GlideRecord(SRC_TABLE[src]);
+                sGr.addQuery('sys_id', 'IN', idList.join(','));
+                sGr.query();
+                while (sGr.next()) {
+                    var vals = {};
+                    for (var fl = 0; fl < fieldList.length; fl++) {
+                        var dv = sGr.getDisplayValue(fieldList[fl]);
+                        if (dv !== null && dv !== undefined && dv !== '') {
+                            vals[fieldList[fl]] = dv;
+                        }
+                    }
+                    srcValues[src][sGr.getUniqueValue()] = vals;
+                }
+            }
+
+            for (var rr = 0; rr < ledgerRows.length; rr++) {
+                var rRow = ledgerRows[rr];
+                var rTx = transactionInfo[rRow.transactionId];
+                var recId = {
+                    tx: rRow.transactionId,
+                    inv: rRow.invoiceItemId || invByTx[rRow.transactionId] || '',
+                    igm: (rTx && rTx.igmDetailId) || igmByTx[rRow.transactionId] || '',
+                    item: rRow.sysId
+                };
+                var found = {};
+                for (var dk in candByKey) {
+                    var cands = candByKey[dk];
+                    for (var ci = 0; ci < cands.length; ci++) {
+                        var rec = srcValues[cands[ci].src][recId[cands[ci].src]];
+                        if (rec && rec[cands[ci].field] !== undefined) {
+                            found[dk] = rec[cands[ci].field];
+                            break;
+                        }
+                    }
+                }
+                columnFallbacks[rRow.sysId] = found;
+            }
+
+            // --------------------------------------------------------
+            // RELATED-RECORD FIELDS - Shipper Ref No (etr), Re-Import
+            // SB No / Dt aren't on the transaction, invoice, IGM or item
+            // record. Find the app table(s) that carry them (from the
+            // dictionary) and read the record linked to each row, either
+            // way round: that table referencing the transaction / item /
+            // invoice / IGM, or one of those referencing that table.
+            // --------------------------------------------------------
+            var RELATED_LOOKUP = {
+                docShipperRefNo: 'etr',
+                docReImportSbNo: 're_import_sb_no',
+                docReImportSbDt: 're_import_sb_dt'
+            };
+            var relVisible = {};
+            for (var rv = 0; rv < visibleExtraColumnDefs.length; rv++) {
+                if (RELATED_LOOKUP[visibleExtraColumnDefs[rv].key]) {
+                    relVisible[visibleExtraColumnDefs[rv].key] = RELATED_LOOKUP[visibleExtraColumnDefs[rv].key];
+                }
+            }
+            var relKeys = Object.keys(relVisible);
+            var relNeeded = false;
+            for (var rn = 0; rn < ledgerRows.length && relKeys.length; rn++) {
+                var rnFound = columnFallbacks[ledgerRows[rn].sysId] || {};
+                for (var rk = 0; rk < relKeys.length; rk++) {
+                    if (rnFound[relKeys[rk]] === undefined) { relNeeded = true; }
+                }
+            }
+
+            if (relNeeded) {
+                var relFieldNames = [];
+                for (var rf = 0; rf < relKeys.length; rf++) { relFieldNames.push(relVisible[relKeys[rf]]); }
+
+                var srcByTable = {};
+                for (var sbt = 0; sbt < SRC_ORDER.length; sbt++) { srcByTable[SRC_TABLE[SRC_ORDER[sbt]]] = SRC_ORDER[sbt]; }
+
+                // tables (in this app) holding any of the fields
+                var relTables = {};
+                var relDict = new GlideRecord('sys_dictionary');
+                relDict.addQuery('name', 'STARTSWITH', 'x_satr_project_a_0_');
+                relDict.addQuery('element', 'IN', relFieldNames.join(','));
+                relDict.query();
+                while (relDict.next()) {
+                    var rdTable = relDict.getValue('name');
+                    if (srcByTable[rdTable]) { continue; }
+                    relTables[rdTable] = relTables[rdTable] || {};
+                    relTables[rdTable][relDict.getValue('element')] = true;
+                }
+
+                for (var relTable in relTables) {
+                    var relFields = Object.keys(relTables[relTable]);
+                    var relValById = {};      // related sys_id -> {field: value}
+                    var relValBySrc = {};     // src -> src record id -> {field: value}
+
+                    var readRelated = function(gr) {
+                        var v = {};
+                        for (var rfi = 0; rfi < relFields.length; rfi++) {
+                            var rdv = gr.getDisplayValue(relFields[rfi]);
+                            if (rdv !== null && rdv !== undefined && rdv !== '') { v[relFields[rfi]] = rdv; }
+                        }
+                        return v;
+                    };
+
+                    // (a) related table -> transaction / item / invoice / IGM
+                    var refOut = new GlideRecord('sys_dictionary');
+                    refOut.addQuery('name', relTable);
+                    refOut.addQuery('internal_type', 'reference');
+                    refOut.addQuery('reference', 'IN', Object.keys(srcByTable).join(','));
+                    refOut.query();
+                    while (refOut.next()) {
+                        var roField = refOut.getValue('element');
+                        var roSrc = srcByTable[refOut.getValue('reference')];
+                        var roIds = Object.keys(idsBySrc[roSrc]);
+                        if (roSrc === 'igm') { for (var ib in igmByTx) { roIds.push(igmByTx[ib]); } }
+                        if (roSrc === 'inv') { for (var vb in invByTx) { roIds.push(invByTx[vb]); } }
+                        if (!roIds.length) { continue; }
+                        var roGr = new GlideRecord(relTable);
+                        roGr.addQuery(roField, 'IN', roIds.join(','));
+                        roGr.orderByDesc('sys_updated_on');
+                        roGr.query();
+                        while (roGr.next()) {
+                            var roOwner = roGr.getValue(roField);
+                            relValBySrc[roSrc] = relValBySrc[roSrc] || {};
+                            var roPrev = relValBySrc[roSrc][roOwner] || {};
+                            var roNew = readRelated(roGr);
+                            for (var rof in roNew) { if (roPrev[rof] === undefined) { roPrev[rof] = roNew[rof]; } }
+                            relValBySrc[roSrc][roOwner] = roPrev;
+                        }
+                    }
+
+                    // (b) transaction / item / invoice / IGM -> related table
+                    var refIn = new GlideRecord('sys_dictionary');
+                    refIn.addQuery('name', 'IN', Object.keys(srcByTable).join(','));
+                    refIn.addQuery('internal_type', 'reference');
+                    refIn.addQuery('reference', relTable);
+                    refIn.query();
+                    var refInList = [];
+                    while (refIn.next()) {
+                        refInList.push({ src: srcByTable[refIn.getValue('name')], field: refIn.getValue('element') });
+                    }
+                    var relIdsWanted = {};
+                    var srcRefMap = {};       // src -> src record id -> [related ids]
+                    for (var rii = 0; rii < refInList.length; rii++) {
+                        var riSrc = refInList[rii].src;
+                        var riIds = Object.keys(idsBySrc[riSrc]);
+                        if (!riIds.length) { continue; }
+                        var riGr = new GlideRecord(SRC_TABLE[riSrc]);
+                        riGr.addQuery('sys_id', 'IN', riIds.join(','));
+                        riGr.addNotNullQuery(refInList[rii].field);
+                        riGr.query();
+                        while (riGr.next()) {
+                            var riRel = riGr.getValue(refInList[rii].field);
+                            relIdsWanted[riRel] = true;
+                            srcRefMap[riSrc] = srcRefMap[riSrc] || {};
+                            srcRefMap[riSrc][riGr.getUniqueValue()] = srcRefMap[riSrc][riGr.getUniqueValue()] || [];
+                            srcRefMap[riSrc][riGr.getUniqueValue()].push(riRel);
+                        }
+                    }
+                    if (Object.keys(relIdsWanted).length) {
+                        var rwGr = new GlideRecord(relTable);
+                        rwGr.addQuery('sys_id', 'IN', Object.keys(relIdsWanted).join(','));
+                        rwGr.query();
+                        while (rwGr.next()) { relValById[rwGr.getUniqueValue()] = readRelated(rwGr); }
+                    }
+
+                    for (var rw = 0; rw < ledgerRows.length; rw++) {
+                        var rwRow = ledgerRows[rw];
+                        var rwTx = transactionInfo[rwRow.transactionId];
+                        var rwRec = {
+                            item: rwRow.sysId,
+                            tx: rwRow.transactionId,
+                            inv: rwRow.invoiceItemId || invByTx[rwRow.transactionId] || '',
+                            igm: (rwTx && rwTx.igmDetailId) || igmByTx[rwRow.transactionId] || ''
+                        };
+                        var rwFound = columnFallbacks[rwRow.sysId] = columnFallbacks[rwRow.sysId] || {};
+                        var rwOrder = ['item', 'tx', 'inv', 'igm'];
+                        for (var rwk = 0; rwk < relKeys.length; rwk++) {
+                            var rwKey = relKeys[rwk];
+                            var rwField = relVisible[rwKey];
+                            if (rwFound[rwKey] !== undefined) { continue; }
+                            for (var ro = 0; ro < rwOrder.length && rwFound[rwKey] === undefined; ro++) {
+                                var oSrc = rwOrder[ro];
+                                var oId = rwRec[oSrc];
+                                if (!oId) { continue; }
+                                var viaOut = relValBySrc[oSrc] && relValBySrc[oSrc][oId];
+                                if (viaOut && viaOut[rwField] !== undefined) {
+                                    rwFound[rwKey] = viaOut[rwField];
+                                    break;
+                                }
+                                var viaIn = srcRefMap[oSrc] && srcRefMap[oSrc][oId];
+                                for (var vi = 0; viaIn && vi < viaIn.length; vi++) {
+                                    var vRec = relValById[viaIn[vi]];
+                                    if (vRec && vRec[rwField] !== undefined) {
+                                        rwFound[rwKey] = vRec[rwField];
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (missingMapped.length) {
+                gs.info('ITEMISED LEDGER TABLE | Field_Mapping names not on their table (data taken from the related record instead where found): ' +
+                    missingMapped.join(', '));
+            }
+        }
+
+        // ============================================================
+        // CONSIGNOR (Key column + expanded row) - when a line has no
+        // invoice_item link (or that invoice has no consignor), find its
+        // Invoice Details record through the back-link the instance's
+        // own business rules use: invoice_details.transaction_number ->
+        // the transaction. One batched query for the page's lines.
+        // ============================================================
+
+        var consignorByTx = {};
+        var consignorAddrByTx = {};
+        var consignorTxList = [];
+        var consignorTxSeen = {};
+
+        for (var cn = 0; cn < ledgerRows.length; cn++) {
+            var cnRow = ledgerRows[cn];
+            var cnInv = invoiceInfo[cnRow.invoiceItemId];
+            if (cnRow.transactionId && !consignorTxSeen[cnRow.transactionId] &&
+                (!cnInv || cnInv.consignorName === '—')) {
+                consignorTxSeen[cnRow.transactionId] = true;
+                consignorTxList.push(cnRow.transactionId);
+            }
+        }
+
+        var cnProbe = new GlideRecord('x_satr_project_a_0_invoice_details');
+        if (consignorTxList.length && cnProbe.isValidField('transaction_number')) {
+            var cnGr = new GlideRecord('x_satr_project_a_0_invoice_details');
+            cnGr.addQuery('transaction_number', 'IN', consignorTxList.join(','));
+            cnGr.addNotNullQuery('consignor_name');
+            cnGr.query();
+            while (cnGr.next()) {
+                var cnTx = cnGr.getValue('transaction_number');
+                if (cnTx && !consignorByTx[cnTx]) {
+                    consignorByTx[cnTx] = cnGr.getDisplayValue('consignor_name');
+                    consignorAddrByTx[cnTx] = cnGr.getDisplayValue('consignor_address') || '';
+                }
+            }
+        }
+
+        // ============================================================
+        // EXPORT (Excel / CSV) - same approach as the PCP Product Master
+        // widget: the browser downloads the platform's own list export
+        //   /x_satr_project_a_0_item_details_list.do?sysparm_query=...
+        //     &sysparm_fields=...&XLSX (or &CSV)
+        // Query = the SAME branch scope + filters as this table (all
+        // pages, not just this one). Fields = the columns of the current
+        // view (Key / Populated / All), dot-walked to where each value
+        // lives; only fields that exist are included.
+        // ============================================================
+
+        var EXPORT_KEY_FIELDS = [
+            'item_code', 'item_description', 'transaction.number', 'transaction.sys_created_on',
+            'transaction.be_number', 'transaction.be_date', 'transaction.organization_name',
+            'invoice_item.consignor_name', 'cntry_of_orig', 'hsn',
+            'quantit0', 'unit_price', 'assessable_value_inr', 'bcd_amount',
+            'social_welfare_surch_amount', 'igst_amount', 'duty_payable_inr'
+        ];
+
+        var EXPORT_EXTRA_PATH = {
+            docItemNo: 'number',
+            docItemDt: 'sys_created_on',
+            docTrxNo: 'transaction.number',
+            docTrxDt: 'transaction.sys_created_on',
+            docBoeNo: 'transaction.be_number',
+            docBoeDt: 'transaction.be_date',
+            docBeType: 'transaction.type_of_bill_of_entry',
+            docImporterName: 'transaction.organization_name',
+            docImporterAddress: 'transaction.x_satr_project_a_0_address_ip',
+            docBranchSlNo: 'transaction.x_satr_project_a_0_importer_name',
+            docGstin: 'transaction.x_satr_project_a_0_gstin',
+            docConsignorName: 'invoice_item.consignor_name',
+            docCountryOfOrigin: 'cntry_of_orig',
+            docCth: 'cth',
+            docSchemes: 'transaction.schemes'
+        };
+
+        var EXPORT_SRC_PREFIX = {
+            tx: 'transaction.',
+            inv: 'invoice_item.',
+            igm: 'transaction.igm_details.',
+            item: ''
+        };
+
+        // is a (possibly dot-walked) path a real field?
+        function exportPathValid(path) {
+            var parts = path.split('.');
+            var table = 'x_satr_project_a_0_item_details';
+            for (var pi = 0; pi < parts.length; pi++) {
+                var probeGr = new GlideRecord(table);
+                if (!probeGr.isValidField(parts[pi])) {
+                    return false;
+                }
+                if (pi < parts.length - 1) {
+                    table = probeGr.getElement(parts[pi]).getReferenceTable();
+                    if (!table) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        var exportFieldList = [];
+        var exportSeen = {};
+        function addExportField(path) {
+            if (path && !exportSeen[path] && exportPathValid(path)) {
+                exportSeen[path] = true;
+                exportFieldList.push(path);
+            }
+        }
+
+        for (var ek = 0; ek < EXPORT_KEY_FIELDS.length; ek++) {
+            addExportField(EXPORT_KEY_FIELDS[ek]);
+        }
+
+        if (showPinnedColumns) {
+            addExportField('number');
+            addExportField('transaction.x_satr_project_a_0_address_ip');
+            addExportField('invoice_item.consignor_address');
+        }
+
+        for (var ev = 0; ev < visibleExtraColumnDefs.length; ev++) {
+            var evKey = visibleExtraColumnDefs[ev].key;
+            if (EXPORT_EXTRA_PATH[evKey]) {
+                addExportField(EXPORT_EXTRA_PATH[evKey]);
+            } else if (COLUMN_SOURCES[evKey]) {
+                var evCands = columnCandidates(COLUMN_SOURCES[evKey], columnLabel(evKey));
+                if (evCands.length) {
+                    addExportField(EXPORT_SRC_PREFIX[evCands[0].src] + evCands[0].field);
+                }
+            }
+        }
+
+        var exportGr = new GlideRecord('x_satr_project_a_0_item_details');
+        exportGr.addEncodedQuery(ITEM_SCOPE_ENCODED_QUERY);
+        applyTopFilters(exportGr);
+        var exportQuery = exportGr.getEncodedQuery();
+        exportQuery = (exportQuery ? exportQuery + '^' : '') + 'ORDERBYDESCsys_created_on';
+
+        data.exportQueryEncoded = encodeURIComponent(exportQuery);
+        data.exportFields = exportFieldList.join(',');
+
+        // ============================================================
+        // ASSEMBLE - fold the batched lookups back into each row:
+        // consignment panel, item/valuation panel incoterm+ex-rate,
+        // part history table, and the full-record bands.
+        // ============================================================
+
+        for (var i = 0; i < ledgerRows.length; i++) {
+            var row = ledgerRows[i];
+            var txInfo = transactionInfo[row.transactionId];
+            var invInfo = invoiceInfo[row.invoiceItemId] || invoiceInfoByTx[row.transactionId];
+
+            var info = txInfo;
+            row.transactionNo = info ? info.number : '—';
+            row.transactionDate = info ? info.date : '—';
+
+            // MAIN TABLE: BOE NO / BOE DT / IMPORTER NAME / CONSIGNOR NAME -
+            // same confirmed values the expanded row already shows
+            // (Transaction be_number / be_date / organization_name,
+            // Invoice Details consignor_name).
+            row.beNo = txInfo ? txInfo.beNumber : '—';
+            row.beDate = txInfo ? txInfo.beDate : '—';
+            row.importerName = txInfo ? txInfo.organizationName : '—';
+            row.consignorName = (invInfo && invInfo.consignorName !== '—') ? invInfo.consignorName :
+                (consignorByTx[row.transactionId] ||
+                 (txInfo && txInfo.docConsignorName) || '—');
+
+            var igmInfoForRow = (txInfo && txInfo.igmDetailId) ? igmInfo[txInfo.igmDetailId] : null;
+
+            var beNoDateDisplay = '—';
+            if (txInfo && txInfo.beNumber !== '—') {
+                beNoDateDisplay = txInfo.beNumber + (txInfo.beDate !== '—' ? (' / ' + txInfo.beDate) : '');
+            }
+
+            var mawbHawbDisplay = '—';
+            if (igmInfoForRow) {
+                var mawbHawbParts = [];
+                if (igmInfoForRow.mawbNo !== '—') { mawbHawbParts.push(igmInfoForRow.mawbNo); }
+                if (igmInfoForRow.hawbNo !== '—') { mawbHawbParts.push(igmInfoForRow.hawbNo); }
+                if (mawbHawbParts.length) { mawbHawbDisplay = mawbHawbParts.join(' / '); }
+                // No confirmed IGM Detail date field for either MAWB or
+                // HAWB, so only the numbers are shown here - not guessed.
+            }
+
+            var packagesWeightDisplay = '—';
+            var pkgsPart = igmInfoForRow ? igmInfoForRow.numberOfPackages : '—';
+            var wtPart = (igmInfoForRow && igmInfoForRow.grossWeight !== '—') ? igmInfoForRow.grossWeight : row._raw.grossWt;
+            if (pkgsPart !== '—' || wtPart !== '—') {
+                var pkgsWeightParts = [];
+                if (pkgsPart !== '—') { pkgsWeightParts.push(pkgsPart + ' pkgs'); }
+                if (wtPart !== '—') { pkgsWeightParts.push(wtPart + ' kg'); }
+                packagesWeightDisplay = pkgsWeightParts.join(' / ');
+            }
+
+            row.consignment.jobNo = row.transactionNo; // Trx No IS the transaction number - not a separate field.
+            row.consignment.beNoDate = beNoDateDisplay;
+            row.consignment.typeOfBe = txInfo ? txInfo.typeOfBe : '—';
+            row.consignment.importer = txInfo ? txInfo.organizationName : '—';
+            row.consignment.branch = txInfo ? txInfo.branchName : '—';
+            // "GSTIN / state" - Transaction.x_satr_project_a_0_gstin and
+            // Transaction.state, both confirmed by the user.
+            var gstinDisplay = txInfo ? txInfo.gstin : '—';
+            var stateDisplay = txInfo ? txInfo.state : '—';
+            if (gstinDisplay === '—' && stateDisplay === '—') {
+                row.consignment.gstinState = '—';
+            } else {
+                var gstinStateParts = [];
+                if (gstinDisplay !== '—') { gstinStateParts.push(gstinDisplay); }
+                if (stateDisplay !== '—') { gstinStateParts.push(stateDisplay); }
+                row.consignment.gstinState = gstinStateParts.join(' · ');
+            }
+            row.consignment.iec = txInfo ? txInfo.iec : '—';
+            row.consignment.consignor = row.consignorName;
+            row.consignment.countryOfShip = txInfo ? txInfo.countryOfShipment : '—';
+            row.consignment.portOfOrigin = txInfo ? txInfo.portOfOrigin : '—';
+            row.consignment.mawbHawb = mawbHawbDisplay;
+            row.consignment.igmNo = igmInfoForRow ? igmInfoForRow.igmNo : '—';
+            row.consignment.packagesWeight = packagesWeightDisplay;
+
+            row.itemValuation.incoterm = txInfo ? txInfo.incoterm : '—';
+            // Currency / ex-rate: Invoice Details.invoice_currency (the
+            // shipment's invoice currency) combined with
+            // Transaction.exchange_rate (column label "Exchange Rate" - a
+            // Choice field, e.g. "Standard", not a numeric rate, but it is
+            // the only field in either dictionary with that column label).
+            var currencyDisplay = invInfo ? invInfo.invoiceCurrency : '—';
+            var exRateDisplay = txInfo ? txInfo.exchangeRate : '—';
+            if (currencyDisplay === '—' && exRateDisplay === '—') {
+                row.itemValuation.currencyExRate = '—';
+            } else {
+                var curExParts = [];
+                if (currencyDisplay !== '—') { curExParts.push(currencyDisplay); }
+                if (exRateDisplay !== '—') { curExParts.push(exRateDisplay); }
+                row.itemValuation.currencyExRate = curExParts.join(' @ ');
+            }
+
+            // ---- item history ----
+            // Other bills for this same item code - restricted to a
+            // DIFFERENT transaction than the current row's own (not just a
+            // different item_details sys_id), since two lines within the
+            // same bill of entry aren't "previous transactions".
+            var histCandidates = historyByItemCode[row.itemCodeRaw] || [];
+            var itemHistory = [];
+            for (var h = 0; h < histCandidates.length && itemHistory.length < HISTORY_LIMIT; h++) {
+                var cand = histCandidates[h];
+                if (cand.transactionId === row.transactionId) { continue; }
+                var candTxInfo = transactionInfo[cand.transactionId];
+                itemHistory.push({
+                    beNo: candTxInfo ? candTxInfo.beNumber : '—',
+                    beDate: candTxInfo ? candTxInfo.beDate : '—',
+                    originDisplay: cand.originDisplay,
+                    cthDisplay: cand.cthDisplay,
+                    unitPriceDisplay: cand.unitPriceDisplay,
+                    assessableValueDisplay: cand.assessableValueDisplay
+                });
+            }
+            row.partHistory = itemHistory;
+
+            // ---- full record bands (3 cards: Shipment / Invoice / Organization) ----
+            var valueMap = {
+                // ---- Shipment Details ----
+                'Trx No': row.transactionNo, // IS the transaction number, per explicit instruction.
+                'Trx Dt': row.transactionDate,
+                'BoE No': txInfo ? txInfo.beNumber : '—',
+                'BoE Dt': txInfo ? txInfo.beDate : '—',
+                'Custom House': '—', // no confirmed field on any checked dictionary
+                'Type of BE': txInfo ? txInfo.typeOfBe : '—',
+                'HAWB/HBL No': igmInfoForRow ? igmInfoForRow.hawbNo : '—',
+                'HAWB/HBL Dt': igmInfoForRow ? igmInfoForRow.hawbDate : '—', // IGM Detail hawb_hbl_dt
+                'AWB/BL No': igmInfoForRow ? igmInfoForRow.mawbNo : '—',
+                'AWB/BL Dt': igmInfoForRow ? igmInfoForRow.mawbDate : '—', // IGM Detail mawb_mbl_dt
+                'Port of Origin': txInfo ? txInfo.portOfOrigin : '—',
+                'IGM No': igmInfoForRow ? igmInfoForRow.igmNo : '—',
+                'IGM Dt': igmInfoForRow ? igmInfoForRow.igmDate : '—',
+                'No of Pkgs': igmInfoForRow ? igmInfoForRow.numberOfPackages : '—',
+                // IGM Detail packages_unit / gross_weight / gross_weight_unit /
+                // marks_nos (confirmed from the IGM Detail form)
+                'Unit (Pkgs)': igmInfoForRow ? igmInfoForRow.packagesUnit : '—',
+                'Gross Wt': (igmInfoForRow && igmInfoForRow.grossWeight !== '—') ? igmInfoForRow.grossWeight : row._raw.grossWt,
+                'Unit (Weight)': igmInfoForRow ? igmInfoForRow.grossWeightUnit : '—',
+                'Marks & Nos': igmInfoForRow ? igmInfoForRow.marksNos : '—',
+
+                // ---- Invoice Details ----
+                'Consignor Name': row.consignorName,
+                'Consignor Address': invInfo ? invInfo.consignorAddress : '—',
+                'Country of Shipment': txInfo ? txInfo.countryOfShipment : '—',
+                // Reuses the same item_details.cntry_of_orig value shown
+                // elsewhere as "Country of origin" - no separate
+                // transaction-level country-of-origin field is confirmed.
+                'Country of Origin': row.itemCountryOfOrigin,
+                'Invoice No': (row.itemValuation.invoiceNo !== '—') ? row.itemValuation.invoiceNo :
+                    (invInfo ? invInfo.invoiceNumber : '—'),
+                'Invoice Dt': invInfo ? invInfo.invoiceDate : '—', // Invoice Details invoice_date
+                'Invoice Currency': invInfo ? invInfo.invoiceCurrency : '—',
+                'Freight Amount': invInfo ? invInfo.freightAmount : '—', // Invoice Details freight_amoun0
+                'Insurance Amount': (invInfo && invInfo.insuranceAmount !== '—') ? invInfo.insuranceAmount :
+                    (txInfo ? txInfo.insuranceAmount : '—'), // Invoice Details insurance_amoun0
+                'Misc Amount': invInfo ? invInfo.miscCharges : '—',
+                'Item Code': row.partNumber,
+                'Item Description': row.productDesc,
+                'Item Country of Origin': row.itemCountryOfOrigin,
+                'Item Qty': row._qty ? row._qty.toString() : '—',
+                'Item Qty Unit': row._raw.uom, // item uom
+                'Item Unit Price': row._unitPrice ? row._unitPrice.toFixed(2) : '—',
+
+                // ---- Organization Details ----
+                'Importer Name': txInfo ? txInfo.organizationName : '—',
+                'Importer Address': txInfo ? txInfo.importerAddress : '—',
+                // Per explicit instruction: shows the branch serial no
+                // (Transaction x_satr_project_a_0_importer_name's own
+                // display value), not the branch's display name.
+                'Importer Branch Name': txInfo ? txInfo.branchSlNo : '—',
+                'GSTIN No': txInfo ? txInfo.gstin : '—',
+                'State': txInfo ? txInfo.state : '—',
+                'SVB Ref No': invInfo ? invInfo.svbRefNo : '—',
+                'SVB Loading Basis': '—', // no confirmed field
+                'SVB Loading Stat': '—' // no confirmed field
+            };
+
+            row.bands = buildBandsForRow(valueMap);
+
+            // ---- main table extra columns (Populated/All column modes) ----
+            // Keyed the same way the mockup's own column keys are (jobNo,
+            // beNo, ...) so FULL_COLUMN_DEFS can drive this generically.
+            // Sourced from the exact same confirmed fields already read
+            // above for the FULL RECORD cards - nothing new is guessed
+            // here. Skipped entirely in 'key' mode (existing MAIN TABLE
+            // columns are untouched either way).
+            if (visibleExtraColumnDefs.length) {
+                var keyedValues = {
+                    docItemNo: row._doc.docItemNo,
+                    docItemDt: row._doc.docItemDt,
+                    docTrxNo: row.transactionNo,
+                    docTrxDt: row.transactionDate,
+                    docBoeNo: txInfo ? txInfo.beNumber : '—',
+                    docBoeDt: txInfo ? txInfo.beDate : '—',
+                    docBeType: txInfo ? txInfo.typeOfBe : '—',
+                    docCustomHouse: row._doc.docCustomHouse,
+                    docImporterName: txInfo ? txInfo.organizationName : '—',
+                    docImporterAddress: txInfo ? txInfo.importerAddress : '—',
+                    docBranchSlNo: txInfo ? txInfo.branchSlNo : '—',
+                    docBranchName: txInfo ? txInfo.docBranchName : '—',
+                    docGstin: txInfo ? txInfo.gstin : '—',
+                    docInsuranceRate: txInfo ? txInfo.docInsuranceRate : '—',
+                    docInsuranceAmount: txInfo ? txInfo.insuranceAmount : '—',
+                    docInsuranceCurrency: txInfo ? txInfo.insuranceCurrency : '—',
+                    docExchangeRate: txInfo ? txInfo.exchangeRate : '—',
+                    docSchemes: txInfo ? txInfo.docSchemes : '—',
+                    docSchemeType: txInfo ? txInfo.docSchemeType : '—',
+                    docSvbStatus: txInfo ? txInfo.docSvbStatus : '—',
+                    docSvbReferenceNo: txInfo ? txInfo.docSvbReferenceNo : '—',
+                    docSvbDate: txInfo ? txInfo.docSvbDate : '—',
+                    docConsignorName: txInfo ? txInfo.docConsignorName : '—',
+                    docConsignorAddress: txInfo ? txInfo.docConsignorAddress : '—',
+                    docCountryOfShipment: txInfo ? txInfo.docCountryOfShipment : '—',
+                    docCountryOfOrigin: row.itemCountryOfOrigin,
+                    docInvoiceNo: txInfo ? txInfo.docInvoiceNo : '—',
+                    docInvoiceDt: txInfo ? txInfo.docInvoiceDt : '—',
+                    docPoNo: txInfo ? txInfo.docPoNo : '—',
+                    docInvoiceCurrency: txInfo ? txInfo.docInvoiceCurrency : '—',
+                    docProductValue: txInfo ? txInfo.docProductValue : '—',
+                    docMiscChargesAmount: txInfo ? txInfo.docMiscChargesAmount : '—',
+                    docMiscChargesCurrency: txInfo ? txInfo.docMiscChargesCurrency : '—',
+                    docItemSlNo: row._doc.docItemSlNo,
+                    docItemCode: txInfo ? txInfo.docItemCode : '—',
+                    docItemDescription: row._doc.docItemDescription,
+                    docCth: row._doc.cth,
+                    docQuantity: row._doc.docQuantity,
+                    docUom: row._doc.docUom,
+                    docUnitPrice: row._doc.docUnitPrice,
+                    docItemValue: row._doc.docItemValue,
+                    docFreightAmount: txInfo ? txInfo.docFreightAmount : '—',
+                    docFreightCurrency: txInfo ? txInfo.docFreightCurrency : '—',
+                    docIncoTermsToi: txInfo ? txInfo.docIncoTermsToi : '—',
+                    docAwbBlDt: txInfo ? txInfo.docAwbBlDt : '—',
+                    docHawbHblNo: txInfo ? txInfo.docHawbHblNo : '—',
+                    docHawbHblDt: txInfo ? txInfo.docHawbHblDt : '—',
+                    docAwbBlNo: txInfo ? txInfo.docAwbBlNo : '—',
+                    docIgmNo: txInfo ? txInfo.docIgmNo : '—',
+                    docIgmDt: txInfo ? txInfo.docIgmDt : '—',
+                    docTotalNoOfPkgs: txInfo ? txInfo.docTotalNoOfPkgs : '—',
+                    docPkgsUom: txInfo ? txInfo.docPkgsUom : '—',
+                    docGrossWtUnit: txInfo ? txInfo.docGrossWtUnit : '—',
+                    docGrossWt: txInfo ? txInfo.docGrossWt : '—',
+                    docMarksNos: txInfo ? txInfo.docMarksNos : '—',
+                    docMarksNumbers: txInfo ? txInfo.docMarksNumbers : '—',
+                    docAssessableValueInr: row._doc.docAssessableValueInr,
+                    docCif: txInfo ? txInfo.docCif : '—',
+                    docHealthCessSlNo: row._raw.hlthNotSrNo,
+                    docHealthCessRate: row._raw.hlthNotRate,
+                    docHealthCessNotfn: row._doc.docHealthCessNotfn,
+                    docHealthCessAmt: row._doc.docHealthCessAmt,
+                    docDutyPayableInr: row._doc.docDutyPayableInr,
+                    docAntiDumpingAmt: row._doc.docAntiDumpingAmt,
+                    docAntiDumpingDuty: row._doc.docAntiDumpingDuty,
+                    docAntiDumpingItemSlNo: row._doc.docAntiDumpingItemSlNo,
+                    docAntiDumpingNotfn: row._doc.docAntiDumpingNotfn,
+                    docAntiDumpingSlNo: row._doc.docAntiDumpingSlNo,
+                    docCvdNotfn: row._doc.docCvdNotfn,
+                    docCvdSlNo: row._doc.docCvdSlNo,
+                    docCvdItemSlNo: row._doc.docCvdItemSlNo,
+                    docCvdDuty: row._doc.docCvdDuty,
+                    docCvdAmt: row._doc.docCvdAmt,
+                    docBcdSlNo: row._raw.bcdNotnSNo,
+                    docBcdRate: row._raw.bcdDutyRate,
+                    docBcdNotfn: row._doc.docBcdNotfn,
+                    docBcdAmt: row._doc.docBcdAmt,
+                    docCompensationCessSlNo: row._doc.docCompensationCessSlNo,
+                    docCompensationCessNotfn: row._doc.docCompensationCessNotfn,
+                    docCompensationCessExemption: row._doc.docCompensationCessExemption,
+                    docCompensationCessEffectiveDuty: row._doc.docCompensationCessEffectiveDuty,
+                    docCompensationCessAmt: row._doc.docCompensationCessAmt,
+                    docEximScheme: row._doc.docEximScheme,
+                    docEducationCessSlNo: row._doc.docEducationCessSlNo,
+                    docEducationCessRate: row._raw.eduCessRate,
+                    docEducationCessNotfn: row._doc.docEducationCessNotfn,
+                    docEducationCessAmt: row._doc.docEducationCessAmt,
+                    docIgstSlNo: row._doc.docIgstSlNo,
+                    docIgstPaid: row._doc.docIgstPaid,
+                    docIgstNotfn: row._doc.docIgstNotfn,
+                    docIgstForegoneDuty: row._doc.docIgstForegoneDuty,
+                    docIgstExemption: row._doc.docIgstExemption,
+                    docIgstEffectiveDuty: row._doc.docIgstEffectiveDuty,
+                    docIgstDuty: row._doc.docIgstDuty,
+                    docIgstCustomsDutySlNo: row._doc.docIgstCustomsDutySlNo,
+                    docIgstCustomsDuty: row._doc.docIgstCustomsDuty,
+                    docLicenceSlNo: row._doc.docLicenceSlNo,
+                    docLicenceItemNo: row._doc.docLicenceItemNo,
+                    docLicenceDate: row._raw.licDate,
+                    docSwsSlNo: row._doc.docSwsSlNo,
+                    docSwsRate: row._doc.docSwsRate,
+                    docSwsNotfn: row._doc.docSwsNotfn,
+                    docSwsAmt: row._doc.docSwsAmt,
+                    docSafeguardDutySlNo: row._doc.docSafeguardDutySlNo,
+                    docSafeguardDutyRate: row._doc.docSafeguardDutyRate,
+                    docSafeguardDutyNotfn: row._doc.docSafeguardDutyNotfn,
+                    docSecAndHigherEdCessSlNo: row._doc.docSecAndHigherEdCessSlNo,
+                    docSecAndHigherEdCessRate: row._doc.docSecAndHigherEdCessRate,
+                    docSecAndHigherEdCessNotfn: row._doc.docSecAndHigherEdCessNotfn,
+                    docSecAndHigherEdCessAmt: row._doc.docSecAndHigherEdCessAmt,
+                    docSafeguardDutyAmt: row._doc.docSafeguardDutyAmt,
+                    docSourceCountry: row._doc.docSourceCountry,
+                    docIgstAmt: row._doc.docIgstAmt,
+                    docPortOfLoading: txInfo ? txInfo.docPortOfLoading : '—'
+                };
+
+                // Blank columns: use the value found on the related record
+                // (see "FIND THE DATA WHERE IT REALLY IS" above).
+                var rowFallbacks = columnFallbacks[row.sysId] || {};
+                for (var fbKey in rowFallbacks) {
+                    var curVal = keyedValues[fbKey];
+                    if (curVal === undefined || curVal === null || curVal === '' || curVal === '—') {
+                        keyedValues[fbKey] = rowFallbacks[fbKey];
+                    }
+                }
+
+                var extraColumns = [];
+                for (var ec = 0; ec < visibleExtraColumnDefs.length; ec++) {
+                    var colDef = visibleExtraColumnDefs[ec];
+                    var colVal = keyedValues[colDef.key];
+                    if (colVal === undefined || colVal === null || colVal === '') {
+                        colVal = '—';
+                    }
+                    extraColumns.push({ key: colDef.key, value: colVal });
+                }
+                row.extraColumns = extraColumns;
+            } else {
+                row.extraColumns = [];
+            }
+
+            row.pinnedColumns = null;
+            if (showPinnedColumns) {
+                row.pinnedColumns = {
+                    itemNo: row._doc.docItemNo || '—',
+                    importerAddress: (txInfo && txInfo.importerAddress) || '—',
+                    consignorAddress: (txInfo && txInfo.docConsignorAddress !== '—' && txInfo.docConsignorAddress) ||
+                        (invInfo && invInfo.consignorAddress) || '—'
+                };
+            }
+
+            // internal helper fields - not read by the template.
+            delete row._qty;
+            delete row._unitPrice;
+            delete row._assessableValue;
+            delete row._bcdAmount;
+            delete row._swsAmount;
+            delete row._igstAmount;
+            delete row._totalDuty;
+            delete row._hsnCthCombined;
+            delete row._raw;
+            delete row._doc;
+        }
+    }
+
+    data.ledgerRows = ledgerRows;
+    data.rowCount = rowCount;
+
+    data.columnMode = columnMode;
+    // Button counts = data columns actually shown in each mode (FLAGS /
+    // ACTION aren't counted). Key = the 17 fixed MAIN TABLE columns;
+    // Populated/All add the 3 pinned columns plus every appended extra
+    // column (duplicates of a fixed column are skipped, never shown).
+    // Populated only appends the POPULATED_EXTRA_KEYS subset.
+    var KEY_COLUMN_COUNT = 17;
+    var appendedExtraCount = 0;
+    for (var cc = 0; cc < FULL_COLUMN_DEFS.length; cc++) {
+        var ccKey = FULL_COLUMN_DEFS[cc].key;
+        if (!DUPLICATE_OF_KEY_COLUMN[ccKey] && !PINNED_BESIDE_KEY_COLUMN[ccKey]) {
+            appendedExtraCount++;
+        }
+    }
+    // Live counts of the data columns each mode actually renders
+    // (FLAGS / ACTION excluded), computed from the column lists above.
+    data.keyColumnCount = KEY_COLUMN_COUNT;
+    data.populatedColumnCount = KEY_COLUMN_COUNT + 3 + POPULATED_EXTRA_KEYS.length;
+    data.allColumnCount = KEY_COLUMN_COUNT + 3 + appendedExtraCount;
+    data.extraColumnDefs = visibleExtraColumnDefs;
+    data.showPinnedColumns = showPinnedColumns;
+    data.pinnedColumnCount = showPinnedColumns ? 3 : 0;
+
+    // ============================================================
+    // PAGINATION
+    // Windowed against the full scoped item_details count (not just
+    // this page's rows), same pattern used across this project's
+    // other paginated widgets.
+    // ============================================================
+
+    data.itemPage = itemPage;
+    data.itemTotalPages = totalItemPages;
+    data.itemTotalCount = totalItemCount;
+
+    data.itemRowStart = totalItemCount === 0 ? 0 : ((itemPage - 1) * PAGE_SIZE) + 1;
+    data.itemRowEnd = Math.min(itemPage * PAGE_SIZE, totalItemCount);
+
+    var ITEM_PAGE_WINDOW = 10;
+    var itemPageWindowStart = Math.max(1, itemPage - Math.floor(ITEM_PAGE_WINDOW / 2));
+    var itemPageWindowEnd = Math.min(totalItemPages, itemPageWindowStart + ITEM_PAGE_WINDOW - 1);
+    itemPageWindowStart = Math.max(1, itemPageWindowEnd - ITEM_PAGE_WINDOW + 1);
+
+    var itemPageNumbers = [];
+    for (var ip = itemPageWindowStart; ip <= itemPageWindowEnd; ip++) {
+        itemPageNumbers.push(ip);
+    }
+    data.itemPageNumbers = itemPageNumbers;
+
+    gs.info('ITEM_LEDGER_DEBUG widget3 rowCount=' + rowCount +
+        ' | itemPage=' + itemPage + ' of ' + totalItemPages +
+        ' | totalItemCount=' + totalItemCount +
+        ' | filters trxDate=' + (input.trxDateRange || '(all dates)') +
+        ' importer=' + (input.importer || '(none)') +
+        ' origin=' + (input.origin || '(none)') +
+        ' search=' + (input.search || '(none)') +
+        ' | distinct transactions=' + Object.keys(transactionIds).length +
+        ' | userBranchIds=' + (userBranchIds ? userBranchIds : '(none - no rows returned)') +
+        ' | first row=' + JSON.stringify(ledgerRows[0]));
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-16 10:48:28</sys_created_on>
+        <sys_id>e63d32aa2bd7c71035c0fedfce91bf25</sys_id>
+        <sys_mod_count>74</sys_mod_count>
+        <sys_name>Itemised_ledger</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_e63d32aa2bd7c71035c0fedfce91bf25</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-30 06:14:59</sys_updated_on>
+        <template><![CDATA[<!-- =====================================================
+     WIDGET 3 : "Itemised Ledger Table"
+     sys_id: e63d32aa2bd7c71035c0fedfce91bf25
+     Paste this ENTIRE block into WIDGET 3's HTML Template.
+
+     LIVE DATA: rows now come from data.ledgerRows (Server Script
+     queries x_satr_project_a_0_item_details, scoped to the user's
+     authorized branches, first 100 rows). BE No / BE Date / Importer /
+     Consignor columns on the MAIN table are still pending field
+     confirmation - see the Server Script header comment and the
+     on-page pending note. The expanded detail row's CONSIGNMENT panel,
+     ITEM AND VALUATION panel, PART HISTORY table and FULL RECORD bands
+     are now wired to real data wherever a confirmed field exists.
+
+     COLUMN MODE (added this pass): Key / Populated (72) / All (126)
+     toggle in the toolbar, matching the original mockup's own toggle.
+     'Key' leaves every existing MAIN TABLE column exactly as before.
+     'Populated'/'All' APPEND extra columns after them (never replacing
+     the existing ones), built server-side from data.extraColumnDefs +
+     row.extraColumns - see the Server Script's FULL_COLUMN_DEFS comment
+     for exactly which of those extra columns have a confirmed backend
+     field vs still show '—' pending one.
+     ===================================================== -->
+
+<div class="ill-wrap">
+
+    <div class="ill-toolbar">
+
+        <div class="ill-toolbar-title">
+            Itemised ledger &mdash; part &times; bill of entry &middot; {{data.itemTotalCount}} lines &middot; page {{data.itemPage}} of {{data.itemTotalPages}}
+        </div>
+
+        <div class="ill-toolbar-controls">
+
+            <!-- EXPORT (same as PCP Product Master) - exports every line
+                 matching the current filters, with the current view's columns -->
+            <div class="pm-export">
+
+                <button
+                    type="button"
+                    class="pm-export-btn"
+                    ng-class="{ 'open': c.exportMenuOpen }"
+                    ng-disabled="c.exporting || !data.itemTotalCount"
+                    ng-click="c.toggleExportMenu($event)">
+
+                    <!-- download icon -->
+                    <svg class="pm-export-icon" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M8 1.5v8.2M4.6 6.6 8 10l3.4-3.4M2.5 11.5v2h11v-2"
+                              fill="none" stroke="currentColor" stroke-width="1.6"
+                              stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+
+                    <span ng-if="!c.exporting">Export</span>
+                    <span ng-if="c.exporting">Exporting…</span>
+
+                    <svg class="pm-export-caret" viewBox="0 0 10 10" aria-hidden="true">
+                        <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor"
+                              stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+
+                </button>
+
+                <div
+                    class="pm-export-menu"
+                    ng-if="c.exportMenuOpen"
+                    ng-click="$event.stopPropagation()">
+
+                    <div class="pm-export-menu-head">
+                        Export {{data.itemTotalCount}} line(s) as
+                    </div>
+
+                    <a href="" class="pm-export-item" ng-click="c.exportData('excel')">
+
+                        <span class="pm-file-badge pm-file-xls">XLS</span>
+
+                        <span class="pm-export-text">
+                            <span class="pm-export-title">Excel Export</span>
+                            <span class="pm-export-sub">Excel workbook (.xlsx)</span>
+                        </span>
+
+                    </a>
+
+                    <a href="" class="pm-export-item" ng-click="c.exportData('csv')">
+
+                        <span class="pm-file-badge pm-file-csv">CSV</span>
+
+                        <span class="pm-export-text">
+                            <span class="pm-export-title">CSV Export</span>
+                            <span class="pm-export-sub">Comma-separated values (.csv)</span>
+                        </span>
+
+                    </a>
+
+                </div>
+
+            </div>
+
+            <span class="ill-columns-label">COLUMNS</span>
+            <button type="button" class="ill-col-btn" ng-class="{'ill-col-btn-active': c.columnMode === 'all'}" ng-click="c.setColumnMode('all')">All {{data.allColumnCount}}</button>
+            <button type="button" class="ill-col-btn" ng-class="{'ill-col-btn-active': c.columnMode === 'populated'}" ng-click="c.setColumnMode('populated')">Populated {{data.populatedColumnCount}}</button>
+            <button type="button" class="ill-col-btn" ng-class="{'ill-col-btn-active': c.columnMode === 'key'}" ng-click="c.setColumnMode('key')">Key {{data.keyColumnCount}}</button>
+        </div>
+
+    </div>
+
+    <div class="ill-table-scroll" ng-class="{'ill-table-scroll-expanded': c.expandedRow}">
+
+        <table class="ill-table">
+
+            <thead>
+                <tr>
+                    <th>TRX NO</th>
+                    <th>TRX DT</th>
+                    <th>ITEM CODE</th>
+                    <th>ITEM DESCRIPTION</th>
+                    <th ng-if="data.showPinnedColumns">ITEM NO</th>
+                    <th>BOE NO</th>
+                    <th>BOE DT</th>
+                    <th>IMPORTER NAME</th>
+                    <th ng-if="data.showPinnedColumns">IMPORTER ADDRESS</th>
+                    <th>CONSIGNOR NAME</th>
+                    <th ng-if="data.showPinnedColumns">CONSIGNOR ADDRESS</th>
+                    <th>COO</th>
+                    <th>HSN</th>
+                    <th class="ill-num">QTY</th>
+                    <th class="ill-num">UNIT PRICE</th>
+                    <th class="ill-num">ASSESSABLE VALUE</th>
+                    <th class="ill-num">BCD</th>
+                    <th class="ill-num">SWS</th>
+                    <th class="ill-num">IGST</th>
+                    <th class="ill-num">TOTAL DUTY</th>
+                    <th ng-repeat="col in data.extraColumnDefs" ng-class="{'ill-num': col.num}">{{col.label}}</th>
+                    <th>FLAGS</th>
+                    <th>ACTION</th>
+                </tr>
+            </thead>
+
+<tbody>
+
+                <tr ng-repeat-start="row in data.ledgerRows" ng-class="{'ill-row-expanded': c.expandedRow === $index, 'ill-clickable-row': c.columnMode === 'key'}" ng-click="c.toggleDetail($index)">
+                    <td>
+                        <span class="ill-be-link">{{row.transactionNo || '—'}}</span>
+                    </td>
+                    <td>{{row.transactionDate || '—'}}</td>
+                    <td class="ill-mono">
+                        <span class="ill-be-link">{{row.partNumber}}</span>
+                    </td>
+                    <td>{{row.productDesc}}</td>
+                    <td class="ill-mono" ng-if="data.showPinnedColumns" title="{{row.pinnedColumns.itemNo}}">{{row.pinnedColumns.itemNo}}</td>
+                    <td>{{row.beNo || '—'}}</td>
+                    <td>{{row.beDate || '—'}}</td>
+                    <td>{{row.importerName || '—'}}</td>
+                    <td class="ill-mono" ng-if="data.showPinnedColumns" title="{{row.pinnedColumns.importerAddress}}">{{row.pinnedColumns.importerAddress}}</td>
+                    <td>{{row.consignorName || '—'}}</td>
+                    <td class="ill-mono" ng-if="data.showPinnedColumns" title="{{row.pinnedColumns.consignorAddress}}">{{row.pinnedColumns.consignorAddress}}</td>
+                    <td>{{row.itemCountryOfOrigin}}</td>
+                    <td class="ill-mono">{{row.cth}}</td>
+                    <td class="ill-num">{{row.qtyDisplay}}</td>
+                    <td class="ill-num">{{row.unitPriceDisplay}}</td>
+                    <td class="ill-num">{{row.assessableValueDisplay}}</td>
+                    <td class="ill-num">{{row.bcdAmountDisplay}}</td>
+                    <td class="ill-num">{{row.swsAmountDisplay}}</td>
+                    <td class="ill-num">{{row.igstAmountDisplay}}</td>
+                    <td class="ill-num">{{row.totalDutyDisplay}}</td>
+                    <td class="ill-mono" ng-repeat="col in row.extraColumns" ng-class="{'ill-num': data.extraColumnDefs[$index].num}" title="{{col.value}}">{{col.value}}</td>
+                    <td><span class="ill-flag-clean">{{row.flag}}</span></td>
+                    <td>View</td>
+                </tr>
+
+                <tr ng-repeat-end ng-show="c.expandedRow === $index">
+                    <td ng-attr-colspan="{{19 + data.pinnedColumnCount + data.extraColumnDefs.length}}" class="ill-detail-cell">
+
+                        <div class="illd-wrap">
+
+                            <div class="illd-history-header">ITEM HISTORY</div>
+
+                            <table class="illd-history-table" ng-if="row.partHistory.length">
+                                <thead>
+                                    <tr>
+                                        <th>BE</th>
+                                        <th>DATE</th>
+                                        <th>ORIGIN</th>
+                                        <th>CTH</th>
+                                        <th class="ill-num">UNIT PRICE</th>
+                                        <th class="ill-num">ASSESSABLE</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr ng-repeat="h in row.partHistory">
+                                        <td>{{h.beNo}}</td>
+                                        <td>{{h.beDate}}</td>
+                                        <td>{{h.originDisplay}}</td>
+                                        <td>{{h.cthDisplay}}</td>
+                                        <td class="ill-num">{{h.unitPriceDisplay}}</td>
+                                        <td class="ill-num">{{h.assessableValueDisplay}}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+
+                            <div class="illd-ok-banner" ng-if="!row.partHistory.length">
+                                No other bills of entry with this part number were found within your authorized branches.
+                            </div>
+
+                            <div class="illd-cols">
+
+                                <div class="illd-col">
+                                    <div class="illd-col-header">CONSIGNMENT</div>
+                                    <div class="illd-field"><span class="illd-label">Trx No</span><span class="illd-value">{{row.consignment.jobNo}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">BE No / date</span><span class="illd-value">{{row.consignment.beNoDate}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">Type of BE</span><span class="illd-value">{{row.consignment.typeOfBe}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">Importer</span><span class="illd-value">{{row.consignment.importer}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">Branch</span><span class="illd-value">{{row.consignment.branch}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">GSTIN / state</span><span class="illd-value">{{row.consignment.gstinState}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">IEC</span><span class="illd-value">{{row.consignment.iec}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">Consignor</span><span class="illd-value">{{row.consignment.consignor}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">Country of ship</span><span class="illd-value">{{row.consignment.countryOfShip}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">Port of origin</span><span class="illd-value">{{row.consignment.portOfOrigin}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">MAWB / HAWB</span><span class="illd-value">{{row.consignment.mawbHawb}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">IGM No</span><span class="illd-value">{{row.consignment.igmNo}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">Packages / weight</span><span class="illd-value">{{row.consignment.packagesWeight}}</span></div>
+                                </div>
+
+                                <div class="illd-col">
+                                    <div class="illd-col-header">ITEM AND VALUATION</div>
+                                    <div class="illd-field"><span class="illd-label">Part number</span><span class="illd-value">{{row.itemValuation.partNumber}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">Description</span><span class="illd-value">{{row.itemValuation.description}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">CTH declared</span><span class="illd-value">{{row.itemValuation.cthDeclared}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">Country of origin</span><span class="illd-value">{{row.itemValuation.countryOfOriginItem}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">Invoice No</span><span class="illd-value">{{row.itemValuation.invoiceNo}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">Currency / ex-rate</span><span class="illd-value">{{row.itemValuation.currencyExRate}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">Incoterm</span><span class="illd-value">{{row.itemValuation.incoterm}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">Qty / unit price</span><span class="illd-value">{{row.itemValuation.qtyUnitPrice}}</span></div>
+
+                                    <div class="illd-field-spacer"></div>
+
+                                    <div class="illd-field"><span class="illd-label">Assessable value</span><span class="illd-value illd-value-strong">{{row.itemValuation.assessableValue}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">BCD</span><span class="illd-value illd-value-strong">{{row.itemValuation.bcd}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">SWS</span><span class="illd-value illd-value-strong">{{row.itemValuation.sws}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">IGST</span><span class="illd-value illd-value-strong">{{row.itemValuation.igst}}</span></div>
+                                    <div class="illd-field"><span class="illd-label">Total duty</span><span class="illd-value illd-value-total">{{row.itemValuation.totalDuty}}</span></div>
+                                </div>
+
+                            </div>
+
+                            <div class="illd-band-grid">
+                                <div class="illd-band-card" ng-repeat="band in row.bands">
+                                    <div class="illd-band-card-header">
+                                        {{band.label}}
+                                        <span class="illd-band-count">{{band.populatedCount}} of {{band.totalCount}} populated</span>
+                                    </div>
+                                    <div class="illd-bfield" ng-repeat="f in band.fields">
+                                        <span class="illd-blabel">{{f.label}}</span>
+                                        <span class="illd-bvalue" ng-class="{'illd-bvalue-empty': f.value === '—'}">{{f.value}}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="illd-schema-note">
+                                Fields above showing a value are wired to real data; those still showing &mdash; are pending field confirmation (see Server Script comments).
+                            </div>
+
+                        </div>
+
+                    </td>
+                </tr>
+
+            </tbody>
+
+        </table>
+
+    </div>
+
+    <div class="ill-pagination">
+
+        <button type="button"
+                class="ill-page-arrow"
+                ng-click="c.goToItemPage(1)"
+                ng-disabled="data.itemPage === 1">&laquo;</button>
+
+        <button type="button"
+                class="ill-page-arrow"
+                ng-click="c.prevItemPage()"
+                ng-disabled="data.itemPage === 1">&lsaquo;</button>
+
+        <div class="ill-page-numbers">
+            <button type="button"
+                    class="ill-page-num"
+                    ng-repeat="pageNum in data.itemPageNumbers"
+                    ng-class="{'ill-page-num-active': pageNum === data.itemPage}"
+                    ng-click="c.goToItemPage(pageNum)">{{pageNum}}</button>
+        </div>
+
+        <button type="button"
+                class="ill-page-arrow"
+                ng-click="c.nextItemPage()"
+                ng-disabled="data.itemPage === data.itemTotalPages">&rsaquo;</button>
+
+        <button type="button"
+                class="ill-page-arrow"
+                ng-click="c.goToItemPage(data.itemTotalPages)"
+                ng-disabled="data.itemPage === data.itemTotalPages">&raquo;</button>
+
+        <span class="ill-page-info">Rows {{data.itemRowStart}} - {{data.itemRowEnd}} of {{data.itemTotalCount}}</span>
+
+    </div>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

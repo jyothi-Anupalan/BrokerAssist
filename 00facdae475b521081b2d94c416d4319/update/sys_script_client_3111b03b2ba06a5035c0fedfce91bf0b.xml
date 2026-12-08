@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field>svb_reference_no</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Populate SVB Details</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+   // Do not run on form load / after save reload (keeps the saved SVB Status, e.g. Provisional)
+   if (isLoading || newValue == oldValue) {
+      return;
+   }
+   if(newValue === ''){
+	g_form.clearValue('svb_date');	
+	g_form.clearValue('custom_house');
+	g_form.clearValue('load_on');
+	g_form.clearValue('load_on_rate');
+	//g_form.clearValue('valuation_method');
+	g_form.clearValue('status');
+	g_form.clearValue('svb_date');
+   }
+
+   if(newValue){
+	// g_form.addInfoMessage('MIGHT BE');
+   g_form.getReference('svb_reference_no',function(res){
+		if (!res) {
+			return;
+		}
+
+		// Provisional SVB may have no date -> do not break the script
+		var unformat_date = res.date_reference || '';
+		var formatted_date = '';
+		if (unformat_date) {
+			var dateParts = unformat_date.split(' ')[0].split('-');
+			formatted_date = dateParts[2]+'-'+dateParts[1]+'-'+dateParts[0];
+		}
+		// g_form.addInfoMessage('new date added'+formatted_date);
+		
+	g_form.setValue('custom_house',res.registration_port);
+	// g_form.addInfoMessage('port added');
+	g_form.setValue('load_on',res.load_on);
+	g_form.setValue('load_on_rate',res.load_rate);
+	g_form.setValue('valuation_method',res.method);
+	// Only overwrite SVB Status when the SVB record has a status,
+	// so a Provisional status chosen on the invoice is not wiped to None
+	if (res.status) {
+		g_form.setValue('status',res.status);
+	}
+	if (formatted_date) {
+		g_form.setValue('svb_date',formatted_date);
+	}
+	g_form.setValue('relationship',res.relation);
+	g_form.setValue('valuation_method',res.method);
+	// g_form.addInfoMessage('date added');
+	
+   });
+   }
+   
+}
+]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-04-03 12:37:17</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>3111b03b2ba06a5035c0fedfce91bf0b</sys_id>
+        <sys_mod_count>38</sys_mod_count>
+        <sys_name>Populate SVB Details</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_3111b03b2ba06a5035c0fedfce91bf0b</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-03 09:29:49</sys_updated_on>
+        <table>x_satr_project_a_0_invoice_details</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

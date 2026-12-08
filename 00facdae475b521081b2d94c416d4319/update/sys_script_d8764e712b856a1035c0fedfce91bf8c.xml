@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>sys_attachment</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="sys_attachment">table_name=x_satr_project_a_0_transaction^ORtable_name=ZZ_YYx_satr_project_a_0_transaction^EQ<item endquery="false" field="table_name" goto="false" newquery="false" operator="=" or="false" value="x_satr_project_a_0_transaction"/>
+            <item endquery="false" field="table_name" goto="false" newquery="false" operator="=" or="true" value="ZZ_YYx_satr_project_a_0_transaction"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Populate attachment details in E-sanchit</name>
+        <order>200</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+
+
+
+
+    gs.info('ATTACHMENT BR STARTED');
+    gs.info('Attachment Sys ID: ' + current.sys_id);
+    gs.info('File Name: ' + current.file_name);
+    gs.info('Table Name: ' + current.table_name);
+    gs.info('Table Sys ID: ' + current.table_sys_id);
+    gs.info('Operation: ' + current.operation());
+    // Skip: this attachment was created internally by the Product Master BR's
+    // GlideSysAttachment.copy() call, not a genuine manual upload. That flow
+    // already has its own e-Sanchit master record - do not create another one.
+    if (gs.getSession().getClientData('x_satr_project_a_0_skip_esanchit_attachment_br') == 'true') {
+        return;
+    }
+
+    // Allow ONLY manual uploads
+    //if (!gs.getSession().isInteractive()) {
+    //return;
+    //}
+    if (current.table_name != 'x_satr_project_a_0_transaction' && current.table_name !="ZZ_YYx_satr_project_a_0_transaction") {
+        return;
+    }
+
+    /* ---------------------------------------------------
+       Ensure valid parent record exists
+    --------------------------------------------------- */
+
+    if (!current.table_sys_id) {
+        return;
+    }
+
+    var org = "";
+    gs.info("Hello Org 1 : " + org + "Created By is : " + current.sys_created_by);
+    var userGr = new GlideRecord('customer_contact');
+    userGr.addQuery('user_name', current.sys_created_by);
+    userGr.query();
+    if (userGr.next()) {
+        org = userGr.u_organization_name;
+        gs.info("Hello Org 2 : " + org);
+    }
+    gs.info("Hello Org 3 : " + org);
+
+    var transaction_id = current.table_sys_id;
+
+    var gr;
+    gr = new GlideRecord('x_satr_project_a_0_transaction');
+
+    if (gr && gr.get(transaction_id)) {
+        // parent transaction confirmed to exist
+    }
+
+
+
+    if (current.operation() == "insert") {
+        // create e-Sanchit record
+
+        var esanchitGR = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+        esanchitGR.initialize();
+        esanchitGR.transaction_name = transaction_id;
+        esanchitGR.document_name = current.file_name;
+        esanchitGR.attachment_sys_id = current.sys_id;
+        esanchitGR.beneficiary_name = gr.organization_name;
+
+        esanchitGR.annexure = gr.annexure;
+        esanchitGR.beneficiary_name = gr.organization_name;
+        esanchitGR.beneficiary_code = gr.x_satr_project_a_0_importer_exporter_code;
+        esanchitGR.beneficiary_address_1 = gr.x_satr_project_a_0_address_ip;
+        esanchitGR.beneficiary_city = gr.city;
+        esanchitGR.beneficiary_pin = gr.organization_name.u_pin;
+
+        if (org) {
+            esanchitGR.organization_name = org;
+        } else {
+            esanchitGR.organization_name = gr.organization_name;
+        }
+        gs.info("Hello Org 5 : " + org + "Esanchith Organization : " + esanchitGR.organization_name);
+        esanchitGR.place_of_issue = gr.x_satr_project_a_0_country_of_consignment;
+
+        esanchitGR.insert();
+    }
+
+    if (current.operation() == "update" && current.file_name.changes()) {
+
+        var esanchitGR1 = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+        esanchitGR1.addQuery('attachment_sys_id', current.sys_id);
+        esanchitGR1.query();
+
+        while (esanchitGR1.next()) {
+            esanchitGR1.document_name = current.file_name;
+            esanchitGR1.update();
+        }
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-04-22 10:09:31</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>d8764e712b856a1035c0fedfce91bf8c</sys_id>
+        <sys_mod_count>116</sys_mod_count>
+        <sys_name>Populate attachment details in E-sanchit</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_d8764e712b856a1035c0fedfce91bf8c</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-13 06:29:19</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=d8764e712b856a1035c0fedfce91bf8c"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>d8764e712b856a1035c0fedfce91bf8c</id>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-04-22 10:18:55</sys_created_on>
+        <sys_id>75988af12b856a1035c0fedfce91bf9c</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>nithin.s@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-04-22 10:18:55</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

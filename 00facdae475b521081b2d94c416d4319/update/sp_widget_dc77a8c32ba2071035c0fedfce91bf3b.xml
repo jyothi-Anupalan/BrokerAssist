@@ -1,0 +1,1154 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($scope, $rootScope, $interval, spUtil) {
+	var c = this;
+ 
+	// Mirror the data table's proven pattern: stash the query on $scope.data
+	// then re-render via spUtil.update($scope), which sends $scope.data
+	// (including .filter) to the server as input.
+	$scope.$on('ddt.filtersChanged', function(e, filterQuery) {
+		$scope.data.filter = (filterQuery || '');
+
+		// The filter bar has just set the Cycle Ledger table's filter itself,
+		// which replaces any cycle picked below - so drop the selection.
+		if ($scope.selectedCycle) {
+			clearCycle(false);
+		}
+
+		spUtil.update($scope);
+	});
+
+	// ---- Click a cycle card (or a trend bar) -> Cycle Ledger shows that cycle ----
+	// The Cycle Ledger table gets: current filter bar query + the cycle's
+	// assessment window - exactly the rule the card itself counts with
+	// (payment method D, assessment_date between window start and end).
+	// Clicking the selected card/bar again clears it.
+	var BASE_FILTER = 'x_satr_project_a_0_payment_method_code=D';
+	$scope.selectedCycle = null;
+
+	function currentFilter() {
+		return $scope.data.filter || BASE_FILTER;
+	}
+
+	function clearCycle(resetTable) {
+		$scope.selectedCycle = null;
+		if (resetTable) {
+			$rootScope.$broadcast('data_table.setFilter', currentFilter());
+		}
+		$rootScope.$broadcast('ddt.cycleChanged', null);
+	}
+
+	$scope.selectCycle = function(cycle) {
+		if (!cycle || !cycle.windowStart || !cycle.windowEnd) return;
+
+		if ($scope.selectedCycle && $scope.selectedCycle.cycleId === cycle.cycleId) {
+			clearCycle(true);
+			return;
+		}
+
+		// Breached / awaiting-payment card -> only its unpaid BoEs
+		// (duty_payment_dt empty - same rule as the card's "Unpaid BoEs").
+		var unpaidOnly = !!cycle.unpaidOnly;
+
+		$scope.selectedCycle = {
+			cycleId: cycle.cycleId,
+			label: cycle.label,
+			start: cycle.windowStart,
+			end: cycle.windowEnd,
+			unpaidOnly: unpaidOnly,
+			count: unpaidOnly ? cycle.unpaidCount : cycle.count,
+			total: cycle.count
+		};
+
+		$rootScope.$broadcast('data_table.setFilter',
+			currentFilter() +
+			'^assessment_date>=' + cycle.windowStart +
+			'^assessment_date<=' + cycle.windowEnd +
+			(unpaidOnly ? '^duty_payment_dtISEMPTY' : ''));
+
+		// The tracker switches to the Cycle Ledger tab and shows the selection
+		$rootScope.$broadcast('ddt.cycleChanged', $scope.selectedCycle);
+	};
+
+	$scope.isSelected = function(cycleId) {
+		return !!($scope.selectedCycle && $scope.selectedCycle.cycleId === cycleId);
+	};
+
+	// "x" on the tracker's "Showing cycle" bar
+	$scope.$on('ddt.clearCycle', function() {
+		if ($scope.selectedCycle) {
+			clearCycle(true);
+		}
+	});
+ 
+	function formatCountdown(ms) {
+		var neg = ms < 0;
+		var a = Math.abs(ms);
+		var d = Math.floor(a / 86400000);
+		var h = Math.floor((a % 86400000) / 3600000);
+		var m = Math.floor((a % 3600000) / 60000);
+		return { neg: neg, text: d + "d " + h + "h " + m + "m", hours: d * 24 + h };
+	}
+	function tick() {
+		var remaining = $scope.data.openCycleDueEpoch - Date.now();
+		var cd = formatCountdown(remaining);
+		$scope.countdownText = cd.neg ? ("OVERDUE " + cd.text) : cd.text;
+		$scope.countdownTone = cd.neg ? "crit" : (cd.hours <= 24 ? "crit" : (cd.hours <= 72 ? "warn" : "info"));
+	}
+	tick();
+	var interval = $interval(tick, 30000);
+	$scope.$on('$destroy', function() {
+		$interval.cancel(interval);
+	});
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* ---------- Facility banner ---------- */
+.ddt-facility-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  border: 1px solid;
+  border-left: 4px solid;
+  border-radius: 4px;
+  padding: 12px 16px;
+  margin-top: 16px;
+  margin-bottom: 4px;
+}
+.ddt-banner-title {
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ddt-banner-detail {
+  font-size: 12.5px;
+  color: #1B2A47;
+  flex: 1;
+  min-width: 320px;
+}
+
+.ddt-banner-ok {
+  background: #E8F5EE;
+  border-color: #1F8A5B;
+}
+.ddt-banner-ok .ddt-banner-title { color: #1F8A5B; }
+
+.ddt-banner-warn {
+  background: #FDF3E2;
+  border-color: #C77700;
+}
+.ddt-banner-warn .ddt-banner-title { color: #C77700; }
+
+.ddt-banner-crit {
+  background: #FCEDEB;
+  border-color: #C0392B;
+}
+.ddt-banner-crit .ddt-banner-title { color: #C0392B; }
+
+.ddt-widget {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif;
+  color: #1B2A47;
+  padding: 12px 3px 10px 3px;
+}
+
+/* ---------- KPI strip ---------- */
+.ddt-kpi-strip {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.ddt-kpi-card {
+  background: #FFFFFF;
+  border: 1px solid #DBDFE7;
+  border-radius: 4px;
+  border-left: 3px solid #1B2A47;
+  padding: 12px 14px;
+  flex: 1;
+  min-width: 168px;
+}
+
+.ddt-kpi-label {
+  font-size: 11px;
+  color: #6C7A8E;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.ddt-kpi-value {
+  font-size: 22px;
+  font-weight: 700;
+  margin-top: 4px;
+  line-height: 1.15;
+  color: #1B2A47;
+}
+
+.ddt-kpi-sub {
+  font-size: 11.5px;
+  color: #6C7A8E;
+  margin-top: 3px;
+}
+
+/* tone colors: border-left + value text */
+.ddt-tone-info { border-left-color: #1D6BC6; }
+.ddt-tone-info .ddt-kpi-value { color: #1D6BC6; }
+
+.ddt-tone-warn { border-left-color: #C77700; }
+.ddt-tone-warn .ddt-kpi-value { color: #C77700; }
+
+.ddt-tone-crit { border-left-color: #C0392B; }
+.ddt-tone-crit .ddt-kpi-value { color: #C0392B; }
+
+.ddt-tone-ok { border-left-color: #1F8A5B; }
+.ddt-tone-ok .ddt-kpi-value { color: #1F8A5B; }
+
+.ddt-tone-neutral { border-left-color: #6C7A8E; }
+.ddt-tone-neutral .ddt-kpi-value { color: #1B2A47; }
+
+/* ---------- Cycle cards ---------- */
+.ddt-cycle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.ddt-cycle-card {
+  background: #FFFFFF;
+  border: 1px solid #DBDFE7;
+  border-top: 3px solid #1B2A47;
+  border-radius: 4px;
+}
+
+.ddt-accent-info    { border-top-color: #1D6BC6; }
+.ddt-accent-ok      { border-top-color: #1F8A5B; }
+.ddt-accent-warn    { border-top-color: #C77700; }
+.ddt-accent-crit    { border-top-color: #C0392B; }
+.ddt-accent-neutral { border-top-color: #6C7A8E; }
+
+.ddt-cycle-head {
+  padding: 12px 14px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.ddt-cycle-title {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ddt-cycle-id {
+  font-size: 11.5px;
+  color: #6C7A8E;
+  margin-top: 2px;
+}
+
+.ddt-cycle-body {
+  padding: 10px 14px 14px;
+}
+
+.ddt-cycle-amount {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  color: #1B2A47;
+}
+
+.ddt-accent-text-info    { color: #1D6BC6; }
+.ddt-accent-text-ok      { color: #1F8A5B; }
+.ddt-accent-text-warn    { color: #C77700; }
+.ddt-accent-text-crit    { color: #C0392B; }
+.ddt-accent-text-neutral { color: #6C7A8E; }
+
+.ddt-cycle-count {
+  font-size: 11.5px;
+  color: #6C7A8E;
+}
+
+.ddt-cycle-rows {
+  margin-top: 12px;
+  border-top: 1px solid #E9ECF1;
+  padding-top: 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.ddt-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.ddt-row-k {
+  color: #6C7A8E;
+}
+
+.ddt-row-v {
+  font-weight: 500;
+  color: #1B2A47;
+  text-align: right;
+}
+
+.ddt-row-bold {
+  font-weight: 700;
+}
+
+.ddt-btn-primary {
+  margin-top: 12px;
+  width: 100%;
+  background: #0B5FBA;
+  color: #ffffff;
+  border: none;
+  border-radius: 3px;
+  padding: 9px 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.ddt-btn-primary:hover {
+  background: #094c96;
+}
+
+/* ---------- Clickable cycle cards / trend bars ---------- */
+.ddt-card-clickable {
+  cursor: pointer;
+  transition: box-shadow 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+.ddt-cycle-card.ddt-card-clickable:hover {
+  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.12);
+}
+.ddt-cycle-card.ddt-card-selected {
+  box-shadow: 0 0 0 2px #0B5FBA;
+}
+.ddt-vbar-col.ddt-card-clickable { border-radius: 3px; }
+.ddt-vbar-col.ddt-card-clickable:hover { background-color: #F3F5F8; }
+.ddt-vbar-selected { background-color: #EAF2FC; }
+.ddt-vbar-selected .ddt-vbar-label { color: #0B5FBA; font-weight: 700; }
+.ddt-vbar-dimmed { opacity: 0.45; }
+
+/* ---------- Pills (status badges) ---------- */
+.ddt-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 3px;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  display: inline-block;
+}
+
+/* ---------- Charts ---------- */
+.ddt-charts-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 12px;
+  margin-top: 16px;
+}
+@media (max-width: 768px) {
+  .ddt-charts-grid { grid-template-columns: 1fr; }
+}
+.ddt-chart-card {
+  background: #FFFFFF;
+  border: 1px solid #DBDFE7;
+  border-top: 3px solid #1D6BC6;
+  border-radius: 4px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+}
+.ddt-chart-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.ddt-chart-legend {
+  display: flex;
+  gap: 16px;
+  font-size: 11.5px;
+  color: #6C7A8E;
+  margin-top: 8px;
+}
+.ddt-legend-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  margin-right: 4px;
+}
+
+/* vertical bar chart */
+.ddt-vbar-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  height: 110px;
+  border-bottom: 1px solid #E9ECF1;
+  padding-bottom: 4px;
+}
+.ddt-vbar-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  justify-content: flex-end;
+}
+.ddt-vbar-value {
+  font-size: 10px;
+  color: #6C7A8E;
+  margin-bottom: 3px;
+  white-space: nowrap;
+}
+.ddt-vbar-track {
+  width: 100%;
+  height: 80px;
+  display: flex;
+  align-items: flex-end;
+}
+.ddt-vbar-fill {
+  width: 70%;
+  margin: 0 auto;
+  border-radius: 3px 3px 0 0;
+  min-height: 2px;
+  transition: height 0.3s ease;
+}
+.ddt-vbar-paid     { background: #8CB4E4; }
+.ddt-vbar-breached { background: #C0392B; }
+.ddt-vbar-open     { background: #0B5FBA; }
+.ddt-vbar-empty    { background: #DBDFE7; }
+.ddt-vbar-label {
+  font-size: 10px;
+  color: #6C7A8E;
+  margin-top: 4px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* horizontal bar chart */
+.ddt-hbar-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  flex: 1;
+  justify-content: center;
+}
+.ddt-hbar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ddt-hbar-label {
+  width: 150px;
+  font-size: 11px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ddt-hbar-track {
+  flex: 1;
+  background: #F3F5F8;
+  border-radius: 3px;
+  height: 16px;
+  overflow: hidden;
+}
+.ddt-hbar-fill {
+  height: 100%;
+  background: #0B5FBA;
+  border-radius: 3px;
+  transition: width 0.3s ease;
+  min-width: 2px;
+}
+.ddt-hbar-value {
+  width: 60px;
+  font-size: 11px;
+  color: #6C7A8E;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.ddt-pill.ddt-tone-info    { background: #EAF2FC; color: #1D6BC6; }
+.ddt-pill.ddt-tone-warn    { background: #FDF3E2; color: #C77700; }
+.ddt-pill.ddt-tone-crit    { background: #FCEDEB; color: #C0392B; }
+.ddt-pill.ddt-tone-ok      { background: #E8F5EE; color: #1F8A5B; }
+.ddt-pill.ddt-tone-neutral { background: #F3F5F8; color: #6C7A8E; }</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>deferred_duty_infocard</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Deferred Duty Infocard</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>x_satr_project_a_0.Customer Support,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.agent,x_satr_project_a_0.special agent,x_satr_project_a_0.tenant_admin,snc_external,snc_internal</roles>
+        <script><![CDATA[(function() {
+	input = input || {};
+
+	var MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+	function pad(n) { return (n < 10 ? "0" : "") + n; }
+	function dateOnly(str) { return str ? str.substring(0, 10) : str; }
+	// Cycle = one full calendar month. Due date is the 1st of the following month,
+	// except March, which is a financial-year hard stop: due 31 March itself, no carry-over.
+	function resolveCycleForDate(y, m) {
+		var windowStartStr = y + "-" + pad(m) + "-01";
+		var daysInMonth = new Date(y, m, 0).getDate();
+		var windowEndStr = y + "-" + pad(m) + "-" + pad(daysInMonth);
+		var dueDateStr;
+		if (m === 3) {
+			dueDateStr = y + "-03-31";
+		} else {
+			var nm = m + 1, ny = y;
+			if (nm > 12) { nm = 1; ny = y + 1; }
+			dueDateStr = ny + "-" + pad(nm) + "-01";
+		}
+		return { windowStartStr: windowStartStr, windowEndStr: windowEndStr, dueDateStr: dueDateStr, year: y, month: m };
+	}
+
+	function daysBetween(dateStr1, dateStr2) {
+		var p1 = dateStr1.split("-"), p2 = dateStr2.split("-");
+		var d1 = new Date(parseInt(p1[0], 10), parseInt(p1[1], 10) - 1, parseInt(p1[2], 10));
+		var d2 = new Date(parseInt(p2[0], 10), parseInt(p2[1], 10) - 1, parseInt(p2[2], 10));
+		return Math.round((d2 - d1) / 86400000);
+	}
+	function fmtCommas(n) {
+		var parts = String(Math.round(n)).split(".");
+		parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+		return parts.join(".");
+	}
+
+	// Shift a (year, month) pair by any number of months, forward or backward.
+	function shiftMonth(y, m, delta) {
+		var total = (y * 12 + (m - 1)) + delta;
+		var ny = Math.floor(total / 12);
+		var nm = (total % 12) + 1;
+		return { y: ny, m: nm };
+	}
+
+	// ---- Cross-widget filters (Organization / Branch / BE No / Mode / Trx Date / BE Date),
+	// broadcast from the Deferment Ledger filter bar via 'ddt.filtersChanged' ----
+	function buildExtraFilter() {
+		var parts = [];
+
+		if (input.branch_code)
+			parts.push('x_satr_project_a_0_importer_name.branch_nameLIKE' + input.branch_code);
+
+		if (input.organization_name)
+			parts.push('organization_name.organization_nameLIKE' + input.organization_name);
+
+		if (input.benum)
+			parts.push('be_numberLIKE' + input.benum);
+
+		if (input.modeoftransport)
+			parts.push('x_satr_project_a_0_mode_of_transport_air_sea=' + input.modeoftransport);
+
+		if (input.dateRange && input.dateRange !== 'custom') {
+			var rangeFilter = getDateRangeFilter(input.dateRange);
+			if (rangeFilter) parts.push(rangeFilter);
+		} else if (input.dateDue3 && input.dateDue4) {
+			var fromDate3 = input.dateDue3.split('T')[0];
+			var toDate4 = input.dateDue4.split('T')[0];
+			parts.push('sys_created_onBETWEENjavascript:gs.dateGenerate("' + fromDate3 + '","00:00:00")@javascript:gs.dateGenerate("' + toDate4 + '","23:59:59")');
+		}
+
+		if (input.dateRange2 && input.dateRange2 !== 'custom') {
+			var be = getBEDateRange(input.dateRange2);
+			if (be) parts.push(be);
+		} else if (input.dateDue1 && input.dateDue2) {
+			var fromDate1 = input.dateDue1.split('T')[0];
+			var toDate2 = input.dateDue2.split('T')[0];
+			parts.push('be_dateBETWEENjavascript:gs.dateGenerate("' + fromDate1 + '","00:00:00")@javascript:gs.dateGenerate("' + toDate2 + '","23:59:59")');
+		}
+
+		return parts.join('^');
+	}
+
+	function getDateRangeFilter(range) {
+		switch (range) {
+			case 'today': return 'sys_created_onONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()';
+			case 'yesterday': return 'sys_created_onONYesterday@javascript:gs.beginningOfYesterday()@javascript:gs.endOfYesterday()';
+			case 'this_week': return 'sys_created_onONThis week@javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()';
+			case 'last_week': return 'sys_created_onONLast week@javascript:gs.beginningOfLastWeek()@javascript:gs.endOfLastWeek()';
+			case 'this_month': return 'sys_created_onONThis month@javascript:gs.beginningOfThisMonth()@javascript:gs.endOfThisMonth()';
+			case 'last_month': return 'sys_created_onONLast month@javascript:gs.beginningOfLastMonth()@javascript:gs.endOfLastMonth()';
+			case 'last_3_months': return 'sys_created_onONLast 3 months@javascript:gs.beginningOfLast3Months()@javascript:gs.endOfLast3Months()';
+			default: return '';
+		}
+	}
+
+	function getBEDateRange(range) {
+		switch (range) {
+			case 'today': return 'be_dateONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()';
+			case 'yesterday': return 'be_dateONYesterday@javascript:gs.beginningOfYesterday()@javascript:gs.endOfYesterday()';
+			case 'this_week': return 'be_dateONThis week@javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()';
+			case 'last_week': return 'be_dateONLast week@javascript:gs.beginningOfLastWeek()@javascript:gs.endOfLastWeek()';
+			case 'this_month': return 'be_dateONThis month@javascript:gs.beginningOfThisMonth()@javascript:gs.endOfThisMonth()';
+			case 'last_month': return 'be_dateONLast month@javascript:gs.beginningOfLastMonth()@javascript:gs.endOfLastMonth()';
+			case 'last_3_months': return 'be_dateONLast 3 months@javascript:gs.beginningOfLast3Months()@javascript:gs.endOfLast3Months()';
+			default: return '';
+		}
+	}
+
+	// Filter bar now passes the same encoded query string it sends the data table
+	// ('dataTableWidget.filter'). Prefer that string; fall back to per-field build.
+	var extraFilter = (input && input.filter) ? String(input.filter) : buildExtraFilter();
+
+	var now = new GlideDateTime();
+	var day = now.getDayOfMonthLocalTime();
+	var month = now.getMonthLocalTime();
+	var year = now.getYearLocalTime();
+
+	// A cycle only becomes a "default"/"breach" once its due-date grace has fully
+	// elapsed - due date is the 1st of the following month (31 Mar for the FY-end
+	// cycle), with grace running through 11:59:59 PM that same day.
+	function isCycleDuePassed(cyc) {
+		var dueCutoff = new GlideDateTime();
+		dueCutoff.setDisplayValue(cyc.dueDateStr + " 23:59:59", "yyyy-MM-dd HH:mm:ss");
+		return now.compareTo(dueCutoff) > 0;
+	}
+
+	var currentCycle = resolveCycleForDate(year, month);
+	var windowStartStr = currentCycle.windowStartStr;
+	var windowEndStr   = currentCycle.windowEndStr;
+	var dueDateStr      = currentCycle.dueDateStr;
+	var windowLabel     = MONTHS[month - 1] + " " + year;
+
+	// ---- Card 1 & 2: current open cycle liability ----
+	var ga = new GlideRecord('x_satr_project_a_0_transaction');
+	ga.addQuery('x_satr_project_a_0_payment_method_code', 'D');
+	ga.addNotNullQuery('assessment_date');
+	ga.addQuery('assessment_date', '>=', windowStartStr);
+	ga.addQuery('assessment_date', '<=', windowEndStr);
+	if (extraFilter) ga.addEncodedQuery(extraFilter);
+	ga.query();
+
+	var count = 0, dutySum = 0;
+	while (ga.next()) {
+		count++;
+		dutySum += parseFloat(ga.getValue('total_duty')) || 0;
+	}
+
+	var dueGdt = new GlideDateTime();
+	dueGdt.setDisplayValue(dueDateStr + " 23:59:59", "yyyy-MM-dd HH:mm:ss");
+
+	var dueParts = dueDateStr.split("-");
+	var dueDisplay = pad(parseInt(dueParts[2], 10)) + " " + MONTHS[parseInt(dueParts[1], 10) - 1] + " " + dueParts[0];
+
+	data.openCycleDutySum   = dutySum;
+	data.openCycleDutyLakh  = (dutySum / 100000).toFixed(2);
+	data.openCycleCount     = count;
+	data.openCycleDueDate   = dueDisplay;
+	data.openCycleDueEpoch  = dueGdt.getNumericValue();
+	data.openCycleWindowLbl = windowLabel;
+
+		// ---- Card 3: defaults since the start of the current financial year (1 Apr - 31 Mar) ----
+	var DEFAULT_THRESHOLD = 2;
+	var fyStartYear = (month >= 4) ? year : year - 1;
+	var fyLabel = "FY" + String(fyStartYear).slice(-2) + "-" + String(fyStartYear + 1).slice(-2);
+	var todayStrForBanner = year + "-" + pad(month) + "-" + pad(day);
+
+	var defaultCount = 0;
+	var lastDefaultDetail = null;
+	var MAX_ITER = 15; // safety cap: 12 months in a FY, plus buffer
+
+	for (var i = 0; i < MAX_ITER; i++) {
+		var ref = shiftMonth(fyStartYear, 4, i);
+		var cyc = resolveCycleForDate(ref.y, ref.m);
+
+		if (!isCycleDuePassed(cyc)) {
+			break; // due date + grace till 11:59 PM on the 1st hasn't fully elapsed yet - can't be a default
+		}
+
+		var chk = new GlideRecord('x_satr_project_a_0_transaction');
+		chk.addQuery('x_satr_project_a_0_payment_method_code', 'D');
+		chk.addNotNullQuery('assessment_date');
+		chk.addQuery('assessment_date', '>=', cyc.windowStartStr);
+		chk.addQuery('assessment_date', '<=', cyc.windowEndStr);
+		if (extraFilter) chk.addEncodedQuery(extraFilter);
+		chk.query();
+
+		var hasAny = false, hasUnpaid = false;
+		while (chk.next()) {
+				hasAny = true;
+				var paidDt = chk.getValue('duty_payment_dt');
+				if (!paidDt) {
+						hasUnpaid = true;
+				}
+		}
+		if (hasAny && hasUnpaid) {
+				defaultCount++;
+
+				lastDefaultDetail = {
+						cycleLabel: MONTHS[cyc.month - 1] + " " + cyc.year,
+						dueText: formatDateStr(cyc.dueDateStr),
+						paidText: "still unpaid",
+						lateDays: daysBetween(cyc.dueDateStr, todayStrForBanner) + 1
+				};
+		}
+	}
+
+	data.defaultsCount       = defaultCount;
+	data.defaultsThreshold   = DEFAULT_THRESHOLD;
+	data.defaultsTone        = defaultCount === 0 ? "ok" : (defaultCount >= DEFAULT_THRESHOLD ? "crit" : "warn");
+	data.facilityWithdrawn   = defaultCount >= DEFAULT_THRESHOLD;
+	data.defaultsPeriodLabel = fyLabel;
+
+	// ---- Facility banner ----
+	var facilityTitle, facilityDetail;
+	if (defaultCount === 0) {
+		facilityTitle  = "DEFERRED PAYMENT FACILITY — COMPLIANT";
+		facilityDetail = "No defaults recorded in consecutive 12 months. The deferred payment facility is fully compliant.";
+	} else if (defaultCount >= DEFAULT_THRESHOLD) {
+		facilityTitle  = "DEFERRED PAYMENT FACILITY — AT WITHDRAWN";
+		facilityDetail = defaultCount + " defaults recorded in " + fyLabel + " — the deferred payment facility has been withdrawn. All consignments now require duty to be paid in the bank before clearance; transaction-wise payment applies until the facility is reinstated.";
+	} else {
+		facilityTitle = "DEFERRED PAYMENT FACILITY — AT RISK";
+		if (lastDefaultDetail) {
+			facilityDetail = defaultCount + " default recorded in " + fyLabel + " (cycle " + lastDefaultDetail.cycleLabel + ", " + lastDefaultDetail.paidText + " against due " + lastDefaultDetail.dueText + " — " + lastDefaultDetail.lateDays + " days late). A second default withdraws the facility: the importer reverts to transaction-wise payment and cannot clear the next consignment without paying duty in the bank first.";
+		} else {
+			facilityDetail = defaultCount + " default recorded in " + fyLabel + ". A second default withdraws the facility.";
+		}
+	}
+
+	data.facilityBanner = {
+		title: facilityTitle,
+		detail: facilityDetail
+	};
+
+	// ---- Card 4: Interest accrued under S.47(2) — full duty × 15% p.a. × days late, per transaction ----
+	var todayStr = year + "-" + pad(month) + "-" + pad(day);
+
+	var intGr = new GlideRecord('x_satr_project_a_0_transaction');
+	intGr.addQuery('x_satr_project_a_0_payment_method_code', 'D');
+	intGr.addNotNullQuery('assessment_date');
+	intGr.addQuery('assessment_date', '>=', fyStartYear + "-04-01");
+	if (extraFilter) intGr.addEncodedQuery(extraFilter);
+	intGr.query();
+
+	var totalInterest = 0, lateDutyBase = 0, lateCount = 0;
+
+	while (intGr.next()) {
+		var assessParts = intGr.getValue('assessment_date').split("-");
+		var txCycle = resolveCycleForDate(parseInt(assessParts[0], 10), parseInt(assessParts[1], 10));
+
+		var dutyAmt = parseFloat(intGr.getValue('total_duty')) || 0;
+		var paidDtStr = intGr.getValue('duty_payment_dt');
+		var asOfStr = paidDtStr ? paidDtStr : todayStr;   // still unpaid → accrue up to today
+
+		if (asOfStr >= txCycle.dueDateStr) {
+			var lateDays = daysBetween(txCycle.dueDateStr, asOfStr) + 1;   // include the due date (1st) itself
+			totalInterest += dutyAmt * 0.15 * lateDays / 365;
+			lateDutyBase  += dutyAmt;
+			lateCount++;
+		}
+	}
+
+	data.interestAccrued   = fmtCommas(totalInterest);
+	data.interestLateCount = lateCount;
+	data.interestBaseLakh  = (lateDutyBase / 100000).toFixed(2);
+
+	// ---- Card 5: BoE filed within the current cycle window, but assessment_date still not filled ----
+	var excGr = new GlideRecord('x_satr_project_a_0_transaction');
+	excGr.addQuery('x_satr_project_a_0_payment_method_code', 'D');
+	excGr.addQuery('be_date', '>=', windowStartStr);
+	excGr.addQuery('be_date', '<=', windowEndStr);
+	excGr.addNullQuery('assessment_date');
+	if (extraFilter) excGr.addEncodedQuery(extraFilter);
+	excGr.query();
+
+	var exceptionCount = 0;
+	while (excGr.next()) {
+		exceptionCount++;
+	}
+
+	data.dataExceptionsCount = exceptionCount;
+
+	// ---- Card 6: Duty deferred YTD (since 1 Apr of the current financial year) ----
+	var ytdGr = new GlideRecord('x_satr_project_a_0_transaction');
+	ytdGr.addQuery('x_satr_project_a_0_payment_method_code', 'D');
+	ytdGr.addNotNullQuery('assessment_date');
+	ytdGr.addQuery('assessment_date', '>=', fyStartYear + "-04-01");
+	if (extraFilter) ytdGr.addEncodedQuery(extraFilter);
+	ytdGr.query();
+
+	var ytdDutySum = 0;
+	while (ytdGr.next()) {
+		ytdDutySum += parseFloat(ytdGr.getValue('total_duty')) || 0;
+	}
+
+	data.dutyDeferredYtdLakh = (ytdDutySum / 100000).toFixed(2);
+
+	// ---- Cycle Cards ------------------------------------------------------------------------------
+	function formatDateStr(dstr) {
+		var p = dstr.split("-");
+		return pad(parseInt(p[2], 10)) + " " + MONTHS[parseInt(p[1], 10) - 1] + " " + p[0];
+	}
+	function formatCycleLabel(cyc) {
+		return MONTHS[cyc.month - 1] + " " + cyc.year;
+	}
+	function formatCycleId(cyc) {
+		return cyc.year + "-" + pad(cyc.month);
+	}
+	function formatWindow(cyc) {
+		return formatDateStr(cyc.windowStartStr) + " – " + formatDateStr(cyc.windowEndStr);
+	}
+	function queryCycleTx(cyc) {
+		var gr = new GlideRecord('x_satr_project_a_0_transaction');
+		gr.addQuery('x_satr_project_a_0_payment_method_code', 'D');
+		gr.addNotNullQuery('assessment_date');
+		gr.addQuery('assessment_date', '>=', cyc.windowStartStr);
+		gr.addQuery('assessment_date', '<=', cyc.windowEndStr);
+		if (extraFilter) gr.addEncodedQuery(extraFilter);
+		gr.query();
+
+		var count = 0, dutySum = 0, unpaidCount = 0, lastPaidStr = "";
+		while (gr.next()) {
+				count++;
+				dutySum += parseFloat(gr.getValue('total_duty')) || 0;
+				var paidDt = gr.getValue('duty_payment_dt');
+				if (!paidDt) {
+						unpaidCount++;
+				} else if (paidDt > lastPaidStr) {
+						lastPaidStr = paidDt;
+				}
+		}
+		return { count: count, dutySum: dutySum, unpaidCount: unpaidCount, lastPaidStr: lastPaidStr };
+	}
+
+	// ---- Cycle cards: OPEN (current) / most recent CLOSED cycle / upcoming FUTURE cycle ----
+	var prevRef = shiftMonth(year, month, -1);
+	var prevCycle = resolveCycleForDate(prevRef.y, prevRef.m);
+	var nextRef = shiftMonth(year, month, 1);
+	var nextCycle = resolveCycleForDate(nextRef.y, nextRef.m);
+
+	var openStats = queryCycleTx(currentCycle);
+	var prevStats = queryCycleTx(prevCycle);
+	var nextStats = queryCycleTx(nextCycle);
+
+	data.cardOpen = {
+		label: formatCycleLabel(currentCycle),
+		cycleId: formatCycleId(currentCycle),
+		amountLakh: (openStats.dutySum / 100000).toFixed(2),
+		count: openStats.count,
+		windowText: formatWindow(currentCycle),
+		windowStart: currentCycle.windowStartStr,
+		windowEnd: currentCycle.windowEndStr,
+		dueText: dueDisplay
+	};
+
+	var prevStatus = (!prevStats.count) ? "empty" : (prevStats.unpaidCount > 0 ? (isCycleDuePassed(prevCycle) ? "breached" : "pending") : "settled");
+	data.cardPrev = {
+		label: formatCycleLabel(prevCycle),
+		cycleId: formatCycleId(prevCycle),
+		status: prevStatus,
+		amountLakh: (prevStats.dutySum / 100000).toFixed(2),
+		count: prevStats.count,
+		windowText: formatWindow(prevCycle),
+		windowStart: prevCycle.windowStartStr,
+		windowEnd: prevCycle.windowEndStr,
+		// Breached / awaiting payment: clicking the card lists only the
+		// unpaid BoEs (the "Unpaid BoEs  x of y" row), not the whole cycle.
+		unpaidOnly: (prevStatus == "breached" || prevStatus == "pending"),
+		dueText: formatDateStr(prevCycle.dueDateStr),
+		paidOnText: prevStats.lastPaidStr ? formatDateStr(prevStats.lastPaidStr) : "",
+		unpaidCount: prevStats.unpaidCount
+	};
+
+	data.cardNext = {
+		label: formatCycleLabel(nextCycle),
+		cycleId: formatCycleId(nextCycle),
+		amountLakh: (nextStats.dutySum / 100000).toFixed(2),
+		count: nextStats.count,
+		windowText: formatWindow(nextCycle),
+		windowStart: nextCycle.windowStartStr,
+		windowEnd: nextCycle.windowEndStr,
+		dueText: formatDateStr(nextCycle.dueDateStr)
+	};
+
+	// ---- Trend chart: last 6 monthly cycles' liability ----
+	var trend = [];
+	for (var ti = 5; ti >= 0; ti--) {
+		var tref = shiftMonth(year, month, -ti);
+		var tcyc = resolveCycleForDate(tref.y, tref.m);
+		var tstats = queryCycleTx(tcyc);
+
+		var isCurrentT = (tref.y === currentCycle.year && tref.m === currentCycle.month);
+		var tstatus = isCurrentT ? "open" : (tstats.count === 0 ? "empty" : (tstats.unpaidCount > 0 ? (isCycleDuePassed(tcyc) ? "breached" : "pending") : "paid"));
+
+		trend.push({
+			label: MONTHS[tref.m - 1] + " " + tref.y,
+			cycleId: formatCycleId(tcyc),
+			windowStart: tcyc.windowStartStr,
+			windowEnd: tcyc.windowEndStr,
+			count: tstats.count,
+			duty: tstats.dutySum,
+			dutyLakh: (tstats.dutySum / 100000).toFixed(2),
+			status: tstatus
+		});
+	}
+
+	var maxTrendDuty = 0;
+	for (var ti2 = 0; ti2 < trend.length; ti2++) {
+		if (trend[ti2].duty > maxTrendDuty) maxTrendDuty = trend[ti2].duty;
+	}
+	for (var ti3 = 0; ti3 < trend.length; ti3++) {
+		trend[ti3].heightPct = maxTrendDuty > 0 ? Math.round((trend[ti3].duty / maxTrendDuty) * 100) : 0;
+	}
+	data.trend = trend;
+
+	// ---- Entity chart: open cycle - duty by importer entity ----
+	var entGr = new GlideRecord('x_satr_project_a_0_transaction');
+	entGr.addQuery('x_satr_project_a_0_payment_method_code', 'D');
+	entGr.addNotNullQuery('assessment_date');
+	entGr.addQuery('assessment_date', '>=', currentCycle.windowStartStr);
+	entGr.addQuery('assessment_date', '<=', currentCycle.windowEndStr);
+	if (extraFilter) entGr.addEncodedQuery(extraFilter);
+	entGr.query();
+
+	var entityMap = {};
+	while (entGr.next()) {
+		var orgName = entGr.getDisplayValue('organization_name') || "Unknown";
+		var duty = parseFloat(entGr.getValue('total_duty')) || 0;
+		if (!entityMap[orgName]) entityMap[orgName] = 0;
+		entityMap[orgName] += duty;
+	}
+
+	var byEntity = [];
+	for (var name in entityMap) {
+		byEntity.push({ name: name, duty: entityMap[name], dutyLakh: (entityMap[name] / 100000).toFixed(2) });
+	}
+	byEntity.sort(function(a, b) { return b.duty - a.duty; });
+
+	var maxEntityDuty = 0;
+	for (var ei = 0; ei < byEntity.length; ei++) {
+		if (byEntity[ei].duty > maxEntityDuty) maxEntityDuty = byEntity[ei].duty;
+	}
+	for (var ei2 = 0; ei2 < byEntity.length; ei2++) {
+		byEntity[ei2].widthPct = maxEntityDuty > 0 ? Math.round((byEntity[ei2].duty / maxEntityDuty) * 100) : 0;
+	}
+	data.byEntity = byEntity;
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-11 06:28:04</sys_created_on>
+        <sys_id>dc77a8c32ba2071035c0fedfce91bf3b</sys_id>
+        <sys_mod_count>67</sys_mod_count>
+        <sys_name>Deferred Duty Infocard</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_dc77a8c32ba2071035c0fedfce91bf3b</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-04 06:29:06</sys_updated_on>
+        <template><![CDATA[<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+
+  <!-- Facility banner -->
+  <div class="ddt-facility-banner" ng-class="'ddt-banner-' + data.defaultsTone">
+    <div class="ddt-banner-title">{{data.facilityBanner.title}}</div>
+    <div class="ddt-banner-detail">{{data.facilityBanner.detail}}</div>
+    <div class="ddt-pill" ng-class="'ddt-tone-' + data.defaultsTone">{{data.defaultsCount}} of {{data.defaultsThreshold}} defaults used</div>
+  </div>
+
+<div class="ddt-widget">
+
+  <!-- KPI strip -->
+  <div class="ddt-kpi-strip">
+    <div class="ddt-kpi-card ddt-tone-info">
+      <div class="ddt-kpi-label">Open cycle liability</div>
+      <div class="ddt-kpi-value">₹{{data.openCycleDutyLakh}} L</div>
+      <div class="ddt-kpi-sub">{{data.openCycleCount}} assessed BoE{{data.openCycleCount == 1 ? '' : 's'}} · due {{data.openCycleDueDate}}</div>
+    </div>
+
+    <div class="ddt-kpi-card" ng-class="'ddt-tone-' + countdownTone">
+      <div class="ddt-kpi-label">Time to due date</div>
+      <div class="ddt-kpi-value">{{countdownText}}</div>
+      <div class="ddt-kpi-sub">Statutory cut-off {{data.openCycleDueDate}} 11:59 PM IST</div>
+    </div>
+
+    <div class="ddt-kpi-card" ng-class="'ddt-tone-' + data.defaultsTone">
+      <div class="ddt-kpi-label">Defaults · {{data.defaultsPeriodLabel}}</div>
+      <div class="ddt-kpi-value">{{data.defaultsCount}} / {{data.defaultsThreshold}}</div>
+      <div class="ddt-kpi-sub">Threshold breach withdraws facility</div>
+    </div>
+
+    <div class="ddt-kpi-card ddt-tone-warn">
+      <div class="ddt-kpi-label">Interest paid (S.47(2))</div>
+      <div class="ddt-kpi-value">₹{{data.interestAccrued}}</div>
+      <div class="ddt-kpi-sub">{{data.interestLateCount}} late BoE{{data.interestLateCount == 1 ? '' : 's'}} · 15% p.a. on ₹{{data.interestBaseLakh}} L overdue duty</div>
+    </div>
+
+    <div class="ddt-kpi-card ddt-tone-crit">
+      <div class="ddt-kpi-label">Data exceptions</div>
+      <div class="ddt-kpi-value">{{data.dataExceptionsCount}}</div>
+      <div class="ddt-kpi-sub">BoE dated this cycle, assessment still pending</div>
+    </div>
+
+    <div class="ddt-kpi-card ddt-tone-ok">
+      <div class="ddt-kpi-label">Duty deferred YTD</div>
+  		<div class="ddt-kpi-value">₹{{data.dutyDeferredYtdLakh}} L</div>
+  		<div class="ddt-kpi-sub">Working-capital float since 1 Apr ({{data.defaultsPeriodLabel}})</div>
+    </div>
+  </div>
+
+  <!-- Cycle cards -->
+  <div class="ddt-cycle-grid">
+
+  <!-- OPEN cycle (current) -->
+  <div class="ddt-cycle-card ddt-card-clickable"
+       ng-class="[data.facilityWithdrawn ? 'ddt-accent-crit' : 'ddt-accent-info', {'ddt-card-selected': isSelected(data.cardOpen.cycleId)}]"
+       ng-click="selectCycle(data.cardOpen)"
+       title="{{isSelected(data.cardOpen.cycleId) ? 'Click to clear the Cycle Ledger filter' : 'Click to see these BoEs in Cycle Ledger'}}">
+    <div class="ddt-cycle-head">
+      <div>
+        <div class="ddt-cycle-title">{{data.cardOpen.label}}</div>
+        <div class="ddt-cycle-id">{{data.cardOpen.cycleId}}</div>
+      </div>
+      <span class="ddt-pill" ng-class="data.facilityWithdrawn ? 'ddt-tone-crit' : 'ddt-tone-info'">
+        {{data.facilityWithdrawn ? 'Closed — not accepting assessments' : 'Open — accepting assessments'}}
+      </span>
+    </div>
+    <div class="ddt-cycle-body">
+      <div class="ddt-cycle-amount" ng-class="data.facilityWithdrawn ? 'ddt-accent-text-crit' : 'ddt-accent-text-info'">₹{{data.cardOpen.amountLakh}} L</div>
+      <div class="ddt-cycle-count">{{data.cardOpen.count}} assessed BoE{{data.cardOpen.count == 1 ? '' : 's'}}</div>
+
+      <div class="ddt-cycle-rows">
+        <div class="ddt-row">
+          <span class="ddt-row-k">Assessment window</span>
+          <span class="ddt-row-v">{{data.cardOpen.windowText}}</span>
+        </div>
+        <div class="ddt-row">
+          <span class="ddt-row-k">Statutory due date</span>
+          <span class="ddt-row-v ddt-row-bold">{{data.cardOpen.dueText}}</span>
+        </div>
+        <div class="ddt-row">
+          <span class="ddt-row-k">Time remaining</span>
+          <span class="ddt-row-v ddt-row-bold" ng-class="'ddt-accent-text-' + countdownTone">{{countdownText}}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Most recently CLOSED cycle: settled / breached / pending (grace) / no activity -->
+  <div class="ddt-cycle-card ddt-card-clickable"
+       ng-class="[data.cardPrev.status == 'breached' ? 'ddt-accent-crit' : ((data.cardPrev.status == 'empty' || data.cardPrev.status == 'pending') ? 'ddt-accent-neutral' : 'ddt-accent-ok'), {'ddt-card-selected': isSelected(data.cardPrev.cycleId)}]"
+       ng-click="selectCycle(data.cardPrev)"
+       title="{{isSelected(data.cardPrev.cycleId) ? 'Click to clear the Cycle Ledger filter' : (data.cardPrev.unpaidOnly ? 'Click to see the ' + data.cardPrev.unpaidCount + ' unpaid BoE(s) in Cycle Ledger' : 'Click to see these BoEs in Cycle Ledger')}}">
+    <div class="ddt-cycle-head">
+      <div>
+        <div class="ddt-cycle-title">{{data.cardPrev.label}}</div>
+        <div class="ddt-cycle-id">{{data.cardPrev.cycleId}}</div>
+      </div>
+      <span class="ddt-pill" ng-class="data.cardPrev.status == 'breached' ? 'ddt-tone-crit' : ((data.cardPrev.status == 'empty' || data.cardPrev.status == 'pending') ? 'ddt-tone-neutral' : 'ddt-tone-ok')">
+        {{data.cardPrev.status == 'breached' ? 'Breached' : (data.cardPrev.status == 'empty' ? 'No activity' : (data.cardPrev.status == 'pending' ? 'Awaiting payment' : 'Settled'))}}
+      </span>
+    </div>
+    <div class="ddt-cycle-body">
+      <div class="ddt-cycle-amount" ng-class="data.cardPrev.status == 'breached' ? 'ddt-accent-text-crit' : ((data.cardPrev.status == 'empty' || data.cardPrev.status == 'pending') ? 'ddt-accent-text-neutral' : 'ddt-accent-text-ok')">
+        {{data.cardPrev.count ? ('₹' + data.cardPrev.amountLakh + ' L') : '—'}}
+      </div>
+      <div class="ddt-cycle-count">{{data.cardPrev.count}} assessed BoE{{data.cardPrev.count == 1 ? '' : 's'}}</div>
+
+      <div class="ddt-cycle-rows">
+        <div class="ddt-row">
+          <span class="ddt-row-k">Assessment window</span>
+          <span class="ddt-row-v">{{data.cardPrev.windowText}}</span>
+        </div>
+        <div class="ddt-row">
+          <span class="ddt-row-k">Statutory due date</span>
+          <span class="ddt-row-v ddt-row-bold">{{data.cardPrev.dueText}}</span>
+        </div>
+        <div class="ddt-row" ng-if="data.cardPrev.status == 'settled'">
+          <span class="ddt-row-k">Paid on</span>
+          <span class="ddt-row-v ddt-row-bold ddt-accent-text-ok">{{data.cardPrev.paidOnText}}</span>
+        </div>
+        <div class="ddt-row" ng-if="data.cardPrev.status == 'breached' || data.cardPrev.status == 'pending'">
+          <span class="ddt-row-k">Unpaid BoEs</span>
+          <span class="ddt-row-v ddt-row-bold" ng-class="data.cardPrev.status == 'breached' ? 'ddt-accent-text-crit' : 'ddt-accent-text-neutral'">{{data.cardPrev.unpaidCount}} of {{data.cardPrev.count}}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Upcoming FUTURE cycle -->
+  <div class="ddt-cycle-card ddt-accent-neutral ddt-card-clickable"
+       ng-class="{'ddt-card-selected': isSelected(data.cardNext.cycleId)}"
+       ng-click="selectCycle(data.cardNext)"
+       title="{{isSelected(data.cardNext.cycleId) ? 'Click to clear the Cycle Ledger filter' : 'Click to see these BoEs in Cycle Ledger'}}">
+    <div class="ddt-cycle-head">
+      <div>
+        <div class="ddt-cycle-title">{{data.cardNext.label}}</div>
+        <div class="ddt-cycle-id">{{data.cardNext.cycleId}}</div>
+      </div>
+      <span class="ddt-pill ddt-tone-neutral">Not yet open</span>
+    </div>
+    <div class="ddt-cycle-body">
+      <div class="ddt-cycle-amount ddt-accent-text-neutral">{{data.cardNext.count ? ('₹' + data.cardNext.amountLakh + ' L') : '—'}}</div>
+      <div class="ddt-cycle-count">{{data.cardNext.count}} assessed BoE{{data.cardNext.count == 1 ? '' : 's'}}</div>
+
+      <div class="ddt-cycle-rows">
+        <div class="ddt-row">
+          <span class="ddt-row-k">Assessment window</span>
+          <span class="ddt-row-v">{{data.cardNext.windowText}}</span>
+        </div>
+        <div class="ddt-row">
+          <span class="ddt-row-k">Statutory due date</span>
+          <span class="ddt-row-v ddt-row-bold">{{data.cardNext.dueText}}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+  <!-- Charts (pure CSS bars) -->
+  <div class="ddt-charts-grid">
+    <div class="ddt-chart-card">
+      <div class="ddt-chart-title">Cycle liability trend — last 6 payment cycles</div>
+      <div class="ddt-vbar-chart">
+        <div class="ddt-vbar-col ddt-card-clickable"
+             ng-repeat="t in data.trend"
+             ng-class="{'ddt-vbar-selected': isSelected(t.cycleId), 'ddt-vbar-dimmed': selectedCycle && !isSelected(t.cycleId)}"
+             ng-click="selectCycle(t)"
+             title="{{t.label}} · {{t.count}} BoE{{t.count == 1 ? '' : 's'}} · ₹{{t.dutyLakh}} L — {{isSelected(t.cycleId) ? 'click to clear the Cycle Ledger filter' : 'click to see these BoEs in Cycle Ledger'}}">
+          <div class="ddt-vbar-value">₹{{t.dutyLakh}} L</div>
+          <div class="ddt-vbar-track">
+            <div class="ddt-vbar-fill" ng-class="'ddt-vbar-' + (t.status == 'pending' ? 'open' : t.status)" ng-style="{height: t.heightPct + '%'}"></div>
+          </div>
+          <div class="ddt-vbar-label">{{t.label}}</div>
+        </div>
+      </div>
+      <div class="ddt-chart-legend">
+        <span><i class="ddt-legend-dot" style="background:#8CB4E4"></i> Paid on time</span>
+        <span><i class="ddt-legend-dot" style="background:#C0392B"></i> Breached (default)</span>
+        <span><i class="ddt-legend-dot" style="background:#0B5FBA"></i> Open cycle</span>
+      </div>
+    </div>
+
+    <div class="ddt-chart-card">
+      <div class="ddt-chart-title">{{data.cardOpen.label}} — duty by importer entity</div>
+      <div class="ddt-hbar-chart">
+        <div class="ddt-hbar-row" ng-repeat="e in data.byEntity">
+          <div class="ddt-hbar-label">{{e.name}}</div>
+          <div class="ddt-hbar-track">
+            <div class="ddt-hbar-fill" ng-style="{width: e.widthPct + '%'}"></div>
+          </div>
+          <div class="ddt-hbar-value">₹{{e.dutyLakh}} L</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

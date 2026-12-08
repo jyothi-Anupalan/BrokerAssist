@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sysauto_script">
+    <sysauto_script action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <advanced>true</advanced>
+        <business_calendar/>
+        <condition/>
+        <conditional>false</conditional>
+        <entered_run_end/>
+        <entered_run_start/>
+        <entered_time>1970-01-01 00:00:00</entered_time>
+        <max_drift/>
+        <name>ACCS(KALE_02) Integration</name>
+        <offset/>
+        <offset_type>0</offset_type>
+        <repeat_every/>
+        <run_as display_value="Samba Siva Rao Challa">f209a51893063250a36507dbd7373c3e</run_as>
+        <run_as_tz/>
+        <run_dayofmonth>1</run_dayofmonth>
+        <run_dayofweek>1</run_dayofweek>
+        <run_daysofweek/>
+        <run_end/>
+        <run_month>1</run_month>
+        <run_period>1970-01-01 04:00:00</run_period>
+        <run_start/>
+        <run_time>1969-12-31 18:30:00</run_time>
+        <run_type>periodically</run_type>
+        <run_weekinmonth>1</run_weekinmonth>
+        <script><![CDATA[(function executeACCSRefresh() {
+
+    var totalIgmCount = 0;
+    var eligibleCount = 0;
+    var skippedCompletedCount = 0;
+    var skippedTransactionCount = 0;
+    var skippedLocationCount = 0;
+    var successCount = 0;
+    var failureCount = 0;
+
+    var igmGr = new GlideRecord('x_satr_project_a_0_igm_detail');
+
+    igmGr.addNotNullQuery('mawb_mbl_no');
+    igmGr.addNotNullQuery('hawb_hbl_no');
+    igmGr.addNotNullQuery('igm');
+    igmGr.query();
+
+    totalIgmCount = igmGr.getRowCount();
+
+    gs.info(
+        'ACCS Scheduled Job started. ' +
+        'IGM records found: ' +
+        totalIgmCount
+    );
+
+    while (igmGr.next()) {
+
+        var igmSysId = igmGr.getUniqueValue();
+
+        var igmNumber = igmGr.getValue('number') || '';
+
+        var transactionSysId = igmGr.getValue('igm') || '';
+
+        var awbNumber = igmGr.getValue('mawb_mbl_no') || '';
+
+        var hawbNumber = igmGr.getValue('hawb_hbl_no') || '';
+
+        var transactionGr = new GlideRecord('x_satr_project_a_0_transaction');
+
+        if (!transactionGr.get(transactionSysId)) {
+
+            skippedTransactionCount++;
+
+            gs.info(
+                'ACCS Scheduled Job skipped. ' +
+                'Transaction not found. ' +
+                'IGM: ' + igmNumber +
+                ', Transaction Sys ID: ' +
+                transactionSysId
+            );
+
+            continue;
+        }
+
+        var transactionNumber =transactionGr.getValue('number') || transactionSysId;
+
+        var agentState = transactionGr.getDisplayValue('agent_state') || '';
+
+        var customHouse = transactionGr.getDisplayValue('x_satr_project_a_0_ice_gate_location') || '';
+
+        var isSupportedLocation =
+            customHouse.indexOf('INHYD4') !== -1 ||
+            customHouse.indexOf('INBOM4') !== -1 ||
+            customHouse.indexOf('INBLR4') !== -1;
+
+        if (!isSupportedLocation) {
+
+            skippedLocationCount++;
+
+            gs.info(
+                'ACCS Scheduled Job skipped. ' +
+                'Custom House is not supported. ' +
+                'Transaction: ' + transactionNumber +
+                ', IGM: ' + igmNumber +
+                ', Custom House: ' + customHouse
+            );
+
+            continue;
+        }
+
+        if (agentState === 'Completed') {
+
+            skippedCompletedCount++;
+
+            gs.info(
+                'ACCS Scheduled Job skipped because ' +
+                'Agent State is Completed. ' +
+                'Transaction: ' + transactionNumber +
+                ', IGM: ' + igmNumber
+            );
+
+            continue;
+        }
+
+        eligibleCount++;
+
+        try {
+
+            gs.info(
+                'ACCS API triggered from Scheduled Job. ' +
+                'IGM: ' + igmNumber +
+                ', Transaction: ' + transactionNumber +
+                ', Custom House: ' + customHouse +
+                ', AWB: ' + awbNumber +
+                ', HAWB: ' + hawbNumber
+            );
+
+            var integration = new ACCSIGMIntegration();
+
+            var apiResponse = integration.callACCS(
+                igmSysId,
+                igmNumber,
+                transactionSysId,
+                awbNumber,
+                hawbNumber
+            );
+
+            if (!apiResponse) {
+
+                failureCount++;
+
+                gs.info(
+                    'ACCS Scheduled Job received no response. ' +
+                    'IGM: ' + igmNumber +
+                    ', Transaction: ' + transactionNumber
+                );
+
+                continue;
+            }
+
+            if (
+                apiResponse.error === true ||
+                apiResponse.error === 'true' ||
+                apiResponse.status !== 'SUCCESS'
+            ) {
+
+                failureCount++;
+
+                gs.info(
+                    'ACCS Scheduled Job API returned an error. ' +
+                    'IGM: ' + igmNumber +
+                    ', Transaction: ' + transactionNumber +
+                    ', Code: ' +
+                    (apiResponse.code || '') +
+                    ', Message: ' +
+                    (apiResponse.message || '')
+                );
+
+                continue;
+            }
+
+            successCount++;
+
+            gs.info(
+                'ACCS Scheduled Job completed successfully. ' +
+                'IGM: ' + igmNumber +
+                ', Transaction: ' + transactionNumber
+            );
+
+        } catch (ex) {
+
+            failureCount++;
+
+            gs.info(
+                'ACCS Scheduled Job exception. ' +
+                'IGM: ' + igmNumber +
+                ', Transaction: ' + transactionNumber +
+                ', Error: ' +
+                (ex.message || ex)
+            );
+        }
+    }
+
+    gs.info(
+        'ACCS Scheduled Job completed. ' +
+        'Total: ' + totalIgmCount +
+        ', Eligible: ' + eligibleCount +
+        ', Success: ' + successCount +
+        ', Failed: ' + failureCount +
+        ', Skipped Completed: ' +
+        skippedCompletedCount +
+        ', Skipped Unsupported Location: ' +
+        skippedLocationCount +
+        ', Skipped Transaction Missing: ' +
+        skippedTransactionCount
+    );
+
+})();]]></script>
+        <sys_class_name>sysauto_script</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-05 11:30:37</sys_created_on>
+        <sys_id>c7137ac52b6a831435c0fedfce91bf6d</sys_id>
+        <sys_mod_count>1</sys_mod_count>
+        <sys_name>ACCS(KALE_02) Integration</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sysauto_script_c7137ac52b6a831435c0fedfce91bf6d</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-05 11:45:21</sys_updated_on>
+        <time_zone>Asia/Kolkata</time_zone>
+        <upgrade_safe>false</upgrade_safe>
+    </sysauto_script>
+</record_update>

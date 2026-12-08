@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>false</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_export_annexure</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_export_annexure">sb_typeVALCHANGES^EQ<item endquery="false" field="sb_type" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>SezAutopopulate</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+
+    // Only run if SB type exists
+    if (!current.sb_type)
+        return;
+
+    // gs.addInfoMessage("Transaction BR Triggered → Transaction: " + current.number + " | SB Type: " + current.sb_type);
+
+    // Query all child Item Dx_satr_project_a_0_export_item_detailsetails
+    var itemGR = new GlideRecord('x_satr_project_a_0_export_item_details'); // replace with your child table
+    itemGR.addQuery('export_transaction', current.sys_id);
+    itemGR.query();
+
+    while (itemGR.next()) {
+
+        // Dot-walk HSN code safely
+        var hsnCode = '';
+        if (itemGR.ritc_hsn_code && itemGR.ritc_hsn_code.u_hsn_code)
+            hsnCode = itemGR.ritc_hsn_code.u_hsn_code.toString().trim();
+
+        if (hsnCode == '') {
+            gs.addInfoMessage("Skipping Item Details " + itemGR.sys_id + " → No HSN code.");
+            itemGR.addinfo = "Skipped → No HSN code";
+            itemGR.update();
+            continue;
+        }
+
+        // Dot-walk scheme description safely
+        var schemeDesc = '';
+        if (current.scheme_code && current.scheme_code.u_schecode_with_description)
+            schemeDesc = current.scheme_code.u_schecode_with_description.toLowerCase();
+
+        // Determine table to use
+        var useSchemeTable = false;
+        if (schemeDesc.indexOf('advance') != -1 || schemeDesc.indexOf('deec') != -1 || schemeDesc.indexOf('eou') != -1 || (current.sb_type.toLowerCase().indexOf('sez') != -1))
+            useSchemeTable = true;
+
+        var obj = {};
+        var tableUsed = '';
+
+        if (useSchemeTable) {
+            tableUsed = 'u_export_schme_code';
+            var exportGR = new GlideRecord('u_export_schme_code');
+            exportGR.addQuery('u_tariff_heading', hsnCode);
+            exportGR.query();
+            if (exportGR.next()) {
+                obj.u_rodtep_claim = exportGR.u_rodtep_claim;
+                if (!obj.u_rodtep_claim) obj.u_rodtep_claim = 'no';
+
+                obj.u_cap_rs_per_uqc = exportGR.u_cap_rs_per_uqc;
+                if (!obj.u_cap_rs_per_uqc) obj.u_cap_rs_per_uqc = '';
+
+                obj.u_rate_as_age_of_fob = exportGR.u_rate_as_age_of_fob;
+                if (!obj.u_rate_as_age_of_fob) obj.u_rate_as_age_of_fob = 0;
+            }
+        } else {
+            tableUsed = 'u_export_library';
+            var libGR = new GlideRecord('u_export_library');
+            libGR.addQuery('u_tariff_heading', hsnCode);
+            libGR.query();
+            if (libGR.next()) {
+                obj.u_rodtep_claim = libGR.u_rodtep_claim;
+                if (!obj.u_rodtep_claim) obj.u_rodtep_claim = 'no';
+
+                obj.u_cap_rs_per_uqc = libGR.u_cap_rs_per_uqc;
+                if (!obj.u_cap_rs_per_uqc) obj.u_cap_rs_per_uqc = '';
+
+                obj.u_rate_as_age_of_fob = libGR.u_rate_as_age_of_fob;
+                if (!obj.u_rate_as_age_of_fob) obj.u_rate_as_age_of_fob = 0;
+            }
+        }
+
+        // Populate item fields
+        // Populate item fields
+        var qty = 0;
+        if (itemGR.sqc_qty)
+            qty = parseFloat(itemGR.sqc_qty);
+
+        var sqcUom = '';
+        if (itemGR.sqc_uom && itemGR.sqc_uom.getDisplayValue)
+            sqcUom = itemGR.sqc_uom.getDisplayValue();
+        else if (itemGR.sqc_uom)
+            sqcUom = itemGR.sqc_uom.toString();
+
+        itemGR.rodtep_claim = (obj.u_rodtep_claim.toLowerCase()).replace(/ /g, '_');
+        itemGR.cap_value = obj.u_cap_rs_per_uqc;
+        itemGR.quantit0 = qty;
+        itemGR.cap_unit_of_measurement = sqcUom;
+        itemGR.unit_of_measurement = sqcUom;
+        itemGR.cap_value_per_units = 1;
+        itemGR.rate = parseFloat((obj.u_rate_as_age_of_fob * 100));
+        itemGR.rodtep_amount_inr = parseFloat((qty * itemGR.rate).toFixed(4));
+
+
+        itemGR.update();
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-09-30 07:29:09</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>e889ea692b98321035c0fedfce91bf0d</sys_id>
+        <sys_mod_count>17</sys_mod_count>
+        <sys_name>SezAutopopulate</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_e889ea692b98321035c0fedfce91bf0d</sys_update_name>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-10-17 06:03:42</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=e889ea692b98321035c0fedfce91bf0d"/>
+</record_update>

@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>true</action_delete>
+        <action_insert>false</action_insert>
+        <action_query>false</action_query>
+        <action_update>false</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_item_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_item_details">transaction.type_of_bill_of_entry=X^EQ<item display_value="Ex-Bond" endquery="false" field="transaction.type_of_bill_of_entry" goto="false" newquery="false" operator="=" or="false" value="X"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Recalculate Ex-bond Quantities- delete</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous) {
+
+    // gs.info('Deletion 1 : ');
+    // var exbondqty = parseFloat(current.exbond_quantity) ||0;
+    // var balance = parseFloat(current.balance_quantity)||0 + parseFloat(exbondqty);
+    // gs.info('Deletion 2 : ' + balance);
+
+    // var itemgr = new GlideRecord('x_satr_project_a_0_item_details');
+    // itemgr.addQuery('transaction.into_bond', current.transaction.into_bond);
+    // itemgr.addQuery('item_serial_no', current.item_serial_no);
+    // //itemgr.addQuery('item_serial_no', current.inbond_item_sl_no);
+    // itemgr.query();
+    // while (itemgr.next()) {
+    //     itemgr.balance_quantity = balance;
+    //     itemgr.update();
+    //     gs.info('Deletion 3 : ' + itemgr.balance_quantity);
+    // }
+
+
+    if (!current.transaction || !current.transaction.into_bond) {
+        return;
+    }
+
+    var inbondQty = parseFloat(current.inbond_quantity) || 0;
+
+    var usedExbond = 0;
+
+    var exAgg = new GlideAggregate('x_satr_project_a_0_item_details');
+    exAgg.addQuery('transaction.into_bond', current.transaction.into_bond);
+    exAgg.addQuery('item_serial_no', current.item_serial_no);
+    exAgg.addAggregate('SUM', 'exbond_quantity');
+    exAgg.query();
+
+    if (exAgg.next()) {
+        usedExbond = parseFloat(exAgg.getAggregate('SUM', 'exbond_quantity')) || 0;
+    }
+
+
+    var balanceQty = inbondQty - usedExbond;
+    if (balanceQty < 0) {
+        balanceQty = 0;
+    }
+
+    gs.info('Recalculated Balance : ' + balanceQty);
+
+    
+    var itemGr = new GlideRecord('x_satr_project_a_0_item_details');
+    itemGr.addQuery('transaction.into_bond', current.transaction.into_bond);
+    itemGr.addQuery('item_serial_no', current.item_serial_no);
+    itemGr.query();
+
+    while (itemGr.next()) {
+        itemGr.balance_quantity = balanceQty;
+        itemGr.update();
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-11-18 07:39:44</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>81514f1d2b5db21035c0fedfce91bf63</sys_id>
+        <sys_mod_count>53</sys_mod_count>
+        <sys_name>Recalculate Ex-bond Quantities- delete</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_81514f1d2b5db21035c0fedfce91bf63</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-26 07:54:29</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=81514f1d2b5db21035c0fedfce91bf63"/>
+</record_update>

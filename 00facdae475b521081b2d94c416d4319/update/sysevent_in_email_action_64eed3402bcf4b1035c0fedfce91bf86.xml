@@ -1,0 +1,363 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sysevent_in_email_action">
+    <sysevent_in_email_action action="INSERT_OR_UPDATE">
+        <action>record_action</action>
+        <active>true</active>
+        <assignment_operator/>
+        <condition_script/>
+        <description/>
+        <event_name>email.read</event_name>
+        <filter_condition/>
+        <from/>
+        <name>email to transaction creation</name>
+        <order>100</order>
+        <reply_email/>
+        <required_roles/>
+        <script><![CDATA[(function runAction(current, event, email, logger, classifier) {
+
+// =====================================================
+// 1. INBOUND EMAIL STARTED
+// =====================================================
+
+gs.info('Pre Alert: Inbound Action Started');
+
+var subject = (email.subject || '').toString();
+var body = (email.body_text || '').toString();
+
+gs.info('Pre Alert Subject: ' + subject);
+
+
+// =====================================================
+// 1A. CHECK PRE ALERT / PRE ARRIVAL SUBJECT
+// =====================================================
+
+if (!(
+    email.subject.trim().toLowerCase().indexOf('pre alert') != -1 ||
+    email.subject.trim().toLowerCase().indexOf('prealert') != -1 ||
+    email.subject.trim().toLowerCase().indexOf('pre arrival') != -1 ||
+    email.subject.trim().toLowerCase().indexOf('prearrival') != -1 ||
+    email.subject.trim().toLowerCase().replace(/[^a-z0-9]/g, '').indexOf('prealert') != -1 ||
+    email.subject.trim().toLowerCase().replace(/[^a-z0-9]/g, '').indexOf('prearrival') != -1
+)) {
+
+    gs.info(
+        'Pre Alert: Subject does not contain Pre Alert or Pre Arrival.'
+    );
+
+    return;
+}
+
+gs.info(
+    'Pre Alert: Valid Pre Alert / Pre Arrival subject found.'
+);
+
+
+    // =====================================================
+    // 2. CHECK EMAIL ATTACHMENT
+    // =====================================================
+
+    var attachments = new GlideRecord('sys_attachment');
+
+    attachments.addQuery('table_name', 'sys_email');
+    attachments.addQuery('table_sys_id', sys_email.sys_id);
+    attachments.setLimit(1);
+    attachments.query();
+
+    if (!attachments.hasNext()) {
+
+        gs.info(
+            'Pre Alert: No attachment. Transaction will NOT be created.'
+        );
+
+        return;
+    }
+
+
+    // =====================================================
+    // 3. CREATE TRANSACTION
+    // =====================================================
+
+    gs.info('Pre Alert: Creating Transaction');
+
+    current.remark1 = body;
+
+    current.source_email = sys_email.sys_id;
+
+
+    var transactionSysId = current.insert();
+
+    if (!transactionSysId) {
+
+        gs.error(
+            'Pre Alert: Transaction creation failed.'
+        );
+
+        return;
+    }
+
+    var transactionNumber = current.getValue('number');
+
+    gs.info(
+        'Pre Alert: Transaction created successfully: ' +
+        transactionNumber
+    );
+
+    gs.info(
+        'Pre Alert: Transaction Sys ID: ' +
+        transactionSysId
+    );
+
+
+    // =====================================================
+    // 4. CREATE ANNEXURE
+    // =====================================================
+
+    gs.info(
+        'Pre Alert: Creating Annexure for Transaction: ' +
+        transactionSysId
+    );
+
+    var annexureGR = new GlideRecord(
+        'x_satr_project_a_0_annexure'
+    );
+
+    annexureGR.initialize();
+
+    annexureGR.transaction = transactionSysId;
+
+    var annexureSysId = annexureGR.insert();
+
+    if (!annexureSysId) {
+
+        gs.error(
+            'Pre Alert: Annexure creation failed for Transaction: ' +
+            transactionSysId
+        );
+
+        return;
+    }
+
+    gs.info(
+        'Pre Alert: Annexure created successfully: ' +
+        annexureSysId
+    );
+
+
+    // =====================================================
+    // 5. LINK ANNEXURE TO TRANSACTION
+    // =====================================================
+
+    var tr = new GlideRecord(
+        'x_satr_project_a_0_transaction'
+    );
+
+    if (tr.get(transactionSysId)) {
+
+        tr.annexure = annexureSysId;
+        tr.update();
+
+        gs.info(
+            'Pre Alert: Annexure linked to Transaction'
+        );
+
+    } else {
+
+        gs.error(
+            'Pre Alert: Could not find Transaction: ' +
+            transactionSysId
+        );
+    }
+
+
+    // =====================================================
+    // 6. CREATE E-SANCHIT FOR EVERY ATTACHMENT
+    // =====================================================
+
+    gs.info(
+        'Pre Alert: Starting E-Sanchit creation'
+    );
+
+    var emailAttachments = new GlideRecord(
+        'sys_attachment'
+    );
+
+    emailAttachments.addQuery(
+        'table_name',
+        'sys_email'
+    );
+
+    emailAttachments.addQuery(
+        'table_sys_id',
+        sys_email.sys_id
+    );
+
+    emailAttachments.query();
+
+
+    var attachmentCount = 0;
+
+
+    while (emailAttachments.next()) {
+
+        attachmentCount++;
+
+        var fileName =
+            emailAttachments.getValue('file_name');
+
+        var attachmentSysId =
+            emailAttachments.getUniqueValue();
+
+
+        gs.info(
+            'Pre Alert: Processing attachment: ' +
+            fileName +
+            ' | Sys ID: ' +
+            attachmentSysId
+        );
+
+
+        // =================================================
+        // CREATE E-SANCHIT
+        // =================================================
+
+        var esanchitGR = new GlideRecord(
+            'x_satr_project_a_0_e_sanchit_master'
+        );
+
+        esanchitGR.initialize();
+
+
+        // Transaction Number
+
+        esanchitGR.transaction_name =
+            transactionNumber;
+
+
+        // Document Level
+
+        esanchitGR.document_level =
+            'Job';
+
+
+        // Attachment File Name
+
+        esanchitGR.document_name =
+            fileName;
+
+
+        // Attachment Sys ID
+
+        esanchitGR.attachment_sys_id =
+            attachmentSysId;
+
+
+        // Insert E-Sanchit
+
+        var esanchitSysId =
+            esanchitGR.insert();
+
+
+        if (esanchitSysId) {
+
+            gs.info(
+                'Pre Alert: E-Sanchit created successfully: ' +
+                esanchitSysId +
+                ' | File: ' +
+                fileName
+            );
+
+        } else {
+
+            gs.error(
+                'Pre Alert: E-Sanchit creation FAILED: ' +
+                fileName +
+                ' | Error: ' +
+                esanchitGR.getLastErrorMessage()
+            );
+        }
+    }
+
+
+    gs.info(
+        'Pre Alert: Total attachments processed: ' +
+        attachmentCount
+    );
+
+
+    // =====================================================
+    // 7. CREATE IMPORT TRANSACTION TASK
+    // =====================================================
+
+    gs.info(
+        'Pre Alert: Creating Import Transaction Task'
+    );
+
+    var imptask = new GlideRecord(
+        'x_satr_project_a_0_import_transaction_task'
+    );
+
+    imptask.initialize();
+
+    imptask.assignment_group =
+        'cc3829bc2bba625035c0fedfce91bf50';
+
+    imptask.assigned_to =
+        '97cfd62733943a1043bec75a7e5c7ba9';
+
+    imptask.type_of_task =
+        'email_to_ticket';
+
+    imptask.priority = 1;
+
+    imptask.transaction =
+        transactionSysId;
+
+    var taskSysId =
+        imptask.insert();
+
+
+    if (taskSysId) {
+
+        gs.info(
+            'Pre Alert: Import Transaction Task created: ' +
+            taskSysId
+        );
+
+    } else {
+
+        gs.error(
+            'Pre Alert: Import Transaction Task creation failed.'
+        );
+    }
+
+
+    // =====================================================
+    // 8. COMPLETED
+    // =====================================================
+
+    gs.info(
+        'Pre Alert: Inbound Action Completed'
+    );
+
+
+})(current, event, email, logger, classifier);]]></script>
+        <stop_processing>false</stop_processing>
+        <sys_class_name>sysevent_in_email_action</sys_class_name>
+        <sys_created_by>subash@cargomen.com</sys_created_by>
+        <sys_created_on>2026-08-27 08:58:04</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>64eed3402bcf4b1035c0fedfce91bf86</sys_id>
+        <sys_mod_count>64</sys_mod_count>
+        <sys_name>email to transaction creation</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sysevent_in_email_action_64eed3402bcf4b1035c0fedfce91bf86</sys_update_name>
+        <sys_updated_by>subash@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-09-05 06:26:46</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <template/>
+        <type>new</type>
+    </sysevent_in_email_action>
+</record_update>

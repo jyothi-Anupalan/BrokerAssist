@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description>If the Applicable for field is All items on change then autopopulate all the invoice and items related to it.</description>
+        <field>applicable_for</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>exbondAllItems</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+    if (isLoading || newValue === '') {
+        return;
+    }
+//
+    //Type appropriate comment here, and begin script below
+    var applicableFor = g_form.getValue('applicable_for');
+    if (applicableFor !== 'all_items') {
+        g_form.setValue('invoice_exbnd', '');
+        g_form.setValue('item_exbond', '');
+        g_form.clearMessages();
+        return;
+    }
+
+    var intoBond = g_form.getValue('into_bond');
+	if(!intoBond)
+	{
+		return;
+	}
+//g_form.addErrorMessage("hello");
+    var ga = new GlideAjax('LoadDetails');
+    ga.addParam('sysparm_name', 'getInvoicesAndItems');
+    ga.addParam('sysparm_transaction_id', intoBond);
+    ga.getXMLAnswer(function(response) {
+        if (!response) {
+            // g_form.addInfoMessage("No response received from the server.");
+            return;
+        }
+
+        var result = JSON.parse(response);
+
+        if (result && result.success) {
+			//g_form.addInfoMessage('Result - success');
+            //var invoiceList = result.invoices.join(', ');
+            //var itemList = result.items.join(', ');
+			//g_form.addInfoMessage(result.items);
+			//g_form.addInfoMessage(itemList);
+            g_form.setValue('invoice_exbnd', result.invoices);
+            g_form.setValue('item_exbond', result.items);
+
+
+        }
+    });
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-03 12:47:23</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>72ac55492baa661035c0fedfce91bfa3</sys_id>
+        <sys_mod_count>42</sys_mod_count>
+        <sys_name>exbondAllItems</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_72ac55492baa661035c0fedfce91bfa3</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-17 04:47:08</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

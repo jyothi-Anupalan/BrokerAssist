@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ui_macro">
+    <sys_ui_macro action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <category>general</category>
+        <description/>
+        <media_type/>
+        <name>declaration_checkboxes</name>
+        <scoped_name>x_satr_project_a_0_declaration_checkboxes</scoped_name>
+        <sys_class_name>sys_ui_macro</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-12-04 10:37:51</sys_created_on>
+        <sys_id>f160710c93451f10a36507dbd7373cb9</sys_id>
+        <sys_mod_count>2</sys_mod_count>
+        <sys_name>declaration_checkboxes</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_macro_f160710c93451f10a36507dbd7373cb9</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-08 06:54:20</sys_updated_on>
+        <xml><![CDATA[<?xml version="1.0" encoding="utf-8" ?>
+<j:jelly trim="false" xmlns:j="jelly:core" xmlns:g="glide" xmlns:j2="null" xmlns:g2="null">
+
+<style>
+    .decl-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        margin: 8px 15px;
+    }
+    .decl-row input[type="checkbox"] {
+        flex: 0 0 auto;
+        width: 16px;
+        height: 16px;
+        margin-top: 3px;
+        cursor: pointer;
+    }
+    .decl-row label {
+        font-weight: normal;
+        line-height: 1.5;
+        margin: 0;
+        cursor: pointer;
+    }
+    .decl-required {
+        color: #c00;
+    }
+    .decl-reason-slot {
+        margin: 0 15px 8px 15px;
+    }
+</style>
+
+<div class="decl-row">
+    <input type="checkbox" id="decl_igsr_rate" onclick="declarationSync('igsr_rate', this.checked)"/>
+    <label for="decl_igsr_rate">IGST Rate, Amount and Compensation Cess details are not available / not applicable</label>
+</div>
+
+<!-- Reason field is moved here (directly below the IGST checkbox) -->
+<div id="decl_reason_slot" class="decl-reason-slot"></div>
+
+<div class="decl-row">
+    <input type="checkbox" id="decl_loa" onclick="declarationSync('loa', this.checked)"/>
+    <label for="decl_loa">This is to declare that Goods being procured under this declaration are required exclusively for our Authorised Operations as permitted to us under our LOA and are therefore eligible for supply by the DTA Supplier as "Zero Rated Supplies" under provisions of Section 16 of IGST Act <span class="decl-required">*</span></label>
+</div>
+
+<script>
+    // Original mandatory setting of Reason (captured once on load)
+    var declReasonMandatory = null;
+
+    // Show / hide Reason (only the IGST checkbox controls it)
+    function declarationReasonToggle(show) {
+        if (declReasonMandatory === null) {
+            declReasonMandatory = g_form.isMandatory('reason');
+        }
+        if (show) {
+            g_form.setDisplay('reason', true);
+            if (declReasonMandatory) {
+                g_form.setMandatory('reason', true);
+            }
+        } else {
+            // a mandatory empty field cannot be hidden, so release it first
+            g_form.setMandatory('reason', false);
+            g_form.setDisplay('reason', false);
+        }
+    }
+
+    // Box clicked: copy to the real field
+    function declarationSync(field, checked) {
+        g_form.setValue(field, checked ? 'true' : 'false');
+        if (field == 'igsr_rate') {
+            declarationReasonToggle(checked);
+        }
+    }
+
+    // Form loaded: show the saved values in the boxes
+    addLoadEvent(function() {
+        ['igsr_rate', 'loa'].forEach(function(field) {
+            var box = gel('decl_' + field);
+            if (box) {
+                box.checked = (g_form.getValue(field) == 'true');
+            }
+        });
+
+        // Move the Reason field directly below the IGST checkbox
+        var reasonEl = gel('element.' + g_form.getTableName() + '.reason');
+        var slot = gel('decl_reason_slot');
+        if (reasonEl) {
+            if (slot) {
+                slot.appendChild(reasonEl);
+            }
+        }
+
+        // Reason visible only when IGST is ticked
+        declarationReasonToggle(g_form.getValue('igsr_rate') == 'true');
+    });
+</script>
+
+</j:jelly>]]></xml>
+    </sys_ui_macro>
+</record_update>

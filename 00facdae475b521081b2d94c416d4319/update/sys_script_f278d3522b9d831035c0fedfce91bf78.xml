@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_transaction</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_transaction">agent_stateVALCHANGES^EQ<item endquery="false" field="agent_state" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Update Tracking Status &amp; Remarks</name>
+        <order>1000</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+    // Get the backend integer value of the Agent Status choice field
+    var stateValue = current.getValue('agent_state');
+    
+    var timeField = '';
+    var remarkField = '';
+
+    // --- Mapped to your exact ServiceNow dictionary choice values ---
+    if (stateValue == 28) { remarkField = 'remarks'; } 
+    else if (stateValue == 1) { timeField = 'new_job_request'; remarkField = 'remarks1'; } 
+    else if (stateValue == 2) { timeField = 'document_validation'; remarkField = 'remarks2'; } 
+    else if (stateValue == 3) { timeField = 'cdf_submitted'; remarkField = 'remarks3'; } 
+    else if (stateValue == 23) { timeField = 'cdf_approved'; remarkField = 'remarks4'; } 
+    else if (stateValue == 4) { timeField = 'e_sanchit'; remarkField = 'remarks5'; } 
+    else if (stateValue == 6) { timeField = 'b_e_submitted'; remarkField = 'remarks6'; } 
+    else if (stateValue == 7) { timeField = 'b_e_generated'; remarkField = 'remarks7'; } 
+    else if (stateValue == 8) { timeField = 'b_e_appr_status'; remarkField = 'remarks8'; } 
+    else if (stateValue == 9) { timeField = 'b_e_neg_ack'; remarkField = 'remarks9'; } 
+    else if (stateValue == 10) { timeField = 'submit_b_e_amendment'; remarkField = 'remarks10'; } 
+    else if (stateValue == 11) { timeField = 'b_e_amendment_ack'; remarkField = 'remarks11'; } 
+    else if (stateValue == 12) { timeField = 'b_e_neg_amendment_ack'; remarkField = 'remarks12'; } 
+    else if (stateValue == 13) { timeField = 'b_e_query'; remarkField = 'remarks13'; } 
+    else if (stateValue == 14) { timeField = 'b_e_query_reply'; remarkField = 'remarks14'; } 
+    else if (stateValue == 15) { timeField = 'b_e_processed'; remarkField = 'remarks15'; } 
+    else if (stateValue == 16) { timeField = 'prior_to_final'; remarkField = 'remarks16'; } 
+    else if (stateValue == 5) { timeField = 'goods_in_transit'; remarkField = 'remarks17'; } 
+    else if (stateValue == 17) { timeField = 'duty_payment'; remarkField = 'remarks18'; } 
+    else if (stateValue == 18) { timeField = 'b_e_examination_order'; remarkField = 'remarks20'; } 
+    else if (stateValue == 19) { timeField = 'b_e_out_of_charge'; remarkField = 'remarks19'; } 
+    else if (stateValue == 20) { timeField = 'b_e_gate_pass'; remarkField = 'remarks21'; } 
+    else if (stateValue == 21) { timeField = 'dispatch'; remarkField = 'remarks22'; } 
+    else if (stateValue == 24) { timeField = 'delivered'; remarkField = 'remarks23'; } 
+    else if (stateValue == 25) { timeField = 'completed'; remarkField = 'remarks25'; }
+
+    // Only proceed if a valid choice was found and fields were assigned
+    if (timeField != '' && remarkField != '') {
+        
+        // Target the OTHER table: Import Stage Tracking
+        var istRecord = new GlideRecord('x_satr_project_a_0_import_stage_tracking');
+        istRecord.addQuery('transaction_no', current.sys_id);
+        istRecord.query();
+
+        if (istRecord.next()) {
+            
+            // 1. Set the Timestamp using the exact update time of the Transaction record
+            istRecord.setValue(timeField, current.sys_updated_on);
+            
+            // 2. Safely Append to the List Reference Field (handling multiple selections safely)
+            var newRemarksStr = current.getValue('agent_reamrks'); // e.g. "sys_id_1,sys_id_2"
+            
+            if (newRemarksStr) {
+                var currentRemarksStr = istRecord.getValue(remarkField);
+                
+                if (currentRemarksStr) {
+                    var currentArr = currentRemarksStr.split(',');
+                    var newArr = newRemarksStr.split(',');
+                    
+                    // Loop through any newly added remarks and push them if they don't already exist
+                    for (var i = 0; i < newArr.length; i++) {
+                        if (currentArr.indexOf(newArr[i]) === -1) {
+                            currentArr.push(newArr[i]);
+                        }
+                    }
+                    // Join them back into a comma-separated string and save
+                    istRecord.setValue(remarkField, currentArr.join(','));
+                } else {
+                    // If the field on the Tracking record is currently empty, just set it
+                    istRecord.setValue(remarkField, newRemarksStr);
+                }
+            }
+            
+            // Actually save the updates to the Import Stage Tracking table
+            istRecord.update();
+        }
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-06-08 08:32:07</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>f278d3522b9d831035c0fedfce91bf78</sys_id>
+        <sys_mod_count>2</sys_mod_count>
+        <sys_name>Update Tracking Status &amp; Remarks</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_f278d3522b9d831035c0fedfce91bf78</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-06-08 09:59:16</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=f278d3522b9d831035c0fedfce91bf78"/>
+</record_update>

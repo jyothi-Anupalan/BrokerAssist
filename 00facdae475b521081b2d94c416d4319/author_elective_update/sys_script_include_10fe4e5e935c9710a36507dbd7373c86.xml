@@ -1,0 +1,333 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="DELETE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.CDFSerialNumbers</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>CDFSerialNumbers</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[/* =====================================================================
+   SCRIPT INCLUDE
+   Name            : CDFSerialNumbers
+   API name        : x_satr_project_a_0.CDFSerialNumbers
+   Client callable : false
+   Accessible from : All application scopes   (so it can be called from
+                                               anywhere, any scope)
+   Active          : true
+
+   Inv / Item serial numbers to print for an item.
+     Ex-Bond  (transaction Type of Bill of Entry = 'X')
+         -> the In-Bond numbers on the item:
+            inbond_inv_sl_no / inbond_item_sl_no
+     Otherwise
+         -> invoice_item.invoice_si_no / item_serial_no
+
+   Usage (server side, any script):
+     var serials = new x_satr_project_a_0.CDFSerialNumbers();
+
+     var s = serials.getSerials(itemGR);              // transaction taken from the item
+     var s = serials.getSerials(itemGR, current.transaction);
+     s.invoice   -> "1"      (leading zeros removed: "01" -> "1")
+     s.item      -> "3"
+     s.isExBond  -> true / false
+
+     serials.getLabel(itemGR, current.transaction)    // "1/3"  ('-' for a missing part)
+     serials.isExBond(current.transaction)            // true / false
+   ===================================================================== */
+
+var CDFSerialNumbers = Class.create();
+CDFSerialNumbers.prototype = {
+
+    EX_BOND_TYPE: 'X',
+
+    initialize: function() {
+        // transaction sys_id -> true/false, so a CDF with many items
+        // reads the Type of Bill of Entry only once per transaction
+        this._exBondCache = {};
+    },
+
+    /**
+     * Is this transaction an Ex-Bond Bill of Entry?
+     * @param {GlideRecord|GlideElement|string} transaction
+     *        transaction record, a reference field to it (e.g.
+     *        current.transaction) or its sys_id
+     * @returns {boolean}
+     */
+    isExBond: function(transaction) {
+        var txId = this._transactionId(transaction);
+        if (!txId) {
+            return false;
+        }
+        if (this._exBondCache.hasOwnProperty(txId)) {
+            return this._exBondCache[txId];
+        }
+
+        var type = '';
+        if (transaction && typeof transaction === 'object' && transaction.type_of_bill_of_entry !== undefined) {
+            // GlideRecord or reference field: dot-walk
+            type = String(transaction.type_of_bill_of_entry || '');
+        } else {
+            var txGR = new GlideRecord('x_satr_project_a_0_transaction');
+            if (txGR.get(txId)) {
+                type = txGR.getValue('type_of_bill_of_entry') || '';
+            }
+        }
+
+        this._exBondCache[txId] = (type === this.EX_BOND_TYPE);
+        return this._exBondCache[txId];
+    },
+
+    /**
+     * Inv / Item serial numbers for one item.
+     * @param {GlideRecord} itemGR       x_satr_project_a_0_item_details record
+     * @param {GlideRecord|GlideElement|string} [transaction]
+     *        optional - defaults to the item's own transaction
+     * @returns {{invoice: string, item: string, isExBond: boolean}}
+     */
+    getSerials: function(itemGR, transaction) {
+        var result = { invoice: '', item: '', isExBond: false };
+        if (!itemGR) {
+            return result;
+        }
+
+        var tx = transaction || itemGR.transaction;
+        result.isExBond = this.isExBond(tx);
+
+        if (result.isExBond) {
+            result.invoice = this._number(itemGR.getValue('inbond_inv_sl_no'));
+            result.item = this._number(itemGR.getValue('inbond_item_sl_no'));
+        } else {
+            result.invoice = this._number(itemGR.invoice_item.invoice_si_no);
+            result.item = this._number(itemGR.getValue('item_serial_no'));
+        }
+
+        return result;
+    },
+
+    /**
+     * "inv/item" text, '-' for a missing part.
+     * @returns {string}
+     */
+    getLabel: function(itemGR, transaction, separator) {
+        var s = this.getSerials(itemGR, transaction);
+        return (s.invoice || '-') + (separator || '/') + (s.item || '-');
+    },
+
+    // "01" -> "1"; non-numeric values are returned trimmed, as they are
+    _number: function(value) {
+        var text = String(value === null || value === undefined ? '' : value).trim();
+        if (/^\d+$/.test(text)) {
+            return String(parseInt(text, 10));
+        }
+        return text;
+    },
+
+    _transactionId: function(transaction) {
+        if (!transaction) {
+            return '';
+        }
+        if (typeof transaction === 'string') {
+            return transaction;
+        }
+        if (typeof transaction.getUniqueValue === 'function') {   // GlideRecord
+            return transaction.getUniqueValue();
+        }
+        return String(transaction);                               // reference field
+    },
+
+    type: 'CDFSerialNumbers'
+};
+]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-04 05:50:13</sys_created_on>
+        <sys_id>10fe4e5e935c9710a36507dbd7373c86</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>CDFSerialNumbers</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_10fe4e5e935c9710a36507dbd7373c86</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-04 05:50:13</sys_updated_on>
+    </sys_script_include>
+    <sys_update_version action="INSERT_OR_UPDATE">
+        <action>DELETE</action>
+        <application display_value="Project Automation">00facdae475b521081b2d94c416d4319</application>
+        <file_path/>
+        <instance_id>7165d3cc2bf61654323ef9f66e91bf31</instance_id>
+        <instance_name>sarvatrdev</instance_name>
+        <name>sys_script_include_10fe4e5e935c9710a36507dbd7373c86</name>
+        <payload>&lt;?xml version="1.0" encoding="UTF-8"?&gt;&lt;record_update table="sys_script_include"&gt;&lt;sys_script_include action="INSERT_OR_UPDATE"&gt;&lt;access&gt;package_private&lt;/access&gt;&lt;active&gt;true&lt;/active&gt;&lt;api_name&gt;x_satr_project_a_0.CDFSerialNumbers&lt;/api_name&gt;&lt;caller_access/&gt;&lt;client_callable&gt;false&lt;/client_callable&gt;&lt;description/&gt;&lt;mobile_callable&gt;false&lt;/mobile_callable&gt;&lt;name&gt;CDFSerialNumbers&lt;/name&gt;&lt;sandbox_callable&gt;false&lt;/sandbox_callable&gt;&lt;script&gt;&lt;![CDATA[/* =====================================================================
+   SCRIPT INCLUDE
+   Name            : CDFSerialNumbers
+   API name        : x_satr_project_a_0.CDFSerialNumbers
+   Client callable : false
+   Accessible from : All application scopes   (so it can be called from
+                                               anywhere, any scope)
+   Active          : true
+
+   Inv / Item serial numbers to print for an item.
+     Ex-Bond  (transaction Type of Bill of Entry = 'X')
+         -&gt; the In-Bond numbers on the item:
+            inbond_inv_sl_no / inbond_item_sl_no
+     Otherwise
+         -&gt; invoice_item.invoice_si_no / item_serial_no
+
+   Usage (server side, any script):
+     var serials = new x_satr_project_a_0.CDFSerialNumbers();
+
+     var s = serials.getSerials(itemGR);              // transaction taken from the item
+     var s = serials.getSerials(itemGR, current.transaction);
+     s.invoice   -&gt; "1"      (leading zeros removed: "01" -&gt; "1")
+     s.item      -&gt; "3"
+     s.isExBond  -&gt; true / false
+
+     serials.getLabel(itemGR, current.transaction)    // "1/3"  ('-' for a missing part)
+     serials.isExBond(current.transaction)            // true / false
+   ===================================================================== */
+
+var CDFSerialNumbers = Class.create();
+CDFSerialNumbers.prototype = {
+
+    EX_BOND_TYPE: 'X',
+
+    initialize: function() {
+        // transaction sys_id -&gt; true/false, so a CDF with many items
+        // reads the Type of Bill of Entry only once per transaction
+        this._exBondCache = {};
+    },
+
+    /**
+     * Is this transaction an Ex-Bond Bill of Entry?
+     * @param {GlideRecord|GlideElement|string} transaction
+     *        transaction record, a reference field to it (e.g.
+     *        current.transaction) or its sys_id
+     * @returns {boolean}
+     */
+    isExBond: function(transaction) {
+        var txId = this._transactionId(transaction);
+        if (!txId) {
+            return false;
+        }
+        if (this._exBondCache.hasOwnProperty(txId)) {
+            return this._exBondCache[txId];
+        }
+
+        var type = '';
+        if (transaction &amp;&amp; typeof transaction === 'object' &amp;&amp; transaction.type_of_bill_of_entry !== undefined) {
+            // GlideRecord or reference field: dot-walk
+            type = String(transaction.type_of_bill_of_entry || '');
+        } else {
+            var txGR = new GlideRecord('x_satr_project_a_0_transaction');
+            if (txGR.get(txId)) {
+                type = txGR.getValue('type_of_bill_of_entry') || '';
+            }
+        }
+
+        this._exBondCache[txId] = (type === this.EX_BOND_TYPE);
+        return this._exBondCache[txId];
+    },
+
+    /**
+     * Inv / Item serial numbers for one item.
+     * @param {GlideRecord} itemGR       x_satr_project_a_0_item_details record
+     * @param {GlideRecord|GlideElement|string} [transaction]
+     *        optional - defaults to the item's own transaction
+     * @returns {{invoice: string, item: string, isExBond: boolean}}
+     */
+    getSerials: function(itemGR, transaction) {
+        var result = { invoice: '', item: '', isExBond: false };
+        if (!itemGR) {
+            return result;
+        }
+
+        var tx = transaction || itemGR.transaction;
+        result.isExBond = this.isExBond(tx);
+
+        if (result.isExBond) {
+            result.invoice = this._number(itemGR.getValue('inbond_inv_sl_no'));
+            result.item = this._number(itemGR.getValue('inbond_item_sl_no'));
+        } else {
+            result.invoice = this._number(itemGR.invoice_item.invoice_si_no);
+            result.item = this._number(itemGR.getValue('item_serial_no'));
+        }
+
+        return result;
+    },
+
+    /**
+     * "inv/item" text, '-' for a missing part.
+     * @returns {string}
+     */
+    getLabel: function(itemGR, transaction, separator) {
+        var s = this.getSerials(itemGR, transaction);
+        return (s.invoice || '-') + (separator || '/') + (s.item || '-');
+    },
+
+    // "01" -&gt; "1"; non-numeric values are returned trimmed, as they are
+    _number: function(value) {
+        var text = String(value === null || value === undefined ? '' : value).trim();
+        if (/^\d+$/.test(text)) {
+            return String(parseInt(text, 10));
+        }
+        return text;
+    },
+
+    _transactionId: function(transaction) {
+        if (!transaction) {
+            return '';
+        }
+        if (typeof transaction === 'string') {
+            return transaction;
+        }
+        if (typeof transaction.getUniqueValue === 'function') {   // GlideRecord
+            return transaction.getUniqueValue();
+        }
+        return String(transaction);                               // reference field
+    },
+
+    type: 'CDFSerialNumbers'
+};
+]]&gt;&lt;/script&gt;&lt;sys_class_name&gt;sys_script_include&lt;/sys_class_name&gt;&lt;sys_created_by&gt;jyothi@anupalan.ai&lt;/sys_created_by&gt;&lt;sys_created_on&gt;2026-11-04 05:50:13&lt;/sys_created_on&gt;&lt;sys_id&gt;10fe4e5e935c9710a36507dbd7373c86&lt;/sys_id&gt;&lt;sys_mod_count&gt;0&lt;/sys_mod_count&gt;&lt;sys_name&gt;CDFSerialNumbers&lt;/sys_name&gt;&lt;sys_package display_value="Project Automation" source="x_satr_project_a_0"&gt;00facdae475b521081b2d94c416d4319&lt;/sys_package&gt;&lt;sys_policy&gt;read&lt;/sys_policy&gt;&lt;sys_scope display_value="Project Automation"&gt;00facdae475b521081b2d94c416d4319&lt;/sys_scope&gt;&lt;sys_update_name&gt;sys_script_include_10fe4e5e935c9710a36507dbd7373c86&lt;/sys_update_name&gt;&lt;sys_updated_by&gt;jyothi@anupalan.ai&lt;/sys_updated_by&gt;&lt;sys_updated_on&gt;2026-11-04 05:50:13&lt;/sys_updated_on&gt;&lt;/sys_script_include&gt;&lt;/record_update&gt;</payload>
+        <payload_hash>-530827629</payload_hash>
+        <record_name>CDFSerialNumbers</record_name>
+        <reverted_from/>
+        <source>e420fcb1935c9310a36507dbd7373c34</source>
+        <source_table>sys_update_set</source_table>
+        <state>backedout</state>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-04 05:50:13</sys_created_on>
+        <sys_id>a3fece5e935c9710a36507dbd7373c09</sys_id>
+        <sys_mod_count>1</sys_mod_count>
+        <sys_recorded_at>1a1a51ba1180000001</sys_recorded_at>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-04 06:43:17</sys_updated_on>
+        <type>Script Include</type>
+        <update_guid>23fece5e0c5c9710cbb81105d76b3208</update_guid>
+        <update_guid_history>23fece5e0c5c9710cbb81105d76b3208:-530827629</update_guid_history>
+    </sys_update_version>
+    <sys_metadata_delete action="INSERT_OR_UPDATE">
+        <sys_audit_delete/>
+        <sys_class_name>sys_metadata_delete</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-04 06:43:17</sys_created_on>
+        <sys_db_object display_value="" name="sys_script_include">sys_script_include</sys_db_object>
+        <sys_id>22da1b4a2d9442c19a874c3124fc5791</sys_id>
+        <sys_metadata>10fe4e5e935c9710a36507dbd7373c86</sys_metadata>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>CDFSerialNumbers</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_parent/>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_scope_delete display_value="">00c01450667f4ed380b4cefbf83d3a89</sys_scope_delete>
+        <sys_update_name>sys_script_include_10fe4e5e935c9710a36507dbd7373c86</sys_update_name>
+        <sys_update_version display_value="sys_script_include_10fe4e5e935c9710a36507dbd7373c86">a3fece5e935c9710a36507dbd7373c09</sys_update_version>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-04 06:43:17</sys_updated_on>
+    </sys_metadata_delete>
+</record_update>

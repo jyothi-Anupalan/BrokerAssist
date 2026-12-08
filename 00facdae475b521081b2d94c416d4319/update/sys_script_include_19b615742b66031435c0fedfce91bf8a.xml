@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.ACCSIGMIntegration</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>ACCSIGMIntegration</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var ACCSIGMIntegration = Class.create();
+//update
+ACCSIGMIntegration.prototype = {
+
+    callACCS: function(
+        igmSysId,
+        igmNumber,
+        transactionSysId,
+        awbNumber,
+        hawbNumber
+    ) {
+        var apiResponse = {
+            status: 'FAILURE',
+            error: 'true',
+            code: '',
+            message: ''
+        };
+
+        var responseBody = '';
+        var httpStatus = '';
+
+        try {
+            igmSysId = String(igmSysId || '');
+            igmNumber = String(igmNumber || '');
+            transactionSysId = String(transactionSysId || '');
+
+            var awb = String(awbNumber || '').trim();
+            var hawb = String(hawbNumber || '').trim();
+
+           var restMessage = new sn_ws.RESTMessageV2('x_satr_project_a_0.ACCS (KALE-02) ULIP Integration ', 'Send_Details');
+
+            restMessage.setStringParameterNoEscape(
+                'awb',
+                awb
+            );
+
+            restMessage.setStringParameterNoEscape(
+                'hawb',
+                hawb
+            );
+
+            var response = restMessage.execute();
+
+            responseBody = response.getBody() || '';
+            httpStatus = response.getStatusCode();
+
+            gs.info(
+                'ACCS HTTP status for IGM No ' +
+                igmNumber +
+                ': ' +
+                httpStatus
+            );
+
+            gs.info(
+                'ACCS raw response for IGM No ' +
+                igmNumber +
+                ': ' +
+                responseBody
+            );
+
+            if (!responseBody) {
+                apiResponse.code = String(httpStatus || '');
+                apiResponse.message =
+                    'ACCS returned an empty response.';
+
+                gs.error(
+                    'ACCS returned an empty response. ' +
+                    'IGM No: ' + igmNumber
+                );
+
+                return apiResponse;
+            }
+
+            try {
+                apiResponse = JSON.parse(responseBody);
+            } catch (parseError) {
+                apiResponse = {
+                    status: 'FAILURE',
+                    error: 'true',
+                    code: String(httpStatus || ''),
+                    message: 'Unable to parse ACCS response.'
+                };
+
+                gs.error(
+                    'Unable to parse ACCS response. ' +
+                    'IGM No: ' + igmNumber +
+                    ', Error: ' +
+                    (parseError.message || parseError)
+                );
+
+                return apiResponse;
+            }
+
+            /*
+             * Example 400 response:
+             * {
+             *     "response": null,
+             *     "error": "true",
+             *     "code": "400",
+             *     "message": "Invalid input format"
+             * }
+             */
+            if (parseInt(httpStatus, 10) !== 200) {
+                return apiResponse;
+            }
+
+            /*
+             * Example 200 response:
+             * {
+             *     "status": "SUCCESS",
+             *     "message": "OK",
+             *     "data": {...}
+             * }
+             */
+            if (apiResponse.status !== 'SUCCESS') {
+                return apiResponse;
+            }
+
+            var packages = apiResponse.data.Pkgs;
+            var grossWt = apiResponse.data.GrWt;
+            var flightNo = apiResponse.data.FlightNo;
+            var flightDt = apiResponse.data.FlightDate;
+            var chargeableWt = apiResponse.data.ChargeableWt;
+            var igmNo = apiResponse.data.IGMNo;
+
+            var igm = new GlideRecord(
+                'x_satr_project_a_0_igm_detail'
+            );
+
+            if (!igm.get(igmSysId)) {
+                apiResponse.status = 'FAILURE';
+                apiResponse.error = 'true';
+                apiResponse.message =
+                    'IGM Detail record was not found.';
+
+                gs.error(
+                    'IGM Detail record was not found. ' +
+                    'IGM No: ' + igmNumber +
+                    ', Sys ID: ' + igmSysId
+                );
+
+                return apiResponse;
+            }
+
+            igm.setWorkflow(false);
+
+            igm.setValue(
+                'igm_no',
+                igmNo || ''
+            );
+
+            igm.setValue(
+                'total_number_of_packages',
+                packages
+            );
+
+            igm.setValue(
+                'gross_weight',
+                grossWt
+            );
+
+            igm.setValue(
+                'flight_number',
+                flightNo || ''
+            );
+
+            igm.setValue(
+                'flight_dt',
+                this.convertDate(flightDt)
+            );
+
+            igm.setValue(
+                'chargeable_wt',
+                chargeableWt || ''
+            );
+
+            igm.setValue(
+                'acmes_error_message',
+                ''
+            );
+
+            igm.update();
+
+            gs.info(
+                'IGM Detail updated successfully. ' +
+                'IGM No: ' + igmNumber
+            );
+
+            return apiResponse;
+
+        } catch (error) {
+            apiResponse = {
+                status: 'FAILURE',
+                error: 'true',
+                code: String(httpStatus || ''),
+                message: error.message || String(error)
+            };
+
+            gs.error(
+                'ACCS integration failed. ' +
+                'IGM No: ' + igmNumber +
+                ', Error: ' +
+                (error.message || error)
+            );
+
+            return apiResponse;
+        }
+    },
+
+    convertDate: function(dateValue) {
+
+        if (!dateValue) {
+            return '';
+        }
+
+        var parts = String(dateValue).split('/');
+
+        if (parts.length !== 3) {
+            return '';
+        }
+
+        return (
+            parts[2] +
+            '-' +
+            parts[1] +
+            '-' +
+            parts[0]
+        );
+    },
+
+    type: 'ACCSIGMIntegration'
+};]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-04 10:11:40</sys_created_on>
+        <sys_id>19b615742b66031435c0fedfce91bf8a</sys_id>
+        <sys_mod_count>9</sys_mod_count>
+        <sys_name>ACCSIGMIntegration</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_19b615742b66031435c0fedfce91bf8a</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-05 10:49:29</sys_updated_on>
+    </sys_script_include>
+</record_update>

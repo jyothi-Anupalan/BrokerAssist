@@ -1,0 +1,1543 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller($scope, $window, $timeout) {
+
+    var c = this;
+
+    // ============================================================
+    // TABS
+    // ============================================================
+
+    c.activeTab = (c.data.tabs && c.data.tabs.length) ? c.data.tabs[0].id : '';
+
+    c.selectTab = function(id) {
+        c.activeTab = id;
+    };
+
+
+    // ============================================================
+    // AMOUNTS - Cr / L or full rupees (kept for the cards / tables)
+    // ============================================================
+
+    c.units = 'crl';
+
+    c.setUnits = function(u) {
+        c.units = u;
+    };
+
+
+    // ============================================================
+    // THEME - Auto (follows the device), Light or Dark
+    // ============================================================
+
+    var mq = $window.matchMedia ? $window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+    // default theme = Light (does not follow the device's dark mode)
+    c.theme = 'light';
+
+    function applyTheme() {
+        c.themeApplied = c.theme === 'auto' ? ((mq && mq.matches) ? 'dark' : 'light') : c.theme;
+    }
+
+    c.setTheme = function(t) {
+        c.theme = t;
+        applyTheme();
+    };
+
+    applyTheme();
+
+    function onSchemeChange() {
+        if (c.theme === 'auto') {
+            $scope.$evalAsync(applyTheme);
+        }
+    }
+
+    if (mq && mq.addEventListener) {
+        mq.addEventListener('change', onSchemeChange);
+        $scope.$on('$destroy', function() { mq.removeEventListener('change', onSchemeChange); });
+    } else if (mq && mq.addListener) {
+        mq.addListener(onSchemeChange);
+        $scope.$on('$destroy', function() { mq.removeListener(onSchemeChange); });
+    }
+
+
+    // ============================================================
+    // BANNER - Details / Dismiss
+    // ============================================================
+
+    c.bannerDismissed = false;
+    c.showBannerDetails = false;
+
+
+    // ============================================================
+    // FILTER BAR - same UI and behaviour as the Cycle Time filter
+    //   Row 1: Importer | Location | Consignor Name | BE No
+    //   Row 2: SVB Reference | Bond No | Bond Validity | Clear Filter
+    //   Importer, Location, Consignor Name, SVB Reference, Bond No ->
+    //   searchable / type-ahead; all except Importer follow the
+    //   Importer (a value that no longer belongs is cleared)
+    //   BE No -> text (400 ms after typing)
+    //   Bond Validity -> range, Custom Dt opens From / To
+    // c.filters is sent to the tab widgets on svb.filtersChanged.
+    // ============================================================
+
+    function emptyFilters() {
+        return {
+            importer: '', location: '', supplier: '', beNo: '', svbRef: '',
+            bondNo: '', bondValidity: '', bondValidFrom: '', bondValidTo: ''
+        };
+    }
+
+    c.filters = emptyFilters();
+
+    c.bondValidityRanges = [
+        { value: 'expired',   label: 'Expired' },
+        { value: 'next_30',   label: 'Expiring in 30 days' },
+        { value: 'next_90',   label: 'Expiring in 90 days' },
+        { value: 'next_180',  label: 'Expiring in 180 days' },
+        { value: 'next_365',  label: 'Expiring in 1 year' },
+        { value: 'after_365', label: 'Valid beyond 1 year' },
+        { value: 'custom',    label: 'Custom Dt' }
+    ];
+
+    function hasChoice(choices, value) {
+        for (var i = 0; i < (choices || []).length; i++) {
+            if (choices[i].value === value) return true;
+        }
+        return false;
+    }
+
+    function labelOf(choices, value) {
+        for (var i = 0; i < (choices || []).length; i++) {
+            if (choices[i].value === value) return choices[i].label;
+        }
+        return '';
+    }
+
+    // <input type="date"> Date -> yyyy-MM-dd from the local parts
+    function toDateString(v) {
+        if (!v) return '';
+        if (angular.isDate(v)) {
+            return v.getFullYear() + '-' + ('0' + (v.getMonth() + 1)).slice(-2) + '-' + ('0' + v.getDate()).slice(-2);
+        }
+        return String(v).split('T')[0];
+    }
+
+    function payload() {
+        var p = angular.copy(c.filters);
+        p.bondValidFrom = toDateString(c.filters.bondValidFrom);
+        p.bondValidTo = toDateString(c.filters.bondValidTo);
+        return p;
+    }
+
+    c.onFilterChange = function() {
+        var p = payload();
+        $scope.$emit('svb.filtersChanged', p);
+        // also down to the embedded tab widgets (SVB Overview, ...)
+        $scope.$broadcast('svb.filtersChanged', angular.copy(p));
+    };
+
+    // Importer changed -> refresh the lists that follow it
+    var CHOICES = { importer: 'importerChoices', location: 'locationChoices', supplier: 'supplierChoices', svbRef: 'svbRefChoices', bondNo: 'bondChoices' };
+    var COUNTS = ['importerCount', 'locationCount', 'supplierCount', 'svbRefCount', 'bondCount'];
+    var latestRequest = 0;
+
+    function refreshLists() {
+        var req = ++latestRequest;
+        c.server.get({ filterRefresh: true, importer: c.filters.importer || '' }).then(function(r) {
+            if (req !== latestRequest || !r || !r.data) return;
+            for (var k in CHOICES) c.data[CHOICES[k]] = r.data[CHOICES[k]] || [];
+            COUNTS.forEach(function(n) { c.data[n] = r.data[n] || 0; });
+            var changed = false;
+            ['location', 'supplier', 'svbRef', 'bondNo'].forEach(function(k) {
+                if (c.filters[k] && !hasChoice(c.data[CHOICES[k]], c.filters[k])) {
+                    c.filters[k] = '';
+                    changed = true;
+                }
+            });
+            if (changed) c.onFilterChange();
+            syncText();
+        });
+    }
+
+    var searchTimer = null;
+
+    c.onSearchInput = function() {
+        if (searchTimer) {
+            $timeout.cancel(searchTimer);
+        }
+        searchTimer = $timeout(c.onFilterChange, 400);
+    };
+
+    // ---- Bond Validity ----
+    c.onBondValidityChange = function() {
+        if (c.filters.bondValidity !== 'custom') {
+            c.filters.bondValidFrom = '';
+            c.filters.bondValidTo = '';
+            c.onFilterChange();
+        }
+    };
+
+    c.onBondDateChange = function() {
+        if (c.filters.bondValidFrom && c.filters.bondValidTo) {
+            c.onFilterChange();
+        }
+    };
+
+    // ---- type-ahead fields ----
+    c.searchText = { importer: '', location: '', supplier: '', svbRef: '', bondNo: '' };
+    c.dropdownOpen = { importer: false, location: false, supplier: false, svbRef: false, bondNo: false };
+
+    function syncText() {
+        for (var k in CHOICES) c.searchText[k] = labelOf(c.data[CHOICES[k]], c.filters[k]);
+    }
+
+    c.filteredChoices = function(key) {
+        var list = c.data[CHOICES[key]] || [];
+        var q = (c.searchText[key] || '').toLowerCase().trim();
+        // the selected value's own label shows the full list
+        if (!q || q === labelOf(list, c.filters[key]).toLowerCase()) return list;
+        return list.filter(function(o) {
+            return (o.label || '').toLowerCase().indexOf(q) !== -1;
+        });
+    };
+
+    c.openDropdown = function(key) {
+        c.dropdownOpen[key] = true;
+    };
+
+    c.selectChoice = function(key, item) {
+        if (!item) return;
+        c.filters[key] = item.value;
+        c.searchText[key] = item.label;
+        c.dropdownOpen[key] = false;
+        c.onFilterChange();
+        if (key === 'importer') refreshLists();
+    };
+
+    c.closeDropdownDelayed = function(key) {
+        $timeout(function() {
+            c.dropdownOpen[key] = false;
+            // text cleared without a pick -> clear this filter
+            if (!c.searchText[key] && c.filters[key]) {
+                c.filters[key] = '';
+                c.onFilterChange();
+                if (key === 'importer') refreshLists();
+                return;
+            }
+            syncText();
+        }, 150);
+    };
+
+    c.clearFilter = function() {
+        c.filters = emptyFilters();
+        c.searchText = { importer: '', location: '', supplier: '', svbRef: '', bondNo: '' };
+        c.onFilterChange();
+        refreshLists();
+    };
+
+    // kept for anything still calling the old Reset link
+    c.resetFilters = c.clearFilter;
+
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   RELATED PARTY MASTER (SVB) - PAGE
+   Same look as the reference design: IBM Plex Sans / Mono,
+   colours and sizes measured from the reference screen.
+   !important so the portal theme can't override them.
+   ========================================================= */
+
+/* ---------- tokens (light) ---------- */
+
+.svb-page {
+    --svb-ink: #172033;
+    --svb-ink-2: #48546A;
+    --svb-muted: #76829A;
+    --svb-line: #D9DEE8;
+    --svb-page: #EEF1F6;
+    --svb-surface: #FFFFFF;
+    --svb-primary: #0B5FBA;
+    --svb-link: #0A4C94;
+    --svb-active-bg: #E3EEFB;
+    --svb-amber: #B86E00;
+    --svb-amber-bg: #FBF1DF;
+
+    width: calc(100% + 20px) !important;
+    margin: -10px -10px 0 -10px !important;   /* cover the portal column's white edge */
+    zoom: 0.8;   /* portal renders ~25% larger than the reference */
+    background: var(--svb-page) !important;
+    color: var(--svb-ink) !important;
+    font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 15px !important;
+    line-height: 1.4 !important;
+    box-sizing: border-box !important;
+}
+
+/* ---------- tokens (dark) ---------- */
+
+.svb-page[data-theme="dark"] {
+    --svb-ink: #E6EAF2;
+    --svb-ink-2: #B7C0CF;
+    --svb-muted: #8A95A9;
+    --svb-line: #2C3647;
+    --svb-page: #0F1520;
+    --svb-surface: #171F2C;
+    --svb-primary: #5B9CF0;
+    --svb-link: #84B6F5;
+    --svb-active-bg: #1E3352;
+    --svb-amber: #E3A53C;
+    --svb-amber-bg: #2E2615;
+}
+
+.svb-page *,
+.svb-page *::before,
+.svb-page *::after {
+    box-sizing: border-box !important;
+    font-family: inherit;
+}
+
+.svb-mono {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+}
+
+.svb-link {
+    color: var(--svb-link) !important;
+    font-weight: 600 !important;
+    text-decoration: none !important;
+    cursor: pointer !important;
+}
+
+.svb-link:hover {
+    text-decoration: underline !important;
+}
+
+
+/* =========================================================
+   HEADER - title + subtitle | As of, SAMPLE DATA, toggles
+   ========================================================= */
+
+.svb-head {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 16px !important;
+    flex-wrap: nowrap !important;
+    padding: 8px 20px 2px 20px !important;
+    background: var(--svb-surface) !important;
+}
+
+.svb-titles {
+    display: flex !important;
+    align-items: baseline !important;
+    gap: 16px !important;
+    flex-wrap: nowrap !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+}
+
+.svb-title {
+    margin: 0 !important;
+    padding: 0 !important;
+    font-size: 22px !important;
+    font-weight: 600 !important;
+    line-height: 28px !important;
+    letter-spacing: -0.2px !important;
+    white-space: nowrap !important;
+    flex: 0 0 auto !important;
+    color: var(--svb-ink) !important;
+}
+
+.svb-subtitle {
+    font-size: 15px !important;
+    font-weight: 400 !important;
+    color: var(--svb-muted) !important;
+    min-width: 0 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+.svb-head-right {
+    display: flex !important;
+    align-items: center !important;
+    gap: 14px !important;
+    flex-wrap: nowrap !important;
+    flex: 0 0 auto !important;
+}
+
+.svb-asof {
+    font-size: 15px !important;
+    color: var(--svb-muted) !important;
+    white-space: nowrap !important;
+}
+
+.svb-asof .svb-mono {
+    color: var(--svb-ink-2) !important;
+    font-size: 15px !important;
+}
+
+.svb-badge {
+    display: inline-flex !important;
+    align-items: center !important;
+    height: 25px !important;
+    padding: 0 9px !important;
+    border-radius: 4px !important;
+    background: var(--svb-amber-bg) !important;
+    color: var(--svb-amber) !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.6px !important;
+    white-space: nowrap !important;
+}
+
+/* segmented toggles (Cr / L | ₹ full, Auto | Light | Dark) */
+
+.svb-seg {
+    display: inline-flex !important;
+    height: 36px !important;
+    border: 1px solid var(--svb-line) !important;
+    border-radius: 6px !important;
+    overflow: hidden !important;
+    background: var(--svb-surface) !important;
+}
+
+.svb-seg button {
+    height: 100% !important;
+    margin: 0 !important;
+    padding: 0 12px !important;
+    border: 0 !important;
+    border-left: 1px solid var(--svb-line) !important;
+    border-radius: 0 !important;
+    background: var(--svb-surface) !important;
+    color: var(--svb-muted) !important;
+    font-size: 15px !important;
+    font-weight: 400 !important;
+    line-height: 1 !important;
+    cursor: pointer !important;
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+.svb-seg button:first-child {
+    border-left: 0 !important;
+}
+
+.svb-seg button.on {
+    background: var(--svb-active-bg) !important;
+    color: var(--svb-link) !important;
+    font-weight: 600 !important;
+}
+
+.svb-seg button:not(.on):hover {
+    color: var(--svb-ink) !important;
+}
+
+
+/* =========================================================
+   TABS
+   ========================================================= */
+
+.svb-tabs {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 3px !important;
+    padding: 0 20px !important;
+    background: var(--svb-surface) !important;
+    border-bottom: 1px solid var(--svb-line) !important;
+}
+
+.svb-tab {
+    margin: 0 !important;
+    padding: 10px 16px 9px 16px !important;
+    border: 0 !important;
+    border-bottom: 3px solid transparent !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    color: var(--svb-ink-2) !important;
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    line-height: 18px !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+.svb-tab:hover {
+    color: var(--svb-link) !important;
+}
+
+.svb-tab.active {
+    color: var(--svb-link) !important;
+    border-bottom-color: var(--svb-primary) !important;
+}
+
+.svb-tab-count {
+    margin-left: 7px !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    color: var(--svb-muted) !important;
+}
+
+
+/* =========================================================
+   ILLUSTRATIVE DATA BANNER
+   ========================================================= */
+
+.svb-banner {
+    padding: 8px 20px !important;
+    background: var(--svb-amber-bg) !important;
+    border-bottom: 1px solid var(--svb-amber) !important;
+    font-size: 15px !important;
+    line-height: 19px !important;
+    color: var(--svb-ink) !important;
+}
+
+.svb-banner b {
+    color: var(--svb-amber) !important;
+    font-weight: 700 !important;
+}
+
+.svb-sep {
+    color: var(--svb-ink) !important;
+}
+
+.svb-banner-details {
+    margin-top: 4px !important;
+    color: var(--svb-ink-2) !important;
+}
+
+
+/* =========================================================
+   BODY + FILTER BAR
+   ========================================================= */
+
+.svb-body {
+    padding: 14px 20px 16px 20px !important;
+    background: var(--svb-page) !important;
+}
+
+.svb-filter-card {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: nowrap !important;
+    gap: 18px !important;
+    padding: 12px 18px !important;
+    background: var(--svb-surface) !important;
+    border: 1px solid var(--svb-line) !important;
+    border-radius: 8px !important;
+}
+
+.svb-field {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    margin: 0 !important;
+    font-weight: 400 !important;
+    min-width: 0 !important;
+}
+
+.svb-field .svb-select,
+.svb-field .svb-input {
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+}
+
+.svb-field-label {
+    font-size: 15px !important;
+    font-weight: 500 !important;
+    color: var(--svb-ink-2) !important;
+    white-space: nowrap !important;
+}
+
+.svb-select,
+.svb-input {
+    height: 36px !important;
+    margin: 0 !important;
+    border: 1px solid var(--svb-line) !important;
+    border-radius: 6px !important;
+    background-color: var(--svb-surface) !important;
+    color: var(--svb-ink) !important;
+    font-size: 15px !important;
+    font-weight: 400 !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+.svb-select {
+    padding: 0 34px 0 16px !important;
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23172033' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 12px center !important;
+    cursor: pointer !important;
+}
+
+.svb-page[data-theme="dark"] .svb-select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23E6EAF2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+}
+
+.svb-select-importer { width: 360px !important; }
+.svb-select-ref { width: 242px !important; }
+
+/* fields share the full card width (no empty space after Reset) */
+.svb-field .svb-select-importer,
+.svb-field .svb-select-ref,
+.svb-field .svb-search { width: auto !important; }
+
+.svb-field:nth-of-type(1) { flex: 1.4 1 0 !important; }
+.svb-field:nth-of-type(2) { flex: 1 1 0 !important; }
+.svb-field:nth-of-type(3) { flex: 1.2 1 0 !important; }
+
+.svb-input {
+    padding: 0 10px !important;
+}
+
+.svb-search { width: 250px !important; }
+
+.svb-input::placeholder {
+    color: var(--svb-muted) !important;
+    opacity: 1 !important;
+}
+
+.svb-select:focus,
+.svb-input:focus {
+    border-color: var(--svb-primary) !important;
+}
+
+.svb-reset {
+    font-size: 15px !important;
+    white-space: nowrap !important;
+    flex: 0 0 auto !important;
+}
+
+
+/* =========================================================
+   TAB CONTENT (embedded widgets: SVB Overview, ...)
+   ========================================================= */
+
+.svb-tab-body {
+    margin-top: 14px !important;
+}
+
+
+/* =========================================================
+   NARROW SCREENS
+   ========================================================= */
+
+@media (max-width: 900px) {
+    .svb-head,
+    .svb-titles,
+    .svb-head-right,
+    .svb-filter-card {
+        flex-wrap: wrap !important;
+    }
+
+    .svb-head,
+    .svb-tabs,
+    .svb-banner,
+    .svb-body {
+        padding-left: 16px !important;
+        padding-right: 16px !important;
+    }
+
+    .svb-select-importer,
+    .svb-select-ref,
+    .svb-search {
+        width: 100% !important;
+    }
+
+    .svb-field {
+        flex: 1 1 100% !important;
+    }
+}
+
+/* =========================================================
+   SUBTITLE UNDER THE TITLE (not beside it)
+   ========================================================= */
+
+.svb-titles {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 2px !important;
+}
+
+.svb-subtitle {
+    white-space: normal !important;
+    overflow: visible !important;
+}
+
+
+/* =========================================================
+   FILTER BAR - same look as the Cycle Time filter
+   (white card, 38px fields, radius 5, searchable dropdowns,
+   blue Clear Filter button)
+   ========================================================= */
+
+.svf-bar {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    padding: 10px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DFE5EC !important;
+    border-radius: 8px !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.svf-field {
+    position: relative !important;
+    min-width: 0 !important;
+}
+
+.svf-control {
+    width: 100% !important;
+    height: 38px !important;
+    margin: 0 !important;
+    padding: 6px 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #CFD6DF !important;
+    border-radius: 5px !important;
+    color: #43536E !important;
+    font-family: inherit !important;
+    font-size: 13.5px !important;
+    font-weight: 400 !important;
+    box-shadow: none !important;
+    outline: none !important;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.svf-control:hover {
+    border-color: #B8C1CC !important;
+}
+
+.svf-control:focus {
+    border-color: #2F80ED !important;
+    box-shadow: 0 0 0 2px rgba(47, 128, 237, 0.08) !important;
+}
+
+.svf-control::placeholder {
+    color: #344054 !important;
+    opacity: 1 !important;
+}
+
+.svf-search::placeholder {
+    color: #667085 !important;
+}
+
+/* searchable fields: dropdown arrow like a native select */
+.svf-typeahead .svf-control {
+    padding-right: 30px !important;
+    cursor: pointer !important;
+}
+
+.svf-typeahead::after {
+    content: "" !important;
+    position: absolute !important;
+    top: 50% !important;
+    right: 12px !important;
+    width: 10px !important;
+    height: 6px !important;
+    margin-top: -3px !important;
+    pointer-events: none !important;
+    background-repeat: no-repeat !important;
+    background-size: contain !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23667085' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+}
+
+.svf-dropdown {
+    position: absolute !important;
+    top: 100% !important;
+    left: 0 !important;
+    right: 0 !important;
+    z-index: 1000 !important;
+    max-height: 220px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow-y: auto !important;
+    list-style: none !important;
+    background: #FFFFFF !important;
+    border: 1px solid #000000 !important;
+    border-top: none !important;
+    border-radius: 0 !important;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1) !important;
+}
+
+.svf-dropdown li {
+    padding: 6px 12px !important;
+    background: #FFFFFF !important;
+    color: #344054 !important;
+    font-size: 13.5px !important;
+    cursor: pointer !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+.svf-dropdown li:hover,
+.svf-dropdown li.on {
+    background: #2F80ED !important;
+    color: #FFFFFF !important;
+}
+
+.svf-dropdown li.svf-none {
+    color: #98A2B3 !important;
+    cursor: default !important;
+}
+
+.svf-dropdown li.svf-none:hover {
+    background: #FFFFFF !important;
+    color: #98A2B3 !important;
+}
+
+.svf-clear {
+    width: 100% !important;
+    height: 38px !important;
+    margin: 0 !important;
+    padding: 6px 14px !important;
+    background: #1F6FEB !important;
+    border: 1px solid #1F6FEB !important;
+    border-radius: 5px !important;
+    color: #FFFFFF !important;
+    font-family: inherit !important;
+    font-size: 13.5px !important;
+    font-weight: 600 !important;
+    cursor: pointer !important;
+    outline: none !important;
+    transition: background-color 0.15s ease, border-color 0.15s ease !important;
+}
+
+.svf-clear:hover {
+    background: #175DCC !important;
+    border-color: #175DCC !important;
+}
+
+@media (max-width: 900px) {
+    .svf-bar { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
+
+/* long names: the list may be wider than its field */
+.svf-dropdown {
+    right: auto !important;
+    min-width: 100% !important;
+    width: max-content !important;
+    max-width: 460px !important;
+}
+
+/* Bond Validity: native select like Trx Dt */
+.svf-select {
+    -webkit-appearance: auto !important;
+    -moz-appearance: auto !important;
+    appearance: auto !important;
+    cursor: pointer !important;
+}
+
+.svf-select.svf-empty {
+    color: #344054 !important;
+}
+
+.svf-select option {
+    color: #344054 !important;
+}
+
+/* Custom Dt: From / To under the field */
+.svf-calendar {
+    position: absolute !important;
+    top: calc(100% + 4px) !important;
+    left: 0 !important;
+    z-index: 1000 !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    padding: 8px 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DFE5EC !important;
+    border-radius: 5px !important;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;
+    white-space: nowrap !important;
+}
+
+.svf-calendar label {
+    margin: 0 !important;
+    font-size: 11px !important;
+    font-weight: 400 !important;
+    color: #6C7A8E !important;
+}
+
+.svf-calendar .svf-date {
+    width: auto !important;
+    height: 30px !important;
+    padding: 4px 6px !important;
+    font-size: 12px !important;
+}
+
+/* ---- spacing: filter bar lines up with the tab content ---- */
+.svb-body {
+    padding: 16px 20px 20px 20px !important;
+}
+
+.svf-bar {
+    column-gap: 12px !important;
+    row-gap: 12px !important;
+    margin: 0 !important;
+    padding: 14px 16px !important;
+    border-color: #D9DEE8 !important;
+    border-radius: 6px !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+}
+
+.svf-control,
+.svf-clear {
+    height: 40px !important;
+    font-size: 14px !important;
+}
+
+.svf-dropdown li {
+    font-size: 14px !important;
+}
+
+.svb-tab-body {
+    margin-top: 16px !important;
+}
+
+/* Bond Validity: same arrow as the other fields */
+.svf-select {
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
+    padding-right: 30px !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23667085' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 12px center !important;
+    background-size: 10px 6px !important;
+}
+
+/* line the filter card up with the score cards / panels of the
+   tabs below (they sit 10px further in) */
+.svf-bar {
+    margin: 0 10px !important;
+}
+
+/* filter + tab content on one white background (no grey strips
+   beside the filter card; matches the white Overview panel) */
+.svb-body {
+    background: var(--svb-surface) !important;
+    padding: 16px 10px 20px 10px !important;
+}
+
+.svf-bar {
+    margin: 0 18px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    box-shadow: none !important;
+}
+
+.svb-tab-body {
+    margin-top: 6px !important;
+}
+
+/* =========================================================
+   TAB CONTENT LINES UP WITH THE FILTER CARD
+   The Overview widget's own wrapper (.svb-hdr-page) has
+   margin: -10px -10px 0 -10px, which pulled it up over the
+   filter card's bottom border and made it 10px wider on each
+   side. Inside this page: no negative margin, no own
+   background, and every tab gets the same 18px side inset as
+   the filter card.
+   ========================================================= */
+.svb-page .svb-tab-body {
+    margin-top: 16px !important;
+    padding: 0 18px !important;
+}
+
+.svb-page .svb-tab-body .svb-hdr-page {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+}
+
+.svb-page .svb-tab-body .svb-hdr-body {
+    padding: 0 !important;
+}
+
+
+/* =========================================================
+   HEADING - same as the Duty Spend Analysis heading
+   (title + Home &gt; breadcrumb). Sizes x1.25 because the
+   page has zoom: 0.8, so they render like the reference.
+   ========================================================= */
+
+.svb-page .ddt-breadcrumb-header {
+    background: #FFFFFF !important;
+    padding: 17px 20px 10px 20px !important;
+    margin: 0 !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.svb-page .ddt-page-title {
+    font-family: inherit !important;
+    font-size: 35px !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    letter-spacing: -0.3px !important;
+    color: #1B2A47 !important;
+}
+
+.svb-page .ddt-breadcrumb {
+    display: flex !important;
+    align-items: center !important;
+    font-family: inherit !important;
+    font-size: 17.5px !important;
+    color: #6C7A8E !important;
+    margin-top: 6px !important;
+    padding-bottom: 8px !important;
+}
+
+.svb-page .ddt-breadcrumb-link {
+    color: #1D6BC6 !important;
+    text-decoration: none !important;
+}
+
+.svb-page a.ddt-breadcrumb-link:hover {
+    text-decoration: underline !important;
+}
+
+.svb-page .ddt-breadcrumb-sep {
+    margin: 0 10px !important;
+    color: #6C7A8E !important;
+}
+
+.svb-page .ddt-breadcrumb-current {
+    font-weight: 600 !important;
+    color: #1B2A47 !important;
+}
+
+.svb-page[data-theme="dark"] .ddt-breadcrumb-header {
+    background: var(--svb-surface) !important;
+}
+
+.svb-page[data-theme="dark"] .ddt-page-title,
+.svb-page[data-theme="dark"] .ddt-breadcrumb-current {
+    color: var(--svb-ink) !important;
+}
+
+
+/* =========================================================
+   FONT - tab names and the 3 tabs use the Duty Spend
+   Analysis font
+   ========================================================= */
+
+.svb-page .svb-tabs .svb-tab,
+.svb-page .svb-tabs .svb-tab *,
+.svb-page .svb-tab-body,
+.svb-page .svb-tab-body *:not(.fa):not(.glyphicon):not([class^="fa-"]):not([class*=" fa-"]):not([class*="icon-"]) {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+/* description under the breadcrumb (kept from the original header) */
+.svb-page .ddt-breadcrumb-header .svb-subtitle {
+    display: block !important;
+    margin: 0 !important;
+    font-size: 15px !important;
+    font-weight: 400 !important;
+    color: var(--svb-muted) !important;
+    white-space: normal !important;
+    overflow: visible !important;
+}
+
+
+/* =========================================================
+   FILTER BAR - BIGGER TEXT
+   The page has zoom: 0.8, so 14px showed as about 11px.
+   16.25px shows as 13px, the same size as the text in the
+   3 tabs below. Fields a little taller to fit.
+   ========================================================= */
+.svb-page .svf-bar .svf-control,
+.svb-page .svf-bar .svf-clear {
+    height: 46px !important;
+    font-size: 16.25px !important;
+}
+
+.svb-page .svf-bar .svf-control {
+    padding: 6px 14px !important;
+}
+
+.svb-page .svf-bar .svf-typeahead .svf-control,
+.svb-page .svf-bar .svf-select {
+    padding-right: 34px !important;
+}
+
+.svb-page .svf-bar .svf-dropdown li {
+    padding: 8px 14px !important;
+    font-size: 16.25px !important;
+}
+
+.svb-page .svf-bar .svf-calendar label {
+    font-size: 14px !important;
+}
+
+.svb-page .svf-bar .svf-calendar .svf-date {
+    height: 36px !important;
+    font-size: 15px !important;
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id/>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>SVB DashBoard</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.special agent,x_satr_project_a_0.admin,x_satr_project_a_0.KAM,x_satr_project_a_0.Customer Support,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+    input = input || {};
+
+    // ============================================================
+    // RELATED PARTY MASTER (SVB) - HEADER, TABS, BANNER, FILTER BAR
+    // UI pass: tab counts, banner text and filter lists are
+    // placeholders until the SVB backend is connected.
+    // ============================================================
+
+    data.title = 'Related Party Master (SVB)';
+    data.subtitle = 'Order validity · master completeness · coverage · provisional assessments and security';
+
+    // "As of" = today in the user's time zone, dd-MM-yyyy
+    data.asOf = new GlideDateTime().getLocalDate().getByFormat('dd-MM-yyyy');
+
+    // SAMPLE DATA badge + illustrative-data banner while the
+    // figures are not live
+    data.sampleData = true;
+
+    // illustrative-data banner removed
+    data.banner = null;
+
+    // count: null hides the number next to the tab name
+    data.tabs = [
+				{ id: 'dashboard',   label: 'Overview',            count: null },
+				{ id: 'provisional', label: 'Provisional watch',   count: 42 }
+				// Bonds & security tab commented out
+				// , { id: 'bonds',       label: 'Bonds & security',   count: 7 }
+		];
+
+    // ============================================================
+    // FILTER LISTS (live) - from the SVB Master
+    // (x_satr_project_a_0_relationship_master)
+    //   Importer -> importer (Organization Directory)
+    //   Location       -> user's branches, follows the Importer
+    //   Consignor Name -> consignor of the SVB records (follows the Importer)
+    //   SVB Reference  -> svb_ref of the SVB records (follows the Importer)
+    //   Bond No        -> Active bonds (follows the Importer)
+    // value = sys_id
+    // ============================================================
+    var MASTER = 'x_satr_project_a_0_relationship_master';
+    var selImporter = input.importer || '';
+
+    function byLabel(a, b) {
+        return a.label.toLowerCase().localeCompare(b.label.toLowerCase());
+    }
+
+    // Importer -> same as the Cycle Time filter: the importers
+    // assigned to the logged-in user (sys_user.u_organization).
+    // value = the Organization record used on the transaction /
+    // SVB Master (matched by name if the user field points to a
+    // different table)
+    data.importerChoices = [];
+    var me = new GlideRecord('sys_user');
+    var meFound = me.get(gs.getUserID());
+    function idList(v) {
+        return String(v || '').split(',')
+            .map(function(x) { return x.replace(/^\s+|\s+$/g, ''); })
+            .filter(function(x) { return x; });
+    }
+    // referenced table of a field, from its dictionary entry
+    // (same as the Cycle Time filter; works for list fields too)
+    function refTable(table, element) {
+        var dg = new GlideRecord('sys_dictionary');
+        dg.addQuery('name', table);
+        dg.addQuery('element', element);
+        dg.query();
+        return dg.next() ? (dg.getValue('reference') || '') : '';
+    }
+
+    // display field of a table (dictionary display = true)
+    function displayField(table) {
+        var dg = new GlideRecord('sys_dictionary');
+        dg.addQuery('name', table);
+        dg.addQuery('display', true);
+        dg.query();
+        if (dg.next() && dg.getValue('element')) return dg.getValue('element');
+        var probe = new GlideRecord(table);
+        return probe.isValidField('organization_name') ? 'organization_name' : 'name';
+    }
+
+    var userOrgIds = meFound ? idList(me.getValue('u_organization')) : [];
+    var userOrgTable = userOrgIds.length ? refTable('sys_user', 'u_organization') : '';
+    if (userOrgTable) {
+        var trxOrgTable = refTable('x_satr_project_a_0_transaction', 'organization_name') || userOrgTable;
+        var trxOrgField = trxOrgTable !== userOrgTable ? displayField(trxOrgTable) : '';
+        var seenImp = {};
+        var og = new GlideRecord(userOrgTable);
+        og.addQuery('sys_id', 'IN', userOrgIds.join(','));
+        og.query();
+        while (og.next()) {
+            var orgName = og.getDisplayValue();
+            var orgId = og.getUniqueValue();
+            if (trxOrgTable && trxOrgTable !== userOrgTable) {
+                orgId = '';
+                var tg = new GlideRecord(trxOrgTable);
+                tg.addQuery(trxOrgField, orgName);
+                tg.setLimit(1);
+                tg.query();
+                if (tg.next()) orgId = tg.getUniqueValue();
+            }
+            if (!orgId || !orgName || seenImp[orgId]) continue;
+            seenImp[orgId] = true;
+            data.importerChoices.push({ value: orgId, label: orgName });
+        }
+    }
+    data.importerChoices.sort(byLabel);
+
+    // Supplier -> consignor of the SVB records (Organization
+    // Directory); follows the Importer like SVB ref
+    // consignor name: the Organization Directory record the consignor
+    // points to (organization_name), else the field's display value
+    var ORG_TABLE = 'x_satr_project_a_0_organization_directory';
+    function consignorName(id, display) {
+        var od = new GlideRecord(ORG_TABLE);
+        if (od.get(id)) {
+            var n = od.getValue('organization_name') || od.getDisplayValue();
+            if (n) return n;
+        }
+        return (display && display !== id) ? display : '';
+    }
+
+    data.supplierChoices = [];
+    var seenSup = {};
+    var ms = new GlideRecord(MASTER);
+    ms.addNotNullQuery('consignor');
+    if (selImporter) ms.addQuery('importer', selImporter);
+    ms.query();
+    while (ms.next()) {
+        var supId = ms.getValue('consignor');
+        if (seenSup[supId]) continue;
+        seenSup[supId] = true;
+        var supName = consignorName(supId, ms.getDisplayValue('consignor'));
+        if (!supName) continue;
+        data.supplierChoices.push({ value: supId, label: supName });
+    }
+    data.supplierChoices.sort(byLabel);
+
+    // Location -> same as the Cycle Time filter: the logged-in
+    // user's branches (sys_user.u_branches, x_satr_project_a_0_branches,
+    // "alias - name"); when an Importer is selected, only the
+    // branches on that importer's active transactions
+    // (transaction.x_satr_project_a_0_importer_name)
+    data.locationChoices = [];
+    var userBranches = meFound ? idList(me.getValue('u_branches')).join(',') : '';
+    if (userBranches) {
+        var branchIds = userBranches;
+        if (selImporter) {
+            var ib = [];
+            var tb = new GlideAggregate('x_satr_project_a_0_transaction');
+            tb.addQuery('active', true);
+            tb.addQuery('x_satr_project_a_0_importer_name', 'IN', userBranches);
+            tb.addQuery('organization_name', selImporter);
+            tb.addNotNullQuery('x_satr_project_a_0_importer_name');
+            tb.groupBy('x_satr_project_a_0_importer_name');
+            tb.query();
+            while (tb.next()) ib.push(tb.getValue('x_satr_project_a_0_importer_name'));
+            branchIds = ib.join(',');
+        }
+        if (branchIds) {
+            var br = new GlideRecord('x_satr_project_a_0_branches');
+            br.addQuery('sys_id', 'IN', branchIds);
+            br.query();
+            while (br.next()) {
+                var alias = br.getValue('branch_alias') || '';
+                var bname = br.getValue('branch_name') || '';
+                data.locationChoices.push({
+                    value: br.getUniqueValue(),
+                    label: (alias && bname) ? alias + ' - ' + bname : (bname || alias)
+                });
+            }
+            data.locationChoices.sort(byLabel);
+        }
+    }
+
+    // Bond No -> Active bonds (x_satr_project_a_0_bond): Bond No,
+    // else EDI Bond Number, BG No, Certificate Number; follows the
+    // Importer (organization_name)
+    data.bondChoices = [];
+    var seenBond = {};
+    var bd = new GlideRecord('x_satr_project_a_0_bond');
+    if (bd.isValidField('active')) bd.addQuery('active', true);
+    if (selImporter) bd.addQuery('organization_name', selImporter);
+    bd.query();
+    while (bd.next()) {
+        var bLabel = bd.getValue('bond_no') || bd.getValue('edi_bond_number') || bd.getValue('bg_no') || bd.getValue('certificate_number') || '';
+        if (!bLabel || seenBond[bLabel]) continue;
+        seenBond[bLabel] = true;
+        data.bondChoices.push({ value: bd.getUniqueValue(), label: bLabel });
+    }
+    data.bondChoices.sort(byLabel);
+
+    // SVB Reference -> svb_ref of the SVB records; follows the
+    // Importer. value = the SVB record's sys_id (the value the
+    // invoice's SVB Reference No. holds); the same ref is listed once
+    data.svbRefChoices = [];
+    var seenRef = {};
+    var mr = new GlideRecord(MASTER);
+    mr.addNotNullQuery('svb_ref');
+    if (selImporter) mr.addQuery('importer', selImporter);
+    mr.query();
+    while (mr.next()) {
+        var refText = mr.getValue('svb_ref');
+        if (seenRef[refText]) continue;
+        seenRef[refText] = true;
+        data.svbRefChoices.push({ value: mr.getUniqueValue(), label: refText });
+    }
+    data.svbRefChoices.sort(byLabel);
+
+    data.importerCount = data.importerChoices.length;
+    data.svbRefCount = data.svbRefChoices.length;
+    data.locationCount = data.locationChoices.length;
+    data.supplierCount = data.supplierChoices.length;
+    data.bondCount = data.bondChoices.length;
+
+    // filter refresh (Importer changed) -> only the lists above
+    if (input.filterRefresh) {
+        return;
+    }
+
+    // embedded tab widgets
+    // Dashboard - SVB Master1 (sys_id daab749c936cd710a36507dbd7373cd1), first tab
+    data.dashboardWidget = $sp.getWidget('daab749c936cd710a36507dbd7373cd1', {});
+
+    // Provisional watch (sys_id 98e6da102b105b5035c0fedfce91bfbb)
+    data.provisionalWidget = $sp.getWidget('98e6da102b105b5035c0fedfce91bfbb', {});
+
+    // Bonds & security (sys_id 16dd525c2b105b5035c0fedfce91bf2e) - commented out
+    // data.bondsWidget = $sp.getWidget('16dd525c2b105b5035c0fedfce91bf2e', {});
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-28 09:35:41</sys_created_on>
+        <sys_id>2d6fb6482bd4d75035c0fedfce91bfbb</sys_id>
+        <sys_mod_count>23</sys_mod_count>
+        <sys_name>SVB DashBoard</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_2d6fb6482bd4d75035c0fedfce91bfbb</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-24 20:19:48</sys_updated_on>
+        <template><![CDATA[<!-- Reference design fonts (IBM Plex Sans / IBM Plex Mono) -->
+<link rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap">
+
+<!-- =====================================================
+     RELATED PARTY MASTER (SVB) - PAGE
+     Header | tabs | illustrative-data banner | filter bar
+     ===================================================== -->
+
+<div class="svb-page" data-theme="{{c.themeApplied}}">
+
+    <!-- HEADER -->
+    <div class="ddt-breadcrumb-header">
+        <h1 class="ddt-page-title">{{data.title}}</h1>
+        <span class="svb-subtitle">{{data.subtitle}}</span>
+    </div>
+
+
+    <!-- TABS -->
+    <nav class="svb-tabs" role="tablist">
+        <button type="button"
+                class="svb-tab"
+                ng-repeat="tab in data.tabs"
+                ng-class="{ 'active': c.activeTab === tab.id }"
+                ng-click="c.selectTab(tab.id)"
+                role="tab"
+                aria-selected="{{c.activeTab === tab.id}}">
+            {{tab.label}}<span class="svb-tab-count" ng-if="tab.count !== null && tab.count !== undefined">{{tab.count}}</span>
+        </button>
+    </nav>
+
+
+    <!-- BODY -->
+    <div class="svb-body">
+
+        <!-- FILTER BAR (same UI and behaviour as the Cycle Time filter)
+             Row 1: Importer | Location | Consignor Name | BE No
+             Row 2: SVB Reference | Bond No | Bond Validity | Clear Filter -->
+        <section class="svf-bar" aria-label="Filters">
+
+            <!-- Importer -->
+            <div class="svf-field svf-typeahead">
+                <input type="text"
+                       class="svf-control"
+                       placeholder="Importer ({{data.importerCount || 0}})"
+                       autocomplete="off"
+                       ng-model="c.searchText.importer"
+                       ng-focus="c.openDropdown('importer')"
+                       ng-click="c.openDropdown('importer')"
+                       ng-change="c.openDropdown('importer')"
+                       ng-blur="c.closeDropdownDelayed('importer')">
+                <ul class="svf-dropdown" ng-if="c.dropdownOpen.importer">
+                    <li ng-repeat="o in c.filteredChoices('importer')"
+                        ng-class="{ 'on': o.value === c.filters.importer }"
+                        ng-mousedown="c.selectChoice('importer', o)">{{o.label}}</li>
+                    <li class="svf-none" ng-if="!c.filteredChoices('importer').length">No match</li>
+                </ul>
+            </div>
+
+            <!-- Location (follows the Importer) -->
+            <div class="svf-field svf-typeahead">
+                <input type="text"
+                       class="svf-control"
+                       placeholder="Location ({{data.locationCount || 0}})"
+                       autocomplete="off"
+                       ng-model="c.searchText.location"
+                       ng-focus="c.openDropdown('location')"
+                       ng-click="c.openDropdown('location')"
+                       ng-change="c.openDropdown('location')"
+                       ng-blur="c.closeDropdownDelayed('location')">
+                <ul class="svf-dropdown" ng-if="c.dropdownOpen.location">
+                    <li ng-repeat="o in c.filteredChoices('location')"
+                        ng-class="{ 'on': o.value === c.filters.location }"
+                        ng-mousedown="c.selectChoice('location', o)">{{o.label}}</li>
+                    <li class="svf-none" ng-if="!c.filteredChoices('location').length">No match</li>
+                </ul>
+            </div>
+
+            <!-- Consignor Name (follows the Importer) -->
+            <div class="svf-field svf-typeahead">
+                <input type="text"
+                       class="svf-control"
+                       placeholder="Consignor Name ({{data.supplierCount || 0}})"
+                       autocomplete="off"
+                       ng-model="c.searchText.supplier"
+                       ng-focus="c.openDropdown('supplier')"
+                       ng-click="c.openDropdown('supplier')"
+                       ng-change="c.openDropdown('supplier')"
+                       ng-blur="c.closeDropdownDelayed('supplier')">
+                <ul class="svf-dropdown" ng-if="c.dropdownOpen.supplier">
+                    <li ng-repeat="o in c.filteredChoices('supplier')"
+                        ng-class="{ 'on': o.value === c.filters.supplier }"
+                        ng-mousedown="c.selectChoice('supplier', o)">{{o.label}}</li>
+                    <li class="svf-none" ng-if="!c.filteredChoices('supplier').length">No match</li>
+                </ul>
+            </div>
+
+            <!-- BE No -->
+            <div class="svf-field">
+                <input type="text"
+                       class="svf-control svf-search"
+                       placeholder="BE No"
+                       ng-model="c.filters.beNo"
+                       ng-change="c.onSearchInput()">
+            </div>
+
+            <!-- SVB Reference (follows the Importer) -->
+            <div class="svf-field svf-typeahead">
+                <input type="text"
+                       class="svf-control"
+                       placeholder="SVB Reference ({{data.svbRefCount || 0}})"
+                       autocomplete="off"
+                       ng-model="c.searchText.svbRef"
+                       ng-focus="c.openDropdown('svbRef')"
+                       ng-click="c.openDropdown('svbRef')"
+                       ng-change="c.openDropdown('svbRef')"
+                       ng-blur="c.closeDropdownDelayed('svbRef')">
+                <ul class="svf-dropdown" ng-if="c.dropdownOpen.svbRef">
+                    <li ng-repeat="o in c.filteredChoices('svbRef')"
+                        ng-class="{ 'on': o.value === c.filters.svbRef }"
+                        ng-mousedown="c.selectChoice('svbRef', o)">{{o.label}}</li>
+                    <li class="svf-none" ng-if="!c.filteredChoices('svbRef').length">No match</li>
+                </ul>
+            </div>
+
+            <!-- Bond No (follows the Importer) -->
+            <div class="svf-field svf-typeahead">
+                <input type="text"
+                       class="svf-control"
+                       placeholder="Bond No ({{data.bondCount || 0}})"
+                       autocomplete="off"
+                       ng-model="c.searchText.bondNo"
+                       ng-focus="c.openDropdown('bondNo')"
+                       ng-click="c.openDropdown('bondNo')"
+                       ng-change="c.openDropdown('bondNo')"
+                       ng-blur="c.closeDropdownDelayed('bondNo')">
+                <ul class="svf-dropdown" ng-if="c.dropdownOpen.bondNo">
+                    <li ng-repeat="o in c.filteredChoices('bondNo')"
+                        ng-class="{ 'on': o.value === c.filters.bondNo }"
+                        ng-mousedown="c.selectChoice('bondNo', o)">{{o.label}}</li>
+                    <li class="svf-none" ng-if="!c.filteredChoices('bondNo').length">No match</li>
+                </ul>
+            </div>
+
+            <!-- Bond Validity -->
+            <div class="svf-field">
+                <select class="svf-control svf-select"
+                        ng-class="{ 'svf-empty': !c.filters.bondValidity }"
+                        ng-model="c.filters.bondValidity"
+                        ng-change="c.onBondValidityChange()">
+                    <option value="" disabled hidden>Bond Validity</option>
+                    <option ng-repeat="r in c.bondValidityRanges" value="{{r.value}}">{{r.label}}</option>
+                </select>
+                <div class="svf-calendar" ng-if="c.filters.bondValidity === 'custom'">
+                    <label>From</label>
+                    <input type="date" class="svf-control svf-date" ng-model="c.filters.bondValidFrom" ng-change="c.onBondDateChange()">
+                    <label>To</label>
+                    <input type="date" class="svf-control svf-date" ng-model="c.filters.bondValidTo" ng-change="c.onBondDateChange()">
+                </div>
+            </div>
+
+            <!-- Clear Filter -->
+            <div class="svf-field">
+                <button type="button" class="svf-clear" ng-click="c.clearFilter()">Clear Filter</button>
+            </div>
+
+        </section>
+
+        <!-- TAB CONTENT -->
+        <!-- Dashboard: SVB Master1 widget (first tab) -->
+        <div class="svb-tab-body" ng-show="c.activeTab === 'dashboard'" ng-if="data.dashboardWidget">
+            <sp-widget widget="data.dashboardWidget"></sp-widget>
+        </div>
+
+        <!-- Provisional watch: Provisional watch widget -->
+        <div class="svb-tab-body" ng-show="c.activeTab === 'provisional'" ng-if="data.provisionalWidget">
+            <sp-widget widget="data.provisionalWidget"></sp-widget>
+        </div>
+
+        <!-- Bonds & security: Bonds & security widget - commented out
+        <div class="svb-tab-body" ng-show="c.activeTab === 'bonds'" ng-if="data.bondsWidget">
+            <sp-widget widget="data.bondsWidget"></sp-widget>
+        </div>
+        -->
+
+    </div>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

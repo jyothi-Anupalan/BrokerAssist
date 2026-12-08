@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_item_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_item_details">hsnVALCHANGES^EQ<item endquery="false" field="hsn" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>AutoPopulatetheDutyInBCD</name>
+        <order>90</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+    gs.info('STANDARD RATE');
+    if (!current.hsn) {
+        gs.error("HSN is empty or null");
+        return;
+    }
+
+    var hsn = current.hsn.getDisplayValue();
+    if (!hsn) {
+        gs.error("HSN display value is empty");
+        return;
+    }
+
+    var rate = current.hsn.u_standard_rate;
+    if (rate == '--NIL--') {
+        current.bcd_rate = '';
+    } else {
+        current.bcd_rate = rate;
+    }
+
+    var levels = [hsn, hsn.substring(0, 6), hsn.substring(0, 4), hsn.substring(0, 2)];
+
+    for (var i = 0; i < levels.length; i++) {
+        // gs.addInfoMessage('Trying match with: ' + levels[i]);
+
+        var gr = new GlideRecord('u_igst');
+        gr.addQuery('u_active', true);
+        //gr.addEncodedQuery('u_tariff_headingSTARTSWITH' + levels[i]);
+        gr.addEncodedQuery('u_tariff_headingSTARTSWITH' + levels[i] + '^u_tariff_headingENDSWITH' + levels[i]);
+        //gr.setLimit(1);
+        gr.query();
+
+        var bestLength = 0;
+
+        if (gr.next()) {
+            //gs.addInfoMessage('Potential match found: ' + gr.u_tariff_heading);
+            if (gr.u_tariff_heading.length > bestLength) {
+                bestLength = gr.u_tariff_heading.length;
+                bestMatch = gr;
+            }
+
+            //gs.addInfoMessage('Match found: ' + gr.getValue('u_tariff_heading'));
+            current.igst = gr.sys_id;
+            current.igst_sl_no = gr.u_serial_no;
+            current.igst_duty = gr.u_rate;
+            current.igst_amount = (parseFloat(current.assessable_value_inr) + parseFloat(current.bcd_amount) + parseFloat(current.social_welfare_surch_amount)) * (parseFloat(current.igst_duty) / 100);
+            //gs.addInfoMessage('gst:' + current.gst);
+        }
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-06 13:43:14</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>42656a58934aa610a36507dbd7373cfd</sys_id>
+        <sys_mod_count>60</sys_mod_count>
+        <sys_name>AutoPopulatetheDutyInBCD</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_42656a58934aa610a36507dbd7373cfd</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-03 06:40:06</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=42656a58934aa610a36507dbd7373cfd"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>42656a58934aa610a36507dbd7373cfd</id>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-06 13:43:14</sys_created_on>
+        <sys_id>a9e6ead8934aa610a36507dbd7373c3f</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-06 13:43:14</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

@@ -1,0 +1,1406 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller($scope, $element, $timeout, spUtil) {
+
+    var c = this;
+
+    // ============================================================
+    // BONDS & SECURITY
+    // Row click selects a bond; a bond link in Findings selects
+    // that bond in the register and scrolls to it.
+    // Filters from the SVB Dashboard arrive on svb.filtersChanged.
+    // ============================================================
+
+    // first bond is selected when the page opens (shows its schedule)
+    c.selectedBond = (c.data.bonds && c.data.bonds.length) ? c.data.bonds[0].bond : '';
+
+    c.schedule = function() {
+        return (c.data.schedules || {})[c.selectedBond] || null;
+    };
+
+    c.exportSchedule = function() {
+        var sch = c.schedule();
+        if (!sch) return;
+        var cols = [
+            ['(1) Bill of Entry No', 'be'], ['(2) Date', 'date'],
+            ['(3) Provisional assessable value', 'amountNum'], ['(4) Balance of bond value', 'balanceNum'],
+            ['(5) Security / BG details', 'security'], ['(6) Balance of security', 'securityBalance'],
+            ['(7) Remarks', 'remarks'], ['(8) Officer signature', 'signature']
+        ];
+
+        function cell(v) {
+            v = (v === null || v === undefined) ? '' : String(v);
+            return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+        }
+
+        var lines = [cols.map(function(col) { return cell(col[0]); }).join(',')];
+        sch.rows.forEach(function(r) {
+            lines.push(cols.map(function(col) { return cell(r[col[1]]); }).join(','));
+        });
+
+        var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'bond_schedule_' + c.selectedBond.replace(/[^A-Za-z0-9]+/g, '_') + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    };
+
+    c.selectBond = function(bond) {
+        c.selectedBond = (c.selectedBond === bond) ? '' : bond;
+        $scope.$emit('svb.bondSelected', c.selectedBond);
+    };
+
+    c.showBond = function(bond) {
+        c.selectedBond = bond;
+        $scope.$emit('svb.bondSelected', bond);
+        $timeout(function() {
+            var rows = $element[0].querySelectorAll('.svs-reg tbody tr');
+            for (var i = 0; i < rows.length; i++) {
+                if (rows[i].getAttribute('data-bond') === bond) {
+                    rows[i].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    break;
+                }
+            }
+        });
+    };
+
+    // ============================================================
+    // SVB DASHBOARD FILTERS + LIVE DATA
+    // The filter bar sends svb.filtersChanged; the server script
+    // reloads with them (input.svbFilters). Live refreshes use
+    // c.server.update() so the chosen filters are kept.
+    // ============================================================
+    c.data.svbFilters = c.data.svbFilters || {};
+    var reloadTimer = null;
+
+    function reload() {
+        if (reloadTimer) $timeout.cancel(reloadTimer);
+        reloadTimer = $timeout(function() {
+            c.server.update().then(function() {
+                var bonds = c.data.bonds || [];
+                var still = bonds.some(function(b) { return b.bond === c.selectedBond; });
+                if (!still) c.selectedBond = bonds.length ? bonds[0].bond : '';
+            });
+        }, 300);
+    }
+
+    // live: refresh when a bond, transaction or invoice changes
+    spUtil.recordWatch($scope, 'x_satr_project_a_0_bond', '', reload);
+    spUtil.recordWatch($scope, 'x_satr_project_a_0_transaction', '', reload);
+    spUtil.recordWatch($scope, 'x_satr_project_a_0_invoice_details', '', reload);
+
+    c.filters = c.data.svbFilters;
+
+    $scope.$on('svb.filtersChanged', function(e, f) {
+        c.filters = f || {};
+        c.data.svbFilters = angular.copy(c.filters);
+        reload();
+    });
+
+    // ============================================================
+    // TAB COUNT - tell the SVB DashBoard how many rows this tab
+    // shows (updates with the filters and live refreshes)
+    // ============================================================
+    $scope.$watch(function() {
+        return (c.data.bonds || []).length;
+    }, function(n) {
+        $scope.$emit('svb.tabCount', { id: 'bonds', count: n });
+    });
+
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   BONDS &amp; SECURITY - BOND REGISTER + FINDINGS
+   Same panels and table as the SVB Overview / Provisional
+   watch (same class names, so the dashboard's dark theme
+   applies). Full width, 21px apart.
+   ========================================================= */
+
+.svs-wrap {
+    width: 100% !important;
+}
+
+.svo-panel {
+    min-width: 0 !important;
+    background: #FFFFFF !important;
+    border: 1px solid #D9DEE8 !important;
+    border-radius: 4px !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+}
+
+.svo-panel {
+    display: flex !important;
+    flex-direction: column !important;
+}
+
+.svo-panel-head {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    min-height: 49px !important;
+    padding: 6px 20px !important;
+    background: #EAF0F9 !important;
+    border-bottom: 1px solid #D9DEE8 !important;
+}
+
+.svo-panel-title {
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    color: #172033 !important;
+    white-space: nowrap !important;
+}
+
+.svo-head-note {
+    font-size: 14px !important;
+    color: #76829A !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+.svp-table-scroll {
+    max-height: 287px !important;
+    overflow-y: auto !important;
+    overflow-x: auto !important;
+}
+
+.svp-table {
+    width: 100% !important;
+    margin: 0 !important;
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+    background: #FFFFFF !important;
+}
+
+.svp-table th {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 1 !important;
+    height: 40px !important;
+    padding: 0 15px !important;
+    background: #F6F8FB !important;
+    border-bottom: 1px solid #D9DEE8 !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    color: #76829A !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+    vertical-align: middle !important;
+}
+
+.svp-table td {
+    padding: 12px 15px !important;
+    border-bottom: 1px solid #E8ECF3 !important;
+    border-top: 0 !important;
+    font-size: 15px !important;
+    line-height: 22px !important;
+    color: #172033 !important;
+    vertical-align: top !important;
+}
+
+.svp-table tbody tr:last-child td {
+    border-bottom: 0 !important;
+}
+
+.svp-table tbody tr:hover td {
+    background: #F6F8FB !important;
+}
+
+.svp-table .svp-num {
+    text-align: right !important;
+    white-space: nowrap !important;
+}
+
+.svp-table .svp-center {
+    text-align: center !important;
+}
+
+
+.svs-panel + .svs-panel {
+    margin-top: 21px !important;
+}
+
+
+/* =========================================================
+   BOND REGISTER
+   ========================================================= */
+
+.svs-reg-scroll {
+    max-height: 376px !important;
+}
+
+.svs-reg td {
+    padding: 13px 15px 11px 15px !important;
+}
+
+.svs-reg tbody tr {
+    cursor: pointer !important;
+}
+
+.svs-reg tbody tr.svs-row-on td {
+    background: #E3EEFB !important;
+}
+
+.svs-bond {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+    font-size: 16px !important;
+    color: #172033 !important;
+    white-space: nowrap !important;
+}
+
+.svs-sub {
+    margin-top: 2px !important;
+    font-size: 14px !important;
+    line-height: 20px !important;
+    color: #76829A !important;
+}
+
+.svs-importer {
+    font-size: 14px !important;
+    color: #48546A !important;
+    text-transform: uppercase !important;
+}
+
+.svs-reg td.svp-num,
+.svs-reg td.svs-date {
+    font-size: 16px !important;
+    white-space: nowrap !important;
+}
+
+.svs-col-bond     { width: 26% !important; }
+.svs-col-importer { width: 21% !important; }
+.svs-col-drawn    { width: 170px !important; }
+
+/* drawn bar: &gt;= 80% red, &gt;= 60% amber, else blue */
+.svs-drawn-track {
+    display: block !important;
+    width: 140px !important;
+    height: 10px !important;
+    margin-top: 4px !important;
+    background: #E8ECF3 !important;
+    overflow: hidden !important;
+}
+
+.svs-drawn-fill {
+    display: block !important;
+    height: 100% !important;
+}
+
+.svs-drawn-red   { background: #C0392B !important; }
+.svs-drawn-amber { background: #B86E00 !important; }
+.svs-drawn-blue  { background: #2A78D6 !important; }
+
+.svs-drawn-pct {
+    margin-top: 2px !important;
+    font-size: 14px !important;
+    color: #76829A !important;
+}
+
+.svs-dash {
+    color: #76829A !important;
+}
+
+/* status badges */
+.svs-status {
+    display: inline-block !important;
+    padding: 2px 8px !important;
+    border-radius: 3px !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    line-height: 20px !important;
+    white-space: nowrap !important;
+}
+
+.svs-status-red  { background: #FBE7E5 !important; color: #C0392B !important; }
+.svs-status-grey { background: #EEF1F6 !important; color: #76829A !important; }
+.svs-status-green { background: #E8F5EE !important; color: #1F8A5B !important; }
+
+
+/* =========================================================
+   SELECTED BOND - SUMMARY CARDS (SVB Overview card sizes)
+   + SCHEDULE TABLE
+   ========================================================= */
+
+.svs-schedule {
+    margin-top: 21px !important;
+}
+
+.svs-schedule + .svs-panel {
+    margin-top: 21px !important;
+}
+
+.svs-cards {
+    display: flex !important;
+    gap: 10px !important;
+    margin-bottom: 21px !important;
+}
+
+.svs-card {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    min-height: 118px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 14px 16px 12px 18px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #CFD8E2 !important;
+    border-left: 5px solid #0B5FBA !important;
+    border-radius: 4px !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06) !important;
+}
+
+.svs-card-red   { border-left-color: #C0392B !important; }
+.svs-card-amber { border-left-color: #B86E00 !important; }
+
+.svs-card-label {
+    font-size: 17px !important;
+    font-weight: 500 !important;
+    line-height: 22px !important;
+    color: #2B3442 !important;
+}
+
+.svs-card-value {
+    margin-top: 12px !important;
+    text-align: center !important;
+    font-size: 23px !important;
+    font-weight: 500 !important;
+    line-height: 28px !important;
+    color: #1F2D3D !important;
+    white-space: nowrap !important;
+}
+
+.svs-card-sub {
+    margin-top: 4px !important;
+    text-align: center !important;
+    font-size: 14px !important;
+    line-height: 19px !important;
+    color: #8B95A5 !important;
+}
+
+.svs-card-sub + .svs-card-sub {
+    margin-top: 2px !important;
+}
+
+.svo-panel-head.svs-sch-head {
+    min-height: 61px !important;
+}
+
+.svs-head-right {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    min-width: 0 !important;
+}
+
+.svs-btn {
+    flex: 0 0 auto !important;
+    height: 36px !important;
+    margin: 0 !important;
+    padding: 0 13px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #D9DEE8 !important;
+    border-radius: 3px !important;
+    color: #172033 !important;
+    font-size: 15px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    cursor: pointer !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+.svs-btn:hover {
+    border-color: #0B5FBA !important;
+    color: #0A4C94 !important;
+}
+
+.svs-sch-scroll {
+    max-height: 525px !important;
+}
+
+.svs-sch td {
+    padding: 11px 15px !important;
+    font-size: 16px !important;
+    vertical-align: middle !important;
+    white-space: nowrap !important;
+}
+
+.svs-sch td.svs-sch-small {
+    font-size: 14px !important;
+    color: #48546A !important;
+}
+
+.svs-sch td.svs-sch-muted {
+    color: #76829A !important;
+}
+
+.svs-sch td.svs-credit {
+    color: #48546A !important;
+}
+
+.svs-sch-foot {
+    padding: 14px 20px !important;
+    border-top: 1px solid #E8ECF3 !important;
+    font-size: 14px !important;
+    line-height: 20px !important;
+    color: #5B7194 !important;
+}
+
+.svs-sch-foot b {
+    color: #172033 !important;
+    font-weight: 700 !important;
+}
+
+@media (max-width: 1100px) {
+    .svs-cards { flex-wrap: wrap !important; }
+    .svs-card { flex: 1 1 calc(50% - 10px) !important; }
+}
+
+
+/* =========================================================
+   FINDINGS
+   ========================================================= */
+
+.svs-finding {
+    display: flex !important;
+    align-items: flex-start !important;
+    gap: 16px !important;
+    padding: 13px 20px 11px 20px !important;
+    border-bottom: 1px solid #E8ECF3 !important;
+}
+
+.svs-finding:last-child {
+    border-bottom: 0 !important;
+}
+
+.svs-dot {
+    flex: 0 0 9px !important;
+    width: 9px !important;
+    height: 9px !important;
+    margin-top: 7px !important;
+    border-radius: 50% !important;
+    background: #C0392B !important;
+}
+
+.svs-dot-amber { background: #B86E00 !important; }
+.svs-dot-blue  { background: #0B5FBA !important; }
+
+.svs-f-title {
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    line-height: 22px !important;
+    color: #172033 !important;
+}
+
+.svs-f-text {
+    margin-top: 1px !important;
+    font-size: 15px !important;
+    line-height: 22px !important;
+    color: #48546A !important;
+}
+
+.svs-bond-link {
+    color: #0A4C94 !important;
+    font-weight: 700 !important;
+    text-decoration: underline !important;
+    cursor: pointer !important;
+}
+
+/* dark theme: in the SVB Dashboard widget's CSS (the theme is set there) */
+
+
+/* =========================================================
+   FINDINGS = Deferred Duty look (.ddt-chart-card: blue top
+   edge, DD fonts, sizes and colours). Only this panel.
+   ========================================================= */
+
+.svs-wrap &gt; .svs-panel:nth-child(2),
+.svs-wrap &gt; .svs-panel:nth-child(2) * {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.svs-wrap &gt; .svs-panel:nth-child(2) {
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-top: 3px solid #1D6BC6 !important;
+    border-radius: 4px !important;
+    box-shadow: none !important;
+}
+
+.svs-wrap &gt; .svs-panel:nth-child(2) .svo-panel-head {
+    min-height: 0 !important;
+    padding: 12px 14px 8px 14px !important;
+    background: transparent !important;
+    border-bottom: 0 !important;
+}
+
+.svs-wrap &gt; .svs-panel:nth-child(2) .svo-panel-title {
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    color: #1B2A47 !important;
+}
+
+.svs-wrap &gt; .svs-panel:nth-child(2) .svo-head-note {
+    font-size: 11.5px !important;
+    color: #6C7A8E !important;
+}
+
+.svs-finding {
+    gap: 12px !important;
+    padding: 10px 14px !important;
+    border-bottom: 1px solid #E9ECF1 !important;
+}
+.svo-panel-head + .svs-finding { border-top: 1px solid #E9ECF1 !important; }
+.svs-finding:last-child { border-bottom: 0 !important; }
+
+.svs-dot {
+    flex: 0 0 8px !important;
+    width: 8px !important;
+    height: 8px !important;
+    margin-top: 5px !important;
+    background: #C0392B !important;
+}
+.svs-dot-amber { background: #C77700 !important; }
+.svs-dot-blue  { background: #1D6BC6 !important; }
+
+.svs-f-title {
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    line-height: 1.4 !important;
+    color: #1B2A47 !important;
+}
+.svs-f-text {
+    margin-top: 2px !important;
+    font-size: 11.5px !important;
+    line-height: 1.45 !important;
+    color: #6C7A8E !important;
+}
+.svs-bond-link {
+    color: #0B5FBA !important;
+    font-weight: 600 !important;
+    text-decoration: none !important;
+}
+.svs-bond-link:hover { text-decoration: underline !important; }
+
+
+/* =========================================================
+   BIGGER TEXT - the SVB DashBoard page shrinks everything to
+   80% (zoom: 0.8), which made this tab's text too small.
+   zoom: 1.25 brings this tab back to its designed sizes
+   (register, findings, KPI cards, schedule and spacing grow
+   together, and everything still fills the page width).
+   ========================================================= */
+.svs-wrap {
+    zoom: 1.25;
+}
+
+
+/* score card labels in capitals */
+.svs-wrap .svs-card .svs-card-label {
+    text-transform: uppercase !important;
+    letter-spacing: 0.4px !important;
+}
+
+
+/* =========================================================
+   SAME FONT SIZES AS THE OVERVIEW AND PROVISIONAL WATCH TABS
+   (panel title 12.5px, notes 11.5px, table headers 11px,
+   rows 12px, score cards 13 / 20 / 11.5px). Same panel and
+   table look as the Provisional watch tab.
+   ========================================================= */
+
+/* panels */
+.svs-wrap .svo-panel {
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-top: 3px solid #1D6BC6 !important;
+    border-radius: 4px !important;
+    box-shadow: none !important;
+}
+
+.svs-wrap .svs-panel + .svs-panel,
+.svs-wrap .svs-schedule,
+.svs-wrap .svs-schedule + .svs-panel {
+    margin-top: 16px !important;
+}
+
+.svs-wrap .svo-panel-head,
+.svs-wrap .svo-panel-head.svs-sch-head {
+    min-height: 0 !important;
+    padding: 12px 14px 8px 14px !important;
+    background: transparent !important;
+    border-bottom: 0 !important;
+}
+
+.svs-wrap .svo-panel-title {
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    color: #1B2A47 !important;
+}
+
+.svs-wrap .svo-head-note {
+    font-size: 11.5px !important;
+    color: #6C7A8E !important;
+}
+
+.svs-wrap .svs-btn {
+    height: 28px !important;
+    padding: 0 10px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 3px !important;
+    color: #1B2A47 !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+}
+
+.svs-wrap .svs-btn:hover {
+    background: #F3F5F8 !important;
+    border-color: #DBDFE7 !important;
+    color: #1B2A47 !important;
+}
+
+/* tables */
+.svs-wrap .svp-table th {
+    height: 32px !important;
+    padding: 0 12px !important;
+    background: #F3F5F8 !important;
+    border-top: 1px solid #E9ECF1 !important;
+    border-bottom: 1px solid #DBDFE7 !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.4px !important;
+    color: #6C7A8E !important;
+}
+
+.svs-wrap .svp-table td,
+.svs-wrap .svs-reg td,
+.svs-wrap .svs-sch td {
+    padding: 8px 12px !important;
+    border-bottom: 1px solid #E9ECF1 !important;
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    color: #1B2A47 !important;
+}
+
+.svs-wrap .svp-table tbody tr:hover td { background: #F3F5F8 !important; }
+.svs-wrap .svs-reg tbody tr.svs-row-on td { background: #EAF2FC !important; }
+
+.svs-wrap .svs-reg-scroll { max-height: 330px !important; }
+.svs-wrap .svs-sch-scroll { max-height: 420px !important; }
+
+.svs-wrap .svs-bond {
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    color: #1B2A47 !important;
+}
+
+.svs-wrap .svs-sub,
+.svs-wrap .svs-importer,
+.svs-wrap .svs-drawn-pct {
+    font-size: 11.5px !important;
+    line-height: 1.4 !important;
+    color: #6C7A8E !important;
+}
+
+.svs-wrap .svs-reg td.svp-num,
+.svs-wrap .svs-reg td.svs-date,
+.svs-wrap .svs-sch td.svs-sch-small {
+    font-size: 12px !important;
+}
+
+.svs-wrap .svs-col-drawn { width: 130px !important; }
+.svs-wrap .svs-drawn-track { width: 100px !important; height: 7px !important; }
+
+.svs-wrap .svs-status {
+    padding: 1px 7px !important;
+    font-size: 11px !important;
+    line-height: 18px !important;
+}
+
+.svs-wrap .svs-sch-foot {
+    padding: 10px 14px !important;
+    border-top: 1px solid #E9ECF1 !important;
+    font-size: 11.5px !important;
+    line-height: 1.45 !important;
+    color: #6C7A8E !important;
+}
+
+/* score cards = Provisional watch score cards */
+.svs-wrap .svs-cards {
+    gap: 12px !important;
+    margin-bottom: 16px !important;
+}
+
+.svs-wrap .svs-card {
+    min-height: 0 !important;
+    padding: 10px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-left: 3px solid #1D6BC6 !important;
+    border-radius: 4px !important;
+    box-shadow: 0 1px 2px rgba(38, 55, 74, 0.05) !important;
+}
+
+.svs-wrap .svs-card.svs-card-red   { border-left-color: #C0392B !important; }
+.svs-wrap .svs-card.svs-card-amber { border-left-color: #C77700 !important; }
+
+.svs-wrap .svs-card .svs-card-label {
+    margin: 0 0 4px 0 !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    line-height: 18px !important;
+    color: #30465A !important;
+}
+
+.svs-wrap .svs-card-value {
+    margin: 0 !important;
+    font-size: 20px !important;
+    font-weight: 600 !important;
+    line-height: 26px !important;
+    color: #1B2A47 !important;
+}
+
+.svs-wrap .svs-card-sub {
+    margin: 2px 0 0 0 !important;
+    font-size: 11.5px !important;
+    line-height: 16px !important;
+    color: #6C7A8E !important;
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id/>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Bond &amp; Security</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal,x_satr_project_a_0.Customer Support,x_satr_project_a_0.special agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.agent</roles>
+        <script><![CDATA[(function() {
+
+    input = input || {};
+
+    // ============================================================
+    // SVB DASHBOARD FILTERS - sent by the SVB DashBoard filter bar
+    // (input.svbFilters). Same block in Overview, Provisional watch
+    // and Bonds & security.
+    //   Transactions (x_satr_project_a_0_transaction):
+    //     Importer       -> organization_name
+    //     Location       -> x_satr_project_a_0_importer_name
+    //     BE No          -> be_number (or the transaction number) contains the text
+    //     Consignor Name -> has an invoice with that consignor_name
+    //     SVB Reference  -> has an invoice whose SVB Reference No.
+    //                       (svb_reference_no) carries that SVB ref
+    //     Bond No / Bond Validity -> importer holds a matching bond
+    //   Bonds (x_satr_project_a_0_bond):
+    //     Importer       -> organization_name
+    //     Bond No        -> Bond No / EDI Bond Number / BG No /
+    //                       Certificate Number
+    //     Bond Validity  -> bond_validity inside the chosen range
+    //     Location / Consignor Name / SVB Reference / BE No ->
+    //                       importer has a matching transaction
+    //   SVB Master: Importer, Consignor Name, SVB Reference
+    // ============================================================
+    var SVBF = (function(f) {
+        f = f || {};
+        var api = { filters: f, trxMap: null };
+        var TRXT = 'x_satr_project_a_0_transaction';
+        var BONDT = 'x_satr_project_a_0_bond';
+
+        function keys(m) {
+            var a = [];
+            for (var k in m) a.push(k);
+            return a;
+        }
+
+        // ---- bond criteria ----
+        function bondLabel(g) {
+            return g.getValue('bond_no') || g.getValue('edi_bond_number') || g.getValue('bg_no') || g.getValue('certificate_number') || '';
+        }
+        var wantBond = '';
+        if (f.bondNo) {
+            var fb = new GlideRecord(BONDT);
+            wantBond = fb.get(f.bondNo) ? bondLabel(fb) : '-';
+        }
+        function dayFromToday(n) {
+            var g = new GlideDateTime();
+            g.addDaysLocalTime(n);
+            return g.getLocalDate().getValue();   // yyyy-MM-dd
+        }
+        var lo = '', hi = '';
+        switch (f.bondValidity) {
+            case 'expired':   hi = dayFromToday(-1); break;
+            case 'next_30':   lo = dayFromToday(0); hi = dayFromToday(30); break;
+            case 'next_90':   lo = dayFromToday(0); hi = dayFromToday(90); break;
+            case 'next_180':  lo = dayFromToday(0); hi = dayFromToday(180); break;
+            case 'next_365':  lo = dayFromToday(0); hi = dayFromToday(365); break;
+            case 'after_365': lo = dayFromToday(366); break;
+            case 'custom':    lo = f.bondValidFrom || ''; hi = f.bondValidTo || ''; break;
+        }
+
+        // the bond's own fields (Importer, Bond No, Bond Validity)
+        function bondFieldsOk(g) {
+            if (f.importer && g.getValue('organization_name') !== f.importer) return false;
+            if (wantBond && bondLabel(g) !== wantBond) return false;
+            if (lo || hi) {
+                var v = String(g.getValue('bond_validity') || '').split(' ')[0];
+                if (!v) return false;
+                if (lo && v < lo) return false;
+                if (hi && v > hi) return false;
+            }
+            return true;
+        }
+
+        // Bond No / Bond Validity chosen -> importers holding such a bond
+        var bondImporters = null;
+        if (wantBond || lo || hi) {
+            bondImporters = {};
+            var bi = new GlideRecord(BONDT);
+            if (bi.isValidField('active')) bi.addQuery('active', true);
+            bi.query();
+            while (bi.next()) {
+                if (bondFieldsOk(bi) && bi.getValue('organization_name')) bondImporters[bi.getValue('organization_name')] = true;
+            }
+        }
+
+        // ---- transactions ----
+        var trxImporters = null;   // importers of the matching transactions
+        var trxSideFilter = !!(f.location || f.beNo || f.supplier || f.svbRef);
+        if (f.importer || trxSideFilter || bondImporters) {
+            var viaInv = null;
+            if (f.supplier || f.svbRef) {
+                viaInv = [];
+                var seenInv = {};
+                var fi = new GlideRecord('x_satr_project_a_0_invoice_details');
+                fi.addNotNullQuery('transaction_number');
+                if (f.supplier) fi.addQuery('consignor_name', f.supplier);
+                if (f.svbRef) {
+                    var refText = '';
+                    var fm = new GlideRecord('x_satr_project_a_0_relationship_master');
+                    if (fm.get(f.svbRef)) refText = fm.getValue('svb_ref') || '';
+                    if (refText) fi.addQuery('svb_reference_no.svb_ref', refText);
+                    else fi.addQuery('svb_reference_no', f.svbRef);
+                }
+                fi.query();
+                while (fi.next()) {
+                    var fid = fi.getValue('transaction_number');
+                    if (!seenInv[fid]) { seenInv[fid] = true; viaInv.push(fid); }
+                }
+            }
+            api.trxMap = {};
+            trxImporters = {};
+            var ft = new GlideRecord(TRXT);
+            if (f.importer) ft.addQuery('organization_name', f.importer);
+            if (f.location) ft.addQuery('x_satr_project_a_0_importer_name', f.location);
+            if (f.beNo) ft.addQuery('be_number', 'CONTAINS', f.beNo).addOrCondition('number', 'CONTAINS', f.beNo);
+            if (viaInv) ft.addQuery('sys_id', 'IN', viaInv.length ? viaInv.join(',') : '-1');
+            if (bondImporters) {
+                var bk = keys(bondImporters);
+                ft.addQuery('organization_name', 'IN', bk.length ? bk.join(',') : '-1');
+            }
+            ft.query();
+            while (ft.next()) {
+                api.trxMap[ft.getUniqueValue()] = true;
+                if (ft.getValue('organization_name')) trxImporters[ft.getValue('organization_name')] = true;
+            }
+        }
+
+        api.trxIdList = function() {
+            var ids = keys(api.trxMap || {});
+            return ids.length ? ids.join(',') : '-1';
+        };
+
+        // limit a query on transactions (field 'sys_id') or on a table
+        // that points to a transaction (field = that reference)
+        api.trx = function(gr, field) {
+            if (api.trxMap) gr.addQuery(field || 'sys_id', 'IN', api.trxIdList());
+            return gr;
+        };
+
+        api.trxOk = function(id) {
+            return !api.trxMap || !!api.trxMap[String(id || '')];
+        };
+
+        // a bond passes its own fields and, when a transaction-side
+        // filter is chosen, belongs to an importer of those transactions
+        api.bondOk = function(g) {
+            if (!bondFieldsOk(g)) return false;
+            if (trxSideFilter && !trxImporters[g.getValue('organization_name') || '']) return false;
+            return true;
+        };
+
+        // SVB Master rows (x_satr_project_a_0_relationship_master):
+        // Importer -> importer, Consignor Name -> consignor,
+        // SVB Reference -> svb_ref
+        api.master = function(gr) {
+            if (f.importer) gr.addQuery('importer', f.importer);
+            if (f.supplier) gr.addQuery('consignor', f.supplier);
+            if (f.svbRef) {
+                var mr = new GlideRecord('x_satr_project_a_0_relationship_master');
+                if (mr.get(f.svbRef) && mr.getValue('svb_ref')) gr.addQuery('svb_ref', mr.getValue('svb_ref'));
+                else gr.addQuery('sys_id', f.svbRef);
+            }
+            return gr;
+        };
+
+        return api;
+    })((typeof input !== 'undefined' && input) ? input.svbFilters : null);
+
+    // kept in data so live refreshes (c.server.update) keep the filters
+    data.svbFilters = SVBF.filters;
+
+
+    // ============================================================
+    // BONDS & SECURITY - BOND REGISTER + FINDINGS
+    // Sample figures (the dashboard shows SAMPLE DATA) until the
+    // SVB backend fields are connected.
+    // ============================================================
+
+    // ============================================================
+    // BOND REGISTER (live) - Bonds & Certificates
+    // (x_satr_project_a_0_bond), all Active records
+    //   Bond         -> bond_no (else edi_bond_number, bg_no,
+    //                   certificate_number, Type)
+    //   sub          -> Type (bond_type) + Registered Port
+    //                   (registered_port, else port_of_registration / custom_house)
+    //   Importer     -> organization_name
+    //   Bond value   -> bond_value
+    //   Security held-> BG Value (bg_value)
+    //   Valid to     -> Bond Validity (bond_validity), else BG Validity
+    //   Open BEs     -> open provisional transactions (an invoice with
+    //                   SVB Status Provisional, status = P) of the same importer
+    //   Drawn        -> assessable value of those open BEs / bond value
+    //   Required     -> Total Duty (total_duty) of those open BEs
+    //   Status       -> No open BEs / Security expired (Bond or BG
+    //                   validity before today) / Security lapses first
+    //                   (validity before the earliest finalisation limit
+    //                   = assessment date + 2 years) / Valid
+    // ============================================================
+    var TRX = 'x_satr_project_a_0_transaction';
+
+    function num(x) {
+        x = String(x || '');
+        if (x.indexOf(';') > -1) x = x.split(';').pop();
+        x = x.replace(/[^0-9.\-]/g, '');
+        var n = parseFloat(x);
+        return isNaN(n) ? null : n;
+    }
+    function amountOf(gr, field) {
+        var n = num(gr.getValue(field));
+        if (n === null) n = num(gr.getDisplayValue(field));
+        return n;
+    }
+    function inrShort(n) {
+        if (n >= 10000000) return (n / 10000000).toFixed(2) + ' Cr';
+        if (n >= 100000) return (n / 100000).toFixed(2) + ' L';
+        var s = String(Math.round(n));
+        var last3 = s.slice(-3);
+        var rest = s.slice(0, -3);
+        return rest ? rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + last3 : last3;
+    }
+    function ymd(v) {
+        v = String(v || '').split(' ')[0];
+        return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+    }
+    function fmtYmd(v) {
+        return v ? v.substr(8, 2) + '-' + v.substr(5, 2) + '-' + v.substr(0, 4) : '—';
+    }
+    var today = new GlideDateTime().getLocalDate().getValue();   // yyyy-MM-dd
+
+    // open provisional transactions per importer
+    var provIds = [];
+    var pa = new GlideAggregate('x_satr_project_a_0_invoice_details');
+    pa.addQuery('status', 'P');
+    pa.addNotNullQuery('transaction_number');
+    pa.addAggregate('COUNT');
+    pa.groupBy('transaction_number');
+    SVBF.trx(pa, 'transaction_number');   // SVB DashBoard filters
+    pa.query();
+    while (pa.next()) provIds.push(pa.getValue('transaction_number'));
+
+    var openOf = {};   // importer sys_id -> { bes, assessable, duty, limit }
+    if (provIds.length) {
+        var pt = new GlideRecord(TRX);
+        pt.addQuery('sys_id', 'IN', provIds.join(','));
+        pt.query();
+        while (pt.next()) {
+            var imp = pt.getValue('organization_name') || '';
+            if (!imp) continue;
+            var o = openOf[imp] || (openOf[imp] = { bes: 0, assessable: 0, duty: 0, limit: '', list: [] });
+            o.bes++;
+            var av = amountOf(pt, 'total_assessable_value') || 0;
+            o.assessable += av;
+            o.list.push({
+                be: pt.getValue('be_number') || pt.getValue('number') || '\u2013',
+                date: ymd(pt.getValue('assessment_date')) || ymd(pt.getValue('be_date')) || '',
+                amount: av
+            });
+            o.duty += amountOf(pt, 'total_duty') || 0;
+            var asd = ymd(pt.getValue('assessment_date')) || ymd(pt.getValue('be_date'));
+            if (asd) {
+                var lim = (parseInt(asd.substr(0, 4), 10) + 2) + asd.substr(4);
+                if (!o.limit || lim < o.limit) o.limit = lim;
+            }
+        }
+    }
+
+    data.bonds = [];
+    var schedules = {};
+    // KPI totals over the bonds in the register
+    var tot = { bond: 0, used: 0, bg: 0, bgCount: 0 };
+    var usedIds = {};
+    var bg = new GlideRecord('x_satr_project_a_0_bond');
+    if (bg.isValidField('active')) bg.addQuery('active', true);
+    bg.orderBy('bond_no');
+    bg.query();
+    while (bg.next()) {
+        if (!SVBF.bondOk(bg)) continue;   // SVB DashBoard filters (Importer, Bond No, Bond Validity)
+
+        // every Active record counts; name = Bond No, else EDI Bond Number,
+        // else BG No, else Certificate Number, else the Type
+        var bondId = bg.getValue('bond_no') || bg.getValue('edi_bond_number') || bg.getValue('bg_no') ||
+            bg.getValue('certificate_number') || bg.getDisplayValue('bond_type') || bg.getDisplayValue('type') || 'No number';
+        if (usedIds[bondId]) {          // keep each row's key unique
+            usedIds[bondId]++;
+            bondId = bondId + ' (' + usedIds[bondId] + ')';
+        } else {
+            usedIds[bondId] = 1;
+        }
+
+        var bondValue = amountOf(bg, 'bond_value');
+        var bgValue = amountOf(bg, 'bg_value');
+        var usedValue = amountOf(bg, 'bond_withdrawn');
+        tot.bond += bondValue || 0;
+        tot.used += usedValue || 0;
+        tot.bg += bgValue || 0;
+        if (bgValue) tot.bgCount++;
+        var bondValid = ymd(bg.getValue('bond_validity'));
+        var bgValid = ymd(bg.getValue('bg_validity'));
+        var port = bg.getDisplayValue('registered_port') || bg.getDisplayValue('port_of_registration') || bg.getDisplayValue('custom_house') || '';
+        var type = bg.getDisplayValue('bond_type') || bg.getDisplayValue('type') || '';
+        var open = openOf[bg.getValue('organization_name') || ''] || { bes: 0, assessable: 0, duty: 0, limit: '', list: [] };
+
+        // earliest of the Bond / BG validity dates entered
+        var secValid = '';
+        [bondValid, bgValid].forEach(function(v) {
+            if (v && (!secValid || v < secValid)) secValid = v;
+        });
+
+        var status;
+        if (!open.bes) status = { label: 'No open BEs', tone: 'grey' };
+        else if (secValid && secValid < today) status = { label: 'Security expired', tone: 'red' };
+        else if (secValid && open.limit && secValid < open.limit) status = { label: 'Security lapses first', tone: 'red' };
+        else status = { label: 'Valid', tone: 'green' };
+
+        var drawn = (bondValue && open.bes) ? Math.round(open.assessable / bondValue * 100) : null;
+
+        data.bonds.push({
+            sysId: bg.getUniqueValue(),
+            bond: bondId,
+            sub: [type, port].filter(function(x) { return x; }).join(' · '),
+            importer: bg.getDisplayValue('organization_name') || '—',
+            value: bondValue ? '₹' + inrShort(bondValue) : '—',
+            drawn: drawn,
+            drawnBar: drawn === null ? 0 : Math.min(drawn, 100),
+            drawnTone: drawn === null ? '' : (drawn >= 80 ? 'red' : (drawn >= 60 ? 'amber' : 'blue')),
+            held: bgValue ? '₹' + inrShort(bgValue) : '—',
+            required: (open.bes && open.duty) ? '₹' + inrShort(open.duty) : '—',
+            validTo: fmtYmd(bondValid || bgValid),
+            openBes: open.bes,
+            statusLabel: status.label,
+            statusTone: status.tone
+        });
+
+        // ---- selected bond: summary cards + schedule (live) ----
+        var importerName = bg.getDisplayValue('organization_name') || '';
+        var bgNo = bg.getValue('bg_no') || '';
+        var secText = bgNo ? 'BG ' + bgNo + (bgValid ? ' \u00b7 valid to ' + fmtYmd(bgValid) : '') : (bgValue ? 'BG No not entered' : 'No BG on record');
+        var balanceVal = bondValue ? bondValue - open.assessable : null;
+
+        // oldest first for the running balance, shown newest first
+        var list = open.list.slice().sort(function(a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); });
+        var running = bondValue || 0;
+        var rows = list.map(function(e) {
+            running -= e.amount;
+            return {
+                be: e.be,
+                date: fmtYmd(e.date),
+                amountNum: e.amount,
+                amount: inr(e.amount),
+                credit: false,
+                balanceNum: bondValue ? running : null,
+                balance: bondValue ? inr(running) : '\u2014',
+                security: secText,
+                securityBalance: 'not tracked',
+                remarks: 'Debit \u2014 provisional assessment',
+                signature: 'not captured'
+            };
+        }).reverse();
+
+        schedules[bondId] = {
+            note: [type, importerName].filter(function(x) { return x; }).join(' \u00b7 '),
+            rows: rows
+        };
+    }
+
+
+    // ============================================================
+    // BOND SCHEDULE - shown under the register for the selected
+    // bond (Circular 5/2016 schedule). Keyed by bond number.
+    // entries: [BE no, date, column 3 amount, column 4 balance]
+    //   column 3 > 0 = debit at provisional assessment,
+    //   column 3 < 0 = credit on finalisation
+    // ============================================================
+
+    // Indian digit grouping: 12345678 -> 1,23,45,678
+    function inr(n) {
+        var neg = n < 0;
+        var s = String(Math.round(Math.abs(n)));
+        var last3 = s.slice(-3);
+        var rest = s.slice(0, -3);
+        if (rest) {
+            last3 = ',' + last3;
+            rest = rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',');
+        }
+        var txt = '₹' + rest + last3;
+        return neg ? '(' + txt + ')' : txt;
+    }
+
+    data.schedules = schedules;
+
+    // ============================================================
+    // KPI CARDS (live) - all bonds in the register
+    // (x_satr_project_a_0_bond, all Active records)
+    //   1. Bond value             -> total bond_value
+    //   2. Bond value utilized    -> total bond_withdrawn
+    //   3. Balance of bond value  -> card 1 - card 2
+    //   4. Security (BG / deposit)-> total bg_value
+    // ============================================================
+    function rupees(n) {
+        return n < 0 ? '-\u20b9' + inrShort(-n) : '\u20b9' + inrShort(n);
+    }
+    var nBonds = data.bonds.length;
+    var usedPct = tot.bond ? Math.round(tot.used / tot.bond * 100) : null;
+    var balance = tot.bond - tot.used;
+    data.kpis = [
+        { label: 'Bond value', value: rupees(tot.bond), tone: 'blue',
+          sub: [nBonds + (nBonds === 1 ? ' bond' : ' bonds')] },
+        { label: 'Bond value utilized', value: rupees(tot.used),
+          tone: usedPct !== null && usedPct >= 80 ? 'red' : (usedPct !== null && usedPct >= 60 ? 'amber' : 'blue'),
+          sub: [usedPct !== null ? usedPct + '% of bond value' : 'No bond value entered'] },
+        { label: 'Balance of bond value', value: rupees(balance), tone: balance < 0 ? 'red' : 'blue',
+          sub: ['Headroom'] },
+        { label: 'Security (BG / deposit)', value: rupees(tot.bg), tone: 'blue',
+          sub: [tot.bgCount + (tot.bgCount === 1 ? ' bond' : ' bonds') + ' with a BG value'] }
+    ];
+
+    data.scheduleNote = 'column 3 is debited at provisional assessment and credited on finalisation. Columns 6 and 8 are not in any export we hold. Confirm whether the bond is debited on assessable value (as column 3 implies) or on differential duty.';
+
+
+    // ============================================================
+    // FINDINGS - tone: 'red' / 'amber' / 'blue' dot
+    // bonds: bond numbers shown as links after the text
+    // ============================================================
+
+    data.findings = [
+        { tone: 'red', title: '3 provisional BEs with no bond on record (₹14.14 L)',
+          text: '2616590 · SVB order, 2716850 · SVB order, 2842651 · SVB order. SVB master row has no Bond Number, or no bond is registered for the investigation.',
+          bonds: [] },
+        { tone: 'red', title: 'Security lapses first · 5 bonds',
+          text: 'The guarantee expires before the open BEs can be finalised. Renew or extend:',
+          bonds: ['CB/BOM/2023/118', 'IIB/2487824', 'IIB/2529738', 'IIB/2873978', 'CB/BOM/2025/071'] },
+        { tone: 'red', title: '≥ 80% drawn · 1 bond',
+          text: 'Little headroom left for the next provisional BE:',
+          bonds: ['CB/BOM/2023/118'] },
+        { tone: 'red', title: 'Security short · 3 bonds',
+          text: 'Security is below the required share of differential duty:',
+          bonds: ['IIB/2487824', 'IIB/2666230', 'CB/BOM/2025/071'] },
+        { tone: 'red', title: 'Security expired · 1 bond',
+          text: 'Security has already expired while BEs are open:',
+          bonds: ['IIB/2666230'] },
+        { tone: 'amber', title: '≥ 60% drawn · 1 bond',
+          text: 'More than 60% of bond value drawn:',
+          bonds: ['CB/BOM/2025/071'] },
+        { tone: 'blue', title: '3 other provisional BEs have no bond in the data (₹7.38 Cr)',
+          text: 'Documents, tests, classification and information queries. Section 18 needs a bond and security for every provisional assessment; load these into the bond register.',
+          bonds: [] }
+    ];
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-29 01:47:27</sys_created_on>
+        <sys_id>16dd525c2b105b5035c0fedfce91bf2e</sys_id>
+        <sys_mod_count>9</sys_mod_count>
+        <sys_name>Bond &amp; Security</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_16dd525c2b105b5035c0fedfce91bf2e</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-13 07:15:23</sys_updated_on>
+        <template><![CDATA[<!-- =====================================================
+     BONDS & SECURITY - BOND REGISTER + FINDINGS
+     ===================================================== -->
+
+<div class="svs-wrap">
+
+    <!-- BOND REGISTER -->
+    <section class="svo-panel svs-panel">
+
+        <header class="svo-panel-head">
+            <span class="svo-panel-title">Bond register</span>
+            <span class="svo-head-note">{{data.bonds.length}} bonds &middot; click a row for its schedule</span>
+        </header>
+
+        <div class="svp-table-scroll svs-reg-scroll">
+            <table class="svp-table svs-reg">
+                <thead>
+                    <tr>
+                        <th class="svs-col-bond">Bond</th>
+                        <th class="svs-col-importer">Importer</th>
+                        <th class="svp-num">Bond value</th>
+                        <th class="svs-col-drawn">Drawn</th>
+                        <th class="svp-num">Security held</th>
+                        <th class="svp-num">Required</th>
+                        <th>Valid to</th>
+                        <th class="svp-num">Open BEs</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr ng-repeat="b in data.bonds"
+                        data-bond="{{b.bond}}"
+                        ng-class="{ 'svs-row-on': c.selectedBond === b.bond }"
+                        ng-click="c.selectBond(b.bond)">
+                        <td>
+                            <div class="svs-bond">{{b.bond}}</div>
+                            <div class="svs-sub">{{b.sub}}</div>
+                        </td>
+                        <td><span class="svs-importer">{{b.importer}}</span></td>
+                        <td class="svp-num">{{b.value}}</td>
+                        <td class="svs-col-drawn">
+                            <div ng-if="b.drawn !== null">
+                                <span class="svs-drawn-track"><span class="svs-drawn-fill" ng-class="'svs-drawn-' + b.drawnTone" ng-style="{ width: b.drawnBar + '%' }"></span></span>
+                                <div class="svs-drawn-pct">{{b.drawn}}%</div>
+                            </div>
+                            <span class="svs-dash" ng-if="b.drawn === null">&mdash;</span>
+                        </td>
+                        <td class="svp-num">{{b.held}}</td>
+                        <td class="svp-num">{{b.required}}</td>
+                        <td class="svs-date">{{b.validTo}}</td>
+                        <td class="svp-num">{{b.openBes}}</td>
+                        <td><span class="svs-status" ng-class="'svs-status-' + b.statusTone">{{b.statusLabel}}</span></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+    </section>
+
+
+    <!-- FINDINGS -->
+    <section class="svo-panel svs-panel">
+
+        <header class="svo-panel-head">
+            <span class="svo-panel-title">Findings</span>
+            <span class="svo-head-note">{{data.findings.length}} items</span>
+        </header>
+
+        <div class="svs-finding" ng-repeat="f in data.findings">
+            <span class="svs-dot" ng-class="'svs-dot-' + f.tone"></span>
+            <div>
+                <div class="svs-f-title">{{f.title}}</div>
+                <div class="svs-f-text">
+                    {{f.text}}
+                    <span ng-repeat="bn in f.bonds"><a href="" class="svs-bond-link" ng-click="c.showBond(bn)">{{bn}}</a>{{$last ? '' : ', '}}</span>
+                </div>
+            </div>
+        </div>
+
+    </section>
+
+
+    <!-- KPI CARDS: totals of all bonds in the register -->
+    <div class="svs-schedule">
+        <div class="svs-cards">
+            <div class="svs-card" ng-repeat="card in data.kpis" ng-class="'svs-card-' + card.tone">
+                <div class="svs-card-label">{{card.label}}</div>
+                <div class="svs-card-value">{{card.value}}</div>
+                <div class="svs-card-sub" ng-repeat="line in card.sub">{{line}}</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SELECTED BOND: SCHEDULE -->
+    <div ng-if="c.schedule()">
+
+        <section class="svo-panel svs-panel">
+
+            <header class="svo-panel-head svs-sch-head">
+                <span class="svo-panel-title">Schedule &mdash; {{c.selectedBond}}</span>
+                <span class="svs-head-right">
+                    <span class="svo-head-note">{{c.schedule().note}} &middot; {{c.schedule().rows.length}} entries</span>
+                    <button type="button" class="svs-btn" ng-click="c.exportSchedule()">Export CSV</button>
+                </span>
+            </header>
+
+            <div class="svp-table-scroll svs-sch-scroll">
+                <table class="svp-table svs-sch">
+                    <thead>
+                        <tr>
+                            <th>(1) Bill of Entry No</th>
+                            <th>(2) Date</th>
+                            <th class="svp-num">(3) Provisional assessable value</th>
+                            <th class="svp-num">(4) Balance of bond value</th>
+                            <th>(5) Security / BG details</th>
+                            <th>(6) Balance of security</th>
+                            <th>(7) Remarks</th>
+                            <th>(8) Officer signature</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="r in c.schedule().rows">
+                            <td class="svs-sch-be">{{r.be}}</td>
+                            <td class="svs-sch-date">{{r.date}}</td>
+                            <td class="svp-num" ng-class="{ 'svs-credit': r.credit }">{{r.amount}}</td>
+                            <td class="svp-num">{{r.balance}}</td>
+                            <td class="svs-sch-small">{{r.security}}</td>
+                            <td class="svs-sch-muted">{{r.securityBalance}}</td>
+                            <td class="svs-sch-small">{{r.remarks}}</td>
+                            <td class="svs-sch-muted">{{r.signature}}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <footer class="svs-sch-foot">
+                <b>Reading the form (Circular 5/2016 schedule):</b> {{data.scheduleNote}}
+            </footer>
+
+        </section>
+
+    </div>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

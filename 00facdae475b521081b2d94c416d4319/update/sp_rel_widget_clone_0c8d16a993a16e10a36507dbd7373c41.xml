@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_rel_widget_clone">
+    <sp_rel_widget_clone action="INSERT_OR_UPDATE">
+        <child display_value="Copy of Customer Registration">488d16a993a16e10a36507dbd7373c3e</child>
+        <cloned>2025-05-16 13:43:11</cloned>
+        <last_validated>2025-05-16 13:43:11</last_validated>
+        <parent display_value="Customer Registration">722069d4c3311200e94a9f2974d3ae04</parent>
+        <payload>&lt;?xml version="1.0" encoding="UTF-8"?&gt;&lt;sp_widget&gt;&lt;category/&gt;&lt;client_script&gt;&lt;![CDATA[function ($scope, $rootScope, $timeout, spUtil, $location) {
+	var c = this;
+	if(c.data.is_logged_in)
+		$location.url($scope.portal.url_suffix);
+	c.captchaVerified = false;
+	c.policy = false;
+	CustomEvent.observe('sn_csm_captcha_verified', function(obj) {
+		c.captchaVerified = obj.captchaVerified;
+		c.grc = obj.grc;		
+		scope.$apply();	
+	});
+	c.showSubmit = function() {
+		if(c.data.enableCaptcha == 'false')
+			return !(c.first_name &amp;&amp; c.policy == true &amp;&amp; c.last_name &amp;&amp; c.email &amp;&amp; c.code);
+		else
+			return !(c.first_name &amp;&amp; c.policy == true &amp;&amp; c.captchaVerified == true &amp;&amp; c.last_name &amp;&amp; c.email &amp;&amp; c.code &amp;&amp; c.grc);
+	};
+	c.action = function() {
+		
+		c.data.action = 'register';
+		c.data.first_name = c.first_name;
+		c.data.last_name = c.last_name;
+		c.data.email = c.email;
+		c.data.code = c.code;
+		c.data.grc = c.grc;
+		c.server.update().then(function(response) {
+			var data = response["result"];
+			if (response.status == 'success') {
+				c.success = response["message"];
+			$timeout(function(){
+						$location.url('/'+$scope.portal.url_suffix);
+				},5000);
+			} else if (response.status == 'error') {
+				c.success = 'There was an error processing your request';
+				grecaptcha.reset();
+			}
+		});
+	};
+	$scope.registrationInit = function(){};
+}]]&gt;&lt;/client_script&gt;&lt;controller_as&gt;c&lt;/controller_as&gt;&lt;css&gt;.form_link a {
+  text-decoration: underline;
+}
+
+.field-decoration-indicator-text {
+    margin-bottom: 2rem;
+}
+
+input[type="checkbox"]:focus{
+  outline-width:3px;
+  outline-color:$input-border-focus;
+  outline-style:solid;
+}
+input[type="checkbox"]{
+  margin-top:-2px;
+  vertical-align: middle;
+}
+.form_link a:focus {
+  outline-width:3px;
+  outline-color:$input-border-focus;
+  outline-style:solid;
+  outline-offset:2px;
+}
+
+.adjust-label{
+  padding-top: 0px;
+  margin-bottom: 7px;
+}
+  input:focus{
+    outline-style:solid;
+    outline-width:1px;
+  }
+
+@media (max-width: 375px) {
+     #html_element{
+         transform:scale(0.8);
+         -webkit-transform:scale(0.8);
+         transform-origin:0 0;
+         -webkit-transform-origin:0 0;
+    }
+}
+
+
+&lt;/css&gt;&lt;data_table&gt;sp_instance&lt;/data_table&gt;&lt;demo_data/&gt;&lt;description/&gt;&lt;docs/&gt;&lt;field_list/&gt;&lt;has_preview&gt;false&lt;/has_preview&gt;&lt;id&gt;customer-registration&lt;/id&gt;&lt;internal&gt;false&lt;/internal&gt;&lt;link&gt;&lt;![CDATA[function($document, $element) {
+    var tag = angular.element('&lt;script/&gt;').attr('src', "https://www.google.com/recaptcha/api.js?onload=onloadCallback&amp;render=explicit&amp;hl=" + g_lang).attr('defer', 'true').attr('async', 'true');
+    $element.append(tag);
+}]]&gt;&lt;/link&gt;&lt;name&gt;Customer Registration&lt;/name&gt;&lt;option_schema/&gt;&lt;public&gt;true&lt;/public&gt;&lt;roles/&gt;&lt;script&gt;&lt;![CDATA[(function($sp, input, data, options) {
+	"use strict";
+	data.is_logged_in = gs.getSession().isLoggedIn();
+	data.sys_id = '-1';
+	data.captch_url= 'https://www.google.com/recaptcha/api.js?onload=onloadCallback&amp;render=explicit&amp;hl=' + gs.getSession().getLanguage();
+	data.enableCaptcha = gs.getProperty('sn_customerservice.captchaEnabled');
+	data.captchaSiteKey = gs.getProperty('google.captcha.site_key');
+	data.requiredLabel = gs.getMessage('Required');
+	data.requiredFilledLabel = gs.getMessage('Required Filled');
+	if (input &amp;&amp; input.action == 'register' &amp;&amp; input.first_name &amp;&amp; input.last_name &amp;&amp; input.email &amp;&amp; input.code) {
+		var trueCaptcha = new global.CSManagementUtils().verifyCaptcha(input.grc);
+		if(trueCaptcha) {
+			var result = {};
+			var gr = new GlideRecord('sn_customerservice_registration');
+			gr.initialize();
+			gr.setValue('first_name', input.first_name);
+			gr.setValue('last_name', input.last_name);
+			gr.setValue('email', input.email);
+			gr.setValue('registration_code', input.code);
+			var sys_id = gr.insert();
+			if(!gs.nil(sys_id)) {
+				data.sys_id = sys_id;
+				data.status = "success";
+				data.message = gs.getMessage("Your request has been submitted and is pending review. You will receive an email when your request is processed.");
+			} else {
+				data.status = "error";
+			}
+			data.result = result;
+			return data;
+		} else {
+			gs.addErrorMessage(gs.getMessage('Please verify the security code.'));
+			data.status = "error";
+			return data;
+		}	
+	}
+})($sp, input, data, options);]]&gt;&lt;/script&gt;&lt;servicenow&gt;true&lt;/servicenow&gt;&lt;sys_class_name&gt;sp_widget&lt;/sys_class_name&gt;&lt;sys_created_by&gt;admin&lt;/sys_created_by&gt;&lt;sys_created_on&gt;2016-02-21 15:08:55&lt;/sys_created_on&gt;&lt;sys_id&gt;722069d4c3311200e94a9f2974d3ae04&lt;/sys_id&gt;&lt;sys_mod_count&gt;207&lt;/sys_mod_count&gt;&lt;sys_name&gt;Customer Registration&lt;/sys_name&gt;&lt;sys_package display_value="Customer Service Portal Classic" source="com.glide.service-portal.customer-portal"&gt;d5f45c5c47df521081b2d94c416d43bc&lt;/sys_package&gt;&lt;sys_policy/&gt;&lt;sys_scope display_value="Global"&gt;global&lt;/sys_scope&gt;&lt;sys_update_name&gt;sp_widget_722069d4c3311200e94a9f2974d3ae04&lt;/sys_update_name&gt;&lt;sys_updated_by&gt;admin&lt;/sys_updated_by&gt;&lt;sys_updated_on&gt;2023-12-04 10:59:50&lt;/sys_updated_on&gt;&lt;template&gt;&lt;![CDATA[&lt;div class="panel b" ng-init="registrationInit()"&gt;
+   &lt;!-- header --&gt;
+   &lt;div class="panel-heading bg-primary"&gt;
+      &lt;h2 class="panel-title"&gt;${Customer Registration}&lt;/h2&gt;
+   &lt;/div&gt;
+   &lt;!-- body --&gt;
+   &lt;div class="panel-body" &gt;
+      &lt;form ng-submit="$event.preventDefault()" class="form-horizontal"&gt;
+        &lt;div class="field-decoration-indicator-text" aria-hidden="true"&gt; 
+          &lt;span class="fa fa-asterisk mandatory field-decoration-indicator" title="asterisk"&gt;&lt;/span&gt;
+          ${Indicates required fields} 
+        &lt;/div&gt;
+         &lt;!-- First Name input--&gt;
+         &lt;div class="form-group"&gt;
+           &lt;label class="col-sm-3 control-label" for="first_name"&gt;
+             &lt;span class="fa fa-asterisk mandatory field-decoration-indicator" ng-class="{'mandatory-filled':c.first_name.length}" aria-label="{{!c.first_name.length? c.data.requiredLabel: c.data.requiredFilledLabel}}" aria-hidden="true"&gt;&lt;/span&gt;
+             ${First Name}
+           &lt;/label&gt;
+           &lt;div class="col-sm-6"&gt;
+               &lt;input ng-model="c.first_name" id="first_name" name="first_name" autocomplete="name" placeholder="${first name}" class="form-control" aria-required="true" required&gt;
+            &lt;/div&gt;
+         &lt;/div&gt;
+         &lt;!-- Last Name input--&gt;
+         &lt;div class="form-group"&gt;
+            &lt;label class="col-sm-3 control-label" for="last_name"&gt;
+              &lt;span class="fa fa-asterisk mandatory field-decoration-indicator" ng-class="{'mandatory-filled':c.last_name.length}" aria-label="{{!c.last_name.length? c.data.requiredLabel: c.data.requiredFilledLabel}}" aria-hidden="true"&gt;&lt;/span&gt;
+              ${Last Name}
+           &lt;/label&gt;
+            &lt;div class="col-sm-6"&gt;
+               &lt;input ng-model="c.last_name" id="last_name" name="last_name" autocomplete="family-name" placeholder="${last name}" class="form-control" aria-required="true" required&gt;
+            &lt;/div&gt;
+         &lt;/div&gt;
+         &lt;!-- Business Email input--&gt;
+         &lt;div class="form-group"&gt;
+            &lt;label class="col-sm-3 control-label" for="email"&gt;
+              &lt;span class="fa fa-asterisk mandatory field-decoration-indicator" ng-class="{'mandatory-filled':c.email.length}" aria-label="{{!c.email.length? c.data.requiredLabel: c.data.requiredFilledLabel}}" aria-hidden="true"&gt;&lt;/span&gt;
+              ${Business Email}
+           &lt;/label&gt;
+            &lt;div class="col-sm-6"&gt;
+               &lt;input ng-model="c.email" id="email" name="email" autocomplete="email" placeholder="${business email}" class="form-control" aria-required="true" required&gt;
+            &lt;/div&gt;
+         &lt;/div&gt;
+         &lt;!-- Registration Code input--&gt;
+         &lt;div class="form-group"&gt;
+            &lt;label class="col-sm-3 control-label" for="code"&gt;
+              &lt;span class="fa fa-asterisk mandatory field-decoration-indicator" ng-class="{'mandatory-filled':c.code.length}" aria-label="{{!c.code.length? c.data.requiredLabel: c.data.requiredFilledLabel}}" aria-hidden="true"&gt;&lt;/span&gt;
+              ${Registration Code}
+           &lt;/label&gt;
+            &lt;div class="col-sm-6"&gt;
+               &lt;input ng-model="c.code" id="code" name="code" placeholder="${Your company registration code}" class="form-control" aria-required="true" required&gt;
+            &lt;/div&gt;
+         &lt;/div&gt;
+         &lt;!-- Privacy Policy &amp; Terms conditions --&gt;
+         &lt;div class="form-group input-group-checkbox"&gt;
+            &lt;div class="col-sm-6 form_link col-sm-offset-3"&gt;
+              &lt;input ng-model="c.policy" id="checkbox_agree" aria-label="${I agree to the Privacy Policy and Community Terms and Conditions}"class="checkbox_agree" type="checkbox" name="policy"&gt;
+               &lt;label class="control-label adjust-label" for="checkbox_agree"&gt;
+               ${I agree to the} &lt;a href="/sn_customerservice_registration_privacy_policy_doc.do" target="_blank"&gt;${Privacy Policy}&lt;/a&gt;
+               ${and Community} &lt;a href="/sn_customerservice_registration_terms_doc.do" target="_blank"&gt;${Terms and Conditions}&lt;/a&gt;
+               &lt;/label&gt;
+            &lt;/div&gt;
+         &lt;/div&gt;
+        &lt;input id="sitekey" type="hidden" value={{c.data.captchaSiteKey}}&gt;
+         &lt;script&gt;
+            var onloadCallback = function() {
+                var siteKey = jQuery("#sitekey").val();
+                var captchaVerified;
+                var captchaWidget;
+                var verifyCallback = function(grc) {
+                    if ((grc == "") || (grc == undefined))
+                        captchaVerified = false;
+                    else 
+                        captchaVerified = true;
+                    jQuery("#captchaVerified").attr("value", captchaVerified);
+                    CustomEvent.fireAll('sn_csm_captcha_verified', {captchaVerified: captchaVerified, grc: grc});
+                };
+                captchaWidget = grecaptcha.render('html_element', {
+                    'sitekey': siteKey,
+                    'callback': verifyCallback,
+                    'theme': 'light',
+                    'expired-callback': captchaExpired
+                });
+            };
+            var captchaExpired = function() {
+                captchaVerified = false;
+                jQuery("#captchaVerified").attr("value", captchaVerified);
+                CustomEvent.fireAll('sn_csm_captcha_verified', {captchaVerified: captchaVerified, grc: null});
+            };
+         &lt;/script&gt;
+         &lt;!-- Google Recaptcha --&gt;
+         &lt;div ng-if="data.enableCaptcha == 'true'" id="captcha_form_group" class="form-group"&gt;
+            &lt;input ng-model="c.captchaVerified" type="checkbox" name="captchaVerified" id="captchaVerified" style="display:none;" class="form-control"&gt;
+            &lt;label class="col-sm-3 control-label"&gt;${reCAPTCHA verification}&lt;/label&gt;
+            &lt;div class="col-sm-6"&gt;
+      &lt;form action="?" method="POST"&gt;
+      &lt;div class="g-recaptcha" id="html_element"&gt;&lt;/div&gt;
+      &lt;span class="help-block" id="retype_captcha"&gt;&lt;/span&gt;
+      &lt;/form&gt;
+      &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;div&gt;
+         &lt;button type="submit" ng-disabled="data.status == 'success' || c.showSubmit()" ng-click="c.action()" class="btn btn-primary"&gt;${Submit}&lt;/button&gt;
+      &lt;/div&gt;
+      &lt;/form&gt;
+   &lt;/div&gt;
+&lt;/div&gt;]]&gt;&lt;/template&gt;&lt;/sp_widget&gt;</payload>
+        <sys_class_name>sp_rel_widget_clone</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-16 13:43:11</sys_created_on>
+        <sys_id>0c8d16a993a16e10a36507dbd7373c41</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>488d16a993a16e10a36507dbd7373c3e</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_rel_widget_clone_0c8d16a993a16e10a36507dbd7373c41</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-16 13:43:11</sys_updated_on>
+    </sp_rel_widget_clone>
+</record_update>

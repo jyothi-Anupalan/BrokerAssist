@@ -1,0 +1,460 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sysauto_script">
+    <sysauto_script action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <advanced>false</advanced>
+        <business_calendar/>
+        <condition/>
+        <conditional>false</conditional>
+        <entered_run_end/>
+        <entered_run_start/>
+        <entered_time>1970-01-01 06:00:00</entered_time>
+        <max_drift/>
+        <name>Monthly Branch Item Details Report</name>
+        <offset/>
+        <offset_type>0</offset_type>
+        <repeat_every/>
+        <run_as display_value="Shanmukh Lakshmi Kishan  Dasari">b70ae15893063250a36507dbd7373cfd</run_as>
+        <run_as_tz/>
+        <run_dayofmonth>1</run_dayofmonth>
+        <run_dayofweek>1</run_dayofweek>
+        <run_daysofweek/>
+        <run_end/>
+        <run_month>1</run_month>
+        <run_period/>
+        <run_start/>
+        <run_time>1970-01-01 00:30:00</run_time>
+        <run_type>monthly</run_type>
+        <run_weekinmonth>1</run_weekinmonth>
+        <script><![CDATA[(function() {
+
+    // ============================================================
+    // MONTHLY BRANCH ITEM DETAILS REPORT
+    //
+    // Runs on the 1st of every month at 06:00 (Scheduled Script
+    // Execution - Run = Monthly, Day = 1, Time = 06:00:00).
+    //
+    // For every branch (x_satr_project_a_0_branches) that has a
+    // Primary Contact AND at least one Item Details row for the
+    // previous calendar month, this:
+    //   1. builds the 109-column Excel table and attaches it to the
+    //      branch record (GlideSysAttachment.write), THEN
+    //   2. fires the event x_satr_project_a_0.monthly_item_report
+    //      against that branch, carrying the period as parm1/parm2.
+    //
+    // A separate Email Notification (table: x_satr_project_a_0_
+    // branches, trigger: this event, "Include Attachments" = ON)
+    // resolves the recipient (branch's Primary Contact), picks up
+    // the attachment written below, and sends the mail - see
+    // monthly_branch_item_details_mail_script_v2.txt for the Mail
+    // Script it references, which sets only the subject/body text.
+    //
+    // WHY THE ATTACHMENT IS WRITTEN HERE, NOT IN THE MAIL SCRIPT:
+    // ServiceNow's Notification engine evaluates "Include
+    // Attachments" against `current` BEFORE the Mail Script runs -
+    // an attachment written mid-mail-script is one step too late
+    // and never makes it onto the outbound email (confirmed by
+    // testing). Writing it here, before gs.eventQueue() fires,
+    // guarantees it already exists on the branch record by the
+    // time the Notification processes the event.
+    //
+    // (A public-link variant of this flow was tried and reverted -
+    // sys_attachment.do requires a session to render the page
+    // shell at all, so marking an attachment public doesn't
+    // actually make it downloadable without login. Back to a real
+    // email attachment instead.)
+    //
+    // Branches with zero matching rows for the period are skipped
+    // entirely - no attachment is written and the event is never
+    // fired, so no notification (and no email) is generated for
+    // them.
+    //
+    // Data chain used:
+    //   x_satr_project_a_0_item_details.transaction
+    //     -> x_satr_project_a_0_transaction
+    //          .x_satr_project_a_0_importer_name
+    //     -> x_satr_project_a_0_branches
+    //          .primary_contact -> sys_user
+    //
+    // Date field used to scope "previous month" is the
+    // transaction's sys_created_on (same field used as "Trx Date"
+    // elsewhere in this app). If the intent is instead the BE
+    // Date, swap 'transaction.sys_created_on' for
+    // 'transaction.be_date' in both addQuery calls below AND in
+    // the Mail Script's count query.
+    // ============================================================
+
+    var EVENT_NAME =
+        'x_satr_project_a_0.monthly_item_report';
+
+
+    // ============================================================
+    // 1. PREVIOUS MONTH DATE RANGE
+    // ============================================================
+
+    var periodStart =
+        gs.beginningOfLastMonth();
+
+    var periodEnd =
+        gs.endOfLastMonth();
+
+    gs.info(
+        'MONTHLY BRANCH ITEM DETAILS REPORT - period: ' +
+        periodStart +
+        ' to ' +
+        periodEnd
+    );
+
+
+    // ============================================================
+    // 2. REPORT COLUMNS (Field Name / Backend Name)
+    // ============================================================
+
+    var COLUMNS = [
+        { label: 'ITEM No', path: 'number' },
+        { label: 'ITEM Dt', path: 'sys_created_on' },
+        { label: 'Trx No', path: 'transaction.number' },
+        { label: 'Trx Dt', path: 'transaction.sys_created_on' },
+        { label: 'BoE No', path: 'transaction.be_number' },
+        { label: 'BoE Dt', path: 'transaction.be_date' },
+        { label: 'BE Type', path: 'transaction.type_of_bill_of_entry' },
+        { label: 'Custom House', path: 'custom_house' },
+        { label: 'Importer Name', path: 'transaction.organization_name' },
+        { label: 'Importer Address', path: 'transaction.x_satr_project_a_0_address_ip' },
+        { label: 'Branch Sl No', path: 'transaction.x_satr_project_a_0_importer_name' },
+        { label: 'Branch Name', path: 'transaction.branch_id' },
+        { label: 'GSTIN', path: 'transaction.x_satr_project_a_0_gstin' },
+        { label: 'Insurance Rate', path: 'transaction.insurance_rate' },
+        { label: 'Insurance Amount', path: 'transaction.insurance_amount' },
+        { label: 'Insurance Currency', path: 'transaction.insurance_currency' },
+        { label: 'Exchange Rate', path: 'transaction.exchange_rate' },
+        { label: 'Schemes', path: 'transaction.schemes' },
+        { label: 'Scheme Type', path: 'transaction.scheme_type' },
+        { label: 'SVB Status', path: 'transaction.svb_status' },
+        { label: 'SVB Reference No.', path: 'transaction.svb_reference_no' },
+        { label: 'SVB Date', path: 'transaction.svb_date' },
+        { label: 'Consignor Name', path: 'transaction.consignor_name' },
+        { label: 'Consignor Address', path: 'transaction.consignor_address' },
+        { label: 'Country of Shipment', path: 'transaction.country_of_shipment' },
+        { label: 'Country of Origin', path: 'cntry_of_orig' },
+        { label: 'Invoice No', path: 'transaction.invoice_no' },
+        { label: 'Invoice Dt', path: 'transaction.invoice_date' },
+        { label: 'PO No.', path: 'transaction.po_no' },
+        { label: 'Invoice Currency', path: 'transaction.invoice_currency' },
+        { label: 'Product Value', path: 'transaction.product_value' },
+        { label: 'MISC Charges Amount', path: 'transaction.misc_charges_amount' },
+        { label: 'MISC Charges Currency', path: 'transaction.misc_charges_currency' },
+        { label: 'Item Sl. No', path: 'item_sl_no' },
+        { label: 'Item Code', path: 'transaction.item_code' },
+        { label: 'Item Description', path: 'description' },
+        { label: 'CTH', path: 'cth' },
+        { label: 'Quantity', path: 'quantity_sale' },
+        { label: 'UOM', path: 'uo0' },
+        { label: 'Unit Price', path: 'unit_price_sale' },
+        { label: 'Item Value', path: 'item_value' },
+        { label: 'Freight Amount', path: 'transaction.freight_amount' },
+        { label: 'Freight Currency', path: 'transaction.freight_currency' },
+        { label: 'Inco Terms/TOI', path: 'transaction.inco_terms' },
+        { label: 'AWB/BL Dt', path: 'transaction.awb_bl_dt' },
+        { label: 'HAWB/HBL No', path: 'transaction.hawb_hbl_no' },
+        { label: 'HAWB/HBL Dt', path: 'transaction.hawb_hbl_dt' },
+        { label: 'AWB/BL No', path: 'transaction.awb_bl_no' },
+        { label: 'IGM No', path: 'transaction.igm_no' },
+        { label: 'IGM Dt', path: 'transaction.igm_date' },
+        { label: 'Total No. of Pkgs', path: 'transaction.total_no_of_pkgs' },
+        { label: 'Pkgs UOM', path: 'transaction.pkgs_uom' },
+        { label: 'Gross Wt. Unit', path: 'transaction.gross_wt_unit' },
+        { label: 'Gross Wt', path: 'transaction.gross_wt' },
+        { label: 'Marks & Nos', path: 'transaction.marks_nos' },
+        { label: 'Marks & Numbers', path: 'transaction.marks_and_numbers' },
+        { label: 'Assessable Value (INR)', path: 'assessable_value' },
+        { label: 'CIF', path: 'transaction.cif' },
+        { label: 'Health CESS Sl No', path: 'health_cess_sl_no' },
+        { label: 'Health CESS Rate(%)', path: 'health_cess_rate' },
+        { label: 'Health CESS Notfn', path: 'health_cess_notfn' },
+        { label: 'Health CESS Amt', path: 'health_cess_amt' },
+        { label: 'Duty Payable (INR)', path: 'duty_payable' },
+        { label: 'Anti-Dumping Amt', path: 'add_amount' },
+        { label: 'Anti-Dumping Duty (%)', path: 'anti_dumping_duty' },
+        { label: 'Anti-Dumping Item Sl. No', path: 'anti_dumping_item_sl_no' },
+        { label: 'Anti-Dumping Notfn', path: 'anti_dumping' },
+        { label: 'Anti-Dumping Sl No', path: 'anti_dumping_sl_no' },
+        { label: 'BCD Sl No', path: 'bcd_sl_no' },
+        { label: 'BCD Rate (%)', path: 'bcd_rate' },
+        { label: 'BCD Notfn', path: 'bcd_notfn' },
+        { label: 'BCD Amt', path: 'bcd_amt' },
+        { label: 'Compensation CESS Sl No', path: 'compensation_cess_sl_no' },
+        { label: 'Compensation CESS Notfn', path: 'compensation_cess_notfn' },
+        { label: 'Compensation CESS Exemption', path: 'compensation_cess_exemption' },
+        { label: 'Compensation CESS Effective Duty', path: 'compensation_cess_effective_duty' },
+        { label: 'Compensation CESS Amt', path: 'compensation_cess_amt' },
+        { label: 'EXIM Scheme', path: 'exim_scheme' },
+        { label: 'Education CESS Sl No', path: 'education_cess_sl_no' },
+        { label: 'Education CESS Rate (%)', path: 'education_cess_rate' },
+        { label: 'Education CESS Notfn', path: 'education_cess_notfn' },
+        { label: 'Education CESS Amt', path: 'education_cess_amt' },
+        { label: 'IGST Sl No', path: 'igst_sl_no' },
+        { label: 'IGST Paid', path: 'igst_paid' },
+        { label: 'IGST Notfn', path: 'igst_notfn' },
+        { label: 'IGST Foregone Duty', path: 'igst_foregone_duty' },
+        { label: 'IGST Exemption', path: 'igst_exemption' },
+        { label: 'IGST Effective Duty', path: 'igst_effective_duty' },
+        { label: 'IGST Duty', path: 'igst_duty' },
+        { label: 'IGST Customs Duty Sl No', path: 'igst_customs_duty_sl_no' },
+        { label: 'IGST Customs Duty', path: 'igst_customs_duty' },
+        { label: 'Licence Sl. No', path: 'licence_sl_no' },
+        { label: 'Licence Item No', path: 'licence_item_no' },
+        { label: 'Licence Date', path: 'licence_date' },
+        { label: 'SWS Sl No', path: 'sws_sl_no' },
+        { label: 'SWS Rate (%)', path: 'sws_rate' },
+        { label: 'SWS Notfn', path: 'sws_notfn' },
+        { label: 'SWS Amt', path: 'sws_amt' },
+        { label: 'Safeguard Duty Sl No', path: 'safeguard_duty_sl_no' },
+        { label: 'Safeguard Duty Rate (%)', path: 'safeguard_duty_rate' },
+        { label: 'Safeguard Duty Notfn', path: 'safeguard_duty_notfn' },
+        { label: 'Sec And Higher Ed. CESS Sl No', path: 'sec_and_higher_ed_cess_sl_no' },
+        { label: 'Sec And Higher Ed. CESS Rate (%)', path: 'sec_and_higher_ed_cess_rate' },
+        { label: 'Sec And Higher Ed. CESS Notfn', path: 'sec_and_higher_ed_cess_notfn' },
+        { label: 'Sec And Higher Ed. CESS Amt', path: 'sec_and_higher_ed_cess_amt' },
+        { label: 'Safeguard Duty Amt', path: 'safeguard_duty_amt' },
+        { label: 'Source Country', path: 'source_country' },
+        { label: 'IGST Amt', path: 'igst_amt' },
+        { label: 'Port of Loading', path: 'transaction.port_of_loading' }
+    ];
+
+
+    // ============================================================
+    // 3. HELPERS
+    // ============================================================
+
+    function escapeHtml(value) {
+
+        if (value === null || value === undefined) {
+            return '';
+        }
+
+        return value.toString()
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+    }
+
+    function buildExcelTable(columns, rows) {
+
+        var html = '';
+
+        html += '<table border="1" cellspacing="0" cellpadding="4">';
+
+        html += '<tr style="background:#1B2A47;color:#ffffff;font-weight:bold;">';
+
+        for (var h = 0; h < columns.length; h++) {
+            html += '<th>' + escapeHtml(columns[h].label) + '</th>';
+        }
+
+        html += '</tr>';
+
+        for (var i = 0; i < rows.length; i++) {
+
+            var row = rows[i];
+
+            html += '<tr>';
+
+            for (var c = 0; c < row.length; c++) {
+                html += '<td>' + escapeHtml(row[c]) + '</td>';
+            }
+
+            html += '</tr>';
+        }
+
+        html += '</table>';
+
+        return html;
+    }
+
+
+    // ============================================================
+    // 4. LOOP OVER BRANCHES
+    // ============================================================
+
+    var branchGR =
+        new GlideRecord('x_satr_project_a_0_branches');
+
+    // If this table has an "active" field, uncomment the next line
+    // to restrict the report to active branches only:
+    // branchGR.addQuery('active', true);
+
+    branchGR.addNotNullQuery('primary_contact');
+
+    branchGR.query();
+
+    var branchesTriggered = 0;
+    var branchesSkippedNoContact = 0;
+    var branchesSkippedNoData = 0;
+
+    while (branchGR.next()) {
+
+        var branchSysId =
+            branchGR.getUniqueValue();
+
+        var branchName =
+            branchGR.getDisplayValue('branch_name') ||
+            branchGR.getDisplayValue('branch_serial_code') ||
+            branchSysId;
+
+        var contactEmail =
+            branchGR.primary_contact.email.toString();
+
+        if (!contactEmail) {
+
+            gs.warn(
+                'Skipping branch "' +
+                branchName +
+                '" - primary contact has no email on file.'
+            );
+
+            branchesSkippedNoContact++;
+
+            continue;
+        }
+
+
+        // --------------------------------------------------------
+        // 4A. ITEM DETAILS FOR THIS BRANCH, PREVIOUS MONTH ONLY
+        // --------------------------------------------------------
+
+        var itemGR =
+            new GlideRecord('x_satr_project_a_0_item_details');
+
+        itemGR.addQuery(
+            'transaction.x_satr_project_a_0_importer_name',
+            branchSysId
+        );
+
+        itemGR.addQuery(
+            'transaction.sys_created_on',
+            '>=',
+            periodStart
+        );
+
+        itemGR.addQuery(
+            'transaction.sys_created_on',
+            '<=',
+            periodEnd
+        );
+
+        itemGR.orderBy('transaction');
+        itemGR.orderBy('item_serial_no');
+
+        itemGR.query();
+
+        var rows = [];
+
+        while (itemGR.next()) {
+
+            var row = [];
+
+            for (var c = 0; c < COLUMNS.length; c++) {
+                row.push(itemGR.getDisplayValue(COLUMNS[c].path));
+            }
+
+            rows.push(row);
+        }
+
+        if (rows.length === 0) {
+
+            gs.info(
+                'Skipping branch "' +
+                branchName +
+                '" - no item details found for the period.'
+            );
+
+            branchesSkippedNoData++;
+
+            continue;
+        }
+
+
+        // --------------------------------------------------------
+        // 4B. BUILD + ATTACH THE .XLS FILE (before the event fires,
+        //     so "Include Attachments" on the Notification finds
+        //     it already sitting on the branch record)
+        // --------------------------------------------------------
+
+        var reportHtml =
+            buildExcelTable(COLUMNS, rows);
+
+        var monthLabel =
+            periodStart.toString().substring(0, 7);
+
+        var fileName =
+            'Item_Details_' +
+            branchName.replace(/[^a-zA-Z0-9]/g, '_') +
+            '_' +
+            monthLabel +
+            '.xls';
+
+        new GlideSysAttachment().write(
+            branchGR,
+            fileName,
+            'application/vnd.ms-excel',
+            reportHtml
+        );
+
+
+        // --------------------------------------------------------
+        // 4C. FIRE THE EVENT
+        // --------------------------------------------------------
+
+        gs.eventQueue(
+            EVENT_NAME,
+            branchGR,
+            periodStart.toString(),
+            periodEnd.toString()
+        );
+
+        gs.info(
+            'Attached report + queued "' +
+            EVENT_NAME +
+            '" for branch "' +
+            branchName +
+            '" (' +
+            rows.length +
+            ' rows, ' +
+            periodStart +
+            ' to ' +
+            periodEnd +
+            ')'
+        );
+
+        branchesTriggered++;
+    }
+
+
+    // ============================================================
+    // 5. SUMMARY
+    // ============================================================
+
+    gs.info(
+        'MONTHLY BRANCH ITEM DETAILS REPORT - done. ' +
+        'Events queued: ' + branchesTriggered +
+        ', Skipped (no contact email): ' + branchesSkippedNoContact +
+        ', Skipped (no data): ' + branchesSkippedNoData
+    );
+
+})();
+]]></script>
+        <sys_class_name>sysauto_script</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-15 10:48:33</sys_created_on>
+        <sys_id>d26e21da939b4710a36507dbd7373cce</sys_id>
+        <sys_mod_count>5</sys_mod_count>
+        <sys_name>Monthly Branch Item Details Report</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sysauto_script_d26e21da939b4710a36507dbd7373cce</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-20 06:44:57</sys_updated_on>
+        <time_zone>Asia/Kolkata</time_zone>
+        <upgrade_safe>false</upgrade_safe>
+    </sysauto_script>
+</record_update>

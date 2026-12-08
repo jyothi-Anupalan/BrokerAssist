@@ -1,0 +1,1872 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.FleetXIntegration</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>FleetXIntegration</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var FleetXIntegration = Class.create();
+
+FleetXIntegration.prototype = {
+
+    TRANSACTION_TABLE: 'x_satr_project_a_0_transaction',
+    IGM_TABLE: 'x_satr_project_a_0_igm_detail',
+    INVOICE_TABLE: 'x_satr_project_a_0_invoice_details',
+    ITEM_TABLE: 'x_satr_project_a_0_item_details',
+    CONTAINER_TABLE: 'x_satr_project_a_0_containers',
+    IMPORT_STAGE_TABLE: 'x_satr_project_a_0_import_stage_tracking',
+
+    // Separator used between values of multiple IGM records
+    IGM_SEPARATOR: ' / ',
+
+    sendConsignment: function(transactionSysId) {
+
+        var result = {
+            success: false,
+            message: '',
+            requestBody: '',
+            responseBody: '',
+            statusCode: ''
+        };
+
+        try {
+
+            var transactionGr = new GlideRecord(
+                this.TRANSACTION_TABLE
+            );
+
+            if (!transactionGr.get(transactionSysId)) {
+                result.message =
+                    'Transaction not found: ' +
+                    transactionSysId;
+
+                return result;
+            }
+
+            gs.info(
+                '[FleetX] STEP 1 - Transaction found: ' +
+                transactionGr.getValue('number')
+            );
+
+            var transactionNumber = this.getString(
+                transactionGr.getValue('number')
+            );
+
+            var bookingDate = this.getDateTime(
+                transactionGr.getValue('sys_created_on')
+            );
+
+            var consigneeName = this.getString(
+                transactionGr.getDisplayValue('organization_name')
+            );
+
+            // NEW FIELDS (transaction level)
+            var custom_house = this.getString(
+                transactionGr.getDisplayValue('x_satr_project_a_0_ice_gate_location')
+            );
+
+            var boe_type = this.getString(
+                transactionGr.getDisplayValue('type_of_bill_of_entry')
+            );
+
+            var origin_airport = this.getString(
+                transactionGr.getDisplayValue('x_satr_project_a_0_port_of_origin')
+            );
+
+            var assemble_value = this.getString(
+                transactionGr.getValue('total_assessable_value')
+            );
+
+            var createdBy = null;
+
+            var trackingDates = this.getTrackingDates(
+                transactionSysId
+            );
+
+            var dispatchDate = trackingDates.dispatchDate;
+            var deliveryDate = trackingDates.deliveryDate;
+
+            /*
+             * FCL / LCL / FTL / PTL logic removed.
+             * consignmentNature is sent empty (null).
+             */
+
+            var consignmentNature = null;
+
+            var awbNumber = this.getAWBNumber(
+                transactionSysId
+            );
+
+            /*
+             * IGM DETAILS
+             */
+
+            var igmTotals = this.getIGMDetails(
+                transactionSysId
+            );
+
+            var sourceAddressBookName = this.getString(
+                transactionGr.getValue('source_address')
+            );
+
+            var addressBookCategory = '';
+
+            var addressCategory = this.getString(
+                transactionGr.getValue('deliver_to')
+            );
+
+            if (addressCategory == 'factory') {
+                addressBookCategory = 'FACTORY_OFFICE';
+            } else if (addressCategory == 'delivery_pickup') {
+                addressBookCategory = 'DELIVERY_PICKUP';
+            } else if (addressCategory == 'warehouse') {
+                addressBookCategory = 'WAREHOUSE';
+            } else {
+                addressBookCategory = 'DELIVER_TO_ANOTHER_WH_ADDRESS';
+            }
+
+            var destinationAddress = '';
+
+            var deliver_to = this.getString(
+                transactionGr.getValue('deliver_to')
+            ) || '';
+
+            var delivery_loc = this.getString(
+                transactionGr.getValue('delivery_location')
+            ) || '';
+
+            var delivery_address = this.getString(
+                transactionGr.getValue('delivery_address')
+            ) || '';
+
+            if (deliver_to == 'delivery location') {
+                destinationAddress = delivery_loc;
+            } else {
+                destinationAddress = delivery_address;
+            }
+
+            var branchSysId = transactionGr.getValue(
+                'x_satr_project_a_0_importer_name'
+            );
+
+            var organizationName = transactionGr.getValue(
+                'organization_name'
+            );
+
+            var branch_result = this.fetchbranchdetails(branchSysId);
+
+            var destinationCity = branch_result.destinationCity;
+            var destinationState = branch_result.destinationState;
+            var destinationPincode = branch_result.destinationPincode;
+            var destinationAddressBookName = branch_result.destinationAddressBookName;
+
+            var containerData = this.getContainers(
+                transactionGr,
+                transactionSysId
+            );
+
+            var materials = this.getMaterials(
+                transactionSysId
+            );
+
+            gs.info(
+                '[FleetX] STEP 10 - Total Materials: ' +
+                materials.length
+            );
+
+            var ewayBill = this.getString(
+                transactionGr.getValue('e_way_bill_no')
+            );
+
+            var ewayBillExpiryDate = this.getDateTime(
+                transactionGr.getValue('e_way_bill_validity_dt')
+            );
+
+            var transportMode = this.getString(
+                transactionGr.getDisplayValue(
+                    'x_satr_project_a_0_mode_of_transport_air_sea'
+                )
+            );
+
+            gs.info(
+                '[FleetX] STEP 12 - Transport Mode: ' +
+                transportMode
+            );
+
+            /*
+             * STEP 12A: SHIPPING LINE CARRIER
+             */
+
+            var shippingLine = null;
+
+            if (
+                transportMode &&
+                transportMode.toLowerCase() == 'sea'
+            ) {
+                shippingLine = this.getShippingLine(
+                    transactionSysId
+                );
+            }
+
+            /*
+             * STEP 13: BUILD PAYLOAD
+             * CHANGE 1: new payload structure.
+             * "custom house", "type of BE", "origin airport",
+             * AWB / HAWB fields and the new "IGM No" / "IGM Date"
+             * are now inside "custom".
+             */
+
+            var payload = {
+
+                documentNumber: transactionNumber,
+                documentType: null,
+                transactionType: null,
+                lrNumber: null,
+                shipperLr: null,
+                dispatchDate: dispatchDate,
+                lrDate: null,
+                bookingDate: bookingDate,
+                deliveryDate: deliveryDate,
+                expiryDate: null,
+
+                sourceAddressBookName: sourceAddressBookName,
+                addressBookCategory: addressBookCategory,
+                destinationAddressBookName: destinationAddressBookName,
+                destinationAddress: destinationAddress,
+                destinationCity: destinationCity,
+                destinationState: destinationState,
+                destinationPincode: destinationPincode,
+
+                consigneeName: consigneeName,
+                consignmentNature: consignmentNature,
+                consignmentType: 'TO_PAY',
+                status: null,
+
+                ewayBill: ewayBill,
+                ewayBillExpiryDate: ewayBillExpiryDate,
+
+                stateOfSupply: null,
+
+                materials: materials,
+
+                containerNumbers: containerData.containerNumbers,
+                containerCount: containerData.containerCount,
+
+                createdBy: createdBy,
+
+                custom: {
+
+                    "Transportaion Mode": transportMode,
+
+                    "Total Duty": this.getString(
+                        transactionGr.getValue('total_duty')
+                    ),
+
+                    "IGST Amount": this.getString(
+                        transactionGr.getValue('total_igst')
+                    ),
+
+                    "BE No": this.getString(
+                        transactionGr.getValue('be_number')
+                    ),
+
+                    "BE Date": this.getDateTime(
+                        transactionGr.getValue('be_date')
+                    ),
+
+                    "Pickup Type": this.getString(
+                        transactionGr.getDisplayValue('pickup_type')
+                    ),
+
+                    "Shipping Line Carrier": shippingLine,
+
+                    "Chg Weight": igmTotals.chrgWeight,
+
+                    "Number of packages": igmTotals.totalPackages,
+
+                    "Duty Assbl Val INR": assemble_value,
+
+                    "custom house": custom_house,
+
+                    "type of BE": boe_type,
+
+                    "load port": origin_airport,
+
+                    "AWB BL No": igmTotals.awbNo,
+
+                    "AWB BL Date": igmTotals.awbDate,
+
+                    "HAWB HBL NO": igmTotals.hawbNo,
+
+                    "HAWB HBL DATE": igmTotals.hawbDate,
+
+                    "IGM No": igmTotals.igmNo,
+
+                    "IGM Date": igmTotals.igmDate,
+
+                    "Marks and Nos": igmTotals.marksNos,
+
+                    "Gross Weight": igmTotals.grossWeight
+                }
+            };
+
+            /*
+             * REMOVE SEA-ONLY FIELDS FOR AIR TRANSPORT
+             */
+
+            if (
+                transportMode &&
+                (
+                    transportMode.toLowerCase() == 'air' ||
+                    transportMode.toLowerCase() == 'courier'
+                )
+            ) {
+
+                delete payload.containerNumbers;
+                delete payload.containerCount;
+
+                delete payload.custom["Shipping Line Carrier"];
+                delete payload.custom["Seal Intact"];
+                delete payload.custom["Container Condition"];
+                delete payload.custom["Seal Number"];
+
+            } else if (
+                transportMode &&
+                transportMode.toLowerCase() == 'sea'
+            ) {
+
+                if (
+                    !payload.containerNumbers ||
+                    payload.containerNumbers.length == 0
+                ) {
+                    delete payload.containerNumbers;
+                }
+
+                if (
+                    !payload.containerCount ||
+                    payload.containerCount == 0
+                ) {
+                    delete payload.containerCount;
+                }
+
+                if (
+                    !payload.custom["Pickup Type"] ||
+                    payload.custom["Pickup Type"].toString().trim() == ''
+                ) {
+                    delete payload.custom["Pickup Type"];
+                }
+
+                if (
+                    !payload.custom["Shipping Line Carrier"] ||
+                    payload.custom["Shipping Line Carrier"].toString().trim() == ''
+                ) {
+                    delete payload.custom["Shipping Line Carrier"];
+                }
+            }
+
+            /*
+             * CHANGE 2: empty custom fields are sent as "" (not null)
+             * - payload.custom
+             * - custom of every material
+             */
+
+            this.setEmptyToBlank(payload.custom);
+
+            for (var m = 0; m < payload.materials.length; m++) {
+                this.setEmptyToBlank(payload.materials[m].custom);
+            }
+
+            var requestBody = JSON.stringify(payload, null, 2);
+
+            result.requestBody = requestBody;
+
+            gs.info(
+                '[FleetX] STEP 14 - Request Payload:\n' +
+                requestBody
+            );
+
+            /*
+             * STEP 15: SEND REST MESSAGE
+             */
+
+            var r = new sn_ws.RESTMessageV2(
+                'x_satr_project_a_0.FleetX Integration',
+                'Send_Details'
+            );
+
+            r.setRequestHeader(
+                'Content-Type',
+                'application/json'
+            );
+
+            // API returns PDF binary response
+            r.setRequestHeader(
+                'Accept',
+                'application/pdf'
+            );
+
+            r.setRequestBody(requestBody);
+
+            /*
+             * STEP 15A: SAVE RESPONSE BODY AS TRANSACTION ATTACHMENT
+             * (binary-safe: the PDF bytes are stored as they are received)
+             */
+
+            var pdfFileName = 'Consignment-Note-' + transactionNumber + '.pdf';
+
+            r.saveResponseBodyAsAttachment(
+                this.TRANSACTION_TABLE,
+                transactionSysId,
+                pdfFileName
+            );
+
+            /*
+             * STEP 16: EXECUTE API
+             */
+
+            var response = r.execute();
+
+            /*
+             * STEP 17: RESPONSE DETAILS
+             */
+
+            var statusCode = response.getStatusCode();
+
+            var responseContentType =
+                response.getHeader('Content-Type') || '';
+
+            var responseAttachmentSysId =
+                response.getResponseAttachmentSysid();
+
+            result.statusCode = statusCode;
+
+            gs.info(
+                '[FleetX] STEP 17 - HTTP Status: ' +
+                statusCode
+            );
+
+            gs.info(
+                '[FleetX] STEP 17 - Response Content-Type: ' +
+                responseContentType
+            );
+
+            gs.info(
+                '[FleetX] STEP 17 - Attachment Sys ID: ' +
+                responseAttachmentSysId
+            );
+
+            /*
+             * STEP 18: CHANGE 3 - CONVERT RESPONSE TO A PDF FILE
+             * ON THE TRANSACTION, THEN SUCCESS / FAILURE
+             */
+
+            var pdfAttachmentSysId = '';
+
+            if (
+                statusCode >= 200 &&
+                statusCode < 300 &&
+                responseAttachmentSysId
+            ) {
+
+                pdfAttachmentSysId = this.convertResponseToPdf(
+                    transactionGr,
+                    responseAttachmentSysId,
+                    pdfFileName
+                );
+            }
+
+            if (
+                statusCode >= 200 &&
+                statusCode < 300 &&
+                pdfAttachmentSysId
+            ) {
+
+                result.success = true;
+
+                result.responseBody =
+                    'PDF response attached to Transaction. Attachment Sys ID: ' +
+                    pdfAttachmentSysId;
+
+                result.message =
+                    'Transaction successfully sent to FleetX. PDF attached: ' +
+                    pdfFileName;
+
+                gs.info(
+                    '[FleetX] PDF successfully attached to Transaction ' +
+                    transactionNumber +
+                    ' | Attachment: ' +
+                    pdfAttachmentSysId
+                );
+
+            } else {
+
+                if (responseAttachmentSysId && !pdfAttachmentSysId) {
+
+                    var attachmentUtil =
+                        new GlideSysAttachment();
+
+                    attachmentUtil.deleteAttachment(
+                        responseAttachmentSysId
+                    );
+
+                    gs.info(
+                        '[FleetX] Removed response attachment because the response was not a successful PDF.'
+                    );
+                }
+
+                result.success = false;
+
+                // CHANGE 6: error description for the remarks
+                var errorDescription = '';
+
+                if (statusCode < 200 || statusCode >= 300) {
+
+                    // CHANGE 5: read the FleetX error text
+                    var errorText = this.readErrorText(
+                        response,
+                        requestBody,
+                        statusCode
+                    );
+
+                    errorDescription =
+                        errorText || 'No error description returned by FleetX';
+
+                    result.message =
+                        'FleetX API failed. HTTP Status: ' +
+                        statusCode +
+                        '. Error: ' +
+                        errorDescription;
+
+                    result.responseBody = errorDescription;
+
+                } else if (!responseAttachmentSysId) {
+
+                    errorDescription =
+                        'FleetX returned success but no PDF was received';
+
+                    result.message =
+                        'FleetX API returned a successful response, but ServiceNow did not return an attachment sys_id.';
+
+                    result.responseBody =
+                        'PDF attachment could not be confirmed. Check the ServiceNow system log.';
+
+                } else {
+
+                    errorDescription =
+                        'FleetX response is not a PDF (Content-Type: ' +
+                        (responseContentType || 'empty') + ')';
+
+                    result.message =
+                        'FleetX API returned a successful response, but it was not a PDF. Content-Type: ' +
+                        responseContentType;
+
+                    result.responseBody =
+                        'No PDF attached because the response body is not a PDF document.';
+                }
+
+                gs.error(
+                    '[FleetX] PDF attachment validation failed. ' +
+                    result.message
+                );
+
+                // CHANGE 6: remarks text
+                // [FleetX] Error (HTTP 500) error description: <description>
+                this.addErrorToRemarks(
+                    transactionSysId,
+                    '[FleetX] Error (HTTP ' + statusCode + ') error description: ' +
+                    errorDescription
+                );
+            }
+
+        } catch (ex) {
+
+            result.success = false;
+
+            result.message =
+                'FleetX integration error: ' +
+                ex.message;
+
+            gs.error(
+                '[FleetX] ERROR: ' +
+                ex.message
+            );
+
+            // CHANGE 6: remarks text for a script error
+            this.addErrorToRemarks(
+                transactionSysId,
+                '[FleetX] Error (script) error description: ' +
+                ex.message
+            );
+        }
+
+        return result;
+    },
+
+    /*
+     * CHANGE 5: READ THE FLEETX ERROR TEXT
+     * The main call saves the response body as an attachment (needed for the
+     * binary PDF). For a non-2xx status ServiceNow creates no attachment and
+     * the body is not available, so the FleetX error text is lost.
+     *  1) try the body of the failed call
+     *  2) if empty: send the same payload once more WITHOUT saving as
+     *     attachment and with Accept: application/json, only to read the
+     *     FleetX JSON error (FleetX sends an empty body when asked for a PDF)
+     * If FleetX accepts the second call, the consignment may now exist in
+     * FleetX without a saved PDF - this is reported in the remarks.
+     */
+
+    readErrorText: function(response, requestBody, statusCode) {
+
+        var body = '';
+
+        try {
+            body = response.getBody() || '';
+        } catch (e1) {
+            body = '';
+        }
+
+        gs.info(
+            '[FleetX] Error body from first call: ' +
+            (body ? body : '(empty - not returned when the body is saved as attachment)')
+        );
+
+        if (body) {
+            return this.formatErrorText(body);
+        }
+
+        try {
+
+            var r2 = new sn_ws.RESTMessageV2(
+                'x_satr_project_a_0.FleetX Integration',
+                'Send_Details'
+            );
+
+            r2.setRequestHeader('Content-Type', 'application/json');
+
+            // ask for JSON so FleetX returns its error description
+            r2.setRequestHeader('Accept', 'application/json');
+
+            r2.setRequestBody(requestBody);
+
+            var response2 = r2.execute();
+            var status2 = response2.getStatusCode();
+
+            if (status2 >= 200 && status2 < 300) {
+
+                gs.error(
+                    '[FleetX] Second call (to read the error) was ACCEPTED by FleetX. HTTP Status: ' +
+                    status2 +
+                    '. The consignment may now exist in FleetX, but the PDF was not saved.'
+                );
+
+                return 'First call failed (HTTP ' + statusCode +
+                    '), second call was accepted by FleetX (HTTP ' + status2 +
+                    '). The consignment may exist in FleetX but the PDF was not saved - download it from FleetX.';
+            }
+
+            var body2 = '';
+
+            try {
+                body2 = response2.getBody() || '';
+            } catch (e2) {
+                body2 = '';
+            }
+
+            gs.info(
+                '[FleetX] Error body from second call (HTTP ' +
+                status2 +
+                '): ' +
+                (body2 ? body2 : '(empty)')
+            );
+
+            if (!body2) {
+                body2 = response2.getErrorMessage() || '';
+            }
+
+            return this.formatErrorText(body2);
+
+        } catch (e3) {
+
+            gs.error(
+                '[FleetX] Could not read the FleetX error text: ' +
+                e3.message
+            );
+
+            return '';
+        }
+    },
+
+    /*
+     * CHANGE 6: FORMAT ERROR TEXT
+     * Returns only the description:
+     * {"error":"x","error_description":"y"} -> "y"
+     * {"message":"y"}                      -> "y"
+     * {"error":"x"}                        -> "x"
+     * Other text is returned as it is (trimmed).
+     */
+
+    formatErrorText: function(text) {
+
+        var t = String(text || '').trim();
+
+        if (!t) {
+            return '';
+        }
+
+        try {
+
+            var obj = JSON.parse(t);
+
+            if (obj) {
+
+                if (obj.error_description) {
+                    return String(obj.error_description).trim();
+                }
+
+                if (obj.message) {
+                    return String(obj.message).trim();
+                }
+
+                if (obj.error) {
+                    return String(obj.error).trim();
+                }
+            }
+
+        } catch (pe) {
+            // not JSON - use the text as it is
+        }
+
+        return t;
+    },
+
+    /*
+     * CHANGE 4 / 6: ADD FLEETX ERROR TO TRANSACTION REMARKS
+     * The text is saved exactly as given, e.g.
+     * [FleetX] Error (HTTP 500) error description: No consignee found for name ...
+     * "remarks" is a journal field: it is saved with business rules ON
+     * (same way as the attachment comment rules), so the journal entry is
+     * written. The FleetX business rule skips the update caused by this
+     * entry (text starts with "[FleetX] Error"), so there is no loop.
+     */
+
+    addErrorToRemarks: function(transactionSysId, remarkText) {
+
+        try {
+
+            var remarksGr = new GlideRecord(
+                this.TRANSACTION_TABLE
+            );
+
+            if (!remarksGr.get(transactionSysId)) {
+
+                gs.error(
+                    '[FleetX] Could not add error to remarks. Transaction not found: ' +
+                    transactionSysId
+                );
+
+                return;
+            }
+
+            var text = String(remarkText || '');
+
+            // remarks field max length is 2000
+            if (text.length > 1990) {
+                text = text.substring(0, 1990);
+            }
+
+            remarksGr.remarks = text;
+            remarksGr.update();
+
+            gs.info(
+                '[FleetX] Error added to remarks of Transaction ' +
+                remarksGr.getValue('number') +
+                ': ' +
+                text
+            );
+
+        } catch (remEx) {
+
+            gs.error(
+                '[FleetX] Could not add error to remarks: ' +
+                remEx.message
+            );
+        }
+    },
+
+    /*
+     * CHANGE 3: CONVERT RESPONSE TO PDF
+     * The response body was saved as an attachment on the transaction.
+     *  a) Body is binary PDF ("%PDF")          -> keep it, set content type application/pdf
+     *  b) Body is base64 text of a PDF ("JVBERi") -> decode into a real PDF attachment,
+     *                                              remove the text attachment
+     *  c) Anything else                         -> not a PDF, return ''
+     * Returns the sys_id of the PDF attachment, or '' when the body is not a PDF.
+     */
+
+    convertResponseToPdf: function(transactionGr, attachmentSysId, pdfFileName) {
+
+        var attachmentUtil = new GlideSysAttachment();
+
+        var attGr = new GlideRecord('sys_attachment');
+
+        if (!attGr.get(attachmentSysId)) {
+
+            gs.error(
+                '[FleetX] Response attachment not found: ' +
+                attachmentSysId
+            );
+
+            return '';
+        }
+
+        var contentBase64 = attachmentUtil.getContentBase64(attGr) || '';
+
+        // first bytes of the body
+        var head = gs.base64Decode(
+            contentBase64.substring(0, 12)
+        ) || '';
+
+        gs.info(
+            '[FleetX] Response body starts with: ' +
+            head.substring(0, 6) +
+            ' | Size (bytes): ' +
+            attGr.getValue('size_bytes')
+        );
+
+        // a) binary PDF
+        if (head.indexOf('%PDF') == 0) {
+
+            if (attGr.getValue('content_type') != 'application/pdf') {
+                attGr.setValue('content_type', 'application/pdf');
+                attGr.update();
+            }
+
+            gs.info('[FleetX] Response is a binary PDF.');
+
+            return attachmentSysId;
+        }
+
+        // b) base64 text of a PDF (optionally wrapped in quotes)
+        var bodyText = String(gs.base64Decode(contentBase64) || '')
+            .replace(/^\s*"/, '')
+            .replace(/"\s*$/, '')
+            .replace(/\\n|\\r|\s/g, '');
+
+        if (bodyText.indexOf('JVBERi') == 0) {
+
+            var pdfSysId = attachmentUtil.writeBase64(
+                transactionGr,
+                pdfFileName,
+                'application/pdf',
+                bodyText
+            );
+
+            attachmentUtil.deleteAttachment(attachmentSysId);
+
+            gs.info(
+                '[FleetX] Response was base64 text. Converted to PDF attachment: ' +
+                pdfSysId
+            );
+
+            return pdfSysId || '';
+        }
+
+        // c) not a PDF
+        gs.error(
+            '[FleetX] Response body is not a PDF document.'
+        );
+
+        return '';
+    },
+
+    /*
+     * CHANGE 2: SET EMPTY VALUES TO ""
+     * null / undefined / empty-or-spaces string -> ""
+     */
+
+    setEmptyToBlank: function(obj) {
+
+        if (!obj) {
+            return obj;
+        }
+
+        for (var key in obj) {
+
+            if (!obj.hasOwnProperty(key)) {
+                continue;
+            }
+
+            var value = obj[key];
+
+            if (
+                value === null ||
+                value === undefined ||
+                (typeof value == 'string' && value.trim() == '')
+            ) {
+                obj[key] = '';
+            }
+        }
+
+        return obj;
+    },
+
+    /*
+     * GET TRACKING DATES
+     */
+
+    getTrackingDates: function(transactionSysId) {
+
+        var result = {
+            dispatchDate: null,
+            deliveryDate: null
+        };
+
+        var trackingGr = new GlideRecord(
+            this.IMPORT_STAGE_TABLE
+        );
+
+        trackingGr.addQuery(
+            'transaction_no',
+            transactionSysId
+        );
+
+        trackingGr.orderBy('sys_created_on');
+        trackingGr.setLimit(1);
+        trackingGr.query();
+
+        gs.info(
+            '[FleetX DEBUG] Tracking query executed' +
+            ' | Transaction: ' +
+            transactionSysId
+        );
+
+        if (trackingGr.next()) {
+
+            result.dispatchDate = this.getDateTime(
+                trackingGr.getValue('dispatch')
+            );
+
+            result.deliveryDate = this.getDateTime(
+                trackingGr.getValue('delivered')
+            );
+
+            gs.info(
+                '[FleetX] Tracking record found. ' +
+                'Transaction: ' +
+                transactionSysId +
+                ' | Dispatch: ' +
+                result.dispatchDate +
+                ' | Delivered: ' +
+                result.deliveryDate
+            );
+
+        } else {
+
+            gs.info(
+                '[FleetX] No Import Stage Tracking record found for Transaction: ' +
+                transactionSysId
+            );
+        }
+
+        return result;
+    },
+
+    /*
+     * FETCH BRANCH DETAILS
+     */
+
+    fetchbranchdetails: function(branchSysId, organizationName) {
+
+        var branch_result = {
+            destinationCity: '',
+            destinationState: '',
+            destinationPincode: '',
+            destinationAddressBookName: ''
+        };
+
+        var branchGr = new GlideRecord(
+            'x_satr_project_a_0_branches'
+        );
+
+        if (branchSysId) {
+            branchGr.addQuery('sys_id', branchSysId);
+        }
+
+        branchGr.query();
+
+        if (branchGr.next()) {
+
+            branch_result.destinationCity =
+                this.getString(branchGr.getDisplayValue('city'));
+
+            branch_result.destinationState =
+                this.getString(branchGr.getDisplayValue('state'));
+
+            branch_result.destinationPincode =
+                this.getString(branchGr.getValue('pin'));
+
+            branch_result.destinationAddressBookName =
+                this.getString(branchGr.getValue('number'));
+
+            gs.info('FleetX branch details fetched');
+
+        } else {
+
+            gs.info('FleetX branch details no matching found ');
+        }
+
+        return branch_result;
+    },
+
+    /*
+     * GET MATERIALS
+     * One material per invoice: the first item of each invoice
+     */
+
+    getMaterials: function(transactionSysId) {
+
+        var materials = [];
+
+        gs.info(
+            '[FleetX DEBUG] START getMaterials' +
+            ' | Transaction: ' +
+            transactionSysId
+        );
+
+        var invoiceGr = new GlideRecord(
+            this.INVOICE_TABLE
+        );
+
+        gs.info(
+            '[FleetX DEBUG] Invoice Query - Transaction: ' +
+            transactionSysId
+        );
+
+        invoiceGr.addQuery(
+            'transaction_number',
+            transactionSysId
+        );
+
+        invoiceGr.orderBy('invoice_si_no');
+        invoiceGr.query();
+
+        gs.info(
+            '[FleetX DEBUG] Invoice query executed' +
+            ' | Has Invoice: ' +
+            invoiceGr.hasNext()
+        );
+
+        var invoiceCounter = 0;
+        var materialCounter = 0;
+
+        while (invoiceGr.next()) {
+
+            invoiceCounter++;
+
+            var invoiceSysId = invoiceGr.getUniqueValue();
+
+            var invoiceNumber = this.getString(
+                invoiceGr.getValue('invoice_number')
+            );
+
+            var invoiceAmount = this.getNumber(
+                invoiceGr.getValue('invoice_value')
+            );
+
+            var invoiceDate = this.getDateTime(
+                invoiceGr.getValue('invoice_date')
+            );
+
+            // Consignor of this invoice
+            var consignorName = this.getString(
+                invoiceGr.getDisplayValue('consignor_name')
+            );
+
+            // PO number of this invoice
+            var poNo = this.getString(
+                invoiceGr.getValue('po_no')
+            );
+
+            var itemGr = new GlideRecord(
+                this.ITEM_TABLE
+            );
+
+            itemGr.addQuery(
+                'transaction',
+                transactionSysId
+            );
+
+            itemGr.addQuery(
+                'invoice_item',
+                invoiceSysId
+            );
+
+            itemGr.orderBy('item_serial_no');
+            itemGr.setLimit(1);
+            itemGr.query();
+
+            var itemCounter = 0;
+
+            while (itemGr.next()) {
+
+                itemCounter++;
+                materialCounter++;
+
+                gs.info(
+                    '[FleetX DEBUG] ITEM FOUND' +
+                    ' | Item Sys ID: ' +
+                    itemGr.getUniqueValue() +
+                    ' | Invoice Sys ID: ' +
+                    invoiceSysId +
+                    ' | Transaction Sys ID: ' +
+                    transactionSysId
+                );
+
+                gs.info(
+                    '[FleetX DEBUG] NULL CHECK' +
+                    ' | itemQuantity: null' +
+                    ' | height: null' +
+                    ' | length: null' +
+                    ' | width: null' +
+                    ' | weight: null' +
+                    ' | totalWeight: null' +
+                    ' | volume: null' +
+                    ' | totalVolume: null' +
+                    ' | rate: null' +
+                    ' | rateUnit: null'
+                );
+
+                var code = 'MAT' + this.padNumber(
+                    materialCounter,
+                    3
+                );
+
+                var material = (
+                    this.getString(
+                        itemGr.getValue('item_description')
+                    ) || ''
+                ).replace(/[\r\n]+/g, ' ').trim().substring(0, 255) || '';
+
+                var quantity = this.getNumber(
+                    itemGr.getValue('quantit0')
+                );
+
+                if (
+                    quantity === null ||
+                    quantity === undefined
+                ) {
+
+                    gs.info(
+                        '[FleetX DEBUG] Final Quantity is NULL/UNDEFINED' +
+                        ' | Item Sys ID: ' +
+                        itemGr.getUniqueValue()
+                    );
+
+                } else {
+
+                    gs.info(
+                        '[FleetX DEBUG] Final Quantity is populated' +
+                        ' | Value: ' +
+                        quantity
+                    );
+                }
+
+                var materialGroupId = 2595;
+
+                var itemQuantity = null;
+                var height = null;
+                var length = null;
+                var width = null;
+                var weight = null;
+                var totalWeight = null;
+                var volume = null;
+                var totalVolume = null;
+                var rate = null;
+                var rateUnit = null;
+
+                var unit = this.getString(
+                    itemGr.getDisplayValue('uom')
+                );
+
+                gs.info(
+                    '[FleetX DEBUG] Final Unit Value: ' +
+                    unit
+                );
+
+                var lineItemNumber = materialCounter;
+
+                gs.info(
+                    '[FleetX DEBUG] Final Line Item Number: ' +
+                    lineItemNumber
+                );
+
+                materials.push({
+
+                    material: material,
+                    code: code,
+                    quantity: quantity,
+                    materialGroupId: materialGroupId,
+
+                    itemQuantity: itemQuantity,
+                    height: height,
+                    length: length,
+                    width: width,
+                    weight: weight,
+                    totalWeight: totalWeight,
+                    volume: volume,
+                    totalVolume: totalVolume,
+
+                    unit: unit,
+                    rate: rate,
+                    rateUnit: rateUnit,
+                    lineItemNumber: lineItemNumber,
+
+                    custom: {
+                        "Invoice Number": invoiceNumber,
+                        "Invoice Amount": invoiceAmount,
+                        "Invoice Date": invoiceDate,
+                        "Consignor Name": consignorName,
+                        "Po No": poNo
+                    }
+                });
+
+                gs.info(
+                    '[FleetX DEBUG] MATERIAL CREATED' +
+                    ' | Code: ' +
+                    code +
+                    ' | Material: ' +
+                    material +
+                    ' | Quantity: ' +
+                    quantity +
+                    ' | Unit: ' +
+                    unit +
+                    ' | Material Group ID: ' +
+                    materialGroupId +
+                    ' | Invoice Number: ' +
+                    invoiceNumber +
+                    ' | Consignor Name: ' +
+                    consignorName +
+                    ' | Po No: ' +
+                    poNo
+                );
+
+                gs.info(
+                    '[FleetX] Invoice #' +
+                    invoiceCounter +
+                    ' | Item #' +
+                    itemCounter +
+                    ' | Code: ' +
+                    code +
+                    ' | Serial: ' +
+                    lineItemNumber +
+                    ' | Material: ' +
+                    material +
+                    ' | Material Group ID: ' +
+                    materialGroupId
+                );
+            }
+
+            gs.info(
+                '[FleetX] Invoice #' +
+                invoiceCounter +
+                ' completed. Items: ' +
+                itemCounter
+            );
+
+            if (itemCounter == 0) {
+
+                gs.info(
+                    '[FleetX DEBUG] NO ITEMS FOUND FOR INVOICE' +
+                    ' | Invoice Sys ID: ' +
+                    invoiceSysId +
+                    ' | Invoice Number: ' +
+                    invoiceNumber +
+                    ' | Transaction: ' +
+                    transactionSysId
+                );
+            }
+        }
+
+        return materials;
+    },
+
+    /*
+     * PAD NUMBER
+     */
+
+    padNumber: function(number, length) {
+
+        var value = String(number);
+
+        while (value.length < length) {
+            value = '0' + value;
+        }
+
+        return value;
+    },
+
+    /*
+     * GET SHIPPING LINE CARRIER
+     */
+
+    getShippingLine: function(transactionSysId) {
+
+        var igmrGr = new GlideRecord(
+            this.IGM_TABLE
+        );
+
+        igmrGr.addQuery(
+            'igm',
+            transactionSysId
+        );
+
+        igmrGr.setLimit(1);
+        igmrGr.query();
+
+        if (igmrGr.next()) {
+
+            return this.getString(
+                igmrGr.getDisplayValue('shipping_line')
+            );
+        }
+
+        gs.info(
+            '[FleetX DEBUG] No IGM found for transaction: ' +
+            transactionSysId
+        );
+
+        return null;
+    },
+
+    /*
+     * GET AWB NUMBER
+     */
+
+    getAWBNumber: function(transactionSysId) {
+
+        var igmGr = new GlideRecord(
+            this.IGM_TABLE
+        );
+
+        igmGr.addQuery(
+            'igm',
+            transactionSysId
+        );
+
+        igmGr.orderBy('sys_created_on');
+        igmGr.setLimit(1);
+        igmGr.query();
+
+        gs.info(
+            '[FleetX DEBUG] AWB IGM query executed' +
+            ' | Transaction: ' +
+            transactionSysId +
+            ' | Has IGM: ' +
+            igmGr.hasNext()
+        );
+
+        if (igmGr.next()) {
+
+            return this.getString(
+                igmGr.getValue('hawb_hbl_no')
+            );
+        }
+
+        gs.info(
+            '[FleetX DEBUG] No IGM record found for Transaction: ' +
+            transactionSysId
+        );
+
+        return null;
+    },
+
+    /*
+     * GET IGM DETAILS
+     * All IGM records of the transaction, oldest first.
+     *
+     * Multiple values (one per IGM, joined with IGM_SEPARATOR):
+     * totalPackages, grossWeight, awbNo, awbDate, igmNo, igmDate
+     *
+     * Single values (taken from the first IGM):
+     * hawbNo, hawbDate, marksNos
+     */
+
+    getIGMDetails: function(transactionSysId) {
+
+        var details = {
+            grossWeight: null,
+            chrgWeight: null,
+            totalPackages: null,
+            awbNo: null,
+            awbDate: null,
+            hawbNo: null,
+            hawbDate: null,
+            marksNos: null,
+            igmNo: null,
+            igmDate: null
+        };
+
+        var packagesList = [];
+        var weightList = [];
+        var awbNoList = [];
+        var awbDateList = [];
+        var igmNoList = [];
+        var igmDateList = [];
+        var chrgwtList = [];
+        var igmCount = 0;
+
+        var igmGr = new GlideRecord(
+            this.IGM_TABLE
+        );
+
+        igmGr.addQuery(
+            'igm',
+            transactionSysId
+        );
+
+        igmGr.orderBy('sys_created_on');
+        igmGr.query();
+
+        while (igmGr.next()) {
+
+            igmCount++;
+
+            var packages = this.joinValueAndUnit(
+                igmGr.getValue('total_number_of_packages'),
+                igmGr.getDisplayValue('packages_unit')
+            );
+
+            var weight = this.joinValueAndUnit(
+                igmGr.getValue('gross_weight'),
+                igmGr.getDisplayValue('gross_weight_unit')
+            );
+
+            var awbNo = this.getString(
+                igmGr.getValue('mawb_mbl_no')
+            );
+
+            var awbDate = this.formatDate(
+                igmGr.getValue('mawb_mbl_dt')
+            );
+
+            // CHANGE 1: IGM No / IGM Date (all IGMs)
+            var igmNo = this.getString(
+                igmGr.getValue('igm_no')
+            );
+
+            var igmDate = this.formatDate(
+                igmGr.getValue('igm_date')
+            );
+
+            var chgwt = this.getString(igmGr.getValue('chargeable_wt'));
+            if (chgwt) {
+                chrgwtList.push(chgwt);
+            }
+
+            if (packages) {
+                packagesList.push(packages);
+            }
+
+            if (weight) {
+                weightList.push(weight);
+            }
+
+            if (awbNo && awbNo.trim() != '') {
+                awbNoList.push(awbNo.trim());
+            }
+
+            if (awbDate) {
+                awbDateList.push(awbDate);
+            }
+
+            if (igmNo && igmNo.trim() != '') {
+                igmNoList.push(igmNo.trim());
+            }
+
+            if (igmDate) {
+                igmDateList.push(igmDate);
+            }
+
+            // Single values: first IGM only
+            if (igmCount == 1) {
+
+                var hawbNo = this.getString(
+                    igmGr.getValue('hawb_hbl_no')
+                );
+
+                details.hawbNo = hawbNo ? hawbNo.trim() : null;
+
+                details.hawbDate = this.formatDate(
+                    igmGr.getValue('hawb_hbl_dt')
+                );
+
+                var marks = this.getString(
+                    igmGr.getValue('marks_nos')
+                );
+
+                details.marksNos = marks ?
+                    marks.replace(/[\r\n]+/g, ' ').trim() :
+                    null;
+            }
+
+            gs.info(
+                '[FleetX DEBUG] IGM #' +
+                igmCount +
+                ' | Packages: ' +
+                packages +
+                ' | Gross Wt: ' +
+                weight +
+                ' | AWB No: ' +
+                awbNo +
+                ' | AWB Date: ' +
+                awbDate +
+                ' | IGM No: ' +
+                igmNo +
+                ' | IGM Date: ' +
+                igmDate
+            );
+        }
+
+        if (chrgwtList.length > 0) {
+            details.chrgWeight =
+                chrgwtList.join(this.IGM_SEPARATOR);
+        }
+
+        if (packagesList.length > 0) {
+            details.totalPackages =
+                packagesList.join(this.IGM_SEPARATOR);
+        }
+
+        if (weightList.length > 0) {
+            details.grossWeight =
+                weightList.join(this.IGM_SEPARATOR);
+        }
+
+        if (awbNoList.length > 0) {
+            details.awbNo =
+                awbNoList.join(this.IGM_SEPARATOR);
+        }
+
+        if (awbDateList.length > 0) {
+            details.awbDate =
+                awbDateList.join(this.IGM_SEPARATOR);
+        }
+
+        if (igmNoList.length > 0) {
+            details.igmNo =
+                igmNoList.join(this.IGM_SEPARATOR);
+        }
+
+        if (igmDateList.length > 0) {
+            details.igmDate =
+                igmDateList.join(this.IGM_SEPARATOR);
+        }
+
+        gs.info(
+            '[FleetX] IGM Details | IGM records: ' +
+            igmCount +
+            ' | Number of packages: ' +
+            details.totalPackages +
+            ' | Chg Weight: ' +
+            details.grossWeight +
+            ' | AWB BL No: ' +
+            details.awbNo +
+            ' | AWB BL Date: ' +
+            details.awbDate +
+            ' | HAWB HBL NO: ' +
+            details.hawbNo +
+            ' | HAWB HBL DATE: ' +
+            details.hawbDate +
+            ' | Marks and Nos: ' +
+            details.marksNos +
+            ' | IGM No: ' +
+            details.igmNo +
+            ' | IGM Date: ' +
+            details.igmDate
+        );
+
+        return details;
+    },
+
+    /*
+     * JOIN VALUE AND UNIT
+     */
+
+    joinValueAndUnit: function(value, unit) {
+
+        var v = this.getString(value);
+        var u = this.getString(unit);
+
+        if (!v || v.trim() == '') {
+            return null;
+        }
+
+        if (u && u.trim() != '') {
+            return v.trim() + ' ' + u.trim();
+        }
+
+        return v.trim();
+    },
+
+    /*
+     * FORMAT DATE
+     */
+
+    formatDate: function(value) {
+
+        var v = this.getString(value);
+
+        if (!v) {
+            return null;
+        }
+
+        v = v.trim();
+
+        var m = v.match(/^(\d{4})-(\d{2})-(\d{2})/);
+
+        if (m) {
+            return m[1] + '-' + m[2] + '-' + m[3];
+        }
+
+        return v;
+    },
+
+    /*
+     * GET CONTAINERS
+     * One object per container:
+     * { containerNumber, containerType, containerSize, sealNumber }
+     */
+
+    getContainers: function(transactionGr, transactionSysId) {
+
+        var result = {
+            containerNumbers: null,
+            containerCount: null
+        };
+
+        var transportMode = this.getString(
+            transactionGr.getDisplayValue(
+                'x_satr_project_a_0_mode_of_transport_air_sea'
+            )
+        );
+
+        gs.info(
+            '[FleetX] Transport Mode: ' +
+            transportMode
+        );
+
+        if (
+            !transportMode ||
+            transportMode.toLowerCase() != 'sea'
+        ) {
+
+            gs.info(
+                '[FleetX DEBUG] Transport mode is not Sea. Container query skipped.'
+            );
+
+            return result;
+        }
+
+        var containers = [];
+
+        var containerGr = new GlideRecord(
+            this.CONTAINER_TABLE
+        );
+
+        containerGr.addQuery(
+            'transaction',
+            transactionSysId
+        );
+
+        containerGr.orderBy('sys_created_on');
+        containerGr.query();
+
+        gs.info(
+            '[FleetX DEBUG] Container query executed' +
+            ' | Transaction: ' +
+            transactionSysId +
+            ' | Has Container: ' +
+            containerGr.hasNext()
+        );
+
+        while (containerGr.next()) {
+
+            var containerNumber = this.getString(
+                containerGr.getValue('container_number')
+            );
+
+            var sealNumber = this.getString(
+                containerGr.getValue('seal_number')
+            );
+
+            // Container type display, e.g. "40 GP" -> size 40, type "GP"
+            var containerTypeDisplay = (
+                this.getString(
+                    containerGr.getDisplayValue('container_type')
+                ) || ''
+            ).trim();
+
+            var typeParts = containerTypeDisplay ?
+                containerTypeDisplay.split(/\s+/) : [];
+
+            var containerSize = typeParts.length > 0 ?
+                this.getNumber(typeParts[0]) : null;
+
+            var containerType = typeParts.length > 1 ?
+                this.getString(typeParts.slice(1).join(' ')) :
+                (containerSize === null ?
+                    this.getString(containerTypeDisplay) : null);
+
+            gs.info(
+                '[FleetX DEBUG] Container Number: ' +
+                containerNumber +
+                ' | Seal Number: ' +
+                sealNumber +
+                ' | Container Type: ' +
+                containerType +
+                ' | Container Size: ' +
+                containerSize
+            );
+
+            if (containerNumber) {
+
+                containers.push({
+                    containerNumber: containerNumber,
+                    containerType: containerType,
+                    containerSize: containerSize,
+                    sealNumber: sealNumber
+                });
+            }
+        }
+
+        if (containers.length == 0) {
+
+            result.containerNumbers = null;
+            result.containerCount = null;
+
+        } else {
+
+            result.containerNumbers = containers;
+            result.containerCount = containers.length;
+        }
+
+        return result;
+    },
+
+    /*
+     * CONVERT TO STRING
+     */
+
+    getString: function(value) {
+
+        if (
+            value === null ||
+            value === undefined
+        ) {
+            return null;
+        }
+
+        value = String(value);
+
+        if (
+            value == '' ||
+            value == 'null' ||
+            value == 'undefined'
+        ) {
+            return null;
+        }
+
+        return value;
+    },
+
+    /*
+     * CONVERT TO NUMBER
+     */
+
+    getNumber: function(value) {
+
+        gs.info(
+            '[FleetX DEBUG] getNumber INPUT: ' +
+            value +
+            ' | Type: ' +
+            typeof value
+        );
+
+        if (
+            value === null ||
+            value === undefined ||
+            value === ''
+        ) {
+
+            gs.info(
+                '[FleetX DEBUG] getNumber RESULT: null because input is empty/null/undefined'
+            );
+
+            return null;
+        }
+
+        var numberValue = parseFloat(value);
+
+        gs.info(
+            '[FleetX DEBUG] getNumber parseFloat RESULT: ' +
+            numberValue
+        );
+
+        if (isNaN(numberValue)) {
+
+            gs.info(
+                '[FleetX DEBUG] getNumber RESULT: null because parseFloat returned NaN'
+            );
+
+            return null;
+        }
+
+        return numberValue;
+    },
+
+    /*
+     * CONVERT DATETIME
+     */
+
+    getDateTime: function(value) {
+
+        if (
+            value === null ||
+            value === undefined ||
+            value === ''
+        ) {
+            return null;
+        }
+
+        var dateValue = String(value);
+
+        if (
+            dateValue == 'null' ||
+            dateValue == 'undefined'
+        ) {
+            return null;
+        }
+
+        return dateValue;
+    },
+
+    type: 'FleetXIntegration'
+};]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-21 09:15:28</sys_created_on>
+        <sys_id>bc25c5902b5e839035c0fedfce91bfec</sys_id>
+        <sys_mod_count>74</sys_mod_count>
+        <sys_name>FleetXIntegration</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_bc25c5902b5e839035c0fedfce91bfec</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-04 07:22:56</sys_updated_on>
+    </sys_script_include>
+</record_update>

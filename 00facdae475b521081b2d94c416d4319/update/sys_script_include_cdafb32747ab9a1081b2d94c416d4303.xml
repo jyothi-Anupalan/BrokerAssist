@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>public</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.JobNumberGenerator</api_name>
+        <caller_access/>
+        <client_callable>true</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>JobNumberGenerator</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var JobNumberGenerator = Class.create();
+JobNumberGenerator.prototype = Object.extendsObject(AbstractAjaxProcessor, {
+    generateJobNumber: function() {
+        // Define the prefix
+        var prefix = 'JOB/IMP/';
+        gs.info('Prefix defined: ' + prefix, 'JobNumberGenerator');
+
+        // Retrieve the current sequence number from a custom table
+        var seqGR = new GlideRecord('u_job_number_sequence');
+        if (seqGR.get('u_name', 'job_number')) {
+            gs.info('Existing sequence record found. Current value: ' + seqGR.u_current_value, 'JobNumberGenerator');
+            // Increment the sequence number
+            seqGR.u_current_value = parseInt(seqGR.u_current_value, 10) + 1;
+            seqGR.update();
+            gs.info('Sequence number incremented to: ' + seqGR.u_current_value, 'JobNumberGenerator');
+        } else {
+            gs.info('No existing sequence record found. Creating a new one.', 'JobNumberGenerator');
+            // If the record doesn't exist, create it
+            seqGR.initialize();
+            seqGR.u_name = 'job_number';
+            seqGR.u_current_value = 1;
+            seqGR.insert();
+            gs.info('New sequence record created with initial value: ' + seqGR.u_current_value, 'JobNumberGenerator');
+        }
+
+        // Pad the sequence number with leading zeros to ensure it is 6 digits
+        var sequenceNumber = ('000000' + seqGR.u_current_value).slice(-6);
+        gs.info('Formatted sequence number: ' + sequenceNumber, 'JobNumberGenerator');
+
+        // Return the full job number
+        var jobNumber = prefix + sequenceNumber;
+        gs.info('Generated job number: ' + jobNumber, 'JobNumberGenerator');
+        return jobNumber;
+    },
+
+    isPublic: function() {
+        return true;
+    }
+});
+
+]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>Narayana.M@lmteq.com</sys_created_by>
+        <sys_created_on>2025-02-12 15:54:43</sys_created_on>
+        <sys_id>cdafb32747ab9a1081b2d94c416d4303</sys_id>
+        <sys_mod_count>4</sys_mod_count>
+        <sys_name>JobNumberGenerator</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_cdafb32747ab9a1081b2d94c416d4303</sys_update_name>
+        <sys_updated_by>Narayana.M@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-02-13 10:39:48</sys_updated_on>
+    </sys_script_include>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>cdafb32747ab9a1081b2d94c416d4303</id>
+        <sys_created_by>Narayana.M@lmteq.com</sys_created_by>
+        <sys_created_on>2025-02-12 15:54:43</sys_created_on>
+        <sys_id>c0cfb3e347ab9a1081b2d94c416d436f</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>Narayana.M@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-02-12 15:54:43</sys_updated_on>
+        <table>sys_script_include</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

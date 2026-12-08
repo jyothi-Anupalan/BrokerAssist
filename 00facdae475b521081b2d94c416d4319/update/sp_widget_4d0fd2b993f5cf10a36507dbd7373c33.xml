@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller=function() {
+  /* widget controller */
+  var c = this;
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.origin-card {
+  width: 100%;
+  height: 340px; 
+  border-radius: 8px;
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
+  transition: transform 0.2s ease;
+}
+
+.origin-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+}
+
+.origin-card .panel-heading {
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
+  /* Optional: Adjust header padding if you want it a bit thicker */
+  padding: 10px;
+  color: #ffffff;
+  background-color: #2d3e5f; 
+  padding-left: 15px;
+}
+
+/* Custom padding for the panel body to match your original spacing */
+.custom-padding {
+  padding: 18px;
+  padding-bottom: 30px;
+}
+
+.country-row{
+	display:flex;
+	align-items:center;
+	margin-bottom:18px;
+}
+
+.country-row:last-child{
+	margin-bottom:0;
+}
+
+.code{
+	width:40px;
+	font-size:18px;
+}
+
+.details{
+	flex:1;
+}
+
+.header{
+	display:flex;
+	justify-content:space-between;
+	font-weight:600;
+	margin-bottom:6px;
+  font-weight: 600;
+}
+
+.bar{
+	height:7px;
+	background:#edf0f5;
+	border-radius:20px;
+	overflow:hidden;
+}
+
+.fill{
+	height:100%;
+	background:#1a2332;
+	border-radius:20px;
+}
+
+.rank{
+	width:40px;
+	text-align:right;
+	color:#64748b;
+}
+
+.code {
+  width: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start; /* Aligns the flag to the left */
+}
+
+/* Add this to style the flag image */
+.code img {
+  border-radius: 2px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.2); /* Gives the flags a subtle, polished border */
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>top_coo_of_item_records</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Top COO of Item records</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal</roles>
+        <script><![CDATA[(function() {
+	
+	var userGR = new GlideRecord('sys_user');
+  var userBranches = "";
+
+  // 1. Get the assigned organizations for the logged-in user
+  if (userGR.get(gs.getUserID())) {
+		userBranches = userGR.getValue('u_branches'); 
+  }
+
+  // Function to apply organization filter
+  function applyBranchFilter(agg) {
+      if (userBranches) {
+          // Use IN to handle multiple sys_ids in the list
+          agg.addEncodedQuery('transaction.x_satr_project_a_0_importer_nameIN' + userBranches + '^transaction.active=true');
+      } else {
+          // If no organization is assigned, restrict data visibility
+          agg.addQuery('sys_id', '-1'); 
+      }
+  }
+	
+	data.countries = [];
+
+	var counts = {};
+	var gr = new GlideRecord('x_satr_project_a_0_item_details');
+	gr.addNotNullQuery('cntry_of_orig');
+	applyBranchFilter(gr);
+	gr.query();
+
+	while (gr.next()) {
+		var code = gr.cntry_of_orig.u_country_code.toString();
+		var name = gr.getDisplayValue('cntry_of_orig');
+
+		if (!counts[code]) {
+			counts[code] = {
+				code: code.toUpperCase(),
+				name: name,
+				count: 0
+			};
+		}
+		counts[code].count++;
+	}
+
+	var list = [];
+	for (var key in counts)
+		list.push(counts[key]);
+
+	list.sort(function(a, b) {
+		return b.count - a.count;
+	});
+
+	list = list.slice(0, 5);
+
+	var max = list.length ? list[0].count : 1;
+
+	list.forEach(function(item, index) {
+		item.rank = index + 1;
+		item.percent = Math.round((item.count / max) * 100);
+		data.countries.push(item);
+	});
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-01 11:06:56</sys_created_on>
+        <sys_id>4d0fd2b993f5cf10a36507dbd7373c33</sys_id>
+        <sys_mod_count>54</sys_mod_count>
+        <sys_name>Top COO of Item records</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_4d0fd2b993f5cf10a36507dbd7373c33</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-06 09:57:56</sys_updated_on>
+        <template><![CDATA[<div class="panel panel-default b origin-card">
+  <div class="panel-heading">
+    <h2 class="panel-title">
+      <i class="fa fa-globe m-r-sm"></i> Top Origin Countries
+    </h2>
+  </div>
+
+  <div class="panel-body custom-padding">
+    <div class="country-row" ng-repeat="c in data.countries">
+      <div class="code">
+        <img ng-src="https://flagcdn.com/w20/{{c.code | lowercase}}.png" alt="{{c.code}}" title="{{c.name}}" />
+      </div>
+      <div class="details">
+        <div class="header">
+          <span>{{c.name}}</span>
+          <span>{{c.count}}</span>
+        </div>
+        <div class="bar">
+          <div class="fill" ng-style="{'width':c.percent+'%'}"></div>
+        </div>
+      </div>
+      <div class="rank">#{{c.rank}}</div>
+    </div>
+  </div>
+</div>]]></template>
+    </sp_widget>
+</record_update>

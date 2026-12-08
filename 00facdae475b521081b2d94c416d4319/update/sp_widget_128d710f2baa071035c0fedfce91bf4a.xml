@@ -1,0 +1,603 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller=function() {
+  /* widget controller */
+  var c = this;
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>:root {
+  --bg: #f4f7fb;
+  --surface: #ffffff;
+  --border: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #94a3b8;
+  --shadow-sm: 0 1px 3px rgba(0,0,0,.08);
+  --shadow-hover: 0 12px 24px rgba(15,23,42,.10);
+  --radius: 16px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  background:
+    radial-gradient(circle at 15% 0%, rgba(59,130,246,.06), transparent 40%),
+    radial-gradient(circle at 85% 20%, rgba(139,92,246,.06), transparent 40%),
+    var(--bg);
+  color:var(--text-primary);
+  font-size:13px;
+  line-height:1.5;
+}
+
+.section{
+  max-width:1600px;
+  margin:0 auto;
+}
+
+.page-header{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:18px}
+.page-title{
+  font-size:17px;
+  font-weight:700;
+  color:var(--text-primary);
+  letter-spacing:-.01em;
+}
+.page-sub{font-size:11px;color:var(--text-muted);margin-top:2px}
+
+.kpi-grid{
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:14px;
+  margin-bottom:16px;
+}
+@media(min-width:1200px){.kpi-grid{grid-template-columns:repeat(8,1fr)}}
+.kpi-card{
+  position:relative;
+  background:var(--surface);
+  border:1.5px solid #cbd5e1;
+  border-radius:10px;
+  padding:16px 14px;
+  box-shadow:var(--shadow-sm);
+  overflow:hidden;
+  transition:transform .2s ease, box-shadow .2s ease;
+}
+.kpi-card:hover{
+  transform:translateY(-3px);
+  box-shadow:var(--shadow-hover);
+}
+.kpi-card::before{
+  content:"";
+  position:absolute;
+  top:0; left:0; right:0;
+  height:3px;
+  background:#cbd5e1;
+  opacity:.85;
+}
+.kpi-icon{
+  width:32px;height:32px;
+  border-radius:8px;
+  display:flex;align-items:center;justify-content:center;
+  margin-bottom:10px;
+  font-size:15px;
+  background:var(--accent-bg);
+  color:var(--accent-color);
+  box-shadow:0 0 0 4px var(--accent-glow);
+}
+.kpi-label{font-size:10px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:5px}
+.kpi-value{font-size:20px;font-weight:800;color:var(--text-primary);line-height:1;letter-spacing:-.02em}
+.kpi-sub{font-size:10.5px;color:var(--text-muted);margin-top:6px}
+
+.accent-blue{--accent-color:#2563eb;--accent-bg:#dbeafe;--accent-glow:rgba(37,99,235,.08)}
+.accent-indigo{--accent-color:#4f46e5;--accent-bg:#e0e7ff;--accent-glow:rgba(79,70,229,.08)}
+.accent-amber{--accent-color:#d97706;--accent-bg:#fef3c7;--accent-glow:rgba(217,119,6,.08)}
+.accent-red{--accent-color:#dc2626;--accent-bg:#fee2e2;--accent-glow:rgba(220,38,38,.08)}
+.accent-green{--accent-color:#16a34a;--accent-bg:#dcfce7;--accent-glow:rgba(22,163,74,.08)}
+.accent-purple{--accent-color:#7c3aed;--accent-bg:#ede9fe;--accent-glow:rgba(124,58,237,.08)}
+
+.intel-grid{
+  display:grid;
+  grid-template-columns:repeat(2,1fr);
+  gap:14px;
+  margin-bottom:18px;
+  align-items:stretch;
+}
+@media(min-width:1200px){.intel-grid{grid-template-columns:repeat(4,1fr)}}
+
+.intel-card{
+  display:flex;
+  flex-direction:column;
+  border-radius:16px;
+  padding:16px;
+  box-shadow:var(--shadow-sm);
+  overflow:hidden;
+  border-left:4px solid transparent;
+}
+.intel-card.critical{border-left-color:#ef4444;background:#fef2f2}
+.intel-card.warning{border-left-color:#f59e0b;background:#fffbeb}
+.intel-card.statutory{border-left-color:#8b5cf6;background:#f5f3ff}
+.intel-card.partial{border-left-color:#6366f1;background:#eef2ff}
+
+.intel-card-hdr{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin-bottom:10px;
+}
+.intel-card-icon{font-size:16px}
+.intel-card-title{font-size:12px;font-weight:700;color:#000000}
+.intel-card-count{margin-left:auto;font-size:20px;font-weight:800;color:#000000}
+
+.intel-body{flex:1}
+.intel-item{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  padding:6px 0;
+  border-bottom:1px solid rgba(0,0,0,.06);
+  font-size:11px;
+  gap:10px;
+}
+.intel-item:last-child{border-bottom:none}
+.intel-item-label{color:#000000;font-weight:500;text-align:left}
+.intel-item-val{font-weight:600;color:#000000;white-space:nowrap;text-align:right}
+.intel-more{margin-top:10px;font-size:11px;font-weight:600;color:#000000}
+
+.charts-row{
+  display:flex !important;
+  flex-direction:row !important;
+  flex-wrap:nowrap !important;
+  gap:14px;
+  margin-bottom:18px;
+  width:100%;
+}
+.chart-card{
+  background:#ffffff;
+  border:1.5px solid #cbd5e1;
+  border-radius:16px;
+  padding:16px;
+  box-shadow:0 1px 3px rgba(0,0,0,.08);
+  min-width:0;
+  box-sizing:border-box;
+}
+.chart-card:nth-child(1){flex:1 1 0}
+.chart-card:nth-child(2){flex:1 1 0}
+.chart-card:nth-child(3){flex:1 1 0}
+.chart-title{
+  font-size:12px;
+  font-weight:700;
+  color:#1e293b;
+  margin-bottom:14px;
+  text-transform:uppercase;
+  letter-spacing:.04em;
+}
+.chart-wrap{
+  position:relative;
+  width:100%;
+  height:180px;
+  min-width:0;
+}
+
+.donut-wrap{display:flex;flex-direction:column;align-items:center;height:100%;justify-content:center}
+.donut{
+  width:130px;height:130px;border-radius:50%;
+  background:conic-gradient(#f59e0b 0% 48%, #6366f1 48% 87%, #22c55e 87% 100%);
+  position:relative;flex-shrink:0;
+}
+.donut::after{
+  content:"";position:absolute;top:50%;left:50%;
+  width:72px;height:72px;background:#ffffff;border-radius:50%;
+  transform:translate(-50%,-50%);
+}
+.donut-legend{display:flex;justify-content:center;gap:16px;margin-top:14px;font-size:11px;color:#334155}
+.donut-legend span{display:inline-flex;align-items:center;gap:6px}
+.legend-dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+
+.bar-chart-wrap{display:flex;height:100%}
+.bar-y-axis{
+  display:flex;flex-direction:column;justify-content:space-between;
+  font-size:9px;color:#94a3b8;padding-right:8px;text-align:right;height:140px;
+}
+.bar-plot{flex:1;display:flex;flex-direction:column}
+.bar-grid{
+  flex:1;display:flex;align-items:flex-end;justify-content:space-around;gap:14px;height:140px;
+  background-image:repeating-linear-gradient(to top, #f1f5f9 0, #f1f5f9 1px, transparent 1px, transparent 20%);
+  border-bottom:1px solid #e2e8f0;
+}
+.bar-col{flex:1;display:flex;align-items:flex-end;justify-content:center;height:100%}
+.bar{width:34px;border-radius:4px 4px 0 0}
+.bar-labels{display:flex;justify-content:space-around;gap:14px;margin-top:8px}
+.bar-labels span{flex:1;text-align:center;font-size:9.5px;color:#475569}
+
+.line-chart-wrap{display:flex;height:100%}
+.line-y-axis{
+  display:flex;flex-direction:column;justify-content:space-between;
+  font-size:9px;color:#94a3b8;padding-right:8px;text-align:right;height:150px;white-space:nowrap;
+}
+.line-plot{flex:1}
+.line-chart-svg{width:100%;height:150px;display:block}
+.line-x-labels{display:flex;justify-content:space-between;margin-top:8px;padding-left:0}
+.line-x-labels span{font-size:9.5px;color:#475569}
+
+.comp-card{
+  background:#ffffff;
+  border:1.5px solid #cbd5e1;
+  border-radius:16px;
+  padding:16px;
+  box-shadow:0 1px 3px rgba(0,0,0,.08);
+  margin-bottom:18px;
+}
+.comp-bar{height:10px;border-radius:5px;display:flex;overflow:hidden;margin-bottom:12px}
+.comp-seg{height:100%;margin-right:2px;border-radius:3px}
+.comp-seg:last-child{margin-right:0}
+.comp-legend{display:flex;flex-wrap:wrap;gap:16px}
+.comp-leg-item{display:flex;align-items:center;gap:6px;font-size:11px;color:#475569}
+.comp-leg-dot{width:8px;height:8px;border-radius:2px;flex-shrink:0}
+
+.footer{text-align:center;font-size:10px;color:#94a3b8;padding:12px 0 20px}
+
+@media(max-width:768px){
+  
+  .kpi-grid,
+  .intel-grid{
+    display:grid !important;
+    grid-template-columns:1fr !important;
+    width:100% !important;
+  }
+  .charts-row{
+    display:flex !important;
+    flex-direction:column !important;
+    width:100% !important;
+  }
+  .chart-card{
+    flex:1 1 100% !important;
+    width:100% !important;
+  }
+  .kpi-card,
+  .intel-card,
+  .chart-card,
+  .comp-card{
+    width:100% !important;
+    box-sizing:border-box !important;
+  }
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>inbond_exbond_ledger</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>InBond ExBond Ledger</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>x_satr_project_a_0.Customer Support,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.agent,x_satr_project_a_0.tenant_admin</roles>
+        <script><![CDATA[(function() {
+  /* populate the 'data' object */
+  /* e.g., data.table = $sp.getValue('table'); */
+
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-11 12:40:22</sys_created_on>
+        <sys_id>128d710f2baa071035c0fedfce91bf4a</sys_id>
+        <sys_mod_count>50</sys_mod_count>
+        <sys_name>InBond ExBond Ledger</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_128d710f2baa071035c0fedfce91bf4a</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-02 06:32:05</sys_updated_on>
+        <template><![CDATA[<div class="section">
+  <div class="page-header">
+    <div>
+      <div class="page-title">In Bond Ex Bond - tracker</div>
+      <div class="page-sub">Thermo Fisher Scientific India Pvt. Ltd. · ICD Sanathnagar, Hyderabad · Customs Broker: Cargomen</div>
+    </div>
+    <div style="font-size:11px;color:var(--text-muted)">31 Jul 2026 · §61(2) Interest @ 24% p.a. · 90-Day Grace Period</div>
+  </div>
+
+  <div class="kpi-grid">
+
+    <div class="kpi-card accent-blue">
+      <div class="kpi-icon">]]>📦<![CDATA[</div>
+      <div class="kpi-label">Total Items In-Bond</div>
+      <div class="kpi-value">24</div>
+      <div class="kpi-sub">21 active · 3 cleared</div>
+    </div>
+
+    <div class="kpi-card accent-indigo">
+      <div class="kpi-icon">₹</div>
+      <div class="kpi-label">Total Duty Bonded</div>
+      <div class="kpi-value">₹35.51 L</div>
+      <div class="kpi-sub">Across 8 Bills of Entry</div>
+    </div>
+
+    <div class="kpi-card accent-amber">
+      <div class="kpi-icon">⚠️</div>
+      <div class="kpi-label">Duty Outstanding</div>
+      <div class="kpi-value">₹25.01 L</div>
+      <div class="kpi-sub">10 items in overdue zone</div>
+    </div>
+
+    <div class="kpi-card accent-red">
+      <div class="kpi-icon">]]>🔥<![CDATA[</div>
+      <div class="kpi-label">Interest Accrued (§61(2))</div>
+      <div class="kpi-value">₹1.10 L</div>
+      <div class="kpi-sub">₹709/day burn</div>
+    </div>
+
+    <div class="kpi-card accent-red">
+      <div class="kpi-icon">]]>🚨<![CDATA[</div>
+      <div class="kpi-label">Overdue Items</div>
+      <div class="kpi-value">10</div>
+      <div class="kpi-sub">Day 91+ interest accruing</div>
+    </div>
+
+    <div class="kpi-card accent-amber">
+      <div class="kpi-icon">⏱️</div>
+      <div class="kpi-label">Expiring ≤10 Days</div>
+      <div class="kpi-value">2</div>
+      <div class="kpi-sub">9 total in interest-free</div>
+    </div>
+
+    <div class="kpi-card accent-purple">
+      <div class="kpi-icon">½</div>
+      <div class="kpi-label">Partially Cleared</div>
+      <div class="kpi-value">9</div>
+      <div class="kpi-sub">Balance qty still in warehouse</div>
+    </div>
+
+    <div class="kpi-card accent-blue">
+      <div class="kpi-icon">]]>📅<![CDATA[</div>
+      <div class="kpi-label">Near 1-Yr Statutory Limit</div>
+      <div class="kpi-value">2</div>
+      <div class="kpi-sub">§61(1) — max warehousing period</div>
+    </div>
+
+  </div>
+
+  <div class="intel-grid">
+
+    <div class="intel-card critical">
+      <div class="intel-card-hdr">
+        <span class="intel-card-icon">]]>🔴<![CDATA[</span>
+        <div class="intel-card-title">Overdue — Interest Accruing</div>
+        <div class="intel-card-count">10</div>
+      </div>
+      <div class="intel-body">
+        <div class="intel-item">
+          <div class="intel-item-label">Surgical Robot End Effector ...</div>
+          <div class="intel-item-val">260d overdue · ₹43,796</div>
+        </div>
+        <div class="intel-item">
+          <div class="intel-item-label">Surgical Robot Control Modul...</div>
+          <div class="intel-item-val">260d overdue · ₹31,183</div>
+        </div>
+        <div class="intel-item">
+          <div class="intel-item-label">Centrifuge Parts & Component...</div>
+          <div class="intel-item-val">110d overdue · ₹0</div>
+        </div>
+        <div class="intel-item">
+          <div class="intel-item-label">Laboratory Reagents (Analyti...</div>
+          <div class="intel-item-val">110d overdue · ₹5,761</div>
+        </div>
+      </div>
+      <div class="intel-more">+ 6 more overdue items</div>
+    </div>
+
+    <div class="intel-card warning">
+      <div class="intel-card-hdr">
+        <span class="intel-card-icon">⏰</span>
+        <div class="intel-card-title">Interest-Free Expiring ≤10 Days</div>
+        <div class="intel-card-count">2</div>
+      </div>
+      <div class="intel-body">
+        <div class="intel-item">
+          <div class="intel-item-label">PCR Thermal Cycler Block Mod...</div>
+          <div class="intel-item-val">6d remaining · ₹2,16,600</div>
+        </div>
+        <div class="intel-item">
+          <div class="intel-item-label">Gel Documentation System wit...</div>
+          <div class="intel-item-val">6d remaining · ₹82,650</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="intel-card statutory">
+      <div class="intel-card-hdr">
+        <span class="intel-card-icon">]]>🏛<![CDATA[</span>
+        <div class="intel-card-title">Approaching 1-Year §61(1) Limit</div>
+        <div class="intel-card-count">2</div>
+      </div>
+      <div class="intel-body">
+        <div class="intel-item">
+          <div class="intel-item-label">Surgical Robot End Effector ...</div>
+          <div class="intel-item-val">15d to limit · ₹3,13,500</div>
+        </div>
+        <div class="intel-item">
+          <div class="intel-item-label">Surgical Robot Control Modul...</div>
+          <div class="intel-item-val">15d to limit · ₹1,82,400</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="intel-card partial">
+      <div class="intel-card-hdr">
+        <span class="intel-card-icon">◑</span>
+        <div class="intel-card-title">Partially Cleared Items</div>
+        <div class="intel-card-count">9</div>
+      </div>
+      <div class="intel-body">
+        <div class="intel-item">
+          <div class="intel-item-label">Surgical Robot End Effector ...</div>
+          <div class="intel-item-val">1/3 cleared · Bal: 2 Sets</div>
+        </div>
+        <div class="intel-item">
+          <div class="intel-item-label">Centrifuge Parts & Component...</div>
+          <div class="intel-item-val">4/5 cleared · Bal: 1 Nos</div>
+        </div>
+        <div class="intel-item">
+          <div class="intel-item-label">Laboratory Reagents (Analyti...</div>
+          <div class="intel-item-val">4/10 cleared · Bal: 6 Kits</div>
+        </div>
+        <div class="intel-item">
+          <div class="intel-item-label">Pipette Tips (Sterile, 1000µ...</div>
+          <div class="intel-item-val">200/500 cleared · Bal: 300 Pcs</div>
+        </div>
+      </div>
+      <div class="intel-more">+ 5 more partial items</div>
+    </div>
+
+  </div>
+
+</div>
+</script>
+<div class="charts-row">
+
+  <div class="chart-card">
+    <div class="chart-title">Clearance Status</div>
+    <div class="chart-wrap">
+      <div class="donut-wrap">
+        <div class="donut"></div>
+        <div class="donut-legend">
+          <span><span class="legend-dot" style="background:#f59e0b"></span>Pending</span>
+          <span><span class="legend-dot" style="background:#6366f1"></span>Partial</span>
+          <span><span class="legend-dot" style="background:#22c55e"></span>Cleared</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="chart-card">
+  <div class="chart-title">Outstanding Duty by Zone</div>
+  <div class="chart-wrap">
+    <div class="bar-chart-wrap">
+      <div class="bar-y-axis">
+        <span>₹12.00 L</span>
+        <span>₹10.00 L</span>
+        <span>₹8.00 L</span>
+        <span>₹6.00 L</span>
+        <span>₹4.00 L</span>
+        <span>₹2.00 L</span>
+        <span>₹0</span>
+      </div>
+      <div class="bar-plot">
+        <div class="bar-grid">
+          <div class="bar-col"><div class="bar" style="height:87.5%;background:#f87171"></div></div>
+          <div class="bar-col"><div class="bar" style="height:95.8%;background:#4ade80"></div></div>
+          <div class="bar-col"><div class="bar" style="height:19.2%;background:#fbbf24"></div></div>
+          <div class="bar-col"><div class="bar" style="height:0%;background:#cbd5e1"></div></div>
+        </div>
+        <div class="bar-labels">
+          <span>Overdue</span>
+          <span>Interest-Free</span>
+          <span>No Bond</span>
+          <span>Cleared</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+  <div class="chart-card">
+    <div class="chart-title">Interest Projection (Next 60 Days)</div>
+    <div class="chart-wrap">
+      <div class="line-chart-wrap">
+        <div class="line-y-axis">
+          <span>₹1.30 L</span>
+          <span>₹1.25 L</span>
+          <span>₹1.20 L</span>
+          <span>₹1.15 L</span>
+          <span>₹1.10 L</span>
+          <span>₹1.05 L</span>
+          <span>₹1.00 L</span>
+          <span>₹95,000</span>
+          <span>₹90,000</span>
+          <span>₹85,000</span>
+        </div>
+        <div class="line-plot">
+          <svg class="line-chart-svg" viewBox="0 0 600 150" preserveAspectRatio="none">
+            <line x1="0" y1="0" x2="600" y2="0" stroke="#f1f5f9" stroke-width="1"/>
+            <line x1="0" y1="25" x2="600" y2="25" stroke="#f1f5f9" stroke-width="1"/>
+            <line x1="0" y1="50" x2="600" y2="50" stroke="#f1f5f9" stroke-width="1"/>
+            <line x1="0" y1="75" x2="600" y2="75" stroke="#f1f5f9" stroke-width="1"/>
+            <line x1="0" y1="100" x2="600" y2="100" stroke="#f1f5f9" stroke-width="1"/>
+            <line x1="0" y1="125" x2="600" y2="125" stroke="#f1f5f9" stroke-width="1"/>
+            <line x1="0" y1="150" x2="600" y2="150" stroke="#e2e8f0" stroke-width="1"/>
+
+            <polygon points="0,133 50,117 100,102.6 150,93.75 200,81.25 250,71.4 300,62.5 350,54.75 400,45.5 450,37.75 500,29.9 550,22.15 600,15
+                             600,150 0,150"
+                     fill="rgba(239,68,68,0.10)"/>
+
+            <polyline points="0,133 50,117 100,102.6 150,93.75 200,81.25 250,71.4 300,62.5 350,54.75 400,45.5 450,37.75 500,29.9 550,22.15 600,15"
+                      fill="none" stroke="#ef4444" stroke-width="2.5"/>
+
+            <circle cx="0" cy="133" r="4" fill="#ffffff" stroke="#ef4444" stroke-width="2"/>
+            <circle cx="50" cy="117" r="4" fill="#ffffff" stroke="#ef4444" stroke-width="2"/>
+            <circle cx="100" cy="102.6" r="4" fill="#ffffff" stroke="#ef4444" stroke-width="2"/>
+            <circle cx="150" cy="93.75" r="4" fill="#ffffff" stroke="#ef4444" stroke-width="2"/>
+            <circle cx="200" cy="81.25" r="4" fill="#ffffff" stroke="#ef4444" stroke-width="2"/>
+            <circle cx="250" cy="71.4" r="4" fill="#ffffff" stroke="#ef4444" stroke-width="2"/>
+            <circle cx="300" cy="62.5" r="4" fill="#ffffff" stroke="#ef4444" stroke-width="2"/>
+            <circle cx="350" cy="54.75" r="4" fill="#ffffff" stroke="#ef4444" stroke-width="2"/>
+            <circle cx="400" cy="45.5" r="4" fill="#ffffff" stroke="#ef4444" stroke-width="2"/>
+            <circle cx="450" cy="37.75" r="4" fill="#ffffff" stroke="#ef4444" stroke-width="2"/>
+            <circle cx="500" cy="29.9" r="4" fill="#ffffff" stroke="#ef4444" stroke-width="2"/>
+            <circle cx="550" cy="22.15" r="4" fill="#ffffff" stroke="#ef4444" stroke-width="2"/>
+            <circle cx="600" cy="15" r="4" fill="#ffffff" stroke="#ef4444" stroke-width="2"/>
+          </svg>
+          <div class="line-x-labels">
+            <span>Today</span>
+            <span>+5d</span>
+            <span>+10d</span>
+            <span>+15d</span>
+            <span>+20d</span>
+            <span>+25d</span>
+            <span>+30d</span>
+            <span>+35d</span>
+            <span>+40d</span>
+            <span>+45d</span>
+            <span>+50d</span>
+            <span>+55d</span>
+            <span>+60d</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+<div class="comp-card">
+  <div class="chart-title">Outstanding Duty Portfolio Composition (Active Items)</div>
+
+  <div class="comp-bar">
+    <div class="comp-seg" style="width:43.1%;background:#ef4444"></div>
+    <div class="comp-seg" style="width:47.2%;background:#22c55e"></div>
+    <div class="comp-seg" style="width:9.7%;background:#f59e0b"></div>
+  </div>
+
+  <div class="comp-legend">
+    <div class="comp-leg-item">
+      <div class="comp-leg-dot" style="background:#ef4444"></div>
+      Overdue — ₹10.78 L (43.1%)
+    </div>
+    <div class="comp-leg-item">
+      <div class="comp-leg-dot" style="background:#22c55e"></div>
+      Interest-Free — ₹11.81 L (47.2%)
+    </div>
+    <div class="comp-leg-item">
+      <div class="comp-leg-dot" style="background:#f59e0b"></div>
+      No Bond — ₹2.42 L (9.7%)
+    </div>
+  </div>
+</div>
+
+<div class="footer">
+  §61(2) Customs Act 1962 · Interest at 24% p.a. (Simple) from Day 91 · Statutory Warehousing Limit: 1 Year (§61(1)) · Powered by Anupalan COS
+</div>]]></template>
+    </sp_widget>
+</record_update>

@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field>instruction_type</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Default provisional&amp;hiding scheme type</name>
+        <order/>
+        <script><![CDATA[/*
+ * CLIENT SCRIPT
+ *   Name:       Instruction - Bonds & Certificates sets Provisional bond
+ *   Table:      x_satr_project_a_0_instruction (Instruction)
+ *   UI Type:    All
+ *   Type:       onChange
+ *   Field name: Control Type (instruction_type)
+ *   Active:     true   (deactivate the old "Provisional bond" client script)
+ *
+ * Rule:
+ *   Control Type = Bonds & Certificates
+ *     -> Bond Type   = Provisional
+ *     -> Scheme Type = hidden
+ *   any other Control Type -> Scheme Type shown again
+ *
+ * ONE THING TO FILL IN (the script cannot work without it):
+ *   PROVISIONAL_BOND_TYPE_SYS_ID = sys_id of the "Provisional" record of the
+ *   Bond Type table. Click the search icon on Bond Type, open the
+ *   Provisional row, right-click the header > Copy sys_id, paste it below.
+ */
+function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+
+    var PROVISIONAL_BOND_TYPE_SYS_ID = '2b589c8c2b9c621035c0fedfce91bf7a';
+
+    // Bonds & Certificates? (checks the value and the label of the choice)
+    var text = String(newValue || '');
+    try {
+        if (control && control.options && control.selectedIndex > -1) {
+            text += ' ' + control.options[control.selectedIndex].text;
+        }
+    } catch (e) {}
+    var isBond = text.toLowerCase().indexOf('bond') > -1;
+
+    if (isBond) {
+        // on load keep a Bond Type that is already saved
+        if (!isLoading || !g_form.getValue('bond_type')) {
+            g_form.setValue('bond_type', PROVISIONAL_BOND_TYPE_SYS_ID);
+        }
+        g_form.clearValue('scheme_type');
+        g_form.setMandatory('scheme_type', false);
+        g_form.setDisplay('scheme_type', false);
+    } else {
+        g_form.setDisplay('scheme_type', true);
+        if (!isLoading && g_form.getValue('bond_type') === PROVISIONAL_BOND_TYPE_SYS_ID) {
+            g_form.clearValue('bond_type');
+        }
+    }
+}
+]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-03 06:49:25</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>6d5211822bd8571035c0fedfce91bf0b</sys_id>
+        <sys_mod_count>4</sys_mod_count>
+        <sys_name>Default provisional&amp;hiding scheme type</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_6d5211822bd8571035c0fedfce91bf0b</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-03 10:12:59</sys_updated_on>
+        <table>x_satr_project_a_0_instruction</table>
+        <type>onChange</type>
+        <ui_type>0</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

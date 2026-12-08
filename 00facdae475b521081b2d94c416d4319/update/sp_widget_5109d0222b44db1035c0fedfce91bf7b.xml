@@ -1,0 +1,1404 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[
+api.controller = function() {
+    var c = this;
+
+    // Filter values
+    c.schemeFilter = 'all';
+    c.statusFilter = 'all';
+    c.searchText = '';
+
+    // Initialize licence records
+    c.licences = angular.copy(c.data.licences || []);
+    c.filteredLicences = [];
+
+    // Apply filters
+    c.applyFilters = function() {
+        var search = (c.searchText || '').toLowerCase().trim();
+
+        c.filteredLicences = c.licences.filter(function(lic) {
+            var schemeMatch =
+                c.schemeFilter === 'all' ||
+                (lic.scheme || '').toLowerCase() ===
+                c.schemeFilter.toLowerCase();
+
+            var statusMatch =
+                c.statusFilter === 'all' ||
+                (lic.status || '').toLowerCase() ===
+                c.statusFilter.toLowerCase();
+
+            var searchMatch =
+                !search ||
+                (lic.no || '').toLowerCase().indexOf(search) !== -1 ||
+                (lic.scheme || '').toLowerCase().indexOf(search) !== -1 ||
+                (lic.statusLabel || '').toLowerCase().indexOf(search) !== -1;
+
+            return schemeMatch && statusMatch && searchMatch;
+        });
+    };
+
+    // Clear all filters
+    c.resetFilters = function() {
+        c.schemeFilter = 'all';
+        c.statusFilter = 'all';
+        c.searchText = '';
+
+        c.applyFilters();
+    };
+
+    // Initial display
+    c.applyFilters();
+};
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>
+/* ============================================================
+   LICENCE / BOND / CERTIFICATE
+   LICENSES TAB - COMPLETE SCOPED CSS
+   Reference dashboard layout
+   ============================================================ */
+
+/* =========================
+   ROOT DASHBOARD
+   ========================= */
+
+.lbc-dash,
+.lbc-dash * ,
+.lbc-dash *::before,
+.lbc-dash *::after {
+    box-sizing: border-box;
+}
+
+.lbc-dash {
+    --lbc-bg: #f1f3f5;
+    --lbc-card: #ffffff;
+    --lbc-ink: #14202e;
+    --lbc-ink2: #53677d;
+    --lbc-line: #dbe2e9;
+    --lbc-soft: #f5f7f9;
+
+    --lbc-red: #b9302a;
+    --lbc-redbg: #fbe9e7;
+    --lbc-org: #b4531a;
+    --lbc-orgbg: #fcebdc;
+    --lbc-amb: #946b08;
+    --lbc-ambbg: #fff1cc;
+    --lbc-grn: #197858;
+    --lbc-grnbg: #dff2e9;
+    --lbc-blue: #25589a;
+    --lbc-bluebg: #e2ecfb;
+    --lbc-muted: #cfd6de;
+
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 12px;
+
+    background: var(--lbc-bg);
+    color: var(--lbc-ink);
+
+    font-family: 'Public Sans', system-ui, -apple-system,
+        'Segoe UI', Roboto, Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+
+/* =========================
+   ILLUSTRATIVE NOTICE
+   ========================= */
+
+.lbc-dash .lbc-illustrative-note {
+    padding: 9px 12px;
+    margin-bottom: 14px;
+
+    background: var(--lbc-ambbg);
+    color: var(--lbc-amb);
+    border: 1px solid #f0dfac;
+    border-radius: 6px;
+
+    font-size: 12.5px;
+}
+
+
+/* =========================
+   TOP SUMMARY CARDS
+   ========================= */
+
+.lbc-dash .lbc-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+
+    margin-bottom: 18px;
+    width: 100%;
+}
+
+.lbc-dash .lbc-summary-card {
+    min-width: 0;
+    min-height: 300px;
+    padding: 16px 18px;
+
+    background: var(--lbc-card);
+    border: 1px solid var(--lbc-line);
+    border-radius: 8px;
+
+    box-shadow: 0 1px 2px rgba(16, 32, 51, 0.02);
+}
+
+.lbc-dash .lbc-summary-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+
+    margin: 0 0 12px;
+    padding: 0;
+
+    color: var(--lbc-ink);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+
+/* =========================
+   LICENCE DONUT
+   ========================= */
+
+.lbc-dash .lbc-donut-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    margin: 14px 0 22px;
+}
+
+.lbc-dash .lbc-donut {
+    position: relative;
+
+    display: grid;
+    place-items: center;
+
+    width: 142px;
+    height: 142px;
+    flex: 0 0 142px;
+
+    border-radius: 50%;
+
+    background: conic-gradient(
+        #707e8e 0% 16.67%,
+        #3d70d7 16.67% 50%,
+        #c98017 50% 66.67%,
+        #cfd6de 66.67% 100%
+    );
+}
+
+.lbc-dash .lbc-donut::before {
+    content: "";
+    position: absolute;
+    inset: 27px;
+
+    border-radius: 50%;
+    background: #ffffff;
+}
+
+.lbc-dash .lbc-donut strong {
+    position: relative;
+    z-index: 1;
+
+    color: #14202e;
+    font: 600 28px/1.2 Georgia, 'Times New Roman', serif;
+}
+
+
+/* =========================
+   DONUT LEGEND
+   ========================= */
+
+.lbc-dash .lbc-legend {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px 10px;
+
+    width: 100%;
+}
+
+.lbc-dash .lbc-legend-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    min-width: 0;
+    color: var(--lbc-ink);
+}
+
+.lbc-dash .lbc-legend &gt; strong {
+    text-align: right;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.lbc-dash .lbc-swatch {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    flex: 0 0 12px;
+
+    border-radius: 3px;
+}
+
+
+/* =========================
+   SUMMARY PROGRESS ROWS
+   ========================= */
+
+.lbc-dash .lbc-summary-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+
+    margin: 10px 0;
+    color: var(--lbc-ink);
+}
+
+.lbc-dash .lbc-summary-line &gt; span:first-child {
+    min-width: 0;
+}
+
+.lbc-dash .lbc-summary-line strong {
+    font-weight: 600;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.lbc-dash .lbc-summary-sub {
+    margin-top: 4px;
+    color: var(--lbc-ink2);
+    line-height: 1.45;
+}
+
+.lbc-dash .lbc-meter-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    width: 48%;
+    min-width: 105px;
+}
+
+.lbc-dash .lbc-mini-bar {
+    flex: 1;
+    min-width: 35px;
+    height: 8px;
+
+    overflow: hidden;
+    background: var(--lbc-muted);
+    border-radius: 8px;
+}
+
+.lbc-dash .lbc-mini-bar i {
+    display: block;
+    height: 100%;
+    max-width: 100%;
+
+    background: var(--lbc-grn);
+    border-radius: 8px;
+}
+
+.lbc-dash .lbc-mini-bar.amber i {
+    background: var(--lbc-amb);
+}
+
+
+/* =========================
+   INR / USD PILLS
+   ========================= */
+
+.lbc-dash .lbc-currency {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+
+    white-space: nowrap;
+}
+
+.lbc-dash .lbc-currency span {
+    display: inline-block;
+    padding: 4px 12px;
+
+    color: var(--lbc-ink2);
+    background: #ffffff;
+    border: 1px solid var(--lbc-line);
+    border-radius: 20px;
+
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.lbc-dash .lbc-currency span.active {
+    color: #ffffff;
+    background: #14202e;
+    border-color: #14202e;
+}
+
+
+/* =========================
+   FINANCIAL SUMMARY ROWS
+   ========================= */
+
+.lbc-dash .lbc-metric-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+
+    padding: 8px 0;
+    border-bottom: 1px solid var(--lbc-line);
+}
+
+.lbc-dash .lbc-metric-row:last-of-type {
+    border-bottom: 0;
+}
+
+.lbc-dash .lbc-metric-row &gt; span:last-child,
+.lbc-dash .lbc-metric-row &gt; strong:last-child {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.lbc-dash .lbc-explainer {
+    margin-top: 10px;
+
+    color: var(--lbc-ink2);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+
+/* =========================
+   FILTER CONTAINER
+   ========================= */
+
+.lbc-dash .lbc-filter-card {
+    width: 100%;
+    min-width: 0;
+
+    padding: 16px 18px 14px;
+    margin-bottom: 18px;
+
+    background: var(--lbc-card);
+    border: 1px solid var(--lbc-line);
+    border-radius: 8px;
+}
+
+
+/* =========================
+   SEARCH AND DROPDOWNS
+   ========================= */
+
+.lbc-dash .lbc-filter-row {
+    display: grid;
+    grid-template-columns: 1.5fr 0.85fr 0.85fr 0.85fr;
+    gap: 10px;
+
+    width: 100%;
+}
+
+.lbc-dash .lbc-filter-row input,
+.lbc-dash .lbc-filter-row select {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+
+    padding: 8px 12px;
+
+    color: var(--lbc-ink);
+    background: #ffffff;
+    border: 1px solid var(--lbc-line);
+    border-radius: 7px;
+
+    font-family: inherit;
+    font-size: 14px;
+    outline: none;
+}
+
+.lbc-dash .lbc-filter-row input::placeholder {
+    color: #718096;
+    opacity: 1;
+}
+
+.lbc-dash .lbc-filter-row input:focus,
+.lbc-dash .lbc-filter-row select:focus {
+    border-color: #7b9ac6;
+    box-shadow: 0 0 0 2px rgba(61, 112, 215, 0.10);
+}
+
+
+/* =========================
+   SCHEME FILTER PILLS
+   ========================= */
+
+.lbc-dash .lbc-scheme-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+
+    margin-top: 18px;
+}
+
+.lbc-dash .lbc-scheme-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    min-height: 36px;
+    padding: 6px 15px;
+
+    color: var(--lbc-ink2);
+    background: #ffffff;
+    border: 1px solid var(--lbc-line);
+    border-radius: 22px;
+
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1.3;
+    white-space: nowrap;
+
+    cursor: pointer;
+    transition: background-color 0.15s ease,
+                color 0.15s ease,
+                border-color 0.15s ease;
+}
+
+.lbc-dash .lbc-scheme-pill:hover {
+    border-color: #9aabba;
+}
+
+.lbc-dash .lbc-scheme-pill.active {
+    color: #ffffff;
+    background: #14202e;
+    border-color: #14202e;
+    font-weight: 600;
+}
+
+.lbc-dash .lbc-filter-count {
+    color: var(--lbc-ink2);
+    font-size: 13px;
+}
+
+
+/* =========================
+   LICENCE MASTER CONTAINER
+   ========================= */
+
+.lbc-dash .lbc-master-card {
+    width: 100%;
+    min-width: 0;
+    margin-bottom: 0;
+
+    background: var(--lbc-card);
+    border: 1px solid var(--lbc-line);
+    border-radius: 8px;
+
+    overflow: hidden;
+}
+
+
+/* =========================
+   LICENCE MASTER HEADER
+   ========================= */
+
+.lbc-dash .lbc-master-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+
+    padding: 15px 18px;
+
+    background: var(--lbc-card);
+    border-bottom: 1px solid var(--lbc-line);
+}
+
+.lbc-dash .lbc-master-title {
+    color: var(--lbc-ink);
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.lbc-dash .lbc-master-meta {
+    color: var(--lbc-ink2);
+    font-size: 13px;
+}
+
+.lbc-dash .lbc-illustrative-chip {
+    display: inline-block;
+    padding: 4px 12px;
+
+    color: #956800;
+    background: #fff0c8;
+    border-radius: 18px;
+
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+
+/* =========================
+   TABLE WRAPPER
+   ========================= */
+
+.lbc-dash .lbc-tw {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+
+/* =========================
+   LICENCE MASTER TABLE
+   ========================= */
+
+.lbc-dash .lbc-table {
+    width: 100%;
+    min-width: 1000px;
+
+    margin: 0;
+    border-collapse: collapse;
+    border-spacing: 0;
+
+    background: var(--lbc-card);
+    color: var(--lbc-ink);
+
+    font-family: inherit;
+    font-size: 13.5px;
+}
+
+.lbc-dash .lbc-table th {
+    padding: 12px 10px;
+
+    color: #425b75;
+    background: var(--lbc-soft);
+    border-bottom: 1px solid var(--lbc-line);
+
+    text-align: left;
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.lbc-dash .lbc-table td {
+    padding: 12px 10px;
+
+    color: var(--lbc-ink);
+    background: var(--lbc-card);
+    border-bottom: 1px solid var(--lbc-line);
+
+    vertical-align: top;
+    line-height: 1.45;
+}
+
+.lbc-dash .lbc-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.lbc-dash .lbc-table tbody tr:hover td {
+    background: #fafbfd;
+}
+
+.lbc-dash .lbc-table .num {
+    text-align: right;
+    white-space: nowrap;
+}
+
+
+/* =========================
+   LICENCE IDENTIFICATION
+   ========================= */
+
+.lbc-dash .lbc-license-number {
+    display: inline-block;
+
+    color: var(--lbc-ink);
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    white-space: nowrap;
+}
+
+.lbc-dash .lbc-chip.scheme {
+    margin-right: 6px;
+
+    color: #087c95;
+    background: #dceef1;
+}
+
+.lbc-dash .lbc-chip.scheme.aa {
+    color: #245caa;
+    background: #e2ecfb;
+}
+
+
+/* =========================
+   STATUS CHIPS
+   ========================= */
+
+.lbc-dash .lbc-chip {
+    display: inline-block;
+    padding: 4px 9px;
+
+    border-radius: 5px;
+
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+
+.lbc-dash .lbc-chip.lbc-expired {
+    color: #ffffff;
+    background: var(--lbc-red);
+}
+
+.lbc-dash .lbc-chip.lbc-crit {
+    color: var(--lbc-red);
+    background: var(--lbc-redbg);
+}
+
+.lbc-dash .lbc-chip.lbc-high {
+    color: var(--lbc-org);
+    background: var(--lbc-orgbg);
+}
+
+.lbc-dash .lbc-chip.lbc-watch {
+    color: var(--lbc-amb);
+    background: var(--lbc-ambbg);
+}
+
+.lbc-dash .lbc-chip.lbc-ok {
+    color: var(--lbc-grn);
+    background: var(--lbc-grnbg);
+}
+
+.lbc-dash .lbc-chip.lbc-info {
+    color: var(--lbc-blue);
+    background: var(--lbc-bluebg);
+}
+
+
+/* =========================
+   TABLE UTILISATION BARS
+   ========================= */
+
+.lbc-dash .lbc-bar {
+    position: relative;
+
+    width: 100%;
+    min-width: 90px;
+    max-width: 180px;
+    height: 8px;
+
+    margin: 5px 0 4px;
+
+    overflow: hidden;
+    background: var(--lbc-muted);
+    border-radius: 8px;
+}
+
+.lbc-dash .lbc-bar i {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+
+    display: block;
+    max-width: 100%;
+
+    background: var(--lbc-grn);
+    border-radius: 8px;
+}
+
+.lbc-dash .lbc-bar i.lbc-expired,
+.lbc-dash .lbc-bar i.lbc-crit {
+    background: var(--lbc-red);
+}
+
+.lbc-dash .lbc-bar i.lbc-high {
+    background: var(--lbc-org);
+}
+
+.lbc-dash .lbc-bar i.lbc-watch {
+    background: var(--lbc-amb);
+}
+
+.lbc-dash .lbc-bar i.lbc-ok {
+    background: var(--lbc-grn);
+}
+
+.lbc-dash .lbc-bar i.lbc-info {
+    background: var(--lbc-blue);
+}
+
+
+/* =========================
+   MUTED TEXT AND EMPTY STATE
+   ========================= */
+
+.lbc-dash .lbc-muted {
+    margin-top: 2px;
+
+    color: var(--lbc-ink2);
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+.lbc-dash .lbc-empty {
+    padding: 28px 16px !important;
+
+    color: var(--lbc-ink2) !important;
+    text-align: center;
+}
+
+
+/* =========================
+   DASHBOARD FOOTNOTE
+   ========================= */
+
+.lbc-dash .lbc-footnote {
+    padding: 14px 2px 4px;
+
+    color: var(--lbc-ink2);
+    font-size: 12.5px;
+    line-height: 1.65;
+}
+
+.lbc-dash .lbc-footnote strong {
+    color: var(--lbc-ink);
+}
+
+
+/* =========================
+   TABLET RESPONSIVE
+   ========================= */
+
+@media (max-width: 1200px) {
+
+    .lbc-dash .lbc-summary-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .lbc-dash .lbc-summary-card {
+        min-height: 260px;
+    }
+
+    .lbc-dash .lbc-filter-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+}
+
+
+/* =========================
+   MOBILE RESPONSIVE
+   ========================= */
+
+@media (max-width: 640px) {
+
+    .lbc-dash {
+        padding: 8px;
+    }
+
+    .lbc-dash .lbc-summary-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+    }
+
+    .lbc-dash .lbc-summary-card {
+        min-height: 0;
+        padding: 14px;
+    }
+
+    .lbc-dash .lbc-filter-card {
+        padding: 12px;
+    }
+
+    .lbc-dash .lbc-filter-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .lbc-dash .lbc-scheme-row {
+        gap: 7px;
+    }
+
+    .lbc-dash .lbc-scheme-pill {
+        padding: 6px 11px;
+    }
+
+    .lbc-dash .lbc-master-head {
+        align-items: flex-start;
+        flex-direction: column;
+        padding: 13px;
+    }
+
+    .lbc-dash .lbc-table {
+        min-width: 1000px;
+    }
+
+}
+
+
+/* =========================
+   REDUCE MOTION
+   ========================= */
+
+@media (prefers-reduced-motion: reduce) {
+
+    .lbc-dash .lbc-scheme-pill {
+        transition: none;
+    }
+
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id>licenses_tab</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>LICENSES Tab</name>
+        <option_schema/>
+        <public>false</public>
+        <roles/>
+        <script><![CDATA[(function() {
+
+    /* =====================================================
+       ILLUSTRATIVE DATA
+       This tab has no table/field names yet, so it is seeded with
+       static, clearly-labelled illustrative data instead of guessed
+       GlideRecord queries. Replace this block with real queries
+       once the underlying licence table/fields are known.
+       ===================================================== */
+
+    data.isIllustrative = true;
+
+    data.kpis = [
+        { label: 'Active licences', value: 3, tone: 'blue', detail: 'Advance Authorisation + EPCG' },
+        { label: 'Import validity ending', value: 1, tone: 'amb', detail: 'Within 90 days' },
+        { label: 'Export obligation ending', value: 1, tone: 'org', detail: 'Within 90 days' },
+        { label: 'Expired / lapsed', value: 1, tone: 'red', detail: 'Needs renewal or closure' }
+    ];
+
+    data.licences = [
+        {
+            scheme: 'AA', no: '0911012023', issued: '22 Apr 2026',
+            importEnds: '22 Apr 2027', eoEnds: '22 Oct 2027',
+            utilPct: 64, status: 'watch', statusLabel: 'Watch'
+        },
+        {
+            scheme: 'EPCG', no: '0931005859', issued: '27 Sep 2023',
+            importEnds: '27 Sep 2025', eoEnds: '27 Sep 2029',
+            utilPct: 38, status: 'high', statusLabel: 'Import ended'
+        },
+        {
+            scheme: 'AA', no: '0911098765', issued: '10 Jan 2025',
+            importEnds: '10 Jan 2026', eoEnds: '10 Jul 2026',
+            utilPct: 92, status: 'crit', statusLabel: 'Critical'
+        }
+    ];
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>harshitha@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-23 05:37:56</sys_created_on>
+        <sys_id>5109d0222b44db1035c0fedfce91bf7b</sys_id>
+        <sys_mod_count>5</sys_mod_count>
+        <sys_name>LICENSES Tab</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_5109d0222b44db1035c0fedfce91bf7b</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-23 09:46:57</sys_updated_on>
+        <template><![CDATA[
+<div class="lbc-dash">
+
+    <!-- =====================================================
+         TOP DASHBOARD SUMMARY CARDS
+         ===================================================== -->
+
+    <div class="lbc-summary-grid">
+
+        <!-- WHERE LICENCES STAND -->
+        <section class="lbc-summary-card">
+
+            <h3 class="lbc-summary-title">
+                Where licences stand
+            </h3>
+
+            <div class="lbc-donut-wrap">
+                <div class="lbc-donut">
+                    <strong>{{data.licences.length}}</strong>
+                </div>
+            </div>
+
+            <div class="lbc-legend">
+
+                <div class="lbc-legend-label">
+                    <i class="lbc-swatch"
+                       style="background:#707e8e"></i>
+                    Open
+                </div>
+                <strong>1</strong>
+
+                <div class="lbc-legend-label">
+                    <i class="lbc-swatch"
+                       style="background:#3d70d7"></i>
+                    Exporting or in use
+                </div>
+                <strong>2</strong>
+
+                <div class="lbc-legend-label">
+                    <i class="lbc-swatch"
+                       style="background:#c98017"></i>
+                    EODC filed
+                </div>
+                <strong>1</strong>
+
+                <div class="lbc-legend-label">
+                    <i class="lbc-swatch"
+                       style="background:#cfd6de"></i>
+                    Closed or fully used
+                </div>
+                <strong>2</strong>
+
+            </div>
+        </section>
+
+
+        <!-- UTILISATION BY SCHEME -->
+        <section class="lbc-summary-card">
+
+            <h3 class="lbc-summary-title">
+                Utilisation by scheme
+            </h3>
+
+            <div class="lbc-summary-line">
+
+                <span><u>RoDTEP scrip</u></span>
+
+                <div class="lbc-meter-line">
+                    <div class="lbc-mini-bar">
+                        <i style="width:97%"></i>
+                    </div>
+                    <strong>97%</strong>
+                </div>
+
+            </div>
+
+            <div class="lbc-summary-sub">
+                ₹5.63 L of ₹5.77 L debited
+            </div>
+
+            <div class="lbc-summary-line"
+                 style="margin-top:16px">
+
+                <span>Advance Authorisation</span>
+
+                <div class="lbc-meter-line">
+                    <div class="lbc-mini-bar">
+                        <i style="width:58%"></i>
+                    </div>
+                    <strong>58%</strong>
+                </div>
+
+            </div>
+
+            <div class="lbc-summary-sub">
+                ₹18.21 Cr of ₹31.50 Cr imported
+            </div>
+
+        </section>
+
+
+        <!-- EXPORT OBLIGATION -->
+        <section class="lbc-summary-card">
+
+            <h3 class="lbc-summary-title">
+                Export obligation
+
+                <span class="lbc-currency">
+                    <span class="active">INR</span>
+                    <span>USD</span>
+                </span>
+            </h3>
+
+            <div class="lbc-summary-line">
+
+                <span>Credited</span>
+
+                <div class="lbc-meter-line">
+                    <div class="lbc-mini-bar amber">
+                        <i style="width:24%"></i>
+                    </div>
+                    <strong>24%</strong>
+                </div>
+
+            </div>
+
+            <div class="lbc-metric-row">
+                <span>Obligation</span>
+                <strong>₹38.52 Cr</strong>
+            </div>
+
+            <div class="lbc-metric-row">
+                <span>Achieved</span>
+                <span>₹9.10 Cr</span>
+            </div>
+
+            <div class="lbc-metric-row">
+                <strong>Pending</strong>
+                <strong>₹29.42 Cr</strong>
+            </div>
+
+            <div class="lbc-explainer">
+                USD is the currency the licence states EO in;
+                INR figures use the licence rate.
+            </div>
+
+        </section>
+
+
+        <!-- DUTY LIABILITY -->
+        <section class="lbc-summary-card">
+
+            <h3 class="lbc-summary-title">
+                Duty liability
+            </h3>
+
+            <div class="lbc-summary-line">
+
+                <span>Reconciled</span>
+
+                <div class="lbc-meter-line">
+                    <div class="lbc-mini-bar">
+                        <i style="width:39%"></i>
+                    </div>
+                    <strong>39%</strong>
+                </div>
+
+            </div>
+
+            <div class="lbc-metric-row">
+                <span>Duty exempted</span>
+                <span>₹5.05 Cr</span>
+            </div>
+
+            <div class="lbc-metric-row">
+                <span>Reconciled</span>
+                <span>₹1.95 Cr</span>
+            </div>
+
+            <div class="lbc-metric-row">
+                <strong>Liability</strong>
+                <strong>₹3.10 Cr</strong>
+            </div>
+
+            <div class="lbc-explainer">
+                Liability is duty exempted that exports have not
+                yet earned. It becomes payable, with interest,
+                if the obligation is not met.
+            </div>
+
+        </section>
+
+    </div>
+
+
+    <!-- =====================================================
+         SEARCH AND FILTER SECTION
+         ===================================================== -->
+
+    <section class="lbc-filter-card">
+
+        <div class="lbc-filter-row">
+
+            <input type="search"
+                   placeholder="Search licence number or scheme"
+                   aria-label="Search licence number or scheme">
+
+            <select aria-label="Filter by stage">
+                <option>Any stage</option>
+                <option>Open — unused</option>
+                <option>In use</option>
+                <option>Exporting</option>
+                <option>EODC filed</option>
+                <option>Fully used</option>
+            </select>
+
+            <select aria-label="Filter by next date">
+                <option>Any next date</option>
+                <option>Has next date</option>
+                <option>No next date</option>
+            </select>
+
+            <select aria-label="Sort licences">
+                <option>Next date</option>
+                <option>Scheme</option>
+                <option>Utilisation</option>
+            </select>
+
+        </div>
+
+
+        <!-- SCHEME FILTER PILLS -->
+        <div class="lbc-scheme-row">
+
+            <button type="button"
+                    class="lbc-scheme-pill active">
+                All schemes (6)
+            </button>
+
+            <button type="button"
+                    class="lbc-scheme-pill">
+                AA (2)
+            </button>
+
+            <button type="button"
+                    class="lbc-scheme-pill">
+                EPCG (0)
+            </button>
+
+            <button type="button"
+                    class="lbc-scheme-pill">
+                DFIA (0)
+            </button>
+
+            <button type="button"
+                    class="lbc-scheme-pill">
+                RoDTEP (4)
+            </button>
+
+            <button type="button"
+                    class="lbc-scheme-pill">
+                RoSCTL (0)
+            </button>
+
+            <span class="lbc-filter-count">
+                No filters applied ·
+                {{data.licences.length}} of
+                {{data.licences.length}} licences
+            </span>
+
+        </div>
+
+    </section>
+
+
+    <!-- =====================================================
+         LICENCE MASTER TABLE
+         ===================================================== -->
+
+    <section class="lbc-master-card">
+
+        <div class="lbc-master-head">
+
+            <span class="lbc-master-title">
+                Licence master
+            </span>
+
+            <span class="lbc-illustrative-chip">
+                Items real · debits illustrative
+            </span>
+
+            <span class="lbc-master-meta">
+                Hetero Labs Limited · select a licence for detail
+            </span>
+
+        </div>
+
+
+        <div class="lbc-tw">
+
+            <table class="lbc-table">
+
+                <thead>
+                    <tr>
+                        <th>Licence</th>
+                        <th>Stage</th>
+                        <th>Next date</th>
+                        <th class="num">Value</th>
+                        <th>Used</th>
+                        <th>Export obligation</th>
+                        <th class="num">Duty liability</th>
+                        <th>Review</th>
+                    </tr>
+                </thead>
+
+
+                <tbody>
+
+                    <tr ng-repeat="lic in data.licences">
+
+                        <!-- LICENCE -->
+                        <td>
+
+                            <span class="lbc-chip scheme">
+                                {{lic.scheme}}
+                            </span>
+
+                            <span class="lbc-license-number">
+                                {{lic.no}}
+                            </span>
+
+                            <div class="lbc-muted">
+                                Issued {{lic.issued}}
+                            </div>
+
+                        </td>
+
+
+                        <!-- STAGE -->
+                        <td>
+
+                            <span class="lbc-chip"
+                                  ng-class="'lbc-' + lic.status">
+                                {{lic.statusLabel}}
+                            </span>
+
+                        </td>
+
+
+                        <!-- NEXT DATE -->
+                        <td class="lbc-date">
+
+                            {{lic.importEnds}}
+
+                            <div class="lbc-muted">
+                                Import validity ends
+                            </div>
+
+                            <div class="lbc-muted"
+                                 ng-if="lic.eoEnds">
+                                EO ends: {{lic.eoEnds}}
+                            </div>
+
+                        </td>
+
+
+                        <!-- VALUE -->
+                        <td class="num">
+                            —
+
+                            <div class="lbc-muted">
+                                Licence value
+                            </div>
+                        </td>
+
+
+                        <!-- UTILISATION -->
+                        <td>
+
+                            {{lic.utilPct}}%
+
+                            <div class="lbc-bar">
+
+                                <i ng-class="'lbc-' + lic.status"
+                                   ng-style="{
+                                       width: lic.utilPct + '%'
+                                   }">
+                                </i>
+
+                            </div>
+
+                            <div class="lbc-muted">
+                                Utilisation
+                            </div>
+
+                        </td>
+
+
+                        <!-- EXPORT OBLIGATION -->
+                        <td>
+                            —
+                        </td>
+
+
+                        <!-- DUTY LIABILITY -->
+                        <td class="num">
+                            —
+                        </td>
+
+
+                        <!-- REVIEW -->
+                        <td>
+
+                            <span class="lbc-chip lbc-ok">
+                                Clear
+                            </span>
+
+                        </td>
+
+                    </tr>
+
+
+                    <!-- EMPTY STATE -->
+                    <tr ng-if="!data.licences.length">
+
+                        <td colspan="8"
+                            class="lbc-empty">
+                            No licences available.
+                        </td>
+
+                    </tr>
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    </section>
+
+
+    <!-- =====================================================
+         FOOTNOTE
+         ===================================================== -->
+
+    <div class="lbc-footnote">
+
+        <strong>Stages.</strong>
+        Advance Authorisation and EPCG:
+        Open → Exporting → EO fulfilled → EODC filed → Closed.
+        Scrips: Open → In use → Fully used, or Lapsed if they
+        expire with a balance.
+
+        <strong>Duty liability.</strong>
+        AA duty exemption on imported inputs not yet consumed
+        in exports may become payable if export obligations
+        are not met.
+
+        Values shown in the summary cards are illustrative.
+
+    </div>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

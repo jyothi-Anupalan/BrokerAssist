@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>false</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_export_item_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_export_item_details">deec_serial_numberISNOTEMPTY^ORepcg_serial_numberISNOTEMPTY^ORdfia_serial_numberISNOTEMPTY^ORdfrc_licence_authorization_scrip_numberISNOTEMPTY^EQ<item endquery="false" field="deec_serial_number" goto="false" newquery="false" operator="ISNOTEMPTY" or="false" value=""/>
+            <item endquery="false" field="epcg_serial_number" goto="false" newquery="false" operator="ISNOTEMPTY" or="true" value=""/>
+            <item endquery="false" field="dfia_serial_number" goto="false" newquery="false" operator="ISNOTEMPTY" or="true" value=""/>
+            <item endquery="false" field="dfrc_licence_authorization_scrip_number" goto="false" newquery="false" operator="ISNOTEMPTY" or="true" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>ImportItemsForItem</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+
+    // Add your code here
+
+    var exportsysId = current.sys_id;
+    var dfialicenseList = current.dfia_serial_number;
+    var deeclicenceList = current.deec_serial_number;
+    var epcglicenceList = current.epcg_serial_number;
+	var dfrclicenceList = current.dfrc_licence_authorization_scrip_number;
+
+    var combinedList = (dfialicenseList + "," + deeclicenceList + "," + epcglicenceList + "," + dfrc_licence_authorization_scrip_number).split(",");
+    var uniqueSet = new Set();
+    for (var i = 0; i < combinedList.length; i++) {
+        var id = combinedList[i].trim();
+        if (id) {
+            uniqueSet.add(id);
+        }
+    }
+    var licenseListStr = Array.from(uniqueSet).join(",");
+
+    var strinsysid = exportsysId + "";
+
+    var scheme2 = new GlideRecord('x_satr_project_a_0_import_items');
+    gs.info("Sys_id  sfgfg" + strinsysid);
+    scheme2.addEncodedQuery('export_item_detailsLIKE' + strinsysid);
+    scheme2.query();
+
+    while (scheme2.next()) {
+        gs.info("Found matching record in import_items sdfgs");
+
+        var exportItems = scheme2.export_item_details + ""; 
+        var exportItemArr = exportItems.split(',');
+
+        var newExportArr = [];
+
+        for (var i = 0; i < exportItemArr.length; i++) {
+            var item = exportItemArr[i].trim();
+            if (item !== exportsysId && item !== "") {
+                newExportArr.push(item);
+            }
+        }
+
+        var updatedExportItems = newExportArr.join(',');
+
+        scheme2.export_item_details = updatedExportItems;
+        scheme2.update();
+
+        gs.info("Updated Export Items: " + updatedExportItems);
+    }
+
+    var gr = new GlideRecord('x_satr_project_a_0_export_item_details');
+    gr.addQuery('sys_id', exportsysId);
+    gr.query();
+
+    if (gr.next()) {
+        var exportsysid1 = gr.getUniqueValue();
+        gs.info("DEEC Serial Numbers 1: " + gr.deec_serial_number);
+
+        var deeArr = licenseListStr.split(',');
+
+        for (var i = 0; i < deeArr.length; i++) {
+            var sysid = deeArr[i].trim();
+
+            if (sysid) {
+                var scheme = new GlideRecord('x_satr_project_a_0_import_items');
+                scheme.addQuery('license', sysid);
+                scheme.query();
+
+                while (scheme.next()) {
+                    gs.info("Hello, It is working for sysid: 121 " + sysid);
+
+                    var existing = scheme.export_item_details + "";
+
+                    if (existing.indexOf(exportsysid1) === -1) {
+                        if (existing) {
+                            scheme.export_item_details = existing + "," + exportsysid1;
+                        } else {
+                            scheme.export_item_details = exportsysid1;
+                        }
+                        scheme.update();
+
+                        gs.info("Updated import item → Export Item Details: " + scheme.export_item_details +
+                            " | Number: " + scheme.number);
+                    } else {
+                        gs.info("ExportSysId already exists for record: " + scheme.number);
+                    }
+                }
+            }
+        }
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-28 10:06:52</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>da20d90b2b27661035c0fedfce91bf05</sys_id>
+        <sys_mod_count>4</sys_mod_count>
+        <sys_name>ImportItemsForItem</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_da20d90b2b27661035c0fedfce91bf05</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2026-01-13 13:35:43</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=da20d90b2b27661035c0fedfce91bf05"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>da20d90b2b27661035c0fedfce91bf05</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-28 10:06:52</sys_created_on>
+        <sys_id>11519d0b2b27661035c0fedfce91bf71</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-08-28 10:06:52</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

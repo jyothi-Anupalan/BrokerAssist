@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_item_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>NotificationAutopopulateforBCDDuty</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+
+    var hsn = current.hsn.getDisplayValue();
+
+    var rate = current.hsn.u_standard_rate;
+    if (rate == '--NIL--') {
+        current.bcd_rate = '';
+    } else {
+        current.bcd_rate = rate;
+    }
+
+    var searchLevels = [hsn, hsn.substring(0, 6), hsn.substring(0, 4), hsn.substring(0, 2), ''];
+
+    for (var i = 0; i < searchLevels.length; i++) {
+        var level = searchLevels[i];
+
+        var gr = new GlideRecord('u_basic_duty_notification');
+        gr.addQuery('u_active', true);
+
+        if (level) {
+
+            gr.addQuery('u_tariff_heading', level);
+        } else {
+
+            gr.addEncodedQuery('u_tariff_headingISEMPTY');
+        }
+        gr.orderByDesc('u_tariff_heading');
+        gr.setLimit(1);
+        gr.query();
+
+        if (gr.next()) {
+            current.bcd = gr.sys_id;
+            current.bcd_sl_no = gr.u_serial_number;
+            current.bcd_rate = gr.u_rate;
+
+            var assessValue = parseFloat(current.assessable_value_inr) || 0;
+            var bcdRate = parseFloat(current.bcd_rate) || 0;
+            current.bcd_amount = assessValue * (bcdRate / 100);
+
+            return;
+
+        }
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-10-28 05:50:54</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>a98f9a2e2b70365035c0fedfce91bfe6</sys_id>
+        <sys_mod_count>16</sys_mod_count>
+        <sys_name>NotificationAutopopulateforBCDDuty</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_a98f9a2e2b70365035c0fedfce91bfe6</sys_update_name>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-10-29 05:35:19</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=a98f9a2e2b70365035c0fedfce91bfe6"/>
+</record_update>

@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_transaction</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Default's check at Org level</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+    if (current.x_satr_project_a_0_payment_method_code != 'D') {
+        return; // only deferred-payment transactions count toward defaults
+    }
+
+    if (!current.organization_name) {
+        return;
+    }
+
+    recomputeOrgDefaults(current.organization_name.toString());
+
+    function recomputeOrgDefaults(orgSysId) {
+
+        function pad(n) { return (n < 10 ? "0" : "") + n; }
+
+        // Cycle = one full calendar month. Due date is the 1st of the following month,
+        // except March, which is a financial-year hard stop: due 31 March itself.
+        function resolveCycleForDate(y, m) {
+            var windowStartStr = y + "-" + pad(m) + "-01";
+            var daysInMonth = new Date(y, m, 0).getDate();
+            var windowEndStr = y + "-" + pad(m) + "-" + pad(daysInMonth);
+            var dueDateStr;
+            if (m === 3) {
+                dueDateStr = y + "-03-31";
+            } else {
+                var nm = m + 1, ny = y;
+                if (nm > 12) { nm = 1; ny = y + 1; }
+                dueDateStr = ny + "-" + pad(nm) + "-01";
+            }
+            return { windowStartStr: windowStartStr, windowEndStr: windowEndStr, dueDateStr: dueDateStr, year: y, month: m };
+        }
+
+        function shiftMonth(y, m, delta) {
+            var total = (y * 12 + (m - 1)) + delta;
+            var ny = Math.floor(total / 12);
+            var nm = (total % 12) + 1;
+            return { y: ny, m: nm };
+        }
+
+        var now = new GlideDateTime();
+        var month = now.getMonthLocalTime();
+        var year = now.getYearLocalTime();
+
+        var currentCycle = resolveCycleForDate(year, month);
+        var fyStartYear = (month >= 4) ? year : year - 1;
+
+        var defaultCount = 0;
+        var MAX_ITER = 15; // 12 months in a FY, plus buffer
+
+        for (var i = 0; i < MAX_ITER; i++) {
+            var ref = shiftMonth(fyStartYear, 4, i);
+            if (ref.y === currentCycle.year && ref.m === currentCycle.month) {
+                break; // current open cycle isn't due yet, can't be a default
+            }
+            var cyc = resolveCycleForDate(ref.y, ref.m);
+
+            var chk = new GlideRecord('x_satr_project_a_0_transaction');
+            chk.addQuery('x_satr_project_a_0_payment_method_code', 'D');
+            chk.addQuery('organization_name', orgSysId);
+            chk.addNotNullQuery('assessment_date');
+            chk.addQuery('assessment_date', '>=', cyc.windowStartStr);
+            chk.addQuery('assessment_date', '<=', cyc.windowEndStr);
+            chk.query();
+
+            var hasAny = false, hasUnpaid = false;
+            while (chk.next()) {
+                hasAny = true;
+                var paidDt = chk.getValue('duty_payment_dt');
+                if (!paidDt || paidDt > cyc.dueDateStr) {
+                    hasUnpaid = true;
+                }
+            }
+            if (hasAny && hasUnpaid) {
+                defaultCount++;
+            }
+        }
+
+        var orgGr = new GlideRecord('x_satr_project_a_0_organization_directory');
+        if (orgGr.get(orgSysId)) {
+            orgGr.setValue('default', defaultCount);
+            orgGr.update();
+        }
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-18 19:36:17</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>b52f9f992bf2c71035c0fedfce91bf01</sys_id>
+        <sys_mod_count>1</sys_mod_count>
+        <sys_name>Default's check at Org level</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_b52f9f992bf2c71035c0fedfce91bf01</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-19 04:57:44</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=b52f9f992bf2c71035c0fedfce91bf01"/>
+</record_update>

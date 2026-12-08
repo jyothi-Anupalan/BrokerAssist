@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ws_operation">
+    <sys_ws_operation action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <consumes>application/json,application/xml,text/xml</consumes>
+        <consumes_customized>false</consumes_customized>
+        <default_operation_uri/>
+        <enforce_acl/>
+        <http_method>GET</http_method>
+        <name>Download attachment</name>
+        <operation_script><![CDATA[(function process(/*RESTAPIRequest*/ request, /*RESTAPIResponse*/ response) {
+
+    // ============================================================
+    // Item Details Report Download
+    // GET /api/x_satr_project_a_0/item_details_download/{sys_id}
+    // ============================================================
+
+    var attachmentSysId = request.pathParams.sys_id;
+
+    if (!attachmentSysId) {
+        response.setStatus(400);
+        response.setBody('Missing sys_id');
+        return;
+    }
+
+    // Get attachment record
+    var attachmentGR = new GlideRecord('sys_attachment');
+
+    if (!attachmentGR.get(attachmentSysId)) {
+        response.setStatus(404);
+        response.setBody('Not found');
+        return;
+    }
+
+    // ============================================================
+    // Security validation
+    // ============================================================
+
+    var isExpectedTable =
+        attachmentGR.getValue('table_name') === 'x_satr_project_a_0_branches';
+
+    var fileName = attachmentGR.getValue('file_name') || '';
+
+    var isExpectedFile =
+        fileName.indexOf('Item_Details_') === 0;
+
+    if (!isExpectedTable || !isExpectedFile) {
+
+        gs.warn(
+            'item_details_download - rejected request for sys_id ' +
+            attachmentSysId +
+            ' (table=' + attachmentGR.getValue('table_name') +
+            ', file=' + fileName +
+            ') - does not match expected report file pattern.'
+        );
+
+        response.setStatus(403);
+        response.setBody('Not allowed');
+        return;
+    }
+
+    // ============================================================
+    // Get attachment content as a stream
+    // ============================================================
+
+    var gsa = new GlideSysAttachment();
+
+    var attachmentStream =
+        gsa.getContentStream(attachmentSysId);
+
+    if (!attachmentStream) {
+        response.setStatus(404);
+        response.setBody('Attachment content not found');
+        return;
+    }
+
+    // ============================================================
+    // Set response headers BEFORE writing stream
+    // ============================================================
+
+    response.setStatus(200);
+
+    response.setContentType(
+        attachmentGR.getValue('content_type') ||
+        'application/octet-stream'
+    );
+
+    response.setHeader(
+        'Content-Disposition',
+        'attachment; filename="' + fileName + '"'
+    );
+
+    // ============================================================
+    // Stream file directly to client
+    // ============================================================
+
+    var writer = response.getStreamWriter();
+
+    writer.writeStream(attachmentStream);
+
+})(request, response);]]></operation_script>
+        <operation_uri>/api/x_satr_project_a_0/item_details_download/{sys_id}</operation_uri>
+        <produces>application/json,application/xml,text/xml</produces>
+        <produces_customized>false</produces_customized>
+        <relative_path>/{sys_id}</relative_path>
+        <request_example/>
+        <requires_acl_authorization>false</requires_acl_authorization>
+        <requires_authentication>false</requires_authentication>
+        <requires_snc_internal_role>false</requires_snc_internal_role>
+        <short_description/>
+        <support_trailing_slash>false</support_trailing_slash>
+        <sys_class_name>sys_ws_operation</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-21 06:57:28</sys_created_on>
+        <sys_id>0b953b402b6b831035c0fedfce91bf54</sys_id>
+        <sys_mod_count>1</sys_mod_count>
+        <sys_name>Download attachment</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ws_operation_0b953b402b6b831035c0fedfce91bf54</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-21 09:56:33</sys_updated_on>
+        <web_service_definition display_value="Item Details Report Download">c2357b002b6b831035c0fedfce91bf42</web_service_definition>
+        <web_service_version/>
+    </sys_ws_operation>
+</record_update>

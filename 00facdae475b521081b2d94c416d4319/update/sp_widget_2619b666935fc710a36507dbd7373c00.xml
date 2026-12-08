@@ -1,0 +1,3389 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller($location, $rootScope, $window) {
+
+var c = this; 
+
+// ============================================================
+// KPI CARD FILTER
+// Clicking Approved / Pending Review / Rejected sets the PCP
+// Header's Status filter, so every tab (Overview, Product
+// Master, PGA & Certifications) shows only that status - the
+// same as picking it in the Status dropdown. Clicking the
+// selected card again, or Total Items, removes the filter.
+// ============================================================
+
+var CARD_STATUS = {
+    approved: 'approved',
+    pending: 'requested',
+    rejected: 'rejected'
+};
+
+c.activeStatus = ($rootScope.pcpHeaderFilters && $rootScope.pcpHeaderFilters.status) || '';
+
+c.isCardActive = function(type) {
+    return !!CARD_STATUS[type] && c.activeStatus === CARD_STATUS[type];
+};
+
+c.navigateTo = function(type) {
+
+    var status = CARD_STATUS[type] || '';
+
+    // Second click on the selected card clears it
+    if (status && status === c.activeStatus) {
+        status = '';
+    }
+
+    // HSN Count is not a status card - leave the filter as is
+    if (type === 'hsn') {
+        return;
+    }
+
+    $rootScope.$broadcast('pcpOverview.statusCardClicked', status);
+};
+
+
+// ============================================================
+// NEEDS ATTENTION - OPEN PRODUCT MASTER RECORD
+// Clicking an item opens that product's Product Master form
+// (same address the portal uses for Product Master records).
+// Ctrl / Cmd click opens it in a new tab.
+// ============================================================
+
+var RECORD_TABLE = 'x_satr_project_a_0_product_master';
+
+c.recordLink = function(sysId) {
+    if (!sysId) {
+        return '';
+    }
+
+    return ($window.location.pathname || '/acp') +
+        '?id=form' +
+        '&table=' + RECORD_TABLE +
+        '&sys_id=' + encodeURIComponent(sysId) +
+        '&view=mobile';
+};
+
+c.openRecord = function(sysId, $event) {
+    var url = c.recordLink(sysId);
+
+    if (!url) {
+        return;
+    }
+
+    if ($event) {
+        $event.preventDefault();
+        $event.stopPropagation();
+    }
+
+    if ($event && ($event.ctrlKey || $event.metaKey)) {
+        $window.open(url, '_blank');
+    } else {
+        $window.location.assign(url);
+    }
+};
+
+c.openRecordKey = function(sysId, $event) {
+    if ($event && ($event.keyCode === 13 || $event.keyCode === 32)) {
+        c.openRecord(sysId, $event);
+    }
+};
+
+
+// ============================================================
+// PCP HEADER FILTERS
+// Listens for the filters selected in the PCP Header widget
+// (Status, HSN, Importer, Location, Item Code, Description,
+// Material Group/Category) and re-queries this widget's own
+// server script with them, so every card on this Overview tab
+// reflects only the matching data.
+// ============================================================
+
+c.applyingHeaderFilters = false;
+
+var latestFilterRequest = 0;
+
+$rootScope.$on(
+    'pcpOverviewFilters.changed',
+    function(event, filters) {
+
+        c.activeStatus = (filters && filters.status) || '';
+
+        c.applyingHeaderFilters = true;
+
+        var requestId = ++latestFilterRequest;
+
+        c.server.get(
+            filters || {}
+        ).then(function(response) {
+
+            // An older response arriving after a newer one
+            // (quick card clicks) must not overwrite the counts.
+            if (requestId !== latestFilterRequest) {
+                return;
+            }
+
+            angular.extend(c.data, response.data);
+
+            c.applyingHeaderFilters = false;
+
+        }).catch(function() {
+
+            c.applyingHeaderFilters = false;
+
+        });
+
+    }
+);
+}
+
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   PCP OVERVIEW
+   ========================================================= */
+
+.pcp-overview-widget {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    background: #eef1f6;
+    color: #172033;
+    font-family: "Segoe UI", Arial, sans-serif;
+    font-size: 12px;
+    overflow: hidden;
+}
+
+.pcp-overview-widget *,
+.pcp-overview-widget *::before,
+.pcp-overview-widget *::after {
+    box-sizing: border-box;
+}
+
+
+/* =========================================================
+   KPI CARDS
+   ========================================================= */
+
+.pcp-kpis {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+    margin: 0;
+    padding: 0 8px;
+}
+
+
+/* =========================================================
+   KPI CARD
+   ========================================================= */
+
+.pcp-kpi {
+    position: relative;
+    min-width: 0;
+    min-height: 95px;
+    height: 95px;
+    padding: 10px 14px 8px;
+    background: #ffffff;
+    border: 1px solid #cfd8e2;
+    border-left: 4px solid;
+    border-top-width: 1px;
+    border-radius: 4px;
+    box-shadow:
+        0 0 0 1px rgba(207, 216, 226, 0.30),
+        0 1px 2px rgba(38, 55, 74, 0.05);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: stretch;
+    cursor: pointer;
+    overflow: hidden;
+}
+
+
+/* KPI CARD SELECTED (status filter applied) */
+
+.pcp-kpi.active {
+    border-color: currentColor;
+    box-shadow: 0 0 0 2px rgba(8, 103, 201, 0.18), 0 2px 6px rgba(38, 55, 74, 0.10);
+}
+
+.pcp-kpi.green.active {
+    background: #f1faf5;
+    border-color: #21935e;
+}
+
+.pcp-kpi.amber.active {
+    background: #fff8ec;
+    border-color: #bd7100;
+}
+
+.pcp-kpi.red.active {
+    background: #fef2f1;
+    border-color: #d23b2f;
+}
+
+/* KPI COLORS */
+
+.pcp-kpi.blue {
+    border-left-color: #0867c9;
+}
+
+.pcp-kpi.red {
+    border-left-color: #d23b2f;
+}
+
+.pcp-kpi.green {
+    border-left-color: #21935e;
+}
+
+.pcp-kpi.amber {
+    border-left-color: #bd7100;
+}
+
+.pcp-kpi.purple {
+    border-left-color: #6f3fa0;
+}
+
+
+/* =========================================================
+   KPI LABEL
+   ========================================================= */
+
+.pcp-kpi-label {
+    width: 100%;
+    margin: 0 0 7px 0;
+    padding: 0;
+    color: #30465a;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 18px;
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: left;
+}
+
+
+/* =========================================================
+   KPI VALUE
+   ========================================================= */
+
+.pcp-kpi-value {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    color: #293f54;
+    font-size: 19px;
+    font-weight: 500;
+    line-height: 23px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+}
+
+.pcp-kpi-value span {
+    color: #8997a7;
+    font-size: 14px;
+    font-weight: 400;
+}
+
+
+/* =========================================================
+   KPI DESCRIPTION
+   ========================================================= */
+
+.pcp-kpi-description {
+    width: 100%;
+    margin: 3px 0 0 0;
+    padding: 0;
+    color: #8997a7;
+    font-family:
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        Lato,
+        Roboto,
+        Helvetica,
+        Arial,
+        sans-serif;
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 16px;
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+    text-align: center;
+}
+
+
+/* =========================================================
+   MAIN GRID
+   ========================================================= */
+
+.pcp-main-grid {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 10px;
+    margin: 10px 0 18px;
+    padding: 0 8px;
+}
+
+
+/* =========================================================
+   GRID WIDTHS
+   ========================================================= */
+
+.pcp-attention-card {
+    grid-column: span 7;
+}
+
+.pcp-pga-card {
+    grid-column: span 5;
+}
+
+
+/* =========================================================
+   NEEDS ATTENTION / PGA COVERAGE
+   EQUAL FIXED HEIGHT
+   ========================================================= */
+
+.pcp-attention-card,
+.pcp-pga-card {
+    display: flex;
+    flex-direction: column;
+    height: 380px;
+    min-height: 380px;
+    max-height: 380px;
+}
+
+
+/* OTHER MAIN GRID CARDS */
+
+.pcp-main-grid &gt; .pcp-card:nth-child(3),
+.pcp-main-grid &gt; .pcp-card:nth-child(4),
+.pcp-main-grid &gt; .pcp-card:nth-child(5) {
+    grid-column: span 4;
+}
+
+
+/* =========================================================
+   COMMON REPORT CARD
+   ========================================================= */
+
+.pcp-card {
+    position: relative;
+    min-width: 0;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-top-width: 3px;
+    border-top-style: solid;
+    border-radius: 5px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(38, 55, 74, 0.07);
+}
+
+
+/* =========================================================
+   REPORT CARD TOP COLOR LINE
+   ========================================================= */
+
+.pcp-main-grid &gt; .pcp-card:nth-child(1) {
+    border-top-color: #d23b2f;
+}
+
+.pcp-main-grid &gt; .pcp-card:nth-child(2) {
+    border-top-color: #f36b21;
+}
+
+.pcp-main-grid &gt; .pcp-card:nth-child(3) {
+    border-top-color: #21935e;
+}
+
+.pcp-main-grid &gt; .pcp-card:nth-child(4) {
+    border-top-color: #bd7100;
+}
+
+.pcp-main-grid &gt; .pcp-card:nth-child(5) {
+    border-top-color: #6f3fa0;
+}
+
+
+/* =========================================================
+   REPORT CARD HEADER
+   ========================================================= */
+
+.pcp-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 44px;
+    padding: 10px 18px;
+    background: #ffffff;
+    border-bottom: none;
+}
+
+.pcp-card-header h2 {
+    margin: 0;
+    color: #30465a;
+    font-size: 15px;
+    line-height: 1.35;
+    font-weight: 600;
+}
+
+.pcp-card-header span {
+    color: #8997a7;
+    font-size: 13px;
+    line-height: 1.4;
+    text-align: right;
+}
+
+
+/* =========================================================
+   MATERIAL SUBTITLE
+   ========================================================= */
+
+.pcp-card-header .material-subtitle {
+    color: #8997a7;
+    font-size: 13px;
+    line-height: 1.4;
+    text-align: right;
+}
+
+
+/* =========================================================
+   PGA HEADER
+   TITLE LEFT + SUBTITLE RIGHT ON SAME LINE
+   ========================================================= */
+
+.pcp-pga-card .pcp-card-header {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    min-width: 0;
+}
+
+.pcp-pga-card .pcp-card-header h2 {
+    flex: 0 0 auto;
+    min-width: 0;
+    margin: 0;
+    color: #30465a;
+    font-size: 15px;
+    line-height: 1.2;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.pcp-pga-card .pcp-card-header .material-subtitle {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    color: #8997a7;
+    font-size: 12px;
+    line-height: 1.25;
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: clip;
+}
+
+
+/* =========================================================
+   CARD BODY
+   ========================================================= */
+
+.pcp-card-body {
+    padding: 14px;
+    background: #ffffff;
+}
+
+
+/* =========================================================
+   CARD FOOTER
+   ========================================================= */
+
+.pcp-card-footer {
+    padding: 9px 13px;
+    border-top: 1px solid #e7ebf1;
+    color: #63728c;
+    font-size: 12px;
+    line-height: 1.45;
+    background: #ffffff;
+}
+
+
+/* =========================================================
+   NEEDS ATTENTION
+   ========================================================= */
+
+.pcp-attention-list {
+    display: flex;
+    flex-direction: column;
+    padding: 3px 0;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #c8d1dc transparent;
+}
+
+.pcp-attention-list::-webkit-scrollbar {
+    width: 6px;
+}
+
+.pcp-attention-list::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.pcp-attention-list::-webkit-scrollbar-thumb {
+    background: #c8d1dc;
+    border-radius: 4px;
+}
+
+.pcp-attention-list::-webkit-scrollbar-thumb:hover {
+    background: #a9b4c2;
+}
+
+
+/* =========================================================
+   ATTENTION ITEM
+   ========================================================= */
+
+.pcp-attention-item {
+    display: grid;
+    grid-template-columns: 6px minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 11px;
+    padding: 10px 14px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid #e5e9ef;
+}
+
+.pcp-attention-item:last-child {
+    margin-bottom: 0;
+    border-bottom: 0;
+}
+
+
+/* SEVERITY INDICATOR */
+
+.pcp-severity {
+    width: 6px;
+    min-height: 34px;
+    height: 100%;
+    border-radius: 2px;
+    background: #bd7100;
+}
+
+.pcp-attention-item.critical .pcp-severity {
+    background: #cb3b2f;
+}
+
+
+/* =========================================================
+   ATTENTION CONTENT
+   ========================================================= */
+
+.pcp-attention-content {
+    min-width: 0;
+}
+
+.pcp-attention-title {
+    color: #172033;
+    font-size: 12px;
+    line-height: 1.3;
+    font-weight: 600;
+}
+
+.pcp-attention-description {
+    margin-top: 3px;
+    color: #405574;
+    font-size: 10.5px;
+    line-height: 1.45;
+}
+
+
+/* =========================================================
+   DUE DATE
+   ========================================================= */
+
+.pcp-due {
+    min-width: 110px;
+    text-align: right;
+    color: #71809a;
+    font-size: 10px;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+
+.pcp-due strong {
+    display: block;
+    margin-bottom: 1px;
+    color: #172033;
+    font-size: 10.5px;
+    font-weight: 600;
+}
+
+
+/* =========================================================
+   PGA COMPLIANCE COVERAGE
+   SCROLLABLE CHART AREA
+   ========================================================= */
+
+.pcp-pga-card {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.pcp-pga-card .pcp-chart {
+    padding: 16px 17px 14px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #c8d1dc transparent;
+}
+
+.pcp-pga-card .pcp-chart::-webkit-scrollbar {
+    width: 6px;
+}
+
+.pcp-pga-card .pcp-chart::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.pcp-pga-card .pcp-chart::-webkit-scrollbar-thumb {
+    background: #c8d1dc;
+    border-radius: 4px;
+}
+
+.pcp-pga-card .pcp-chart::-webkit-scrollbar-thumb:hover {
+    background: #a9b4c2;
+}
+
+
+/* =========================================================
+   PGA CHART ROW
+   ========================================================= */
+
+.pcp-chart-row {
+    display: grid;
+    grid-template-columns: 78px minmax(0, 1fr) 38px;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    margin-bottom: 4px;
+}
+
+.pcp-chart-row:last-child {
+    margin-bottom: 0;
+}
+
+
+/* PGA CHART LABEL */
+
+.pcp-chart-label {
+    color: #405574;
+    font-size: 12px;
+    line-height: 1.2;
+    text-align: right;
+}
+
+
+/* PGA CHART TRACK */
+
+.pcp-chart-track {
+    width: 100%;
+    height: 18px;
+    overflow: hidden;
+    background:
+        repeating-linear-gradient(
+            to right,
+            transparent 0,
+            transparent calc(25% - 1px),
+            #dfe5ed calc(25% - 1px),
+            #dfe5ed 25%
+        );
+}
+
+
+/* PGA CHART BAR */
+
+.pcp-chart-bar {
+    height: 18px;
+    border-radius: 0;
+}
+
+.pcp-chart-bar.partial {
+    background: #6da7e9;
+}
+
+.pcp-chart-bar.full {
+    background: #2e7bd0;
+}
+
+.pcp-chart-bar.zero {
+    background: transparent;
+}
+
+
+/* PGA CHART VALUE */
+
+.pcp-chart-value {
+    color: #172033;
+    font-size: 12px;
+    line-height: 1.2;
+    font-weight: 600;
+}
+
+
+/* PGA CHART AXIS */
+
+.pcp-chart-axis {
+    display: flex;
+    justify-content: space-between;
+    margin: 5px 38px 0 86px;
+    color: #72819b;
+    font-size: 12px;
+}
+
+
+/* PGA FOOTER */
+
+.pcp-pga-card .pcp-card-footer {
+    flex: 0 0 auto;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.45;
+}
+
+
+/* =========================================================
+   CLASSIFICATION STATUS
+   ========================================================= */
+
+.classification-status-body {
+    padding: 12px 14px 14px;
+}
+
+
+/* CLASSIFICATION STATUS BAR */
+
+.pcp-classification-bar {
+    display: flex;
+    width: 100%;
+    height: 17px;
+    margin: 2px 0 13px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: #e7ebf1;
+}
+
+.pcp-classification-bar &gt; div {
+    height: 100%;
+    min-width: 0;
+    transition: width 0.25s ease;
+}
+
+
+/* APPROVED BAR */
+
+.pcp-classification-bar .status-approved {
+    background: #22925e;
+}
+
+
+/* PENDING REVIEW BAR */
+
+.pcp-classification-bar .status-pending {
+    background: #bd7100;
+}
+
+
+/* REJECTED BAR */
+
+.pcp-classification-bar .status-rejected {
+    background: #c83b2f;
+}
+
+
+/* CLASSIFICATION STATUS ROW */
+
+.pcp-classification-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 34px;
+    padding: 6px 0;
+    border-bottom: 1px solid #e7ebf1;
+}
+
+.pcp-classification-row:last-child {
+    border-bottom: none;
+}
+
+
+/* STATUS NAME */
+
+.pcp-classification-name {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    color: #405574;
+    font-size: 13px;
+    line-height: 1.3;
+}
+
+
+/* STATUS DOT */
+
+.pcp-status-dot {
+    width: 9px;
+    height: 9px;
+    min-width: 9px;
+    display: inline-block;
+    border-radius: 2px;
+}
+
+.approved-dot {
+    background: #22925e;
+}
+
+.pending-dot {
+    background: #bd7100;
+}
+
+.rejected-dot {
+    background: #c83b2f;
+}
+
+
+/* =========================================================
+   CLASSIFICATION COUNT + PERCENTAGE
+   ========================================================= */
+
+.pcp-classification-value {
+    display: grid;
+    grid-template-columns: 70px 58px;
+    align-items: center;
+    column-gap: 12px;
+    min-width: 140px;
+    text-align: right;
+}
+
+.pcp-classification-value strong {
+    color: #172033;
+    font-size: 13px;
+    line-height: 1.3;
+    font-weight: 600;
+    text-align: right;
+}
+
+.pcp-classification-value span {
+    color: #71809a;
+    font-size: 13px;
+    line-height: 1.3;
+    font-weight: 500;
+    text-align: right;
+}
+
+
+/* =========================================================
+   MATERIAL TYPE
+   ========================================================= */
+
+.pcp-material-row {
+    display: grid;
+    grid-template-columns: 105px minmax(80px, 1fr) 90px;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0;
+    margin-bottom: 0;
+    border-bottom: none;
+}
+
+.pcp-material-row:last-child {
+    margin-bottom: 0;
+    border-bottom: 0;
+}
+
+
+/* MATERIAL NAME */
+
+.material-name {
+    min-width: 0;
+    color: #172033;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+
+/* MATERIAL TRACK */
+
+.material-track {
+    display: flex;
+    width: 100%;
+    height: 12px;
+    gap: 0;
+    overflow: hidden;
+    background: transparent;
+    border-radius: 4px;
+}
+
+
+/* MATERIAL APPROVED */
+
+.material-approved {
+    height: 100%;
+    border-radius: 4px 0 0 4px;
+    background: #1f8a5b;
+}
+
+
+/* MATERIAL PENDING */
+
+.material-warning {
+    height: 100%;
+    border-radius: 0;
+    background: #b86e00;
+}
+
+
+/* MATERIAL REJECTED */
+
+.material-rejected {
+    height: 100%;
+    border-radius: 0 4px 4px 0;
+    background: #c83b2f;
+}
+
+
+/* ONLY APPROVED SEGMENT */
+
+.material-approved:last-child {
+    border-radius: 4px;
+}
+
+
+/* APPROVED + PENDING, WITHOUT REJECTED */
+
+.material-warning:last-child {
+    border-radius: 0 4px 4px 0;
+}
+
+
+/* MATERIAL VALUE */
+
+.material-value {
+    color: #48546a;
+    font-size: 13px;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+}
+
+
+/* MATERIAL LEGEND */
+
+.material-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 10px;
+    padding-top: 10px;
+    color: #48546a;
+    font-size: 13px;
+}
+
+.material-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.material-legend-swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    display: inline-block;
+}
+
+
+/* LEGEND COLORS */
+
+.material-legend-swatch.approved {
+    background: #1f8a5b;
+}
+
+.material-legend-swatch.warning {
+    background: #b86e00;
+}
+
+.material-legend-swatch.rejected {
+    background: #c83b2f;
+}
+
+
+/* =========================================================
+   BCD RATE BANDS
+   ========================================================= */
+
+.pcp-bcd-chart {
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+}
+
+.bcd-row {
+    display: grid;
+    grid-template-columns: 60px minmax(0, 1fr) 24px;
+    align-items: center;
+    gap: 8px;
+}
+
+.bcd-row &gt; span {
+    color: #48546a;
+    font-size: 12px;
+    line-height: 1.2;
+    text-align: right;
+}
+
+.bcd-row strong {
+    color: #172033;
+    font-size: 12px;
+    line-height: 1.2;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+
+/* BCD TRACK */
+
+.bcd-track {
+    width: 100%;
+    height: 16px;
+    overflow: hidden;
+    background:
+        repeating-linear-gradient(
+            to right,
+            transparent 0,
+            transparent calc(25% - 1px),
+            #e4e8f0 calc(25% - 1px),
+            #e4e8f0 25%
+        );
+}
+
+.bcd-bar {
+    height: 16px;
+    border-radius: 0 2px 2px 0;
+}
+
+.bcd-light {
+    background: #cde2fb;
+}
+
+.bcd-medium-light {
+    background: #9ec5f4;
+}
+
+.bcd-medium {
+    background: #6da7ec;
+}
+
+.bcd-dark {
+    background: #2a78d6;
+}
+
+
+/* BCD X-AXIS */
+
+.bcd-axis {
+    display: flex;
+    justify-content: space-between;
+    margin: 2px 32px 0 68px;
+    color: #76829a;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+
+/* =========================================================
+   MEDIUM SCREEN
+   ========================================================= */
+
+@media (max-width: 1400px) {
+    .pcp-kpis {
+        padding-left: 8px;
+        padding-right: 8px;
+        gap: 8px;
+    }
+
+    .pcp-main-grid {
+        padding-left: 8px;
+        padding-right: 8px;
+        gap: 8px;
+    }
+
+    .pcp-kpi {
+        padding: 9px 12px 7px;
+    }
+
+    .pcp-kpi-value {
+        font-size: 17px;
+        line-height: 21px;
+    }
+
+    .pcp-kpi-description {
+        font-size: 12.5px;
+    }
+}
+
+
+/* =========================================================
+   TABLET
+   ========================================================= */
+
+@media (max-width: 1200px) {
+    .pcp-kpis {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .pcp-attention-card,
+    .pcp-pga-card {
+        grid-column: span 12;
+    }
+
+    .pcp-main-grid &gt; .pcp-card:nth-child(3),
+    .pcp-main-grid &gt; .pcp-card:nth-child(4),
+    .pcp-main-grid &gt; .pcp-card:nth-child(5) {
+        grid-column: span 4;
+    }
+}
+
+
+/* =========================================================
+   SMALL TABLET
+   ========================================================= */
+
+@media (max-width: 900px) {
+    .pcp-kpis {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        padding-left: 8px;
+        padding-right: 8px;
+    }
+
+    .pcp-main-grid {
+        padding-left: 8px;
+        padding-right: 8px;
+    }
+
+    .pcp-main-grid &gt; .pcp-card:nth-child(3),
+    .pcp-main-grid &gt; .pcp-card:nth-child(4),
+    .pcp-main-grid &gt; .pcp-card:nth-child(5) {
+        grid-column: span 12;
+    }
+
+    .pcp-attention-item {
+        grid-template-columns: 6px minmax(0, 1fr) auto;
+    }
+}
+
+
+/* =========================================================
+   MOBILE
+   ========================================================= */
+
+@media (max-width: 600px) {
+    .pcp-kpis {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+
+    .pcp-main-grid {
+        gap: 8px;
+    }
+
+    .pcp-attention-item {
+        grid-template-columns: 6px minmax(0, 1fr);
+        gap: 9px;
+    }
+
+    .pcp-due {
+        grid-column: 2;
+        min-width: 0;
+        text-align: left;
+        white-space: normal;
+    }
+
+    .pcp-material-row {
+        grid-template-columns: 1fr;
+        gap: 6px;
+    }
+
+    .material-value {
+        text-align: left;
+    }
+
+    /* OTHER CARD HEADERS ON MOBILE */
+
+    .pcp-card-header {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 3px;
+    }
+
+    .pcp-card-header span {
+        text-align: left;
+    }
+
+    /* PGA HEADER OVERRIDE
+       KEEP TITLE AND SUBTITLE ON SAME LINE */
+
+    .pcp-pga-card .pcp-card-header {
+        flex-direction: row;
+        flex-wrap: nowrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 5px;
+        padding: 10px 8px;
+    }
+
+    .pcp-pga-card .pcp-card-header h2 {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        font-size: 11px;
+        line-height: 1.2;
+    }
+
+    .pcp-pga-card .pcp-card-header .material-subtitle {
+        flex: 1 1 auto;
+        min-width: 0;
+        white-space: nowrap;
+        text-align: right;
+        font-size: 9px;
+        line-height: 1.2;
+    }
+
+    .pcp-chart-row {
+        grid-template-columns: 65px minmax(0, 1fr) 35px;
+    }
+
+    .pcp-chart-axis {
+        margin-left: 73px;
+    }
+
+    /* CLASSIFICATION STATUS ON MOBILE */
+
+    .pcp-classification-value {
+        min-width: 140px;
+    }
+}
+
+
+/* =========================================================
+   NEEDS ATTENTION - CLICKABLE ITEMS
+   ========================================================= */
+
+.pcp-attention-item.pcp-attention-link {
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+
+.pcp-attention-item.pcp-attention-link:hover,
+.pcp-attention-item.pcp-attention-link:focus {
+    background: #f2f6fc;
+    outline: none;
+}
+
+.pcp-attention-item.pcp-attention-link:hover .pcp-attention-title,
+.pcp-attention-item.pcp-attention-link:focus .pcp-attention-title {
+    color: #0b5fae;
+    text-decoration: underline;
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>pcp_overivew</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>PCP Overview</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal,x_satr_project_a_0.Customer Support,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.special agent</roles>
+        <script><![CDATA[(function() {
+
+    data.totalpmcount = 0;
+    data.weeklyCount = 0;
+    data.activepmcount = 0;
+    data.pendingpmcount = 0;
+    data.rejectedpmcount = 0;
+    data.completedCount = 0;
+    data.hsnWeeklyCount = 0;
+
+    // ------------------------------------------------------------
+    // ORGANIZATION SCOPE - LOGGED-IN USER
+    // Only products of the user's own organizations
+    // (sys_user.u_organization), matched on the product's
+    // organization field. This replaces the old default-branch
+    // (sys_user.u_branches) restriction. A user with no
+    // organization sees no records.
+    // When u_organization and the product's organization field
+    // point at different tables, the same organization is found
+    // by its name.
+    // ------------------------------------------------------------
+    function getUserOrganizationIds(productTable) {
+        var ids = [];
+        var seenIds = {};
+        var u = new GlideRecord('sys_user');
+        if (!u.get(gs.getUserID())) {
+            return ids;
+        }
+        var raw = String(u.getValue('u_organization') || '').split(',')
+            .map(function(v) { return v.replace(/^\s+|\s+$/g, ''); })
+            .filter(function(v) { return !!v; });
+        if (!raw.length) {
+            return ids;
+        }
+        var refTable = function(table, element) {
+            var d = new GlideRecord('sys_dictionary');
+            d.addQuery('name', table);
+            d.addQuery('element', element);
+            d.query();
+            return d.next() ? (d.getValue('reference') || '') : '';
+        };
+        var userOrgTable = refTable('sys_user', 'u_organization');
+        var productOrgTable = refTable(productTable, 'organization');
+        var add = function(id) {
+            if (id && !seenIds[id]) { seenIds[id] = true; ids.push(id); }
+        };
+        if (!userOrgTable || !productOrgTable || userOrgTable === productOrgTable) {
+            raw.forEach(add);
+            return ids;
+        }
+        // different tables: match the organization by its name
+        var displayField = '';
+        var dd = new GlideRecord('sys_dictionary');
+        dd.addQuery('name', productOrgTable);
+        dd.addQuery('display', true);
+        dd.query();
+        if (dd.next()) { displayField = dd.getValue('element'); }
+        var src = new GlideRecord(userOrgTable);
+        src.addQuery('sys_id', 'IN', raw.join(','));
+        src.query();
+        while (src.next()) {
+            var name = src.getDisplayValue();
+            var dst = new GlideRecord(productOrgTable);
+            var field = displayField || (dst.isValidField('organization_name') ? 'organization_name' : 'name');
+            dst.addQuery(field, name);
+            dst.setLimit(1);
+            dst.query();
+            if (dst.next()) { add(dst.getUniqueValue()); }
+        }
+        return ids;
+    }
+
+    var userOrganizations = getUserOrganizationIds('x_satr_project_a_0_product_master').join(',');
+
+
+    // ============================================================
+    // PCP HEADER FILTERS
+    // Same 7 fields as the PCP Header widget's filter bar
+    // (Status, HSN, Importer, Location, Item Code, Description,
+    // Material Group/Category), applied on top of the branch +
+    // active restriction below so every card on this tab only
+    // reflects the data matching what was selected there.
+    // ============================================================
+
+    var HEADER_FILTER_FIELDS = [
+        { key: 'status', column: 'status' },
+        { key: 'hsn', column: 'harmonized_system_hs_code' },
+        { key: 'importer', column: 'organization' },
+        // Location = branch sys_id from the PCP Header (same
+        // field the Product Master and PGA tabs filter on).
+        { key: 'location', column: 'branch_serial_number' },
+        { key: 'itemCode', column: 'item_code' },
+        // Item Description is a free-text search: "contains".
+        { key: 'description', column: 'item_description', contains: true },
+        { key: 'materialGroup', column: 'material_group_category' }
+    ];
+
+    function applyHeaderFilters(gr, ignoreStatus) {
+
+        if (typeof input === 'undefined' || !input) {
+            return;
+        }
+
+        HEADER_FILTER_FIELDS.forEach(function(fieldConfig) {
+
+            if (ignoreStatus && fieldConfig.key === 'status') {
+                return;
+            }
+
+            var value = input[fieldConfig.key];
+
+            if (!value) {
+                return;
+            }
+
+            if (fieldConfig.contains) {
+                gr.addQuery(fieldConfig.column, 'CONTAINS', value);
+            } else {
+                gr.addQuery(fieldConfig.column, value);
+            }
+
+        });
+
+    }
+
+
+    // (name kept - every card calls it) organization scope now
+    // ignoreStatus: used by the status KPI cards (Total /
+    // Approved / Pending Review / Rejected) and the
+    // Classification status breakdown - they ARE the status
+    // split, so they keep their counts when a status card or
+    // the Status filter is selected (every other filter still
+    // applies). Everything else on the tab follows the Status
+    // filter too.
+    function applyBranchFilter(gr, ignoreStatus) {
+
+        // If the logged-in user has no organization,
+        // do not return any product master records.
+        if (!userOrganizations) {
+            gr.addQuery('sys_id', '-1');
+            return;
+        }
+
+        // Only active records of the user's organizations.
+        gr.addQuery('active', true);
+        gr.addQuery(
+            'organization',
+            'IN',
+            userOrganizations
+        );
+
+        applyHeaderFilters(gr, ignoreStatus);
+    }
+
+    // ============================================================
+    // TOTAL ITEMS
+    // ============================================================
+
+    var pmAgg = new GlideAggregate(
+        'x_satr_project_a_0_product_master'
+    );
+
+    applyBranchFilter(pmAgg, true);
+    pmAgg.addAggregate('COUNT');
+    pmAgg.query();
+
+    data.totalpmcount = pmAgg.next()
+        ? parseInt(pmAgg.getAggregate('COUNT'), 10) || 0
+        : 0;
+
+    // ============================================================
+    // ITEMS ADDED THIS WEEK
+    // ============================================================
+
+    var weeklyAgg = new GlideAggregate(
+        'x_satr_project_a_0_product_master'
+    );
+
+    applyBranchFilter(weeklyAgg);
+
+    weeklyAgg.addEncodedQuery(
+        'sys_created_onONThis week@javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()'
+    );
+
+    weeklyAgg.addAggregate('COUNT');
+    weeklyAgg.query();
+
+    data.weeklyCount = weeklyAgg.next()
+        ? parseInt(weeklyAgg.getAggregate('COUNT'), 10) || 0
+        : 0;
+
+    // ============================================================
+    // APPROVED ITEMS
+    // ============================================================
+
+    var pmactAgg = new GlideAggregate(
+        'x_satr_project_a_0_product_master'
+    );
+
+    applyBranchFilter(pmactAgg, true);
+    pmactAgg.addQuery('status', 'approved');
+    pmactAgg.addAggregate('COUNT');
+    pmactAgg.query();
+
+    data.activepmcount = pmactAgg.next()
+        ? parseInt(pmactAgg.getAggregate('COUNT'), 10) || 0
+        : 0;
+
+    // ============================================================
+    // PENDING REVIEW ITEMS
+    // ============================================================
+
+    var pmpendingAgg = new GlideAggregate(
+        'x_satr_project_a_0_product_master'
+    );
+
+    applyBranchFilter(pmpendingAgg, true);
+    pmpendingAgg.addQuery('status', 'requested');
+    pmpendingAgg.addAggregate('COUNT');
+    pmpendingAgg.query();
+
+    data.pendingpmcount = pmpendingAgg.next()
+        ? parseInt(pmpendingAgg.getAggregate('COUNT'), 10) || 0
+        : 0;
+
+    // ============================================================
+    // REJECTED ITEMS
+    // ============================================================
+
+    var pmrejectedAgg = new GlideAggregate(
+        'x_satr_project_a_0_product_master'
+    );
+
+    applyBranchFilter(pmrejectedAgg, true);
+    pmrejectedAgg.addQuery('status', 'rejected');
+    pmrejectedAgg.addAggregate('COUNT');
+    pmrejectedAgg.query();
+
+    data.rejectedpmcount = pmrejectedAgg.next()
+        ? parseInt(pmrejectedAgg.getAggregate('COUNT'), 10) || 0
+        : 0;
+
+    // ============================================================
+    // UNIQUE HSN COUNT
+    // ============================================================
+
+    var pmHSNAgg = new GlideAggregate(
+        'x_satr_project_a_0_product_master'
+    );
+
+    applyBranchFilter(pmHSNAgg);
+    pmHSNAgg.groupBy('harmonized_system_hs_code');
+    pmHSNAgg.query();
+
+    var uniqueHsnCount = 0;
+
+    while (pmHSNAgg.next()) {
+        uniqueHsnCount++;
+    }
+
+    data.completedCount = uniqueHsnCount;
+
+    // ============================================================
+    // UNIQUE HSN COUNT ADDED THIS WEEK
+    // ============================================================
+
+    var hsnWeeklyAgg = new GlideAggregate(
+        'x_satr_project_a_0_product_master'
+    );
+
+    applyBranchFilter(hsnWeeklyAgg);
+
+    hsnWeeklyAgg.addEncodedQuery(
+        'sys_created_onONThis week@javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()'
+    );
+
+    hsnWeeklyAgg.addAggregate(
+        'COUNT(DISTINCT',
+        'harmonized_system_hs_code'
+    );
+
+    hsnWeeklyAgg.query();
+
+    data.hsnWeeklyCount = hsnWeeklyAgg.next()
+        ? hsnWeeklyAgg.getAggregate(
+            'COUNT(DISTINCT',
+            'harmonized_system_hs_code'
+        )
+        : 0;
+
+    // ============================================================
+    // CLASSIFICATION STATUS
+    // ============================================================
+
+    function applyStatusBranchFilter(gr) {
+        applyBranchFilter(gr, true);
+    }
+
+    var statusTotalGa = new GlideAggregate(
+        'x_satr_project_a_0_product_master'
+    );
+
+    applyStatusBranchFilter(statusTotalGa);
+    statusTotalGa.addAggregate('COUNT');
+    statusTotalGa.query();
+
+    var statusTotal = statusTotalGa.next()
+        ? parseInt(statusTotalGa.getAggregate('COUNT'), 10) || 0
+        : 0;
+
+    data.statusTotal = statusTotal;
+
+    data.classificationStatuses = [];
+
+    var classificationConfig = [
+        {
+            label: 'Approved',
+            value: 'approved',
+            dotClass: 'approved',
+            barClass: 'approved'
+        },
+        {
+            label: 'Pending review',
+            value: 'requested',
+            dotClass: 'pending',
+            barClass: 'pending'
+        },
+        {
+            label: 'Rejected',
+            value: 'rejected',
+            dotClass: 'rejected',
+            barClass: 'rejected'
+        }
+    ];
+
+    classificationConfig.forEach(function(item) {
+
+        var ga = new GlideAggregate(
+            'x_satr_project_a_0_product_master'
+        );
+
+        applyStatusBranchFilter(ga);
+        ga.addQuery('status', item.value);
+        ga.addAggregate('COUNT');
+        ga.query();
+
+        var count = ga.next()
+            ? parseInt(ga.getAggregate('COUNT'), 10) || 0
+            : 0;
+
+        data.classificationStatuses.push({
+            label: item.label,
+            count: count,
+            percent: statusTotal
+                ? ((count / statusTotal) * 100).toFixed(2)
+                : '0.00',
+            dotClass: item.dotClass,
+            barClass: item.barClass
+        });
+
+    });
+
+    // ============================================================
+    // PRODUCTS BY MATERIAL TYPE
+    // ============================================================
+
+    var DUTY_FIELD = 'duty_amount';
+
+    function applyProductFilter(gr) {
+        applyBranchFilter(gr);
+    }
+
+    var materialGroupsGa = new GlideAggregate(
+        'x_satr_project_a_0_product_master'
+    );
+
+    applyProductFilter(materialGroupsGa);
+    materialGroupsGa.groupBy('material_group_category');
+    materialGroupsGa.query();
+
+    var materialGroups = [];
+
+    while (materialGroupsGa.next()) {
+
+        var groupValue = materialGroupsGa.getValue(
+            'material_group_category'
+        );
+
+        if (groupValue) {
+            materialGroups.push({
+                value: groupValue,
+                label: materialGroupsGa.getDisplayValue(
+                    'material_group_category'
+                ) || groupValue
+            });
+        }
+    }
+
+    var materialStats = [];
+
+    materialGroups.forEach(function(group) {
+
+        var totalGa = new GlideAggregate(
+            'x_satr_project_a_0_product_master'
+        );
+
+        applyProductFilter(totalGa);
+
+        totalGa.addQuery(
+            'material_group_category',
+            group.value
+        );
+
+        totalGa.addAggregate('COUNT');
+
+        var dutyFieldValid = totalGa.isValidField(DUTY_FIELD);
+
+        if (dutyFieldValid) {
+            totalGa.addAggregate('SUM', DUTY_FIELD);
+        }
+
+        totalGa.query();
+
+        var totalCount = 0;
+        var dutySum = 0;
+
+        if (totalGa.next()) {
+
+            totalCount = parseInt(
+                totalGa.getAggregate('COUNT'),
+                10
+            ) || 0;
+
+            if (dutyFieldValid) {
+                dutySum = parseFloat(
+                    totalGa.getAggregate('SUM', DUTY_FIELD)
+                ) || 0;
+            }
+        }
+
+        var approvedGa = new GlideAggregate(
+            'x_satr_project_a_0_product_master'
+        );
+
+        applyProductFilter(approvedGa);
+
+        approvedGa.addQuery(
+            'material_group_category',
+            group.value
+        );
+
+        approvedGa.addQuery('status', 'approved');
+        approvedGa.addAggregate('COUNT');
+        approvedGa.query();
+
+        var approvedCount = approvedGa.next()
+            ? parseInt(approvedGa.getAggregate('COUNT'), 10) || 0
+            : 0;
+
+        var pendingGa = new GlideAggregate(
+            'x_satr_project_a_0_product_master'
+        );
+
+        applyProductFilter(pendingGa);
+
+        pendingGa.addQuery(
+            'material_group_category',
+            group.value
+        );
+
+        pendingGa.addQuery('status', 'requested');
+        pendingGa.addAggregate('COUNT');
+        pendingGa.query();
+
+        var pendingCount = pendingGa.next()
+            ? parseInt(pendingGa.getAggregate('COUNT'), 10) || 0
+            : 0;
+
+        var rejectedGa = new GlideAggregate(
+            'x_satr_project_a_0_product_master'
+        );
+
+        applyProductFilter(rejectedGa);
+
+        rejectedGa.addQuery(
+            'material_group_category',
+            group.value
+        );
+
+        rejectedGa.addQuery('status', 'rejected');
+        rejectedGa.addAggregate('COUNT');
+        rejectedGa.query();
+
+        var rejectedCount = rejectedGa.next()
+            ? parseInt(rejectedGa.getAggregate('COUNT'), 10) || 0
+            : 0;
+
+        var approvedPercent = totalCount
+            ? (approvedCount / totalCount) * 100
+            : 0;
+
+        var pendingPercent = totalCount
+            ? (pendingCount / totalCount) * 100
+            : 0;
+
+        var rejectedPercent = totalCount
+            ? (rejectedCount / totalCount) * 100
+            : 0;
+
+        materialStats.push({
+            name: group.label,
+            approvedCount: approvedCount,
+            pendingCount: pendingCount,
+            rejectedCount: rejectedCount,
+            totalCount: totalCount,
+            approvedPercent: approvedPercent,
+            pendingPercent: pendingPercent,
+            rejectedPercent: rejectedPercent,
+            dutyCr: (dutySum / 10000000).toFixed(2)
+        });
+
+    });
+
+    materialStats.sort(function(a, b) {
+        return b.totalCount - a.totalCount;
+    });
+
+    data.materialTypes = materialStats.slice(0, 3);
+
+    // ============================================================
+    // BCD RATE BANDS
+    // ============================================================
+
+    // The rate is read from the Product Master BCD field. The old
+    // code queried "bcd_rate", which is not a field on the table,
+    // so every band came back 0. The field is found from the
+    // candidates below; values such as "10", "10.00" or "10%" are
+    // all read as 10.
+    var BCD_FIELD_CANDIDATES = ['bcd_rate', 'bcd', 'basic_customs_duty', 'bcd_percent'];
+
+    var bcdField = '';
+    var bcdProbe = new GlideRecord('x_satr_project_a_0_product_master');
+
+    for (var bf = 0; bf < BCD_FIELD_CANDIDATES.length; bf++) {
+        if (bcdProbe.isValidField(BCD_FIELD_CANDIDATES[bf])) {
+            bcdField = BCD_FIELD_CANDIDATES[bf];
+            break;
+        }
+    }
+
+    if (!bcdField) {
+        gs.warn('PCP Overview: no BCD rate field found on product master (' +
+            BCD_FIELD_CANDIDATES.join(', ') + ').');
+    }
+
+    function parseBcdRate(value) {
+        if (value === null || value === undefined) {
+            return null;
+        }
+        var text = String(value).replace(/%/g, '').replace(/,/g, '').trim();
+        if (!text) {
+            return null;
+        }
+        var rate = parseFloat(text);
+        return isNaN(rate) ? null : rate;
+    }
+
+    // Bands (same as before): Nil | up to 7.5% | 10 - 15% | 20%+
+    var bcdBandConfig = [
+        {
+            label: 'Nil',
+            barClass: 'bcd-light',
+            test: function(rate) { return rate === 0; }
+        },
+        {
+            label: '≤ 7.5%',
+            barClass: 'bcd-medium-light',
+            test: function(rate) { return rate > 0 && rate <= 7.5; }
+        },
+        {
+            label: '10 – 15%',
+            barClass: 'bcd-medium',
+            test: function(rate) { return rate >= 10 && rate <= 15; }
+        },
+        {
+            label: '20%+',
+            barClass: 'bcd-dark',
+            test: function(rate) { return rate >= 20; }
+        }
+    ];
+
+    var bcdCounts = bcdBandConfig.map(function() { return 0; });
+
+    if (bcdField) {
+
+        // One grouped query for all bands (respects branch security
+        // and the PCP Header filters through applyProductFilter).
+        var bcdGa = new GlideAggregate('x_satr_project_a_0_product_master');
+
+        applyProductFilter(bcdGa);
+        bcdGa.addNotNullQuery(bcdField);
+        bcdGa.groupBy(bcdField);
+        bcdGa.addAggregate('COUNT');
+        bcdGa.query();
+
+        while (bcdGa.next()) {
+
+            var rate = parseBcdRate(bcdGa.getValue(bcdField));
+
+            // Reference / choice fields: fall back to the display value
+            if (rate === null) {
+                rate = parseBcdRate(bcdGa.getDisplayValue(bcdField));
+            }
+
+            if (rate === null) {
+                continue;
+            }
+
+            var groupCount = parseInt(bcdGa.getAggregate('COUNT'), 10) || 0;
+
+            for (var bb = 0; bb < bcdBandConfig.length; bb++) {
+                if (bcdBandConfig[bb].test(rate)) {
+                    bcdCounts[bb] += groupCount;
+                    break;
+                }
+            }
+        }
+    }
+
+    var bcdMaxCount = Math.max.apply(
+        Math,
+        [4].concat(bcdCounts)
+    );
+
+    data.bcdBands = bcdBandConfig.map(function(band, index) {
+
+        var count = bcdCounts[index];
+
+        return {
+            label: band.label,
+            count: count,
+            barClass: band.barClass,
+            percent: (count / bcdMaxCount) * 100
+        };
+
+    });
+
+    data.bcdAxis = [0, 1, 2, 3, 4].map(function(step) {
+        return Math.round((bcdMaxCount / 4) * step);
+    });
+
+    // ============================================================
+    // NEEDS ATTENTION - PGA COMPLIANCE DOCUMENT STATUS
+    // ============================================================
+
+    var PGA_COMPLIANCE_FIELDS = [
+
+        {
+            label: 'BIS',
+            boolField: 'bis',
+            choiceField: 'select_document_bis',
+            existingDocField: 'existing_document_bis',
+            attachmentField: 'bis_document',
+            startDateField: 'start_date_bis',
+            endDateField: 'end_date_bis'
+        },
+        {
+            label: 'SIMS',
+            boolField: 'sims',
+            choiceField: 'select_doucment_sims',
+            existingDocField: 'existing_document_sims',
+            attachmentField: 'sims_document',
+            startDateField: 'start_date_sims',
+            endDateField: 'end_date_sims'
+        },
+        {
+            label: 'CHIMS',
+            boolField: 'chims',
+            choiceField: 'select_doucment_chims',
+            existingDocField: 'existing_document_chims',
+            attachmentField: 'chims_document',
+            startDateField: 'start_date_chims',
+            endDateField: 'end_date_chims'
+        },
+        {
+            label: 'EPR',
+            boolField: 'epr',
+            choiceField: 'select_doucment_epr',
+            existingDocField: 'existing_document_epr',
+            attachmentField: 'epr_document',
+            startDateField: 'start_date_epr',
+            endDateField: 'end_date_epr'
+        },
+        {
+            label: 'LMPC',
+            boolField: 'lmpc',
+            choiceField: 'select_doucment_lmpc',
+            existingDocField: 'existing_document_lmpc',
+            attachmentField: 'lmpc_document',
+            startDateField: 'start_date_lmpc',
+            endDateField: 'end_date_lmpc'
+        },
+        {
+            label: 'FSSAI',
+            boolField: 'fssai',
+            choiceField: 'select_doucment_fssai',
+            existingDocField: 'existing_document_fssai',
+            attachmentField: 'fssai_document',
+            startDateField: 'start_date_fssai',
+            endDateField: 'end_date_fssai'
+        },
+        {
+            label: 'DRUG LICENSE',
+            boolField: 'drug_license',
+            choiceField: 'select_doucment_drug_license',
+            existingDocField: 'existing_document_drug_license',
+            attachmentField: 'drug_license_document',
+            startDateField: 'start_date_drug_license',
+            endDateField: 'end_date_drug_license'
+        },
+        {
+            label: 'CDSCO',
+            boolField: 'cdsco_license',
+            choiceField: 'select_doucment_cdsco_license',
+            existingDocField: 'existing_document_cdsco_license',
+            attachmentField: 'cdsco_license_document',
+            startDateField: 'start_date_cdsco_license',
+            endDateField: 'end_date_cdsco_license'
+        },
+        {
+            label: 'MD-15',
+            boolField: 'md_15',
+            choiceField: 'select_doucment',
+            existingDocField: 'existing_document_md_15',
+            attachmentField: 'md_15_document',
+            startDateField: 'start_date_md_15',
+            endDateField: 'end_date_md_15'
+        },
+        {
+            label: 'RL',
+            boolField: 'restrictied_license',
+            choiceField: 'select_doucment_restrictied_license',
+            existingDocField: 'existing_document_restrictied_license',
+            attachmentField: 'restrictied_license_document',
+            startDateField: 'start_date_restrictied_license',
+            endDateField: 'end_date_restrictied_license'
+        },
+        {
+            label: 'NFMIMS',
+            boolField: 'nfmims',
+            choiceField: 'select_document_nfmims',
+            existingDocField: 'existing_document_nfmims',
+            attachmentField: 'nfmims_document',
+            startDateField: 'start_date_nfmims',
+            endDateField: 'end_date_nfmims'
+        },
+        {
+            label: 'PIMS',
+            boolField: 'pims',
+            choiceField: 'select_document_pims',
+            existingDocField: 'existing_document_pims',
+            attachmentField: 'pims_document',
+            startDateField: 'start_date_pims',
+            endDateField: 'end_date_pims'
+        },
+        {
+            label: 'PESO',
+            boolField: 'peso',
+            choiceField: 'select_document_peso',
+            existingDocField: 'existing_document_peso',
+            attachmentField: 'peso_document',
+            startDateField: 'start_date_peso',
+            endDateField: 'end_date_peso'
+        },
+        {
+            label: 'CPCB',
+            boolField: 'cpcb',
+            choiceField: 'select_document_cpcb',
+            existingDocField: 'existing_document_cpcb',
+            attachmentField: 'cpcb_document',
+            startDateField: 'start_date_cpcb',
+            endDateField: 'end_date_cpcb'
+        },
+        {
+            label: 'DGCA',
+            boolField: 'dgca',
+            choiceField: 'select_document_dgca',
+            existingDocField: 'existing_document_dgca',
+            attachmentField: 'dgca_document',
+            startDateField: 'start_date_dgca',
+            endDateField: 'end_date_dgca'
+        },
+        {
+            label: 'COUNCIL OF LEATHER EXPORTS',
+            boolField: 'council_of_leather_exports',
+            choiceField: 'select_doucment_council_of_leather_exports',
+            existingDocField: 'existing_document_council_of_leather_exports',
+            attachmentField: 'council_of_leather_exports_document',
+            startDateField: 'start_date_council_of_leather_exports',
+            endDateField: 'end_date_council_of_leather_exports'
+        },
+        {
+            label: 'TEC',
+            boolField: 'tec',
+            choiceField: 'select_doucment_tec',
+            existingDocField: 'existing_document_tec',
+            attachmentField: 'te0',
+            startDateField: 'start_date_tec',
+            endDateField: 'end_date_tec'
+        },
+        {
+            label: 'PICC',
+            boolField: 'tea_board',
+            choiceField: 'select_doucment_tea_board',
+            existingDocField: 'existing_document_tea_board',
+            attachmentField: 'tea_board_document',
+            startDateField: 'start_date_tea_board',
+            endDateField: 'end_date_tea_board'
+        },
+        {
+            label: 'COTPA',
+            boolField: 'tobacco_board',
+            choiceField: 'select_doucment_tobacco_board',
+            existingDocField: 'existing_document_tobacco_board',
+            attachmentField: 'tobacco_board_document',
+            startDateField: 'start_date_tobacco_board',
+            endDateField: 'end_date_tobacco_board'
+        },
+        {
+            label: 'RUBBER BOARD',
+            boolField: 'rubber_board',
+            choiceField: 'select_doucment_rubber_board',
+            existingDocField: 'existing_document_rubber_board',
+            attachmentField: 'rubber_board_document',
+            startDateField: 'start_date_rubber_board',
+            endDateField: 'end_date_rubber_board'
+        }
+
+    ];
+
+    var SANCHIT_TABLE = 'x_satr_project_a_0_e_sanchit_master';
+    var SANCHIT_EXPIRY_FIELD = 'expiry_date';
+
+    // ============================================================
+    // DATE HELPERS
+    // ============================================================
+
+    function toDateOnlyString(value) {
+
+        if (!value) {
+            return '';
+        }
+
+        return value.toString().split(/[ T]/)[0];
+    }
+
+    function daysBetweenDateOnly(fromDateOnly, toDateOnlyValue) {
+
+        if (!fromDateOnly || !toDateOnlyValue) {
+            return null;
+        }
+
+        var fromGdt = new GlideDateTime(
+            fromDateOnly + ' 00:00:00'
+        );
+
+        var toGdt = new GlideDateTime(
+            toDateOnlyValue + ' 00:00:00'
+        );
+
+        return Math.round(
+            (toGdt.getNumericValue() - fromGdt.getNumericValue()) /
+            86400000
+        );
+    }
+
+    function formatAttentionDate(dateOnly) {
+
+        if (!dateOnly) {
+            return '';
+        }
+
+        var parts = dateOnly.split('-');
+
+        if (parts.length !== 3) {
+            return dateOnly;
+        }
+
+        var MONTH_NAMES = [
+            'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+            'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+        ];
+
+        var monthName =
+            MONTH_NAMES[parseInt(parts[1], 10) - 1] ||
+            parts[1];
+
+        return parts[2] + ' ' + monthName + ' ' + parts[0];
+    }
+
+    var todayDateOnly = new GlideDateTime().getDate().toString();
+
+    // ============================================================
+    // NEEDS ATTENTION - HELPERS
+    // ============================================================
+
+    function isAttentionFieldChecked(gr, field) {
+
+        var value = gr.getValue(field);
+
+        return value === 'true' || value === '1';
+    }
+
+    function getAttentionDocumentChoice(gr, cfg) {
+
+        var raw = (
+            gr.getValue(cfg.choiceField) || ''
+        ).toLowerCase();
+
+        var display = (
+            gr.getDisplayValue(cfg.choiceField) || ''
+        ).toLowerCase();
+
+        var choiceText = display || raw;
+
+        var documentId =
+            gr.getValue(cfg.existingDocField) || '';
+
+        var attachment =
+            gr.getValue(cfg.attachmentField) || '';
+
+        if (choiceText.indexOf('existing') !== -1) {
+
+            return {
+                path: 'existing',
+                documentId: documentId,
+                attachment: '',
+                endDate: ''
+            };
+
+        }
+
+        if (choiceText.indexOf('new') !== -1) {
+
+            return {
+                path: 'new',
+                documentId: '',
+                attachment: attachment,
+                endDate: toDateOnlyString(
+                    gr.getValue(cfg.endDateField)
+                )
+            };
+
+        }
+
+        if (documentId) {
+
+            return {
+                path: 'existing',
+                documentId: documentId,
+                attachment: '',
+                endDate: ''
+            };
+
+        }
+
+        if (attachment) {
+
+            return {
+                path: 'new',
+                documentId: '',
+                attachment: attachment,
+                endDate: toDateOnlyString(
+                    gr.getValue(cfg.endDateField)
+                )
+            };
+
+        }
+
+        return {
+            path: '',
+            documentId: '',
+            attachment: '',
+            endDate: ''
+        };
+    }
+
+    // ============================================================
+    // FIRST PASS - COLLECT COMPLIANCE CANDIDATES
+    // ============================================================
+
+    var attentionItems = [];
+    var seenAttentionKeys = {};
+
+    var attentionCandidates = [];
+    var attentionDocumentIds = {};
+    var attentionDocumentIdList = [];
+
+    var pmAttentionGa = new GlideRecord(
+        'x_satr_project_a_0_product_master'
+    );
+
+    applyBranchFilter(pmAttentionGa);
+    pmAttentionGa.query();
+
+    while (pmAttentionGa.next()) {
+
+        var attentionRecordId =
+            pmAttentionGa.getValue('sys_id');
+
+        var attentionItemCode =
+            pmAttentionGa.getValue('item_code') || '';
+
+        var attentionItemDescription =
+            pmAttentionGa.getValue('item_description') || '';
+
+        PGA_COMPLIANCE_FIELDS.forEach(function(cfg) {
+
+            if (!isAttentionFieldChecked(
+                pmAttentionGa,
+                cfg.boolField
+            )) {
+                return;
+            }
+
+            var attentionKey =
+                attentionRecordId + '::' + cfg.boolField;
+
+            if (seenAttentionKeys[attentionKey]) {
+                return;
+            }
+
+            seenAttentionKeys[attentionKey] = true;
+
+            var choiceInfo = getAttentionDocumentChoice(
+                pmAttentionGa,
+                cfg
+            );
+
+            if (
+                choiceInfo.path === 'existing' &&
+                choiceInfo.documentId &&
+                !attentionDocumentIds[choiceInfo.documentId]
+            ) {
+
+                attentionDocumentIds[choiceInfo.documentId] = true;
+
+                attentionDocumentIdList.push(
+                    choiceInfo.documentId
+                );
+
+            }
+
+            attentionCandidates.push({
+                sysId: attentionRecordId,
+                cfg: cfg,
+                itemCode: attentionItemCode,
+                description: attentionItemDescription,
+                choiceInfo: choiceInfo
+            });
+
+        });
+
+    }
+
+    // ============================================================
+    // BATCH FETCH EXISTING DOCUMENT EXPIRY DATES
+    // ============================================================
+
+    var attentionExpiryByDocument = {};
+
+    if (attentionDocumentIdList.length > 0) {
+
+        var attentionSanchitGa = new GlideRecord(
+            SANCHIT_TABLE
+        );
+
+        attentionSanchitGa.addQuery(
+            'sys_id',
+            'IN',
+            attentionDocumentIdList.join(',')
+        );
+
+        attentionSanchitGa.query();
+
+        while (attentionSanchitGa.next()) {
+
+            attentionExpiryByDocument[
+                attentionSanchitGa.getUniqueValue()
+            ] = toDateOnlyString(
+                attentionSanchitGa.getValue(
+                    SANCHIT_EXPIRY_FIELD
+                )
+            );
+
+        }
+
+    }
+
+    // ============================================================
+    // SECOND PASS - CLASSIFY DOCUMENT STATUS
+    // SHOW ONLY MISSING, EXPIRED AND EXPIRING WITHIN 7 DAYS
+    // ============================================================
+
+    attentionCandidates.forEach(function(candidate) {
+
+        var cfg = candidate.cfg;
+        var choiceInfo = candidate.choiceInfo;
+
+        var attentionItemCode = candidate.itemCode;
+        var attentionItemDescription = candidate.description;
+
+        var isExistingDocChoice =
+            choiceInfo.path === 'existing';
+
+        var isCreateNewChoice =
+            choiceInfo.path === 'new';
+
+        var isMissing = false;
+        var expiryDateOnly = '';
+
+        // EXISTING DOCUMENT
+        if (isExistingDocChoice) {
+
+            if (!choiceInfo.documentId) {
+
+                isMissing = true;
+
+            } else if (
+                Object.prototype.hasOwnProperty.call(
+                    attentionExpiryByDocument,
+                    choiceInfo.documentId
+                )
+            ) {
+
+                expiryDateOnly =
+                    attentionExpiryByDocument[
+                        choiceInfo.documentId
+                    ] || '';
+
+            } else {
+
+                isMissing = true;
+
+            }
+
+        // CREATE NEW DOCUMENT
+        } else if (isCreateNewChoice) {
+
+            if (!choiceInfo.attachment) {
+
+                isMissing = true;
+
+            } else {
+
+                expiryDateOnly =
+                    choiceInfo.endDate || '';
+
+            }
+
+        } else {
+
+            isMissing = true;
+
+        }
+
+        // --------------------------------------------------------
+        // CLASSIFY STATUS
+        // --------------------------------------------------------
+
+        var status = '';
+        var daysRemaining = null;
+
+        if (isMissing) {
+
+            status = 'missing';
+
+        } else if (!expiryDateOnly) {
+
+            // Missing expiry date is treated as expired.
+            status = 'expired';
+
+        } else {
+
+            daysRemaining = daysBetweenDateOnly(
+                todayDateOnly,
+                expiryDateOnly
+            );
+
+            if (
+                daysRemaining === null ||
+                daysRemaining < 0
+            ) {
+
+                status = 'expired';
+
+            } else if (daysRemaining <= 7) {
+
+                // Expiry is today or within the next 7 days.
+                status = 'expiring';
+
+            } else {
+
+                // Valid document expires after 7 days.
+                // Exclude it from Needs Attention.
+                return;
+
+            }
+
+        }
+
+        // --------------------------------------------------------
+        // BUILD DISPLAY ROW
+        // --------------------------------------------------------
+
+        var title = '';
+        var dueStrong = '';
+        var dueSub = '';
+        var severityColor = '';
+        var sortRank = 0;
+        var sortDate = expiryDateOnly || '';
+
+        // MISSING - BROWN
+        if (status === 'missing') {
+
+            var missingDueDate = isCreateNewChoice
+                ? (choiceInfo.endDate || '')
+                : '';
+
+            title =
+                cfg.label + ' document missing — ' +
+                attentionItemCode;
+
+            dueStrong = missingDueDate
+                ? formatAttentionDate(missingDueDate)
+                : '-';
+
+            dueSub = 'Blocking';
+
+            severityColor = '#A66208';
+            sortRank = 0;
+            sortDate = missingDueDate || '';
+
+        // EXPIRED - RED
+        } else if (status === 'expired') {
+
+            var daysSinceExpiry = expiryDateOnly
+                ? daysBetweenDateOnly(
+                    expiryDateOnly,
+                    todayDateOnly
+                )
+                : null;
+
+            title =
+                cfg.label + ' document expired — ' +
+                attentionItemCode;
+
+            dueStrong = expiryDateOnly
+                ? formatAttentionDate(expiryDateOnly)
+                : '-';
+
+            dueSub = 'Expired' +
+                (
+                    daysSinceExpiry !== null
+                        ? (
+                            ' ' + daysSinceExpiry +
+                            (
+                                daysSinceExpiry === 1
+                                    ? ' day ago'
+                                    : ' days ago'
+                            )
+                        )
+                        : ''
+                );
+
+            severityColor = '#cb3b2f';
+            sortRank = 1;
+
+        // EXPIRING WITHIN 7 DAYS - BLUE
+        } else if (status === 'expiring') {
+
+            title =
+                cfg.label + ' document Valid — Expiring — ' +
+                attentionItemCode;
+
+            dueStrong = formatAttentionDate(expiryDateOnly);
+
+            dueSub = daysRemaining === 0
+                ? 'Valid — Expires today'
+                : (
+                    'Valid — Expires in ' + daysRemaining +
+                    (
+                        daysRemaining === 1
+                            ? ' day'
+                            : ' days'
+                    )
+                );
+
+            severityColor = '#0867c9';
+            sortRank = 2;
+
+        }
+
+        attentionItems.push({
+            sysId: candidate.sysId,
+            title: title,
+            description: attentionItemDescription,
+            dueStrong: dueStrong,
+            dueSub: dueSub,
+            severityColor: severityColor,
+            sortRank: sortRank,
+            sortDate: sortDate,
+            status: status
+        });
+
+    });
+
+    // ============================================================
+    // SORT: MISSING -> EXPIRED -> EXPIRING
+    // ============================================================
+
+    attentionItems.sort(function(a, b) {
+
+        if (a.sortRank !== b.sortRank) {
+            return a.sortRank - b.sortRank;
+        }
+
+        if (a.sortDate < b.sortDate) {
+            return -1;
+        }
+
+        if (a.sortDate > b.sortDate) {
+            return 1;
+        }
+
+        return 0;
+    });
+
+    // Only show the first 50 matching attention items.
+    // Valid documents expiring after 7 days are already excluded.
+    data.attentionItems = attentionItems.slice(0, 50);
+
+    // ============================================================
+    // PGA COMPLIANCE COVERAGE - ALL FLAGGED CLEARANCE TYPES
+    // ============================================================
+
+    function applyPgaBranchFilter(gr) {
+        applyBranchFilter(gr);
+    }
+
+    var pgaBoolFields = [
+        { label: 'BIS', field: 'bis' },
+        { label: 'SIMS', field: 'sims' },
+        { label: 'CHIMS', field: 'chims' },
+        { label: 'EPR', field: 'epr' },
+        { label: 'LMPC', field: 'lmpc' },
+        { label: 'FSSAI', field: 'fssai' },
+        { label: 'DRUG LICENSE', field: 'drug_license' },
+        { label: 'CDSCO', field: 'cdsco_license' },
+        { label: 'MD-15', field: 'md_15' },
+        { label: 'RL', field: 'restrictied_license' },
+        { label: 'NFMIMS', field: 'nfmims' },
+        { label: 'PIMS', field: 'pims' },
+        { label: 'PESO', field: 'peso' },
+        { label: 'CPCB', field: 'cpcb' },
+        { label: 'DGCA', field: 'dgca' },
+        {
+            label: 'COUNCIL OF LEATHER EXPORTS',
+            field: 'council_of_leather_exports'
+        },
+        { label: 'TEC', field: 'tec' },
+        { label: 'PICC', field: 'tea_board' },
+        { label: 'COTPA', field: 'tobacco_board' },
+        { label: 'RUBBER BOARD', field: 'rubber_board' }
+    ];
+
+    data.compliances = [];
+
+    var pgaResults = [];
+    var pgaMax = 1;
+
+    pgaBoolFields.forEach(function(item) {
+
+        var ga = new GlideAggregate(
+            'x_satr_project_a_0_product_master'
+        );
+
+        applyPgaBranchFilter(ga);
+        ga.addQuery(item.field, true);
+        ga.addAggregate('COUNT');
+        ga.query();
+
+        if (ga.next()) {
+
+            var count = parseInt(
+                ga.getAggregate('COUNT'),
+                10
+            ) || 0;
+
+            if (count > 0) {
+
+                if (count > pgaMax) {
+                    pgaMax = count;
+                }
+
+                pgaResults.push({
+                    label: item.label,
+                    count: count
+                });
+
+            }
+
+        }
+
+    });
+
+    pgaResults.sort(function(a, b) {
+        return b.count - a.count;
+    });
+
+    // Show every clearance type with at least one flagged
+    // product (no top-N truncation).
+
+    pgaMax = 1;
+
+    pgaResults.forEach(function(item) {
+
+        if (item.count > pgaMax) {
+            pgaMax = item.count;
+        }
+
+    });
+
+    var pgaRoundTo = pgaMax > 1000
+        ? 500
+        : (pgaMax > 100 ? 100 : 20);
+
+    var pgaYMax = Math.ceil(
+        pgaMax / pgaRoundTo
+    ) * pgaRoundTo;
+
+    data.yAxis = [
+        pgaYMax,
+        Math.round(pgaYMax * 0.75),
+        Math.round(pgaYMax * 0.50),
+        Math.round(pgaYMax * 0.25),
+        0
+    ];
+
+    pgaResults.forEach(function(item) {
+
+        var percent = Math.round(
+            (item.count / pgaYMax) * 100
+        );
+
+        item.percent = (
+            item.count > 0 &&
+            percent === 0
+        ) ? 2 : percent;
+
+        data.compliances.push(item);
+
+    });
+
+})();
+
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-16 10:30:08</sys_created_on>
+        <sys_id>2619b666935fc710a36507dbd7373c00</sys_id>
+        <sys_mod_count>87</sys_mod_count>
+        <sys_name>PCP Overview</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_2619b666935fc710a36507dbd7373c00</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-19 13:01:55</sys_updated_on>
+        <template><![CDATA[<div class="pcp-overview-widget">
+
+<!-- =====================================================
+     KPI CARDS
+     ===================================================== -->
+
+<div class="pcp-kpis">
+
+    <!-- TOTAL ITEMS -->
+    <div
+        class="pcp-kpi blue"
+        ng-class="{ 'active': c.isCardActive('total') }"
+        ng-click="c.navigateTo('total')">
+
+        <div class="pcp-kpi-label">
+            Total Items
+        </div>
+
+        <div class="pcp-kpi-value">
+            {{data.totalpmcount}}
+        </div>
+
+        <div class="pcp-kpi-description">
+            +{{data.weeklyCount}} this week
+        </div>
+
+    </div>
+
+
+    <!-- APPROVED -->
+    <div
+        class="pcp-kpi green"
+        ng-class="{ 'active': c.isCardActive('approved') }"
+        ng-click="c.navigateTo('approved')">
+
+        <div class="pcp-kpi-label">
+            Approved
+        </div>
+
+        <div class="pcp-kpi-value">
+            {{data.activepmcount}}
+        </div>
+
+        <div class="pcp-kpi-description">
+            Approved item records
+        </div>
+
+    </div>
+
+
+    <!-- PENDING REVIEW -->
+    <div
+        class="pcp-kpi amber"
+        ng-class="{ 'active': c.isCardActive('pending') }"
+        ng-click="c.navigateTo('pending')">
+
+        <div class="pcp-kpi-label">
+            Pending Review
+        </div>
+
+        <div class="pcp-kpi-value">
+            {{data.pendingpmcount}}
+        </div>
+
+        <div class="pcp-kpi-description">
+            Approval needed
+        </div>
+
+    </div>
+
+
+    <!-- REJECTED -->
+    <div
+        class="pcp-kpi red"
+        ng-class="{ 'active': c.isCardActive('rejected') }"
+        ng-click="c.navigateTo('rejected')">
+
+        <div class="pcp-kpi-label">
+            Rejected
+        </div>
+
+        <div class="pcp-kpi-value">
+            {{data.rejectedpmcount}}
+        </div>
+
+        <div class="pcp-kpi-description">
+            Rejected item records
+        </div>
+
+    </div>
+
+
+    <!-- HSN COUNT -->
+    <div
+        class="pcp-kpi purple"
+        ng-click="c.navigateTo('hsn')">
+
+        <div class="pcp-kpi-label">
+            HSN Count
+        </div>
+
+        <div class="pcp-kpi-value">
+            {{data.completedCount}}
+        </div>
+
+        <div class="pcp-kpi-description">
+            +{{data.hsnWeeklyCount}} this week
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- =====================================================
+     MAIN CONTENT
+     ===================================================== -->
+
+<div class="pcp-main-grid">
+
+
+    <!-- =================================================
+         NEEDS ATTENTION
+         ================================================= -->
+
+    <div class="pcp-card pcp-attention-card">
+
+        <div class="pcp-card-header">
+
+            <h2>
+                Needs attention
+            </h2>
+
+            <span>
+                Sorted: blocking first
+            </span>
+
+        </div>
+
+
+        <div class="pcp-attention-list">
+
+
+            <div
+                class="pcp-attention-item pcp-attention-link"
+                ng-repeat="item in data.attentionItems"
+                role="link"
+                tabindex="0"
+                title="Open product master record"
+                ng-click="c.openRecord(item.sysId, $event)"
+                ng-keydown="c.openRecordKey(item.sysId, $event)">
+
+                <div
+                    class="pcp-severity"
+                    ng-style="{'background': item.severityColor}">
+                </div>
+
+                <div class="pcp-attention-content">
+
+                    <div class="pcp-attention-title">
+                        {{item.title}}
+                    </div>
+
+                    <div class="pcp-attention-description">
+                        {{item.description}}
+                    </div>
+
+                </div>
+
+                <div class="pcp-due">
+
+                    <strong>
+                        {{item.dueStrong}}
+                    </strong>
+
+                    {{item.dueSub}}
+
+                </div>
+
+            </div>
+
+
+            <div
+                class="pcp-attention-item"
+                ng-if="!data.attentionItems || !data.attentionItems.length">
+
+                <div class="pcp-severity"></div>
+
+                <div class="pcp-attention-content">
+
+                    <div class="pcp-attention-title">
+                        No open compliance issues
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- =================================================
+         PGA COMPLIANCE - ALL FLAGGED CLEARANCE TYPES
+         ================================================= -->
+
+    <div class="pcp-card pcp-pga-card">
+
+        <div class="pcp-card-header">
+
+            <h2>
+                PGA compliance coverage
+            </h2>
+
+        </div>
+
+
+        <div class="pcp-chart">
+
+            <!-- ALL PGA COMPLIANCE CATEGORIES -->
+            <div
+                class="pcp-chart-row"
+                ng-repeat="item in data.compliances">
+
+                <div class="pcp-chart-label">
+                    {{item.label}}
+                </div>
+
+                <div class="pcp-chart-track">
+
+                    <div
+                        class="pcp-chart-bar full"
+                        ng-style="{'width': item.percent + '%'}">
+                    </div>
+
+                </div>
+
+                <div class="pcp-chart-value">
+                    {{item.count}}
+                </div>
+
+            </div>
+
+
+            <div
+                class="pcp-chart-row"
+                ng-if="!data.compliances || !data.compliances.length">
+
+                <div class="pcp-chart-label">
+                    No data
+                </div>
+
+                <div class="pcp-chart-track"></div>
+
+                <div class="pcp-chart-value">
+                    0
+                </div>
+
+            </div>
+
+
+            <div class="pcp-chart-axis">
+
+                <span ng-repeat="val in data.yAxis track by $index">
+                    {{val}}
+                </span>
+
+            </div>
+
+        </div>
+
+
+        <div class="pcp-card-footer">
+
+            <strong>Counts as flagged:</strong>
+
+            products where that clearance / licence field is
+            marked true on the Product Master record. Every
+            clearance type with at least one flagged product
+            is shown, ranked by count.
+
+        </div>
+
+    </div>
+
+
+    <!-- =================================================
+         CLASSIFICATION STATUS
+         ================================================= -->
+
+    <div class="pcp-card">
+
+        <div class="pcp-card-header">
+
+            <h2>
+                Classification status
+            </h2>
+
+            <span>
+                {{data.statusTotal}} products
+            </span>
+
+        </div>
+
+
+        <div class="pcp-card-body classification-status-body">
+
+            <div class="pcp-classification-bar">
+
+                <div
+                    ng-repeat="item in data.classificationStatuses"
+                    ng-class="'status-' + item.dotClass"
+                    ng-style="{
+                        'width': item.percent + '%'
+                    }">
+                </div>
+
+            </div>
+
+
+            <div
+                class="pcp-classification-row"
+                ng-repeat="item in data.classificationStatuses">
+
+                <div class="pcp-classification-name">
+
+                    <i
+                        class="pcp-status-dot"
+                        ng-class="item.dotClass + '-dot'">
+                    </i>
+
+                    <span>
+                        {{item.label}}
+                    </span>
+
+                </div>
+
+
+                <div class="pcp-classification-value">
+
+                    <strong>
+                        {{item.count}}
+                    </strong>
+
+                    <span>
+                        {{item.percent}}%
+                    </span>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- =================================================
+         MATERIAL TYPE
+         ================================================= -->
+
+    <div class="pcp-card">
+
+        <div class="pcp-card-header">
+
+            <h2>
+                Products by material type
+            </h2>
+
+            <span class="material-subtitle">
+                approved / total
+            </span>
+
+        </div>
+
+        <div class="pcp-card-body">
+
+            <div
+                class="pcp-material-row"
+                ng-repeat="item in data.materialTypes">
+
+                <span
+                    class="material-name"
+                    title="{{item.name}}">
+                    {{item.name}}
+                </span>
+
+                <div class="material-track">
+
+                    <!-- APPROVED - EXISTING COLOR -->
+                    <div
+                        class="material-approved"
+                        ng-if="item.approvedPercent > 0"
+                        ng-style="{
+                            'width': item.approvedPercent + '%'
+                        }">
+                    </div>
+
+                    <!-- PENDING - EXISTING COLOR -->
+                    <div
+                        class="material-warning"
+                        ng-if="item.pendingPercent > 0"
+                        ng-style="{
+                            'width': item.pendingPercent + '%'
+                        }">
+                    </div>
+
+                    <!-- REJECTED - NEW RED -->
+                    <div
+                        class="material-rejected"
+                        ng-if="item.rejectedPercent > 0"
+                        ng-style="{
+                            'width': item.rejectedPercent + '%'
+                        }">
+                    </div>
+
+                </div>
+
+                <span class="material-value">
+                    {{item.approvedCount}}/{{item.totalCount}}   
+                </span>
+
+            </div>
+
+
+            <!-- NO DATA -->
+
+            <div
+                class="pcp-material-row"
+                ng-if="!data.materialTypes || !data.materialTypes.length">
+
+                <span class="material-name">
+                    No data
+                </span>
+
+                <div class="material-track"></div>
+
+                <span class="material-value">
+                    0/0
+                </span>
+
+            </div>
+
+
+            <!-- LEGEND -->
+
+            <div class="material-legend">
+
+                <!-- APPROVED - EXISTING -->
+                <span class="material-legend-item">
+
+                    <i class="material-legend-swatch approved"></i>
+
+                    Approved
+
+                </span>
+
+
+                <!-- PENDING - EXISTING -->
+                <span class="material-legend-item">
+
+                    <i class="material-legend-swatch warning"></i>
+
+                    Pending
+
+                </span>
+
+
+                <!-- REJECTED - NEW -->
+                <span class="material-legend-item">
+
+                    <i class="material-legend-swatch rejected"></i>
+
+                    Rejected
+
+                </span>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- =================================================
+         BCD RATE BANDS
+         ================================================= -->
+
+    <div class="pcp-card">
+
+        <div class="pcp-card-header">
+
+            <h2>
+                BCD rate bands
+            </h2>
+
+            <span>
+                products per tariff-rate band
+            </span>
+
+        </div>
+
+        <div class="pcp-card-body">
+
+            <div class="pcp-bcd-chart">
+
+                <div
+                    class="bcd-row"
+                    ng-repeat="band in data.bcdBands">
+
+                    <span>
+                        {{band.label}}
+                    </span>
+
+                    <div class="bcd-track">
+
+                        <div
+                            class="bcd-bar"
+                            ng-class="band.barClass"
+                            ng-style="{
+                                'width': band.percent + '%'
+                            }">
+                        </div>
+
+                    </div>
+
+                    <strong>
+                        {{band.count}}
+                    </strong>
+
+                </div>
+
+            </div>
+
+
+            <div class="bcd-axis">
+
+                <span
+                    ng-repeat="tick in data.bcdAxis track by $index">
+                    {{tick}}
+                </span>
+
+            </div>
+
+        </div>
+
+
+        <div class="pcp-card-footer">
+
+            Tariff BCD before exemption. SWS at 10% of BCD applies to
+            every band except Nil.
+
+        </div>
+
+    </div>
+
+
+</div>
+
+</div>
+
+
+]]></template>
+    </sp_widget>
+</record_update>

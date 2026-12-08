@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($scope) {
+  /* widget controller */
+  var c = this;
+  $scope.selectedTab = 'Import_item';
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.custom-tabs-container {
+    padding: 15px;
+}
+
+.tab-wrapper {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.tab-pill {
+    padding: 10px 18px;
+    border-radius: 25px;
+    background: #f0f0f0;
+    cursor: pointer;
+    font-weight: 600;
+    transition: all 0.3s ease;
+    border: 1px solid transparent;
+}
+
+.tab-pill:hover {
+    background: #e4e4e4;
+    transform: translateY(-2px);
+}
+
+.active-tab {
+    background: linear-gradient(135deg, #4e8cff, #1c5eff);
+    color: white;
+    border: 1px solid #1c5eff;
+    box-shadow: 0px 3px 10px rgba(0,0,0,0.15);
+    transform: translateY(-2px);
+}
+
+.fade-in {
+    animation: fade 0.3s ease-in-out;
+}
+
+@keyframes fade {
+    from {
+        opacity: 0;
+        transform: translateY(5px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.loading-state {
+    text-align: center;
+    padding: 20px;
+    color: #666;
+    font-style: italic;
+}
+
+/* Full Width Toggle Wrapper */
+.toggle-wrapper {
+    display: flex;
+    width: 20%;
+    background: #e8e8e8;
+    border-radius: 30px;
+    padding: 5px;
+    margin-bottom: 25px;
+    box-sizing: border-box;
+}
+
+/* Each Toggle Option takes equal space */
+.toggle-option {
+    flex: 1;                        /* ← makes both equal width */
+    text-align: center;
+    padding: 12px 0;
+    border-radius: 25px;
+    cursor: pointer;
+    font-weight: 600;
+    transition: 0.25s ease-in-out;
+    color: #555;
+    font-size: 15px;
+}
+/* Hides the filter breadcrumbs but keeps the export/actions header panel visible */
+.breadcrumb-container .pull-left {
+    display: none !important;
+}
+/* Active Toggle Highlight */
+.active-toggle {
+   background: #1a2332;
+    color: #ffffff;
+    box-shadow: 0px 2px 8px rgba(0,0,0,0.18);
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id/>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Itemized Report for Imp/Exp</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal</roles>
+        <script><![CDATA[(function() {
+    // ✅ Load Filters for both Import and Export
+    data.filter_import_item = $sp.getWidget('item_register_import_filter');
+    data.filter_export_item = $sp.getWidget('itemised_report_export');
+		data.items_import_custom_card = $sp.getWidget('items_import_custom_card');
+		data.item_register_import_dashboard = $sp.getWidget('item_register_import_dashboard');
+	
+    // ✅ Load Import Table Widget
+    var importTableOptions = {
+        label: "Import Items",
+				title: "ITEM Details",
+        table: "x_satr_project_a_0_item_details",
+				showCustomExport: true,
+				page_id: $sp.getParameter("id") || "itemised_report_export",
+        fields: "number,transaction.number,transaction.organization_name,transaction.x_satr_project_a_0_importer_name,transaction.x_satr_project_a_0_address_ip,invoice_item.consignor_name,invoice_item.consignor_address,invoice_item.consignor_country,transaction.be_number,transaction.be_date,invoice_item,invoice_item.invoice_date,item_code,generic_description,item_description,cntry_of_orig,hsn,quantit0,uom,unit_price,item_value,invoice_item.freight_rate,invoice_item.freight_currency,invoice_item.freight_amount_inr,invoice_item.insurance_rate,invoice_item.insurance_currency,invoice_item.insurance_amount_inr,assessable_value_inr,bcd,bcd_rate,bcd_sl_no,bcd_amount,sws,social_welfare_surch_rate,social_welfare_surch_sl_no,social_welfare_surch_amount,aidc,aidc_rate,aidc_sl_no,aidc_amount,igst,igst_sl_no,igst_amount,sec_higher_ed_cess,sec_higher_ed_cess_rate,sec_higher_ed_cess_amount,health_cess,health_cess_rate,health_cess_sl_no,health_cess_amount,duty_payable_inr,end_use_of_the_item",
+        maximum_entries: "5",
+				window_size: 20,
+        o: "sys_created_on",
+        d: "desc",
+        view: "lr",
+        page: "ticket",
+        show_breadcrumbs: false,
+        show_header: false,
+			show_export_button: true
+    };
+    data.import_item_table = $sp.getWidget("copy_of_data_table_transaction", importTableOptions);
+
+    // ✅ Load Export Table Widget
+    var exportTableOptions = {
+        label: "Export Items",
+				title: "ITEM Details",
+        table: "x_satr_project_a_0_export_item_details",
+				showCustomExport: true,
+				page_id: $sp.getParameter("id") || "itemised_report_export",
+        fields: "number,export_transaction,export_transaction.exporter_name,export_transaction.exporter_address,export_transaction.mode_of_transport,export_transaction.branch_serial_number,export_transaction.sb_number,export_transaction.sb_date,export_transaction.port_of_loading,export_transaction.port_of_destination,export_transaction.shipping_line,export_transaction.transit_vessel_name,export_transaction.mawb_mbl_no",
+        maximum_entries: "5",
+				window_size: 20,
+        o: "sys_created_on",
+        d: "desc",
+        view: "sp",
+        page: "ticket",
+        show_breadcrumbs: true,
+        show_header: false,
+			show_export_button: true
+		};
+    data.export_item_table = $sp.getWidget("copy_of_data_table_transaction", exportTableOptions);
+	
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-05-05 09:06:00</sys_created_on>
+        <sys_id>5bd0e4ab932c8310a36507dbd7373ce9</sys_id>
+        <sys_mod_count>36</sys_mod_count>
+        <sys_name>Itemized Report for Imp/Exp</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_5bd0e4ab932c8310a36507dbd7373ce9</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-18 05:02:25</sys_updated_on>
+        <template><![CDATA[<div class="toggle-container">
+
+  <!-- Toggle Tabs -->
+  <div class="toggle-wrapper">
+      <div class="toggle-option" 
+           ng-class="{'active-toggle': selectedTab=='Import_item'}"
+           ng-click="selectedTab='Import_item'">
+          Import Items
+      </div>
+
+      <div class="toggle-option" 
+           ng-class="{'active-toggle': selectedTab=='Export_item'}"
+           ng-click="selectedTab='Export_item'">
+          Export Items
+      </div>
+  </div>
+  		
+
+  <!-- Import Items Section -->
+  <div class="fade-in" ng-if="selectedTab=='Import_item'">
+    	<div class="col-xs-12">
+           <sp-widget widget="data.items_import_custom_card"></sp-widget>
+          <sp-widget widget="data.item_register_import_dashboard"></sp-widget>
+        </div>
+      <div ng-if="data.filter_import_item">
+        <sp-widget widget="data.filter_import_item"></sp-widget> 
+      </div>
+
+      <div ng-if="data.import_item_table">
+        <sp-widget widget="data.import_item_table"></sp-widget>
+      </div>
+  </div>
+
+  <!-- Export Items Section -->
+  <div class="fade-in" ng-if="selectedTab=='Export_item'">  
+      <div ng-if="data.filter_export_item">
+        <sp-widget widget="data.filter_export_item"></sp-widget> 
+      </div>
+
+      <div ng-if="data.export_item_table">
+        <sp-widget widget="data.export_item_table"></sp-widget>
+      </div>
+  </div>
+  
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

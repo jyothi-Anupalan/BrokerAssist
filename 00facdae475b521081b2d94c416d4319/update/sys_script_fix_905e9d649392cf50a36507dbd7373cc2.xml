@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_fix">
+    <sys_script_fix action="INSERT_OR_UPDATE">
+        <before>false</before>
+        <description>One-time Fix Script to migrate old IGM MAWB/MBL and HAWB/HBL fields into the new consolidated fields after the field merge.</description>
+        <name>Migrate Old IGM Fields to New Fields</name>
+        <record_for_rollback>true</record_for_rollback>
+        <script><![CDATA[var igmGr = new GlideRecord('x_satr_project_a_0_igm_detail');
+
+var qc = igmGr.addQuery('master_airway_bill_no', '!=', '');
+qc.addOrCondition('master_airway_bill_date', '!=', '');
+qc.addOrCondition('house_airway_bill_no', '!=', '');
+qc.addOrCondition('house_airway_bill_date', '!=', '');
+qc.addOrCondition('master_bill_of_lading_no', '!=', '');
+qc.addOrCondition('master_bill_of_lading_date', '!=', '');
+qc.addOrCondition('house_bill_of_lading_no', '!=', '');
+qc.addOrCondition('house_bill_of_lading_n0', '!=', '');
+
+igmGr.query();
+
+var total = 0;
+var updated = 0;
+var skipped = 0;
+
+gs.info(
+    'IGM Fix Script started. Records found: ' +
+    igmGr.getRowCount()
+);
+
+while (igmGr.next()) {
+
+    total++;
+
+    var igmNumber =
+        igmGr.getValue('number') || '';
+
+    var transactionSysId =
+        igmGr.getValue('igm') || '';
+
+    var transactionNumber = '';
+    var mode = '';
+
+    var transactionGr =
+        new GlideRecord('x_satr_project_a_0_transaction');
+
+    if (
+        transactionSysId &&
+        transactionGr.get(transactionSysId)
+    ) {
+        transactionNumber =
+            transactionGr.getValue('number') || '';
+
+        mode =
+            transactionGr.getValue(
+                'x_satr_project_a_0_mode_of_transport_air_sea'
+            ) || '';
+    }
+
+    mode = mode.toUpperCase().trim();
+
+    var masterNo = '';
+    var masterDate = '';
+    var houseNo = '';
+    var houseDate = '';
+
+    if (mode == 'AIR') {
+
+        masterNo =
+            igmGr.getValue('master_airway_bill_no') || '';
+
+        masterDate =
+            igmGr.getValue('master_airway_bill_date') || '';
+
+        houseNo =
+            igmGr.getValue('house_airway_bill_no') || '';
+
+        houseDate =
+            igmGr.getValue('house_airway_bill_date') || '';
+
+    } else if (mode == 'SEA') {
+
+        masterNo =
+            igmGr.getValue('master_bill_of_lading_no') || '';
+
+        masterDate =
+            igmGr.getValue('master_bill_of_lading_date') || '';
+
+        houseNo =
+            igmGr.getValue('house_bill_of_lading_no') || '';
+
+        houseDate =
+            igmGr.getValue('house_bill_of_lading_n0') || '';
+
+    } else {
+
+        masterNo =
+            igmGr.getValue('master_airway_bill_no') ||
+            igmGr.getValue('master_bill_of_lading_no') ||
+            '';
+
+        masterDate =
+            igmGr.getValue('master_airway_bill_date') ||
+            igmGr.getValue('master_bill_of_lading_date') ||
+            '';
+
+        houseNo =
+            igmGr.getValue('house_airway_bill_no') ||
+            igmGr.getValue('house_bill_of_lading_no') ||
+            '';
+
+        houseDate =
+            igmGr.getValue('house_airway_bill_date') ||
+            igmGr.getValue('house_bill_of_lading_n0') ||
+            '';
+    }
+
+    var changed = false;
+
+    if (
+        !igmGr.getValue('mawb_mbl_no') &&
+        masterNo
+    ) {
+        igmGr.setValue(
+            'mawb_mbl_no',
+            masterNo
+        );
+
+        changed = true;
+    }
+
+    if (
+        !igmGr.getValue('mawb_mbl_dt') &&
+        masterDate
+    ) {
+        igmGr.setValue(
+            'mawb_mbl_dt',
+            masterDate
+        );
+
+        changed = true;
+    }
+
+    if (
+        !igmGr.getValue('hawb_hbl_no') &&
+        houseNo
+    ) {
+        igmGr.setValue(
+            'hawb_hbl_no',
+            houseNo
+        );
+
+        changed = true;
+    }
+
+    if (
+        !igmGr.getValue('hawb_hbl_dt') &&
+        houseDate
+    ) {
+        igmGr.setValue(
+            'hawb_hbl_dt',
+            houseDate
+        );
+
+        changed = true;
+    }
+
+    if (!changed) {
+
+        skipped++;
+
+        gs.info(
+            'IGM skipped.' +
+            ' | Transaction: ' + transactionNumber +
+            ' | IGM: ' + igmNumber +
+            ' | New fields already contain data or old values are empty.'
+        );
+
+        continue;
+    }
+
+    // Prevent Business Rules, Flows and integrations from triggering
+    igmGr.setWorkflow(false);
+
+    // Preserve sys_updated_on and sys_updated_by
+    igmGr.autoSysFields(false);
+
+    igmGr.update();
+
+    updated++;
+
+    gs.info(
+        'IGM updated successfully.' +
+        ' | Transaction: ' + transactionNumber +
+        ' | IGM: ' + igmNumber +
+        ' | Mode: ' + mode +
+        ' | MAWB/MBL No: ' + masterNo +
+        ' | MAWB/MBL Date: ' + masterDate +
+        ' | HAWB/HBL No: ' + houseNo +
+        ' | HAWB/HBL Date: ' + houseDate
+    );
+}
+
+gs.info(
+    'IGM Fix Script completed.' +
+    ' | Total: ' + total +
+    ' | Updated: ' + updated +
+    ' | Skipped: ' + skipped
+);]]></script>
+        <sys_class_name>sys_script_fix</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-22 05:49:10</sys_created_on>
+        <sys_id>905e9d649392cf50a36507dbd7373cc2</sys_id>
+        <sys_mod_count>1</sys_mod_count>
+        <sys_name>Migrate Old IGM Fields to New Fields</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_fix_905e9d649392cf50a36507dbd7373cc2</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-22 05:50:24</sys_updated_on>
+        <unloadable>true</unloadable>
+    </sys_script_fix>
+</record_update>

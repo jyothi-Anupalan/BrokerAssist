@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="DELETE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_transaction</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_transaction">type_of_bill_of_entry=X^high_seaVALCHANGES^EQ<item display_value="Ex-Bond" endquery="false" field="type_of_bill_of_entry" goto="false" newquery="false" operator="=" or="false" value="X"/>
+            <item endquery="false" field="high_sea" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>If Exbond Sale</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+    var P = 'x_satr_project_a_0_';
+    var rate = parseFloat(current.getValue('high_sea')) || 0;
+    var factor = 1 + rate / 100;
+
+    function num(record, field) {
+        return record.isValidField(field) ? (parseFloat(record.getValue(field)) || 0) : 0;
+    }
+
+    // Amount of an invoice charge in INR: invoice exchange rate when the
+    // charge is in the invoice currency, else that currency's import rate
+    function toINR(inv, amountField, currencyField, exchangeRate) {
+        var amount = num(inv, amountField);
+        if (!amount) {
+            return 0;
+        }
+        var currency = inv.isValidField(currencyField) ? inv.getValue(currencyField) : '';
+        if (!currency || currency == inv.getValue('invoice_currency')) {
+            return amount * exchangeRate;
+        }
+        var fx = new GlideRecord('fx_currency');
+        if (fx.get(currency) && parseFloat(fx.getValue('u_rate_import'))) {
+            return amount * parseFloat(fx.getValue('u_rate_import'));
+        }
+        return amount * exchangeRate;
+    }
+
+    // CIF (INR) and value of each invoice, loaded once
+    var invoices = {};
+    function invoiceInfo(invoiceId) {
+        if (!invoices[invoiceId]) {
+            var info = { value: 0, cifINR: 0 };
+            var inv = new GlideRecord(P + 'invoice_details');
+            if (inv.get(invoiceId)) {
+                var exchangeRate = num(inv, 'exchange_rate');
+                info.value = num(inv, 'invoice_value');
+                info.cifINR = info.value * exchangeRate +
+                    toINR(inv, 'freight_amoun0', 'freight_currency', exchangeRate) +
+                    toINR(inv, 'insurance_amoun0', 'insurance_currency', exchangeRate) +
+                    toINR(inv, 'miscellaneous_charges_amount', 'miscellaneous_charges_currenc0', exchangeRate);
+                info.number = inv.getValue('invoice_number');
+            }
+            invoices[invoiceId] = info;
+        }
+        return invoices[invoiceId];
+    }
+
+    var updated = 0, skipped = 0;
+    var item = new GlideRecord(P + 'item_details');
+    item.addQuery('transaction', current.getUniqueValue());
+    item.query();
+    while (item.next()) {
+        var info = invoiceInfo(item.getValue('invoice_item'));
+        var itemValue = num(item, 'item_value');
+        if (!info.value || !itemValue) {
+            skipped++;
+            continue;
+        }
+        var baseAV = itemValue / info.value * info.cifINR;
+        var newAV = (baseAV * factor).toFixed(2);
+        gs.info('High sea: ' + current.getDisplayValue() + ' | item ' + item.getValue('item_serial_no') +
+            ' | base AV ' + baseAV.toFixed(2) + ' x ' + factor + ' = ' + newAV +
+            ' (was ' + item.getValue('assessable_value_inr') + ')');
+        if (item.getValue('assessable_value_inr') != newAV) {
+            item.setValue('assessable_value_inr', newAV);
+            item.update();
+            updated++;
+        }
+    }
+
+    gs.info('High sea: ' + current.getDisplayValue() + ' | rate ' + rate + '% | items updated ' + updated +
+        (skipped ? ' | skipped (no item / invoice value) ' + skipped : ''));
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-03 06:19:22</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>a9dac5022b98571035c0fedfce91bfc0</sys_id>
+        <sys_mod_count>2</sys_mod_count>
+        <sys_name>If Exbond Sale</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_a9dac5022b98571035c0fedfce91bfc0</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-03 06:50:55</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="DELETE" query="documentkey=a9dac5022b98571035c0fedfce91bfc0"/>
+    <sys_update_version action="INSERT_OR_UPDATE">
+        <action>DELETE</action>
+        <application display_value="Project Automation">00facdae475b521081b2d94c416d4319</application>
+        <file_path/>
+        <instance_id>7165d3cc2bf61654323ef9f66e91bf31</instance_id>
+        <instance_name>sarvatrdev</instance_name>
+        <name>sys_script_a9dac5022b98571035c0fedfce91bfc0</name>
+        <payload>&lt;?xml version="1.0" encoding="UTF-8"?&gt;&lt;record_update sys_domain="global" table="sys_script"&gt;&lt;sys_script action="INSERT_OR_UPDATE"&gt;&lt;abort_action&gt;false&lt;/abort_action&gt;&lt;access&gt;package_private&lt;/access&gt;&lt;action_delete&gt;false&lt;/action_delete&gt;&lt;action_insert&gt;true&lt;/action_insert&gt;&lt;action_query&gt;false&lt;/action_query&gt;&lt;action_update&gt;true&lt;/action_update&gt;&lt;active&gt;false&lt;/active&gt;&lt;add_message&gt;false&lt;/add_message&gt;&lt;advanced&gt;true&lt;/advanced&gt;&lt;change_fields&gt;false&lt;/change_fields&gt;&lt;client_callable&gt;false&lt;/client_callable&gt;&lt;collection&gt;x_satr_project_a_0_transaction&lt;/collection&gt;&lt;condition/&gt;&lt;description/&gt;&lt;execute_function&gt;false&lt;/execute_function&gt;&lt;filter_condition table="x_satr_project_a_0_transaction"&gt;type_of_bill_of_entry=X^high_seaVALCHANGES^EQ&lt;item display_value="Ex-Bond" endquery="false" field="type_of_bill_of_entry" goto="false" newquery="false" operator="=" or="false" value="X"/&gt;&lt;item endquery="false" field="high_sea" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/&gt;&lt;item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/&gt;&lt;/filter_condition&gt;&lt;is_rest&gt;false&lt;/is_rest&gt;&lt;message/&gt;&lt;name&gt;If Exbond Sale&lt;/name&gt;&lt;order&gt;100&lt;/order&gt;&lt;priority&gt;100&lt;/priority&gt;&lt;rest_method/&gt;&lt;rest_method_text/&gt;&lt;rest_service/&gt;&lt;rest_service_text/&gt;&lt;rest_variables/&gt;&lt;role_conditions/&gt;&lt;script&gt;&lt;![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+    var P = 'x_satr_project_a_0_';
+    var rate = parseFloat(current.getValue('high_sea')) || 0;
+    var factor = 1 + rate / 100;
+
+    function num(record, field) {
+        return record.isValidField(field) ? (parseFloat(record.getValue(field)) || 0) : 0;
+    }
+
+    // Amount of an invoice charge in INR: invoice exchange rate when the
+    // charge is in the invoice currency, else that currency's import rate
+    function toINR(inv, amountField, currencyField, exchangeRate) {
+        var amount = num(inv, amountField);
+        if (!amount) {
+            return 0;
+        }
+        var currency = inv.isValidField(currencyField) ? inv.getValue(currencyField) : '';
+        if (!currency || currency == inv.getValue('invoice_currency')) {
+            return amount * exchangeRate;
+        }
+        var fx = new GlideRecord('fx_currency');
+        if (fx.get(currency) &amp;&amp; parseFloat(fx.getValue('u_rate_import'))) {
+            return amount * parseFloat(fx.getValue('u_rate_import'));
+        }
+        return amount * exchangeRate;
+    }
+
+    // CIF (INR) and value of each invoice, loaded once
+    var invoices = {};
+    function invoiceInfo(invoiceId) {
+        if (!invoices[invoiceId]) {
+            var info = { value: 0, cifINR: 0 };
+            var inv = new GlideRecord(P + 'invoice_details');
+            if (inv.get(invoiceId)) {
+                var exchangeRate = num(inv, 'exchange_rate');
+                info.value = num(inv, 'invoice_value');
+                info.cifINR = info.value * exchangeRate +
+                    toINR(inv, 'freight_amoun0', 'freight_currency', exchangeRate) +
+                    toINR(inv, 'insurance_amoun0', 'insurance_currency', exchangeRate) +
+                    toINR(inv, 'miscellaneous_charges_amount', 'miscellaneous_charges_currenc0', exchangeRate);
+                info.number = inv.getValue('invoice_number');
+            }
+            invoices[invoiceId] = info;
+        }
+        return invoices[invoiceId];
+    }
+
+    var updated = 0, skipped = 0;
+    var item = new GlideRecord(P + 'item_details');
+    item.addQuery('transaction', current.getUniqueValue());
+    item.query();
+    while (item.next()) {
+        var info = invoiceInfo(item.getValue('invoice_item'));
+        var itemValue = num(item, 'item_value');
+        if (!info.value || !itemValue) {
+            skipped++;
+            continue;
+        }
+        var baseAV = itemValue / info.value * info.cifINR;
+        var newAV = (baseAV * factor).toFixed(2);
+        gs.info('High sea: ' + current.getDisplayValue() + ' | item ' + item.getValue('item_serial_no') +
+            ' | base AV ' + baseAV.toFixed(2) + ' x ' + factor + ' = ' + newAV +
+            ' (was ' + item.getValue('assessable_value_inr') + ')');
+        if (item.getValue('assessable_value_inr') != newAV) {
+            item.setValue('assessable_value_inr', newAV);
+            item.update();
+            updated++;
+        }
+    }
+
+    gs.info('High sea: ' + current.getDisplayValue() + ' | rate ' + rate + '% | items updated ' + updated +
+        (skipped ? ' | skipped (no item / invoice value) ' + skipped : ''));
+
+})(current, previous);]]&gt;&lt;/script&gt;&lt;sys_class_name&gt;sys_script&lt;/sys_class_name&gt;&lt;sys_created_by&gt;jyothi@anupalan.ai&lt;/sys_created_by&gt;&lt;sys_created_on&gt;2026-11-03 06:19:22&lt;/sys_created_on&gt;&lt;sys_domain&gt;global&lt;/sys_domain&gt;&lt;sys_domain_path&gt;/&lt;/sys_domain_path&gt;&lt;sys_id&gt;a9dac5022b98571035c0fedfce91bfc0&lt;/sys_id&gt;&lt;sys_mod_count&gt;2&lt;/sys_mod_count&gt;&lt;sys_name&gt;If Exbond Sale&lt;/sys_name&gt;&lt;sys_overrides/&gt;&lt;sys_package display_value="Project Automation" source="x_satr_project_a_0"&gt;00facdae475b521081b2d94c416d4319&lt;/sys_package&gt;&lt;sys_policy/&gt;&lt;sys_scope display_value="Project Automation"&gt;00facdae475b521081b2d94c416d4319&lt;/sys_scope&gt;&lt;sys_update_name&gt;sys_script_a9dac5022b98571035c0fedfce91bfc0&lt;/sys_update_name&gt;&lt;sys_updated_by&gt;jyothi@anupalan.ai&lt;/sys_updated_by&gt;&lt;sys_updated_on&gt;2026-11-03 06:50:55&lt;/sys_updated_on&gt;&lt;template/&gt;&lt;when&gt;after&lt;/when&gt;&lt;/sys_script&gt;&lt;sys_translated_text action="delete_multiple" query="documentkey=a9dac5022b98571035c0fedfce91bfc0"/&gt;&lt;/record_update&gt;</payload>
+        <payload_hash>311247595</payload_hash>
+        <record_name>If Exbond Sale</record_name>
+        <reverted_from/>
+        <source>e420fcb1935c9310a36507dbd7373c34</source>
+        <source_table>sys_update_set</source_table>
+        <state>backedout</state>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-03 06:50:55</sys_created_on>
+        <sys_id>c343d5062bd8571035c0fedfce91bfef</sys_id>
+        <sys_mod_count>1</sys_mod_count>
+        <sys_recorded_at>1a1a02cd5e00000001</sys_recorded_at>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-04 06:43:17</sys_updated_on>
+        <type>Business Rule</type>
+        <update_guid>c343d506ded85710888f4ae49cda2cee</update_guid>
+        <update_guid_history>c343d506ded85710888f4ae49cda2cee:311247595,cdedc9c6c0985710484acc28fd0569d1:-2037807618,811c89828498571084bb66983adcb5e8:1414577834</update_guid_history>
+    </sys_update_version>
+    <sys_metadata_delete action="INSERT_OR_UPDATE">
+        <sys_audit_delete/>
+        <sys_class_name>sys_metadata_delete</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-04 06:43:17</sys_created_on>
+        <sys_db_object display_value="" name="sys_script">sys_script</sys_db_object>
+        <sys_id>51b45c86c95e42428b5ca5a42af0c711</sys_id>
+        <sys_metadata>a9dac5022b98571035c0fedfce91bfc0</sys_metadata>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>If Exbond Sale</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_parent display_value="Transaction">a075d20947af921081b2d94c416d4305</sys_parent>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_scope_delete display_value="">00c01450667f4ed380b4cefbf83d3a89</sys_scope_delete>
+        <sys_update_name>sys_script_a9dac5022b98571035c0fedfce91bfc0</sys_update_name>
+        <sys_update_version display_value="sys_script_a9dac5022b98571035c0fedfce91bfc0">c343d5062bd8571035c0fedfce91bfef</sys_update_version>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-04 06:43:17</sys_updated_on>
+    </sys_metadata_delete>
+</record_update>

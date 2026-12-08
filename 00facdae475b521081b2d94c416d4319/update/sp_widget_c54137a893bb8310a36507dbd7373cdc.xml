@@ -1,0 +1,1408 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller($scope) {
+
+    var c = this;
+
+
+    // ============================================================
+    // RECOVERY WORKLIST - Preferential duty paid at MFN
+    // All / Winnable now / Closing soonest, search, first 60 lines.
+    // ============================================================
+
+    c.FTA_LIMIT = 60;
+
+    c.ftaAll = (c.data.recovery && c.data.recovery.rows) || [];
+
+    var soonest = (c.data.recovery && c.data.recovery.soonest) || 0;
+
+    c.ftaSeg = 'all';
+    c.ftaQuery = '';
+
+    c.setFtaSeg = function(seg) {
+
+        c.ftaSeg = seg;
+
+    };
+
+    // Filtered list (cached per filter combination)
+    var cacheKey = null, cache = [];
+
+    c.ftaList = function() {
+
+        var key = c.ftaSeg + '|' + c.ftaQuery;
+
+        if (key === cacheKey) {
+
+            return cache;
+
+        }
+
+        var q = (c.ftaQuery || '').toLowerCase();
+
+        cache = c.ftaAll.filter(function(r) {
+
+            if (c.ftaSeg === 'win' && !r.winnable) {
+
+                return false;
+
+            }
+
+            if (c.ftaSeg === 'exp' && r.s27 > soonest + 30) {
+
+                return false;
+
+            }
+
+            if (!q) {
+
+                return true;
+
+            }
+
+            return (r.party + ' ' + r.cth + ' ' + r.fta + ' ' + r.psr).toLowerCase().indexOf(q) !== -1;
+
+        });
+
+        cacheKey = key;
+
+        return cache;
+
+    };
+
+    var shownKey = null, shown = [];
+
+    c.ftaShown = function() {
+
+        var list = c.ftaList();
+
+        if (shownKey !== cacheKey) {
+
+            shown = list.slice(0, c.FTA_LIMIT);
+
+            shownKey = cacheKey;
+
+        }
+
+        return shown;
+
+    };
+
+    c.ftaSum = function(list) {
+
+        var total = 0;
+
+        angular.forEach(list, function(r) {
+
+            total += r.opp || 0;
+
+        });
+
+        return total;
+
+    };
+
+    // ₹1,26,203
+    c.inrFull = function(v) {
+
+        return (v < 0 ? '−₹' : '₹') + Math.round(Math.abs(v || 0)).toLocaleString('en-IN');
+
+    };
+
+    // ₹80.09 L / ₹1.20 Cr
+    c.inrShort = function(v) {
+
+        v = v || 0;
+
+        if (Math.abs(v) >= 10000000) {
+
+            return '₹' + (v / 10000000).toFixed(2) + ' Cr';
+
+        }
+
+        if (Math.abs(v) >= 100000) {
+
+            return '₹' + (v / 100000).toFixed(2) + ' L';
+
+        }
+
+        return c.inrFull(v);
+
+    };
+
+    var COO = {
+        'Not procured': { cls: 'bd', label: 'Never procured' },
+        'Pending from supplier': { cls: 'wr', label: 'Chase supplier' },
+        'Received — defective': { cls: 'wr', label: 'Needs re-issue' }
+    };
+
+    c.cooPill = function(coo) {
+
+        return COO[coo] || { cls: 'nu', label: coo || '—' };
+
+    };
+
+    // days-left pill colour: lapsed / <= 60 red, <= 120 amber, else grey
+    c.clockCls = function(d) {
+
+        return d <= 0 ? 'bd' : (d <= 60 ? 'bd' : (d <= 120 ? 'wr' : 'nu'));
+
+    };
+
+    c.nextStep = function(r) {
+
+        if (r.s27 <= 0) {
+
+            return 'Lapsed — no refund route';
+
+        }
+
+        if (r.coo === 'Received — defective') {
+
+            return 'Ask supplier to re-issue, then Sec 149 + Sec 27';
+
+        }
+
+        if (r.coo === 'Pending from supplier') {
+
+            return 'Chase the certificate, then Sec 149 + Sec 27';
+
+        }
+
+        return 'Request retrospective CoO, then Sec 149 + Sec 27';
+
+    };
+
+    // Row click - hook for the shipment detail drawer
+    c.openFtaLine = function(r) {
+
+        $scope.$emit('fta.openLine', r);
+
+    };
+
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   FTA RECOVERY - SCORE CARDS
+   Reference design sizes x0.78 (same scale as the Track widget,
+   because the portal renders widgets ~1.28x larger).
+   !important so the portal theme can't override them.
+   ========================================================= */
+
+.fta-card-row {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+    margin: 10px 0 !important;
+    align-items: stretch !important;
+}
+
+.fta-card-row,
+.fta-card-row * {
+    box-sizing: border-box;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.fta-card {
+    min-width: 0;
+    padding: 11px 12px 12px 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E3E7EE !important;
+    border-radius: 8px !important;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04) !important;
+}
+
+.fta-label {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    line-height: 14px !important;
+    color: #1F2937 !important;
+}
+
+.fta-dot {
+    flex: 0 0 auto;
+    width: 7px !important;
+    height: 7px !important;
+    border-radius: 2px !important;
+}
+
+.fta-dot-blue {
+    background: #2F6FD0 !important;
+}
+
+.fta-dot-teal {
+    background: #1F8A74 !important;
+}
+
+.fta-value {
+    margin-top: 6px !important;
+    font-size: 22.5px !important;
+    font-weight: 700 !important;
+    line-height: 27px !important;
+    letter-spacing: -0.3px !important;
+    color: #111827 !important;
+    white-space: nowrap;
+}
+
+.fta-tone-red {
+    color: #B42318 !important;
+}
+
+.fta-tone-green {
+    color: #1F7A52 !important;
+}
+
+.fta-tone-grey {
+    color: #6B7280 !important;
+}
+
+.fta-tone-amber {
+    color: #C77A15 !important;
+}
+
+.fta-tone-amberdark {
+    color: #A15C07 !important;
+}
+
+.fta-unit {
+    margin-left: 3px !important;
+    font-size: 11.5px !important;
+    font-weight: 500 !important;
+    letter-spacing: 0 !important;
+    line-height: 1 !important;
+    color: #7A8699 !important;
+}
+
+.fta-sub {
+    margin-top: 4px !important;
+    font-size: 10px !important;
+    line-height: 14.5px !important;
+    color: #7A8699 !important;
+}
+
+.fta-trend {
+    margin-top: 5px !important;
+    font-size: 10px !important;
+    line-height: 14px !important;
+}
+
+.fta-trend-val {
+    margin-right: 6px !important;
+    font-weight: 700 !important;
+}
+
+/* arrow colour is independent of direction: good = green, bad = red */
+.fta-trend-bad {
+    color: #B42318 !important;
+}
+
+.fta-trend-good {
+    color: #1F7A52 !important;
+}
+
+.fta-trend-text {
+    color: #7A8699 !important;
+}
+
+.fta-foot {
+    margin-top: 10px !important;
+    font-size: 10px !important;
+    line-height: 13px !important;
+    color: #7A8699 !important;
+}
+
+@media (max-width: 1200px) {
+    .fta-card-row {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+}
+
+@media (max-width: 640px) {
+    .fta-card-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+}
+
+
+/* =========================================================
+   RECOVERABLE - PREFERENTIAL DUTY PAID AT MFN (worklist table)
+   Template styles at their native sizes (match the reference on
+   screen in the portal). !important so the theme can't win.
+   ========================================================= */
+
+.fta-tx-card {
+    margin: 12px 0 !important;
+    padding: 13px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 2px rgba(15, 20, 25, 0.05), 0 1px 3px rgba(15, 20, 25, 0.04) !important;
+    min-width: 0;
+}
+
+.fta-tx-card,
+.fta-tx-card * {
+    box-sizing: border-box;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.fta-tx-card .fta-mono {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace !important;
+    font-variant-numeric: tabular-nums;
+}
+
+.fta-tx-title {
+    display: flex !important;
+    align-items: center !important;
+    gap: 7px !important;
+    margin: 0 !important;
+    font-size: 12.5px !important;
+    font-weight: 650 !important;
+    color: #0F1419 !important;
+}
+
+.fta-tag {
+    padding: 2px 6px !important;
+    border-radius: 4px !important;
+    background: #FCF0EE !important;
+    color: #B7332B !important;
+    font-size: 9.5px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.05em !important;
+}
+
+.fta-tx-sub {
+    margin: 2px 0 11px !important;
+    font-size: 10.5px !important;
+    line-height: 1.5 !important;
+    color: #8A94A6 !important;
+}
+
+.fta-tx-bar {
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: center !important;
+    gap: 8px !important;
+    margin-bottom: 9px !important;
+}
+
+.fta-tx-seg {
+    display: inline-flex !important;
+    overflow: hidden;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 7px !important;
+    background: #F7F9FC !important;
+}
+
+.fta-tx-seg button {
+    padding: 4px 10px !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: #5F6B7C !important;
+    font-size: 11.5px !important;
+    font-weight: 550 !important;
+    cursor: pointer;
+}
+
+.fta-tx-seg button.on {
+    background: #2F6FD0 !important;
+    color: #FFFFFF !important;
+}
+
+.fta-tx-search {
+    flex: 1;
+    min-width: 150px;
+    padding: 6px 9px !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 7px !important;
+    background: #F7F9FC !important;
+    color: #0F1419 !important;
+    font-size: 12.5px !important;
+    outline: none;
+}
+
+.fta-tx-search:focus {
+    border-color: #2F6FD0 !important;
+}
+
+.fta-tx-count {
+    font-size: 11.5px !important;
+    color: #8A94A6 !important;
+}
+
+.fta-tx-wrap {
+    overflow-x: auto;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 8px !important;
+}
+
+.fta-tx-table {
+    width: 100%;
+    margin: 0 !important;
+    border-collapse: collapse !important;
+    font-size: 12px !important;
+}
+
+.fta-tx-table th {
+    padding: 8px 10px !important;
+    background: #F7F9FC !important;
+    border: 0 !important;
+    border-bottom: 1px solid #E1E6EE !important;
+    color: #5F6B7C !important;
+    font-size: 10.5px !important;
+    font-weight: 650 !important;
+    letter-spacing: 0.04em !important;
+    text-align: left !important;
+    text-transform: uppercase !important;
+    white-space: nowrap;
+}
+
+.fta-tx-table th.num,
+.fta-tx-table td.num {
+    text-align: right !important;
+    font-variant-numeric: tabular-nums;
+}
+
+.fta-tx-table td {
+    padding: 7px 10px !important;
+    border: 0 !important;
+    border-bottom: 1px solid #EDF1F6 !important;
+    color: #2B333D !important;
+    white-space: nowrap;
+    vertical-align: middle !important;
+}
+
+.fta-tx-table tbody tr {
+    cursor: pointer;
+}
+
+.fta-tx-table tbody tr:hover td {
+    background: #EDF1F6 !important;
+}
+
+.fta-tx-table tfoot td {
+    border-bottom: 0 !important;
+    border-top: 1px solid #E1E6EE !important;
+    font-weight: 650 !important;
+    color: #0F1419 !important;
+}
+
+.fta-small {
+    font-size: 11px !important;
+}
+
+.fta-ink2 {
+    color: #2B333D !important;
+}
+
+.fta-recov {
+    color: #9A6408 !important;
+    font-weight: 650 !important;
+}
+
+.fta-pill {
+    display: inline-flex !important;
+    align-items: center;
+    padding: 2px 7px !important;
+    border-radius: 999px !important;
+    font-size: 10.5px !important;
+    font-weight: 600 !important;
+    white-space: nowrap;
+}
+
+.fta-pill.bd { background: #FCF0EE !important; color: #B7332B !important; }
+.fta-pill.wr { background: #FBF3E4 !important; color: #9A6408 !important; }
+.fta-pill.nu { background: #EDF1F6 !important; color: #5F6B7C !important; }
+
+.fta-tx-empty {
+    padding: 18px 0;
+    text-align: center;
+    font-size: 12px;
+    color: #8A94A6;
+}
+
+.fta-tx-more {
+    margin: 8px 0 0 !important;
+    font-size: 10.5px !important;
+    line-height: 1.5 !important;
+    color: #8A94A6 !important;
+}
+
+.fta-legal {
+    margin-top: 10px !important;
+    padding: 9px 11px !important;
+    border-radius: 8px !important;
+    background: #F7F9FC !important;
+    border: 1px solid #E1E6EE !important;
+    font-size: 11px !important;
+    line-height: 1.55 !important;
+    color: #2B333D !important;
+}
+
+.fta-legal b {
+    font-weight: 700 !important;
+    color: #0F1419 !important;
+}
+
+
+
+/* =========================================================
+   CAROTAR 2020 - VERIFICATION EXPOSURE | WHERE THE CERTIFICATES FAIL
+   Reference design sizes x0.78. !important so the theme can't win.
+   ========================================================= */
+
+.fta-ex-row {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+    margin: 12px 0 !important;
+    align-items: stretch !important;
+}
+
+.fta-ex-row,
+.fta-ex-row * {
+    box-sizing: border-box;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.fta-ex-card {
+    min-width: 0;
+    padding: 14px 14px 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 2px rgba(15, 20, 25, 0.05), 0 1px 3px rgba(15, 20, 25, 0.04) !important;
+}
+
+.fta-ex-title {
+    display: flex !important;
+    align-items: center !important;
+    gap: 7px !important;
+    font-size: 12.5px !important;
+    font-weight: 650 !important;
+    line-height: 16px !important;
+    color: #0F1419 !important;
+}
+
+.fta-ex-tag {
+    padding: 2px 6px !important;
+    border-radius: 4px !important;
+    background: #FBF3E4 !important;
+    color: #9A6408 !important;
+    font-size: 9.5px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.05em !important;
+    text-transform: uppercase;
+}
+
+.fta-ex-intro {
+    margin: 4px 0 11px 0 !important;
+    font-size: 10.5px !important;
+    line-height: 15px !important;
+    color: #5B6573 !important;
+}
+
+/* ORIGIN-FILE TILES */
+
+.fta-ex-tiles {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    margin-bottom: 12px !important;
+}
+
+.fta-ex-tile {
+    min-width: 0;
+    padding: 10px 11px !important;
+    border-radius: 9px !important;
+    border: 1px solid #E1E6EE !important;
+    background: #F7F9FC !important;
+}
+
+.fta-ex-tile-label {
+    font-size: 10.5px !important;
+    font-weight: 600 !important;
+    line-height: 14px !important;
+    color: #5B6573 !important;
+}
+
+.fta-ex-tile-value {
+    margin-top: 3px !important;
+    font-size: 20px !important;
+    font-weight: 680 !important;
+    line-height: 24px !important;
+    letter-spacing: -0.03em !important;
+    color: #0F1419 !important;
+}
+
+.fta-ex-tile-sub {
+    margin-top: 2px !important;
+    font-size: 10.5px !important;
+    line-height: 14px !important;
+    color: #8A94A6 !important;
+}
+
+.fta-ex-tile-ok { background: #E9F5EF !important; border-color: rgba(22, 111, 77, 0.24) !important; }
+.fta-ex-tile-ok .fta-ex-tile-value { color: #166F4D !important; }
+.fta-ex-tile-wr { background: #FBF3E4 !important; border-color: rgba(154, 100, 8, 0.26) !important; }
+.fta-ex-tile-wr .fta-ex-tile-value { color: #9A6408 !important; }
+.fta-ex-tile-bd { background: #FCF0EE !important; border-color: rgba(183, 51, 43, 0.26) !important; }
+.fta-ex-tile-bd .fta-ex-tile-value { color: #B7332B !important; }
+
+/* BARS */
+
+.fta-ex-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px !important;
+}
+
+.fta-ex-item {
+    padding: 3px 2px 5px 2px !important;
+    border-radius: 4px !important;
+    transition: background-color 0.15s ease;
+}
+
+.fta-ex-item:hover {
+    background: #EEF1F5 !important;
+}
+
+.fta-ex-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 5px !important;
+}
+
+.fta-ex-label {
+    min-width: 0;
+    font-size: 11.5px !important;
+    line-height: 15px !important;
+    color: #1F2937 !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fta-ex-meta {
+    color: #7A8699 !important;
+}
+
+.fta-ex-value {
+    flex: 0 0 auto;
+    font-size: 11.5px !important;
+    font-weight: 700 !important;
+    color: #111827 !important;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.fta-ex-track {
+    position: relative;
+    height: 6px !important;
+    border-radius: 3px !important;
+    background: #E8ECF1 !important;
+}
+
+.fta-ex-fill {
+    height: 100%;
+    border-radius: 3px;
+}
+
+.fta-ex-fill-amber { background: #C77A15 !important; }
+.fta-ex-fill-red   { background: #C3413A !important; }
+
+/* DONUT */
+
+.fta-ex-donut-wrap {
+    display: flex !important;
+    align-items: center !important;
+    gap: 22px !important;
+    padding: 2px 0 0 8px;
+}
+
+.fta-ex-donut {
+    position: relative;
+    flex: 0 0 auto;
+    width: 88px !important;
+    height: 88px !important;
+}
+
+.fta-ex-donut svg {
+    display: block;
+}
+
+.fta-ex-donut-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.fta-ex-donut-total {
+    font-size: 15px !important;
+    font-weight: 700 !important;
+    line-height: 17px !important;
+    color: #111827 !important;
+}
+
+.fta-ex-donut-unit {
+    font-size: 8px !important;
+    line-height: 10px !important;
+    color: #7A8699 !important;
+}
+
+.fta-ex-donut-legend {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px !important;
+}
+
+.fta-ex-donut-row {
+    display: flex !important;
+    align-items: center !important;
+    gap: 7px !important;
+    font-size: 11.5px !important;
+    line-height: 16px !important;
+    color: #1F2937 !important;
+}
+
+.fta-ex-swatch {
+    flex: 0 0 auto;
+    width: 8px !important;
+    height: 8px !important;
+    border-radius: 2px !important;
+}
+
+.fta-ex-donut-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fta-ex-donut-count {
+    flex: 0 0 auto;
+    font-weight: 700 !important;
+    color: #111827 !important;
+}
+
+.fta-ex-subhead {
+    margin: 14px 0 7px 0 !important;
+    font-size: 11px !important;
+    font-weight: 650 !important;
+    line-height: 15px !important;
+    color: #0F1419 !important;
+}
+
+@media (max-width: 1100px) {
+    .fta-ex-row {
+        grid-template-columns: 1fr !important;
+    }
+    .fta-ex-tiles {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+}
+
+/* =========================================================
+   MEASURE DEFINITIONS AND STATUTORY BASIS
+   Reference design sizes x0.78. !important so the theme can't win.
+   ========================================================= */
+
+.fta-def-card {
+    margin: 12px 0 !important;
+    padding: 16px 16px 14px 16px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E3E7EE !important;
+    border-radius: 8px !important;
+    box-sizing: border-box;
+}
+
+.fta-def-card * {
+    box-sizing: border-box;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.fta-def-title {
+    margin-bottom: 9px !important;
+    font-size: 10.5px !important;
+    font-weight: 700 !important;
+    letter-spacing: 1px !important;
+    color: #1F2937 !important;
+}
+
+.fta-def-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px !important;
+}
+
+.fta-def-row {
+    display: grid !important;
+    grid-template-columns: 148px minmax(0, 1fr) !important;
+    gap: 12px !important;
+}
+
+.fta-def-term {
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    line-height: 18px !important;
+    color: #111827 !important;
+}
+
+.fta-def-text {
+    font-size: 11.5px !important;
+    line-height: 18px !important;
+    color: #4B5565 !important;
+}
+
+.fta-def-text strong {
+    font-weight: 700 !important;
+    color: #111827 !important;
+}
+
+.fta-def-note {
+    margin-top: 12px !important;
+    padding: 9px 11px !important;
+    background: #FDF6E7 !important;
+    border: 1px solid #F0D9A8 !important;
+    border-radius: 6px !important;
+    font-size: 10.5px !important;
+    line-height: 17px !important;
+    color: #8F5A06 !important;
+}
+
+.fta-def-note strong {
+    font-weight: 700 !important;
+    color: #7A4C05 !important;
+}
+
+@media (max-width: 700px) {
+    .fta-def-row {
+        grid-template-columns: 1fr !important;
+        gap: 0 !important;
+    }
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id/>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>FTA Recovery</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.special agent,x_satr_project_a_0.admin,x_satr_project_a_0.KAM,x_satr_project_a_0.Customer Support,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+    // ============================================================
+    // FTA RECOVERY - SCORE CARDS (sys_id c54137a893bb8310a36507dbd7373cdc)
+    // Embedded in the Import Export Tracker widget's FTA Recovery tab.
+    //
+    // Values are design placeholders - they will be connected to
+    // the backend in the next step.
+    //
+    // tone : amberdark | amber | green | grey | red (big value colour)
+    // unit : small grey suffix after the value (e.g. "days")
+    // ============================================================
+
+    data.cards = [
+        {
+            key: 'recoverableDuty',
+            label: 'Recoverable duty',
+            tone: 'amberdark',
+            value: '₹80.09 L',
+            sub: '65 lines cleared at MFN'
+        },
+        {
+            key: 'preferenceClaimed',
+            label: 'Preference claimed',
+            tone: 'amberdark',
+            value: '59%',
+            sub: '99 of 169 eligible lines'
+        },
+        {
+            key: 'section27Deadline',
+            label: 'Earliest Section 27 deadline',
+            tone: 'green',
+            value: '230',
+            unit: 'days',
+            sub: '₹15.30 L closes in the first 30-day band'
+        },
+        {
+            key: 'carotarExposure',
+            label: 'CAROTAR exposure',
+            tone: 'amber',
+            value: '₹49.54 L',
+            sub: '11 thin · 39 partial origin files'
+        }
+    ];
+
+    // ============================================================
+    // RECOVERABLE - PREFERENTIAL DUTY PAID AT MFN (design
+    // placeholders - the template's 65 demo lines, sorted by the
+    // Section 27 clock). Fields per line:
+    //   doc (BoE), party, fta (agreement), cth, psr (product specific
+    //   rule), value (assessable rupees), mfn (%), opp (recoverable
+    //   rupees), coo (certificate status: 'Not procured' |
+    //   'Pending from supplier' | 'Received \u2014 defective'),
+    //   retro / s27 (days left for a retrospective CoO / Section 27
+    //   refund), winnable (true = can still be won now)
+    // soonest = the tightest Section 27 clock in the book
+    // ============================================================
+
+    data.recovery = {
+        title: 'Preferential duty paid at MFN',
+        intro: 'Lines originating in a partner country where a preferential rate was notified and available, cleared at the MFN rate for want of a valid Certificate of Origin. Each row is money still recoverable until its Section 27 clock runs out.',
+        soonest: 230,
+        rows: [
+            {"doc": "4228091", "party": "Straits Electronics Pte Ltd", "fta": "ASEAN\u2013India FTA", "cth": "85369090", "psr": "CTSH + 35% regional value content", "value": 1147303, "mfn": 10, "opp": 126203, "coo": "Received \u2014 defective", "retro": 229, "s27": 230, "winnable": false},
+            {"doc": "4228091", "party": "Straits Electronics Pte Ltd", "fta": "ASEAN\u2013India FTA", "cth": "90328990", "psr": "CTSH + 35% regional value content", "value": 1035935, "mfn": 10, "opp": 113953, "coo": "Not procured", "retro": 229, "s27": 230, "winnable": true},
+            {"doc": "4228091", "party": "Straits Electronics Pte Ltd", "fta": "ASEAN\u2013India FTA", "cth": "39269099", "psr": "CTSH + 35% regional value content", "value": 945978, "mfn": 10, "opp": 104058, "coo": "Not procured", "retro": 229, "s27": 230, "winnable": true},
+            {"doc": "4228091", "party": "Straits Electronics Pte Ltd", "fta": "ASEAN\u2013India FTA", "cth": "85299090", "psr": "CTSH + 35% regional value content", "value": 486594, "mfn": 10, "opp": 53525, "coo": "Received \u2014 defective", "retro": 229, "s27": 230, "winnable": false},
+            {"doc": "4212161", "party": "Straits Electronics Pte Ltd", "fta": "ASEAN\u2013India FTA", "cth": "85299090", "psr": "CTSH + 35% regional value content", "value": 1761189, "mfn": 10, "opp": 193731, "coo": "Received \u2014 defective", "retro": 231, "s27": 234, "winnable": false},
+            {"doc": "4212161", "party": "Straits Electronics Pte Ltd", "fta": "ASEAN\u2013India FTA", "cth": "85051100", "psr": "CTSH + 35% regional value content", "value": 581814, "mfn": 7.5, "opp": 48000, "coo": "Not procured", "retro": 231, "s27": 234, "winnable": true},
+            {"doc": "4219621", "party": "Pacific Rim Components Pte Ltd", "fta": "ASEAN\u2013India FTA", "cth": "85299090", "psr": "CTSH + 35% regional value content", "value": 1490207, "mfn": 10, "opp": 163923, "coo": "Received \u2014 defective", "retro": 234, "s27": 236, "winnable": false},
+            {"doc": "4230669", "party": "Jebel Ali Components FZE", "fta": "India\u2013UAE CEPA", "cth": "72269900", "psr": "CTH + 40% value addition", "value": 333455, "mfn": 7.5, "opp": 27510, "coo": "Pending from supplier", "retro": 235, "s27": 237, "winnable": true},
+            {"doc": "4230669", "party": "Jebel Ali Components FZE", "fta": "India\u2013UAE CEPA", "cth": "85340000", "psr": "CTH + 40% value addition", "value": 109011, "mfn": 5, "opp": 5996, "coo": "Received \u2014 defective", "retro": 235, "s27": 237, "winnable": false},
+            {"doc": "4219108", "party": "Kobayashi Seiki KK", "fta": "India\u2013Japan CEPA", "cth": "87089900", "psr": "CTSH + 35% qualifying value content", "value": 792992, "mfn": 15, "opp": 130844, "coo": "Not procured", "retro": 236, "s27": 238, "winnable": true},
+            {"doc": "4237745", "party": "Southern Cross Alloys Pty Ltd", "fta": "India\u2013Australia ECTA", "cth": "87089900", "psr": "CTSH or 35% qualifying value content", "value": 1253653, "mfn": 15, "opp": 206853, "coo": "Received \u2014 defective", "retro": 245, "s27": 247, "winnable": false},
+            {"doc": "4234932", "party": "Tokai Bearing KK", "fta": "India\u2013Japan CEPA", "cth": "84819090", "psr": "CTSH + 35% qualifying value content", "value": 2187539, "mfn": 7.5, "opp": 180472, "coo": "Received \u2014 defective", "retro": 256, "s27": 257, "winnable": false},
+            {"doc": "4232958", "party": "Daeyang Electronics Co.", "fta": "India\u2013Korea CEPA", "cth": "84663000", "psr": "CTH or 35% regional value content", "value": 1011439, "mfn": 7.5, "opp": 83444, "coo": "Not procured", "retro": 255, "s27": 257, "winnable": true},
+            {"doc": "4234932", "party": "Tokai Bearing KK", "fta": "India\u2013Japan CEPA", "cth": "84139190", "psr": "CTSH + 35% qualifying value content", "value": 295751, "mfn": 7.5, "opp": 24399, "coo": "Pending from supplier", "retro": 256, "s27": 257, "winnable": true},
+            {"doc": "4210678", "party": "Gulf Metals Trading LLC", "fta": "India\u2013UAE CEPA", "cth": "85444299", "psr": "CTH + 40% value addition", "value": 609055, "mfn": 10, "opp": 66996, "coo": "Pending from supplier", "retro": 259, "s27": 260, "winnable": true},
+            {"doc": "4216243", "party": "Siam Precision Parts Co., Ltd", "fta": "ASEAN\u2013India FTA", "cth": "73079990", "psr": "CTSH + 35% regional value content", "value": 6497, "mfn": 15, "opp": 1072, "coo": "Not procured", "retro": 259, "s27": 261, "winnable": true},
+            {"doc": "4237148", "party": "Tokai Bearing KK", "fta": "India\u2013Japan CEPA", "cth": "39269099", "psr": "CTSH + 35% qualifying value content", "value": 3326869, "mfn": 10, "opp": 365956, "coo": "Pending from supplier", "retro": 262, "s27": 264, "winnable": true},
+            {"doc": "4237148", "party": "Tokai Bearing KK", "fta": "India\u2013Japan CEPA", "cth": "84819090", "psr": "CTSH + 35% qualifying value content", "value": 749884, "mfn": 7.5, "opp": 61865, "coo": "Not procured", "retro": 262, "s27": 264, "winnable": true},
+            {"doc": "4230520", "party": "Penang Advanced Materials Sdn Bhd", "fta": "ASEAN\u2013India FTA", "cth": "84139190", "psr": "CTSH + 35% regional value content", "value": 139113, "mfn": 7.5, "opp": 11477, "coo": "Not procured", "retro": 268, "s27": 270, "winnable": true},
+            {"doc": "4226533", "party": "Siam Precision Parts Co., Ltd", "fta": "ASEAN\u2013India FTA", "cth": "84663000", "psr": "CTSH + 35% regional value content", "value": 136761, "mfn": 7.5, "opp": 11283, "coo": "Not procured", "retro": 269, "s27": 270, "winnable": true},
+            {"doc": "4213476", "party": "Gulf Metals Trading LLC", "fta": "India\u2013UAE CEPA", "cth": "84663000", "psr": "CTH + 40% value addition", "value": 212264, "mfn": 7.5, "opp": 17512, "coo": "Not procured", "retro": 272, "s27": 273, "winnable": true},
+            {"doc": "4212849", "party": "Jebel Ali Components FZE", "fta": "India\u2013UAE CEPA", "cth": "73079990", "psr": "CTH + 40% value addition", "value": 36171, "mfn": 15, "opp": 5968, "coo": "Pending from supplier", "retro": 273, "s27": 274, "winnable": true},
+            {"doc": "4231766", "party": "Saigon Precision Co., Ltd", "fta": "ASEAN\u2013India FTA", "cth": "85051100", "psr": "CTSH + 35% regional value content", "value": 465703, "mfn": 7.5, "opp": 38421, "coo": "Not procured", "retro": 278, "s27": 280, "winnable": true},
+            {"doc": "4210400", "party": "Siam Precision Parts Co., Ltd", "fta": "ASEAN\u2013India FTA", "cth": "39269099", "psr": "CTSH + 35% regional value content", "value": 130892, "mfn": 10, "opp": 14398, "coo": "Pending from supplier", "retro": 282, "s27": 284, "winnable": true},
+            {"doc": "4210235", "party": "Bangkok Metal Forming Ltd", "fta": "ASEAN\u2013India FTA", "cth": "85299090", "psr": "CTSH + 35% regional value content", "value": 22831, "mfn": 10, "opp": 2511, "coo": "Pending from supplier", "retro": 289, "s27": 291, "winnable": true},
+            {"doc": "4214697", "party": "Tokai Bearing KK", "fta": "India\u2013Japan CEPA", "cth": "73079990", "psr": "CTSH + 35% qualifying value content", "value": 2401708, "mfn": 15, "opp": 396282, "coo": "Pending from supplier", "retro": 294, "s27": 295, "winnable": true},
+            {"doc": "4213922", "party": "Pacific Rim Components Pte Ltd", "fta": "ASEAN\u2013India FTA", "cth": "72269900", "psr": "CTSH + 35% regional value content", "value": 296374, "mfn": 7.5, "opp": 24451, "coo": "Not procured", "retro": 294, "s27": 295, "winnable": true},
+            {"doc": "4214697", "party": "Tokai Bearing KK", "fta": "India\u2013Japan CEPA", "cth": "85369090", "psr": "CTSH + 35% qualifying value content", "value": 182522, "mfn": 10, "opp": 20077, "coo": "Not procured", "retro": 294, "s27": 295, "winnable": true},
+            {"doc": "4217207", "party": "Kobayashi Seiki KK", "fta": "India\u2013Japan CEPA", "cth": "85051100", "psr": "CTSH + 35% qualifying value content", "value": 1862165, "mfn": 7.5, "opp": 153629, "coo": "Not procured", "retro": 300, "s27": 301, "winnable": true},
+            {"doc": "4234521", "party": "Tokai Bearing KK", "fta": "India\u2013Japan CEPA", "cth": "84821011", "psr": "CTSH + 35% qualifying value content", "value": 684251, "mfn": 7.5, "opp": 56451, "coo": "Received \u2014 defective", "retro": 300, "s27": 301, "winnable": false},
+            {"doc": "4215381", "party": "Hanoi Tech Components JSC", "fta": "ASEAN\u2013India FTA", "cth": "84139190", "psr": "CTSH + 35% regional value content", "value": 701770, "mfn": 7.5, "opp": 57896, "coo": "Received \u2014 defective", "retro": 306, "s27": 308, "winnable": false},
+            {"doc": "4217424", "party": "Straits Electronics Pte Ltd", "fta": "ASEAN\u2013India FTA", "cth": "76061200", "psr": "CTSH + 35% regional value content", "value": 1617103, "mfn": 7.5, "opp": 133411, "coo": "Not procured", "retro": 309, "s27": 311, "winnable": true},
+            {"doc": "4221160", "party": "Kobayashi Seiki KK", "fta": "India\u2013Japan CEPA", "cth": "73079990", "psr": "CTSH + 35% qualifying value content", "value": 9014226, "mfn": 15, "opp": 1487347, "coo": "Received \u2014 defective", "retro": 314, "s27": 316, "winnable": false},
+            {"doc": "4232547", "party": "Pacific Rim Components Pte Ltd", "fta": "ASEAN\u2013India FTA", "cth": "85340000", "psr": "CTSH + 35% regional value content", "value": 793928, "mfn": 5, "opp": 43666, "coo": "Received \u2014 defective", "retro": 316, "s27": 317, "winnable": false},
+            {"doc": "4217864", "party": "Southern Cross Alloys Pty Ltd", "fta": "India\u2013Australia ECTA", "cth": "85299090", "psr": "CTSH or 35% qualifying value content", "value": 2302005, "mfn": 10, "opp": 253221, "coo": "Received \u2014 defective", "retro": 320, "s27": 321, "winnable": false},
+            {"doc": "4237956", "party": "Siam Precision Parts Co., Ltd", "fta": "ASEAN\u2013India FTA", "cth": "84663000", "psr": "CTSH + 35% regional value content", "value": 123541, "mfn": 7.5, "opp": 10192, "coo": "Not procured", "retro": 322, "s27": 323, "winnable": true},
+            {"doc": "4237956", "party": "Siam Precision Parts Co., Ltd", "fta": "ASEAN\u2013India FTA", "cth": "39269099", "psr": "CTSH + 35% regional value content", "value": 89047, "mfn": 10, "opp": 9795, "coo": "Received \u2014 defective", "retro": 322, "s27": 323, "winnable": false},
+            {"doc": "4237956", "party": "Siam Precision Parts Co., Ltd", "fta": "ASEAN\u2013India FTA", "cth": "84819090", "psr": "CTSH + 35% regional value content", "value": 44891, "mfn": 7.5, "opp": 3703, "coo": "Pending from supplier", "retro": 322, "s27": 323, "winnable": true},
+            {"doc": "4237956", "party": "Siam Precision Parts Co., Ltd", "fta": "ASEAN\u2013India FTA", "cth": "85369090", "psr": "CTSH + 35% regional value content", "value": 20532, "mfn": 10, "opp": 2259, "coo": "Not procured", "retro": 322, "s27": 323, "winnable": true},
+            {"doc": "4236084", "party": "Daeyang Electronics Co.", "fta": "India\u2013Korea CEPA", "cth": "84821011", "psr": "CTH or 35% regional value content", "value": 1699782, "mfn": 7.5, "opp": 140232, "coo": "Pending from supplier", "retro": 328, "s27": 330, "winnable": true},
+            {"doc": "4227669", "party": "Hanjin Precision Co., Ltd", "fta": "India\u2013Korea CEPA", "cth": "73079990", "psr": "CTH or 35% regional value content", "value": 3006246, "mfn": 15, "opp": 496031, "coo": "Pending from supplier", "retro": 332, "s27": 334, "winnable": true},
+            {"doc": "4227669", "party": "Hanjin Precision Co., Ltd", "fta": "India\u2013Korea CEPA", "cth": "87089900", "psr": "CTH or 35% regional value content", "value": 1016429, "mfn": 15, "opp": 167711, "coo": "Not procured", "retro": 332, "s27": 334, "winnable": true},
+            {"doc": "4230167", "party": "Daeyang Electronics Co.", "fta": "India\u2013Korea CEPA", "cth": "85299090", "psr": "CTH or 35% regional value content", "value": 3392765, "mfn": 10, "opp": 373204, "coo": "Not procured", "retro": 333, "s27": 336, "winnable": true},
+            {"doc": "4230167", "party": "Daeyang Electronics Co.", "fta": "India\u2013Korea CEPA", "cth": "72269900", "psr": "CTH or 35% regional value content", "value": 593289, "mfn": 7.5, "opp": 48946, "coo": "Not procured", "retro": 333, "s27": 336, "winnable": true},
+            {"doc": "4211604", "party": "Southern Cross Alloys Pty Ltd", "fta": "India\u2013Australia ECTA", "cth": "85444299", "psr": "CTSH or 35% qualifying value content", "value": 903027, "mfn": 10, "opp": 99333, "coo": "Pending from supplier", "retro": 338, "s27": 340, "winnable": true},
+            {"doc": "4227174", "party": "Kobayashi Seiki KK", "fta": "India\u2013Japan CEPA", "cth": "73079990", "psr": "CTSH + 35% qualifying value content", "value": 2332656, "mfn": 15, "opp": 384888, "coo": "Received \u2014 defective", "retro": 339, "s27": 341, "winnable": false},
+            {"doc": "4227174", "party": "Kobayashi Seiki KK", "fta": "India\u2013Japan CEPA", "cth": "85051100", "psr": "CTSH + 35% qualifying value content", "value": 2502046, "mfn": 7.5, "opp": 206419, "coo": "Received \u2014 defective", "retro": 339, "s27": 341, "winnable": false},
+            {"doc": "4217824", "party": "Gulf Metals Trading LLC", "fta": "India\u2013UAE CEPA", "cth": "39269099", "psr": "CTH + 40% value addition", "value": 864804, "mfn": 10, "opp": 95128, "coo": "Received \u2014 defective", "retro": 339, "s27": 341, "winnable": false},
+            {"doc": "4217824", "party": "Gulf Metals Trading LLC", "fta": "India\u2013UAE CEPA", "cth": "39269099", "psr": "CTH + 40% value addition", "value": 63250, "mfn": 10, "opp": 6957, "coo": "Pending from supplier", "retro": 339, "s27": 341, "winnable": true},
+            {"doc": "4235201", "party": "Siam Precision Parts Co., Ltd", "fta": "ASEAN\u2013India FTA", "cth": "84819090", "psr": "CTSH + 35% regional value content", "value": 24692, "mfn": 7.5, "opp": 2037, "coo": "Not procured", "retro": 342, "s27": 343, "winnable": true},
+            {"doc": "4235201", "party": "Siam Precision Parts Co., Ltd", "fta": "ASEAN\u2013India FTA", "cth": "90328990", "psr": "CTSH + 35% regional value content", "value": 18248, "mfn": 10, "opp": 2007, "coo": "Not procured", "retro": 342, "s27": 343, "winnable": true},
+            {"doc": "4235201", "party": "Siam Precision Parts Co., Ltd", "fta": "ASEAN\u2013India FTA", "cth": "39269099", "psr": "CTSH + 35% regional value content", "value": 14596, "mfn": 10, "opp": 1606, "coo": "Received \u2014 defective", "retro": 342, "s27": 343, "winnable": false},
+            {"doc": "4212630", "party": "Nishimura Industrial Co., Ltd", "fta": "India\u2013Japan CEPA", "cth": "85444299", "psr": "CTSH + 35% qualifying value content", "value": 1232270, "mfn": 10, "opp": 135550, "coo": "Not procured", "retro": 346, "s27": 348, "winnable": true},
+            {"doc": "4218530", "party": "Southern Cross Alloys Pty Ltd", "fta": "India\u2013Australia ECTA", "cth": "87089900", "psr": "CTSH or 35% qualifying value content", "value": 652884, "mfn": 15, "opp": 107726, "coo": "Received \u2014 defective", "retro": 351, "s27": 352, "winnable": false},
+            {"doc": "4218530", "party": "Southern Cross Alloys Pty Ltd", "fta": "India\u2013Australia ECTA", "cth": "72269900", "psr": "CTSH or 35% qualifying value content", "value": 981233, "mfn": 7.5, "opp": 80952, "coo": "Not procured", "retro": 351, "s27": 352, "winnable": true},
+            {"doc": "4241369", "party": "Daeyang Electronics Co.", "fta": "India\u2013Korea CEPA", "cth": "84139190", "psr": "CTH or 35% regional value content", "value": 1208074, "mfn": 7.5, "opp": 99666, "coo": "Not procured", "retro": 353, "s27": 355, "winnable": true},
+            {"doc": "4241369", "party": "Daeyang Electronics Co.", "fta": "India\u2013Korea CEPA", "cth": "73079990", "psr": "CTH or 35% regional value content", "value": 306228, "mfn": 15, "opp": 50528, "coo": "Not procured", "retro": 353, "s27": 355, "winnable": true},
+            {"doc": "4241369", "party": "Daeyang Electronics Co.", "fta": "India\u2013Korea CEPA", "cth": "73079990", "psr": "CTH or 35% regional value content", "value": 126279, "mfn": 15, "opp": 20836, "coo": "Not procured", "retro": 353, "s27": 355, "winnable": true},
+            {"doc": "4239987", "party": "Nishimura Industrial Co., Ltd", "fta": "India\u2013Japan CEPA", "cth": "72269900", "psr": "CTSH + 35% qualifying value content", "value": 2666319, "mfn": 7.5, "opp": 219971, "coo": "Not procured", "retro": 362, "s27": 363, "winnable": true},
+            {"doc": "4240473", "party": "Nishimura Industrial Co., Ltd", "fta": "India\u2013Japan CEPA", "cth": "84139190", "psr": "CTSH + 35% qualifying value content", "value": 2117151, "mfn": 7.5, "opp": 174665, "coo": "Pending from supplier", "retro": 364, "s27": 364, "winnable": true},
+            {"doc": "4241669", "party": "Kobayashi Seiki KK", "fta": "India\u2013Japan CEPA", "cth": "39269099", "psr": "CTSH + 35% qualifying value content", "value": 1621828, "mfn": 10, "opp": 178401, "coo": "Received \u2014 defective", "retro": 365, "s27": 365, "winnable": false},
+            {"doc": "4243239", "party": "Daeyang Electronics Co.", "fta": "India\u2013Korea CEPA", "cth": "73079990", "psr": "CTH or 35% regional value content", "value": 912440, "mfn": 15, "opp": 150553, "coo": "Received \u2014 defective", "retro": 363, "s27": 365, "winnable": false},
+            {"doc": "4243239", "party": "Daeyang Electronics Co.", "fta": "India\u2013Korea CEPA", "cth": "85299090", "psr": "CTH or 35% regional value content", "value": 230676, "mfn": 10, "opp": 25374, "coo": "Not procured", "retro": 363, "s27": 365, "winnable": true},
+            {"doc": "4240724", "party": "Penang Advanced Materials Sdn Bhd", "fta": "ASEAN\u2013India FTA", "cth": "85299090", "psr": "CTSH + 35% regional value content", "value": 224005, "mfn": 10, "opp": 24641, "coo": "Not procured", "retro": 365, "s27": 365, "winnable": true},
+            {"doc": "4240584", "party": "Bangkok Metal Forming Ltd", "fta": "ASEAN\u2013India FTA", "cth": "85340000", "psr": "CTSH + 35% regional value content", "value": 52093, "mfn": 5, "opp": 2865, "coo": "Received \u2014 defective", "retro": 365, "s27": 365, "winnable": false}
+        ]
+    };
+
+    // ============================================================
+    // CAROTAR 2020 - VERIFICATION EXPOSURE ON CLAIMED LINES and
+    // WHERE THE CERTIFICATES FAIL (design placeholders - amounts
+    // in rupees lakh until the backend is connected)
+    //   tiles.tone : ok (green) | wr (amber) | bd (red) | '' (neutral)
+    //   bars       : [label, amount in lakh, meta]
+    // ============================================================
+
+    function lakhBars(list) {
+        var max = 0;
+        for (var i = 0; i < list.length; i++) {
+            max = Math.max(max, list[i][1]);
+        }
+        return list.map(function(x) {
+            return {
+                label: x[0],
+                amount: x[1],
+                meta: x[2] || '',
+                display: '₹' + x[1].toFixed(2) + ' L',
+                percent: max ? Math.round(x[1] / max * 100) : 0
+            };
+        });
+    }
+
+    function ringSegments(list) {
+        var total = 0;
+        for (var i = 0; i < list.length; i++) {
+            total += list[i].count;
+        }
+        var circ = 2 * Math.PI * 40;
+        var gapLen = 2.2;
+        var start = 0;
+        return list.map(function(x) {
+            var len = total ? x.count / total * circ : 0;
+            var dash = Math.max(0, len - gapLen);
+            var seg = {
+                name: x.name,
+                count: x.count,
+                color: x.color,
+                dash: dash.toFixed(2),
+                gap: (circ - dash).toFixed(2),
+                offset: (-start).toFixed(2)
+            };
+            start += len;
+            return seg;
+        });
+    }
+
+    data.carotar = {
+        tag: 'CAROTAR 2020',
+        title: 'Verification exposure on claimed lines',
+        intro: 'Rule 4 requires the importer to possess origin information at the time of claim; Rule 5 lets the proper officer call for it. A thin file is a claim you may not be able to defend — and denial carries the duty back plus interest under Section 28AA.',
+        tiles: [
+            { label: 'Complete origin file', tone: 'ok', value: '49',       sub: '₹54.44 L benefit claimed' },
+            { label: 'Partial origin file',  tone: 'wr', value: '39',       sub: '₹39.79 L benefit claimed' },
+            { label: 'Thin origin file',     tone: 'bd', value: '11',       sub: '₹9.75 L benefit claimed' },
+            { label: 'Interest exposure',    tone: '',   value: '₹1.46 L', sub: 'Section 28AA at 15% if a thin claim is denied' }
+        ],
+        items: lakhBars([
+            ['India–Japan CEPA',     18.40, '11 lines'],
+            ['ASEAN–India FTA',      12.47, '20 lines'],
+            ['India–Korea CEPA',     10.98, '7 lines'],
+            ['India–UAE CEPA',        5.54, '7 lines'],
+            ['India–Australia ECTA',  2.15, '5 lines']
+        ])
+    };
+
+    var certSegments = ringSegments([
+        { name: 'Received — verified', count: 99, color: '#166F4D' },
+        { name: 'Not procured',              count: 30, color: '#C3413A' },
+        { name: 'Received — defective', count: 25, color: '#B93F70' },
+        { name: 'Pending from supplier',     count: 15, color: '#9A6408' }
+    ]);
+
+    data.certFail = {
+        title: 'Where the certificates fail',
+        intro: 'The failure mode determines the fix: never procured is a supplier request, defective is a re-issue, pending is a chase.',
+        total: 169,
+        unit: 'lines',
+        segments: certSegments,
+        forgoneTitle: 'Duty forgone by agreement',
+        items: lakhBars([
+            ['India–Japan CEPA',     41.77],
+            ['India–Korea CEPA',     16.57],
+            ['ASEAN–India FTA',      12.01],
+            ['India–Australia ECTA',  7.48],
+            ['India–UAE CEPA',        2.26]
+        ])
+    };
+
+
+    // ============================================================
+    // MEASURE DEFINITIONS AND STATUTORY BASIS (text from the design)
+    // bold / textAfter: optional bold phrase inside a definition
+    // ============================================================
+
+    data.definitions = {
+        title: 'MEASURE DEFINITIONS AND STATUTORY BASIS',
+        items: [
+            { term: 'Assessable value', text: 'Transaction value under Section 14, Customs Act 1962, read with the Customs Valuation (Determination of Value of Imported Goods) Rules 2007. Freight and insurance added under Rule 10(2) where the term of delivery is FOB / FCA / EXW.', bold: '', textAfter: '' },
+            { term: 'Duty paid', text: 'BCD + Social Welfare Surcharge (Section 110, Finance Act 2018) + AIDC (Section 124, Finance Act 2021) + Anti-Dumping Duty. ', bold: 'IGST is excluded', textAfter: ' from duty spend \u2014 it is creditable under Section 16, CGST Act 2017. It is added back in the Landed Cost view because it is a cash outflow at the time of import.' },
+            { term: 'Landed cost', text: 'Assessable value + duty + IGST + terminal handling + inland transport + brokerage + demurrage. Cost per unit uses the declared quantity on the Bill of Entry line.', bold: '', textAfter: '' },
+            { term: 'Duty due date', text: 'Section 47(2) \u2014 the end of the day following the day of return of the Bill of Entry for payment. Deferred Payment of Import Duty Rules 2016 apply the fortnightly cycle for eligible importers.', bold: '', textAfter: '' },
+            { term: 'Turnaround', text: 'Import: documents received \u2192 Out of Charge (Section 47). Export: documents received \u2192 Let Export Order (Section 51). Median, excluding shipments still in the pipeline.', bold: '', textAfter: '' },
+            { term: 'Preferential duty forgone', text: 'MFN BCD grossed for SWS at 10% on FTA / CEPA-eligible lines cleared at MFN for want of a valid Certificate of Origin.', bold: '', textAfter: '' },
+            { term: 'Export incentives', text: 'All Industry Rate drawback under the Customs (N.T.) drawback schedule plus RoDTEP at the rate notified in Appendix 4R, FTP 2023. Tracked accrued \u2192 sanctioned \u2192 credited.', bold: '', textAfter: '' },
+            { term: 'Benchmark', text: 'Median turnaround across Cargomen\'s book at the same port and in the same direction, anonymised. Shown for context, not as a service commitment.', bold: '', textAfter: '' }
+        ],
+        noteLead: 'Demonstration dataset.',
+        note: 'Entity, supplier, buyer, container and shipment identifiers are fictional and generated for this prototype. Exemption and FTA notification references (50/2017-Cus, 69/2011-Cus, 152/2009-Cus, 46/2011-Cus, 22/2022-Cus, 62/2022-Cus, 45/2017-Cus) and the case and circular references above are genuine; anti-dumping rates, drawback rates, Product Specific Rules and brokerage charges shown are illustrative and must be re-validated against the live CBIC and DGFT corpus before any production use. Replace the DATA constant with a live ICEGATE / ERP extract to productionise \u2014 the column contract is documented in the accompanying design note.'
+    };
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-05 05:59:04</sys_created_on>
+        <sys_id>c54137a893bb8310a36507dbd7373cdc</sys_id>
+        <sys_mod_count>7</sys_mod_count>
+        <sys_name>FTA Recovery</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_c54137a893bb8310a36507dbd7373cdc</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-11 04:11:09</sys_updated_on>
+        <template><![CDATA[<!-- Reference design font (Inter) -->
+<link rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@500;600&amp;display=swap">
+
+<!-- =====================================================
+     FTA RECOVERY - SCORE CARDS
+     Recoverable duty | Preference claimed | Earliest Section 27 deadline |
+     CAROTAR exposure
+     ===================================================== -->
+
+<div class="fta-card-row">
+
+    <div class="fta-card" ng-repeat="card in data.cards">
+
+        <div class="fta-label">
+            <span class="fta-dot fta-dot-{{card.dot}}" ng-if="card.dot"></span>
+            {{card.label}}
+        </div>
+
+        <div class="fta-value fta-tone-{{card.tone}}">
+            {{card.value}}<span class="fta-unit" ng-if="card.unit">{{card.unit}}</span>
+        </div>
+
+        <div class="fta-sub">{{card.sub}}</div>
+
+        <div class="fta-trend" ng-if="card.trend">
+            <span class="fta-trend-val fta-trend-{{card.trend.tone}}">
+                {{card.trend.direction === 'up' ? '&#9650;' : '&#9660;'}} {{card.trend.value}}
+            </span>
+            <span class="fta-trend-text">{{card.trend.text}}</span>
+        </div>
+
+        <div class="fta-foot" ng-if="card.foot">{{card.foot}}</div>
+
+    </div>
+
+</div>
+
+
+<!-- =====================================================
+     RECOVERABLE - PREFERENTIAL DUTY PAID AT MFN (worklist table)
+     All / Winnable now / Closing soonest | search | first 60 lines
+     closest to their Section 27 deadline, with a total row.
+     ===================================================== -->
+
+<section class="fta-tx-card" ng-if="data.recovery">
+
+    <h4 class="fta-tx-title"><span class="fta-tag">RECOVERABLE</span> {{data.recovery.title}}</h4>
+    <p class="fta-tx-sub">{{data.recovery.intro}}</p>
+
+    <div class="fta-tx-bar">
+        <div class="fta-tx-seg">
+            <button type="button" ng-class="{ 'on': c.ftaSeg === 'all' }" ng-click="c.setFtaSeg('all')">All</button>
+            <button type="button" ng-class="{ 'on': c.ftaSeg === 'win' }" ng-click="c.setFtaSeg('win')">Winnable now</button>
+            <button type="button" ng-class="{ 'on': c.ftaSeg === 'exp' }" ng-click="c.setFtaSeg('exp')">Closing soonest</button>
+        </div>
+
+        <input type="search"
+               class="fta-tx-search"
+               ng-model="c.ftaQuery"
+               placeholder="Search supplier, CTH, agreement&hellip;"
+               aria-label="Search recovery worklist">
+
+        <span class="fta-tx-count">{{c.ftaList().length}} of {{c.ftaAll.length}} lines &middot; {{c.inrShort(c.ftaSum(c.ftaList()))}} at stake</span>
+    </div>
+
+    <div class="fta-tx-wrap" ng-if="c.ftaShown().length">
+        <table class="fta-tx-table">
+            <thead>
+                <tr>
+                    <th>BoE</th>
+                    <th>Supplier</th>
+                    <th>Agreement</th>
+                    <th>CTH</th>
+                    <th>Product Specific Rule</th>
+                    <th class="num">Assessable &#8377;</th>
+                    <th class="num">MFN</th>
+                    <th class="num">Recoverable &#8377;</th>
+                    <th>Certificate</th>
+                    <th class="num">Retro CoO</th>
+                    <th class="num">Sec 27 left</th>
+                    <th>Next step</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr ng-repeat="r in c.ftaShown()" ng-click="c.openFtaLine(r)">
+                    <td><span class="fta-mono">{{r.doc}}</span></td>
+                    <td><span title="{{r.party}}">{{r.party.length > 24 ? r.party.slice(0, 23) + '&hellip;' : r.party}}</span></td>
+                    <td>{{r.fta}}</td>
+                    <td><span class="fta-mono">{{r.cth}}</span></td>
+                    <td><span class="fta-small">{{r.psr}}</span></td>
+                    <td class="num">{{c.inrFull(r.value)}}</td>
+                    <td class="num">{{r.mfn.toFixed(1)}}%</td>
+                    <td class="num"><span class="fta-recov">{{c.inrFull(r.opp)}}</span></td>
+                    <td><span class="fta-pill {{c.cooPill(r.coo).cls}}">{{c.cooPill(r.coo).label}}</span></td>
+                    <td class="num"><span class="fta-pill {{c.clockCls(r.retro)}}">{{r.retro <= 0 ? 'lapsed' : r.retro + ' d'}}</span></td>
+                    <td class="num"><span class="fta-pill {{c.clockCls(r.s27)}}">{{r.s27 <= 0 ? 'lapsed' : r.s27 + ' d'}}</span></td>
+                    <td><span class="fta-small fta-ink2">{{c.nextStep(r)}}</span></td>
+                </tr>
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td><b>Total shown</b></td>
+                    <td></td><td></td><td></td><td></td><td></td><td></td>
+                    <td class="num">{{c.inrFull(c.ftaSum(c.ftaShown()))}}</td>
+                    <td></td><td></td><td></td><td></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+
+    <div class="fta-tx-empty" ng-if="!c.ftaShown().length">No recoverable lines in the current filter</div>
+
+    <p class="fta-tx-more" ng-if="c.ftaList().length > c.FTA_LIMIT">
+        Showing the {{c.FTA_LIMIT}} lines closest to their Section 27 deadline. Narrow the filters to see the rest &mdash;
+        {{c.ftaList().length - c.FTA_LIMIT}} more, {{c.inrShort(c.ftaSum(c.ftaList().slice(c.FTA_LIMIT)))}} at stake.
+    </p>
+
+    <div class="fta-legal">
+        <b>Recovery route.</b> A refund under Section 27 is not maintainable on its own — the self-assessment must first be modified, following <i>ITC Ltd. v. CCE, Kolkata-IV</i>, (2019) 17 SCC 46. The sequence is therefore: amend the Bill of Entry under <b>Section 149</b> (the documentary evidence must have been in existence at the time of clearance — see CBIC Circular 36/2021-Customs for the post-clearance amendment procedure), then claim refund under <b>Section 27</b> within <b>one year of the date of payment of duty</b>. Where the Certificate of Origin was never issued, most agreements permit a <b>retrospective CoO</b> issued within twelve months of shipment and marked "ISSUED RETROSPECTIVELY" — that certificate satisfies the Section 149 existence test in the departmental view only where the underlying originating status existed at export, so procure it before the Section 27 window closes.
+    </div>
+
+</section>
+
+
+<!-- =====================================================
+     CAROTAR 2020 - VERIFICATION EXPOSURE ON CLAIMED LINES |
+     WHERE THE CERTIFICATES FAIL (donut + duty forgone bars)
+     ===================================================== -->
+
+<div class="fta-ex-row">
+
+    <!-- CAROTAR 2020 - VERIFICATION EXPOSURE -->
+    <section class="fta-ex-card">
+        <div class="fta-ex-title">
+            <span class="fta-ex-tag">{{data.carotar.tag}}</span>
+            {{data.carotar.title}}
+        </div>
+        <div class="fta-ex-intro">{{data.carotar.intro}}</div>
+
+        <div class="fta-ex-tiles">
+            <div class="fta-ex-tile fta-ex-tile-{{t.tone}}" ng-repeat="t in data.carotar.tiles">
+                <div class="fta-ex-tile-label">{{t.label}}</div>
+                <div class="fta-ex-tile-value">{{t.value}}</div>
+                <div class="fta-ex-tile-sub">{{t.sub}}</div>
+            </div>
+        </div>
+
+        <div class="fta-ex-list">
+            <div class="fta-ex-item" ng-repeat="it in data.carotar.items">
+                <div class="fta-ex-top">
+                    <span class="fta-ex-label">{{it.label}}<span class="fta-ex-meta" ng-if="it.meta"> &middot; {{it.meta}}</span></span>
+                    <span class="fta-ex-value">{{it.display}}</span>
+                </div>
+                <div class="fta-ex-track">
+                    <div class="fta-ex-fill fta-ex-fill-amber" ng-style="{ width: it.percent + '%' }"></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- WHERE THE CERTIFICATES FAIL -->
+    <section class="fta-ex-card">
+        <div class="fta-ex-title">{{data.certFail.title}}</div>
+        <div class="fta-ex-intro">{{data.certFail.intro}}</div>
+
+        <div class="fta-ex-donut-wrap">
+            <div class="fta-ex-donut">
+                <svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true">
+                    <circle cx="50" cy="50" r="40" fill="none" stroke="#EEF1F5" stroke-width="17"></circle>
+                    <circle ng-repeat="seg in data.certFail.segments"
+                            cx="50" cy="50" r="40" fill="none" stroke-width="17"
+                            ng-attr-stroke="{{seg.color}}"
+                            ng-attr-stroke-dasharray="{{seg.dash}} {{seg.gap}}"
+                            ng-attr-stroke-dashoffset="{{seg.offset}}"
+                            transform="rotate(-90 50 50)">
+                        <title>{{seg.name}}: {{seg.count}}</title>
+                    </circle>
+                </svg>
+                <div class="fta-ex-donut-center">
+                    <div class="fta-ex-donut-total">{{data.certFail.total}}</div>
+                    <div class="fta-ex-donut-unit">{{data.certFail.unit}}</div>
+                </div>
+            </div>
+
+            <div class="fta-ex-donut-legend">
+                <div class="fta-ex-donut-row" ng-repeat="seg in data.certFail.segments">
+                    <span class="fta-ex-swatch" ng-style="{ background: seg.color }"></span>
+                    <span class="fta-ex-donut-name">{{seg.name}}</span>
+                    <span class="fta-ex-donut-count">{{seg.count}}</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="fta-ex-subhead">{{data.certFail.forgoneTitle}}</div>
+
+        <div class="fta-ex-list">
+            <div class="fta-ex-item" ng-repeat="it in data.certFail.items">
+                <div class="fta-ex-top">
+                    <span class="fta-ex-label">{{it.label}}</span>
+                    <span class="fta-ex-value">{{it.display}}</span>
+                </div>
+                <div class="fta-ex-track">
+                    <div class="fta-ex-fill fta-ex-fill-red" ng-style="{ width: it.percent + '%' }"></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+</div>
+
+<!-- =====================================================
+     MEASURE DEFINITIONS AND STATUTORY BASIS
+     ===================================================== -->
+
+<section class="fta-def-card" ng-if="data.definitions">
+
+    <div class="fta-def-title">{{data.definitions.title}}</div>
+
+    <div class="fta-def-list">
+        <div class="fta-def-row" ng-repeat="d in data.definitions.items">
+            <div class="fta-def-term">{{d.term}}</div>
+            <div class="fta-def-text">{{d.text}}<strong ng-if="d.bold">{{d.bold}}</strong>{{d.textAfter}}</div>
+        </div>
+    </div>
+
+    <div class="fta-def-note" ng-if="data.definitions.note">
+        <strong>{{data.definitions.noteLead}}</strong> {{data.definitions.note}}
+    </div>
+
+</section>
+]]></template>
+    </sp_widget>
+</record_update>

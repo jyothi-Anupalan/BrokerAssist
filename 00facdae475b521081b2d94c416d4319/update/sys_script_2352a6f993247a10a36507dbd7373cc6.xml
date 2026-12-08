@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>false</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_export_item_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Calculate the TPMV for Automator</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+    gs.info("=== Business Rule Started for Item: " + current.sys_id + " ===");
+
+    // --- Validate related invoice reference ---
+    if (!current.invoice_no) {
+        gs.warn("No invoice reference found for item: " + current.sys_id);
+        return;
+    }
+
+
+
+    gs.info("Invoice Reference Found: " + current.invoice_no.number);
+
+    // -- Invoice-level values ---
+    var invoiceValue = parseFloat(current.invoice_no.invoice_value) || 0;
+    gs.info("Invoice Value: " + invoiceValue);
+
+    // Export rate from currency, fallback to transaction rate
+    var exportRateValue = parseFloat(current.invoice_no.invoice_currency.u_rate_export);
+    if (!exportRateValue) {
+        exportRateValue = parseFloat(current.invoice_no.export_transaction.unit_in_rupees) || 1;
+        gs.info("Export rate fetched from transaction: " + exportRateValue);
+    } else {
+        gs.info("Export rate fetched from currency: " + exportRateValue);
+    }
+
+    var freight = parseFloat(current.invoice_no.freight_amount) || 0;
+    var insurance = parseFloat(current.invoice_no.insurance_amount) || 0;
+    var commissionAmount = parseFloat(current.invoice_no.commission_amount) || 0;
+    var commissionRate = parseFloat(current.invoice_no.commission_rate) || 0;
+    var packingCharges = parseFloat(current.invoice_no.packing_fob_value) || 0;
+
+    gs.info("Freight: " + freight + " | Insurance: " + insurance + " | CommissionRate: " + commissionRate + " | PackingCharges: " + packingCharges);
+
+    // --- Item-level values ---
+    var product = parseFloat(current.product_value) || 0;
+    var quantity = parseFloat(current.quantity) || 0;
+    var unitsPerQty = parseFloat(current.no_of_unit_per_quantity) || 1;
+
+    gs.info("Product Value: " + product + " | Quantity: " + quantity + " | UnitsPerQty: " + unitsPerQty);
+
+    // --- Allocate Freight & Insurance proportionally ---
+    var itemFreight = (invoiceValue > 0) ? (freight * product / invoiceValue) : 0;
+    var itemInsurance = (invoiceValue > 0) ? (insurance * product / invoiceValue) : 0;
+
+    gs.info("Item Freight: " + itemFreight + " | Item Insurance: " + itemInsurance);
+
+    // --- Initial FOB before commission ---
+    var fobInitial = (product * exportRateValue) - itemFreight - itemInsurance;
+    fobInitial = Math.max(fobInitial, 0);
+
+    // --- Add packing charges (if applicable) ---
+    if (packingCharges) {
+        fobInitial += (packingCharges * exportRateValue);
+        gs.info("Added Packing Charges to FOB. New FOB Initial: " + fobInitial);
+    }
+
+    // --- Commission calculations ---
+    var commissionFromRate = (commissionRate / 100) * (product * exportRateValue);
+    var commissionFromAmount = commissionAmount * exportRateValue;
+    var actualCommission = Math.max(commissionFromRate, commissionFromAmount);
+
+    gs.info("CommissionFromRate: " + commissionFromRate + " | CommissionFromAmount: " + commissionFromAmount + " | ActualCommission: " + actualCommission);
+
+    // --- Maximum allowed commission (12.5% of FOB) ---
+    var maxAllowed = fobInitial * 0.125;
+
+    // --- Reduce FOB if commission exceeds allowed ---
+    var difference = actualCommission - maxAllowed;
+    if (difference < 0) difference = 0;
+    var fob = fobInitial - difference;
+
+    fob = Math.max(fob, 0);
+    fob = parseFloat(fob.toFixed(2));
+
+    gs.info("FOB after Commission Adjustment: " + fob);
+
+    // --- Total PMV ---
+    var totalPMV = 0;
+    if (fob > 0 && current.calc_method) {
+        totalPMV = fob * (parseFloat(current.calc_method) / 100);
+        gs.info("Total PMV Calculated: " + totalPMV);
+    }
+
+    // --- PMV per unit ---
+    var pmvUnit = 0;
+    if (quantity > 0) {
+        pmvUnit = (totalPMV / (quantity / unitsPerQty)).toFixed(4);
+        gs.info("PMV per Unit: " + pmvUnit);
+    }
+
+    // --- RODTEP & Drawback ---
+    var rodtep = (fob > 0 && current.rate) ? fob * (parseFloat(current.rate) / 100) : 0;
+    var drawback = (fob > 0 && current.drawback_rate) ? fob * (parseFloat(current.drawback_rate) / 100) : 0;
+
+    gs.info("RODTEP: " + rodtep + " | Drawback: " + drawback);
+
+    // --- Taxable Value, IGST & Cess ---
+    var taxableValue = product * exportRateValue;
+    var igstRate = parseFloat(current.igst_rate) || 0;
+    var cessRate = parseFloat(current.comp_cess) || 0;
+    var igstAmt = (igstRate > 1) ? taxableValue * (igstRate / 100) : taxableValue * igstRate;
+    var cessAmt = (cessRate > 1) ? taxableValue * (cessRate / 100) : taxableValue * cessRate;
+
+    gs.info("TaxableValue: " + taxableValue + " | IGST: " + igstAmt + " | Cess: " + cessAmt);
+
+    // --- Set calculated values ---
+    current.present_market_value_in_inr = totalPMV.toFixed(4);
+    current.fob_value = fob.toFixed(2);
+    current.pmv_unit = pmvUnit;
+    current.rodtep_amount_inr = rodtep.toFixed(4);
+    current.drawback_amount = drawback.toFixed(4);
+    current.taxable_value_inr = taxableValue.toFixed(4);
+    current.comp_cess_amt_inr = cessAmt.toFixed(4);
+    current.igst_amt_inr = igstAmt.toFixed(4);
+
+    gs.info("=== Field Values Updated Successfully for Item: " + current.sys_id + " ===");
+
+})(current, previous);
+]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-10-13 11:55:21</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>2352a6f993247a10a36507dbd7373cc6</sys_id>
+        <sys_mod_count>5</sys_mod_count>
+        <sys_name>Calculate the TPMV for Automator</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_2352a6f993247a10a36507dbd7373cc6</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-10-13 12:54:50</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=2352a6f993247a10a36507dbd7373cc6"/>
+</record_update>

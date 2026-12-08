@@ -1,0 +1,3004 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller($scope, $rootScope, $window, $document, $http, $timeout, spUtil) {
+
+    var c = this;
+
+    // ============================================================
+    // DATE RANGE - Shipping bill date
+    //   chips: Full period, the last 3 months of the period,
+    //   Last 30 days; or From / To. Reset = Full period.
+    //   The range is sent to the page as 'exportIncentive.dateChanged'
+    //   { from, to } (yyyy-MM-dd).
+    // ============================================================
+
+    var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    function parse(ymd) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || '');
+        return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+    }
+
+    function toYmd(d) {
+        if (!d) return '';
+        if (!angular.isDate(d)) return String(d).split('T')[0];
+        return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    }
+
+    function nice(ymd) {
+        var d = parse(ymd);
+        return d ? d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() : '';
+    }
+
+    function lastDay(y, m) {
+        return new Date(y, m + 1, 0).getDate();
+    }
+
+    // period chips
+    function buildChips() {
+        var chips = [{ id: 'full', label: 'Full period', from: c.data.fullFrom, to: c.data.fullTo }];
+        var end = parse(c.data.fullTo), start = parse(c.data.fullFrom);
+        if (end && start) {
+            var months = [];
+            var y = end.getFullYear(), m = end.getMonth();
+            for (var i = 0; i < 3; i++) {
+                var mFrom = new Date(y, m, 1), mTo = new Date(y, m, lastDay(y, m));
+                if (mTo < start) break;
+                months.unshift({
+                    id: 'm' + y + '-' + m,
+                    label: MONTHS[m] + ' ' + y,
+                    from: toYmd(mFrom),
+                    to: toYmd(mTo)
+                });
+                m--;
+                if (m < 0) { m = 11; y--; }
+            }
+            chips = chips.concat(months);
+        }
+        var t = parse(c.data.today) || new Date();
+        var t30 = new Date(t.getFullYear(), t.getMonth(), t.getDate() - 29);
+        chips.push({ id: 'last30', label: 'Last 30 days', from: toYmd(t30), to: toYmd(t) });
+        return chips;
+    }
+
+    c.chips = buildChips();
+
+    // ============================================================
+    // FILTER BAR - Period | Client | Region | Country |
+    //              HSN / Product | Incentive Scheme | Clear Filters
+    //   Period moves the same shipping bill date range as the date
+    //   button (All periods = Full period). The other lists come
+    //   from the server (data.filterLists); "" = All.
+    //   Every change is sent to the page as
+    //   'exportIncentive.filtersChanged' and narrows the Export.
+    // ============================================================
+    c.filterQuery = '';
+    c.filters = { period: 'full', client: null, region: null, country: null, hsn: null, scheme: null };   // null = All
+
+    // financial years (Apr - Mar) inside the full period, newest first
+    function buildYears() {
+        var out = [];
+        var start = parse(c.data.fullFrom), end = parse(c.data.fullTo);
+        if (!start || !end) return out;
+        var fy = end.getMonth() >= 3 ? end.getFullYear() : end.getFullYear() - 1;
+        var firstFy = start.getMonth() >= 3 ? start.getFullYear() : start.getFullYear() - 1;
+        for (; fy >= firstFy && out.length < 10; fy--) {
+            out.push({ id: 'fy' + fy, label: 'FY ' + fy + '-' + String(fy + 1).slice(-2), from: fy + '-04-01', to: (fy + 1) + '-03-31' });
+        }
+        return out;
+    }
+
+    var periodBase = c.chips.map(function(ch) {
+        return { id: ch.id, label: ch.id === 'full' ? 'All periods' : ch.label, from: ch.from, to: ch.to };
+    }).concat(buildYears());
+    var periodCustom = periodBase.concat([{ id: 'custom', label: 'Custom range' }]);
+
+    c.periodOptions = function() {
+        return c.filters.period === 'custom' ? periodCustom : periodBase;
+    };
+
+    function syncPeriod() {
+        var id = c.range.chip;
+        if (!id) {
+            for (var i = 0; i < periodBase.length; i++) {
+                if (periodBase[i].from === c.range.from && periodBase[i].to === c.range.to) { id = periodBase[i].id; break; }
+            }
+        }
+        c.filters.period = id || 'custom';
+    }
+
+    c.onPeriodChange = function() {
+        for (var i = 0; i < periodBase.length; i++) {
+            var p = periodBase[i];
+            if (p.id === c.filters.period) {
+                c.range = { chip: p.id, from: p.from, to: p.to };
+                c.custom = { from: null, to: null };
+                apply();
+                return;
+            }
+        }
+    };
+
+    c.filterValues = function() {
+        return {
+            client: c.filters.client || '', region: c.filters.region || '', country: c.filters.country || '',
+            hsn: c.filters.hsn || '', scheme: c.filters.scheme || ''
+        };
+    };
+
+    function broadcastFilters() {
+        var f = c.filterValues();
+        f.period = c.filters.period;
+        f.from = c.range.from;
+        f.to = c.range.to;
+        $rootScope.$broadcast('exportIncentive.filtersChanged', f);
+    }
+
+    c.onFilterChange = function() {
+        broadcastFilters();
+        refreshCount();
+        refreshDash();
+    };
+
+    c.clearFilters = function() {
+        c.filters.client = null;
+        c.filters.region = null;
+        c.filters.country = null;
+        c.filters.hsn = null;
+        c.filters.scheme = null;
+        c.resetRange();   // Period -> All periods, sends the changes
+    };
+    c.range = { chip: 'full', from: c.data.fullFrom, to: c.data.fullTo };
+    c.custom = { from: null, to: null };
+    c.dateOpen = false;
+
+    c.rangeLabel = function() {
+        return nice(c.range.from) + ' – ' + nice(c.range.to);
+    };
+
+    function apply() {
+        $rootScope.$broadcast('exportIncentive.dateChanged', { from: c.range.from, to: c.range.to });
+        syncPeriod();
+        broadcastFilters();
+        refreshCount();
+        refreshDash();
+    }
+
+    c.toggleDate = function($event) {
+        if ($event) $event.stopPropagation();
+        c.dateOpen = !c.dateOpen;
+        c.exportMenuOpen = false;
+    };
+
+    c.pickChip = function(chip) {
+        c.range = { chip: chip.id, from: chip.from, to: chip.to };
+        c.custom = { from: null, to: null };
+        c.dateOpen = false;
+        apply();
+    };
+
+    c.onCustomDate = function() {
+        if (c.custom.from && c.custom.to) {
+            var f = toYmd(c.custom.from), t = toYmd(c.custom.to);
+            if (f > t) { var x = f; f = t; t = x; }
+            c.range = { chip: '', from: f, to: t };
+            apply();
+        }
+    };
+
+    c.resetRange = function() {
+        c.pickChip(c.chips[0]);
+    };
+
+
+    // ============================================================
+    // EXPORT MENU (Excel Export / CSV Export) - same as the
+    // Related Party Master. Both export the shipping bills in the
+    // chosen date range.
+    // ============================================================
+
+    c.exportMenuOpen = false;
+    c.exporting = false;
+    c.rangeCount = null;
+
+    function refreshCount() {
+        c.server.get({ action: 'count', from: c.range.from, to: c.range.to, filters: c.filterValues() }).then(function(r) {
+            c.rangeCount = (r && r.data) ? r.data.rangeCount : null;
+            c.filterQuery = (r && r.data) ? (r.data.filterQuery || '') : '';
+        });
+    }
+
+    refreshCount();
+
+    // ============================================================
+    // SCORE CARDS + REPORT CARDS (live) - read again whenever the
+    // date range or a filter changes (server action 'dash')
+    // ============================================================
+    c.dash = null;
+    c.trendMode = 'week';
+    var dashReq = 0;
+
+    function refreshDash() {
+        var req = ++dashReq;
+        c.server.get({ action: 'dash', from: c.range.from, to: c.range.to, filters: c.filterValues() }).then(function(r) {
+            if (req !== dashReq) return;
+            c.dash = (r && r.data) ? r.data.dash : null;
+            buildTrend();
+        });
+    }
+
+    c.setTrendMode = function(m) {
+        c.trendMode = m;
+        buildTrend();
+    };
+
+    // Incentive vs Realisation Trend - SVG geometry
+    //   plot 560 x 230: left axis = amounts, right axis = realisation %
+    var TW = 560, TH = 240, PL = 44, PR = 40, PT = 12, PB = 34;
+    // axis top = 4 round steps (e.g. 5 L, 10 L, 15 L, 20 L)
+    function niceMax(v) {
+        if (!v) return 4;
+        var q = v / 4;
+        var p = Math.pow(10, Math.floor(Math.log(q) / Math.LN10));
+        var steps = [1, 2, 2.5, 5, 10];
+        for (var i = 0; i < steps.length; i++) if (steps[i] * p >= q) return steps[i] * p * 4;
+        return 40 * p;
+    }
+    function shortAmt(n) {
+        if (n >= 10000000) return +(n / 10000000).toFixed(1) + ' Cr';
+        if (n >= 100000) return +(n / 100000).toFixed(1) + ' L';
+        if (n >= 1000) return +(n / 1000).toFixed(1) + ' K';
+        return String(Math.round(n));
+    }
+    function buildTrend() {
+        var rows = (c.dash && c.dash.trend && c.dash.trend[c.trendMode]) || [];
+        var plotW = TW - PL - PR, plotH = TH - PT - PB;
+        var max = 0;
+        rows.forEach(function(r) { max = Math.max(max, r.ent, r.real); });
+        max = niceMax(max);
+        var n = rows.length || 1, gw = plotW / n, bw = Math.min(18, gw * 0.28);
+        var t = { w: TW, h: TH, ticks: [], bars: [], points: '', dots: [], labels: [] };
+        for (var i = 0; i <= 4; i++) {
+            var y = PT + plotH - plotH * i / 4;
+            t.ticks.push({ y: y, left: shortAmt(max * i / 4), right: (25 * i) + '%', x1: PL, x2: TW - PR });
+        }
+        var pts = [];
+        rows.forEach(function(r, i) {
+            var cx = PL + gw * i + gw / 2;
+            var he = plotH * r.ent / max, hr = plotH * r.real / max;
+            t.bars.push({ x: cx - bw - 2, y: PT + plotH - he, w: bw, h: he, cls: 'eic-bar-ent', title: r.label + ' · Entitlement ₹ ' + r.entText });
+            t.bars.push({ x: cx + 2, y: PT + plotH - hr, w: bw, h: hr, cls: 'eic-bar-real', title: r.label + ' · Realised ₹ ' + r.realText });
+            if (r.pct !== null) {
+                var py = PT + plotH - plotH * Math.min(r.pct, 100) / 100;
+                pts.push(cx.toFixed(1) + ',' + py.toFixed(1));
+                t.dots.push({ x: cx, y: py, text: r.pct + '%' });
+            }
+            t.labels.push({ x: cx, y: TH - PB + 14, l1: r.l1, l2: r.l2 });
+        });
+        t.points = pts.join(' ');
+        c.trend = t;
+    }
+
+    refreshDash();
+
+    // ============================================================
+    // EXPORT INCENTIVE DETAILS - search, sort, 12 rows a page
+    // ============================================================
+    var DET_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var DET_COLS = ['date', 'client', 'sb', 'hsn', 'desc', 'country', 'value', 'ent', 'real', 'status'];
+    c.det = { q: '', key: 'date', asc: false, page: 0, size: 12 };
+    var detCache = { src: null, q: null, key: null, asc: null, list: [] };
+
+    function detAmt(n) {
+        if (n >= 10000000) return (n / 10000000).toFixed(2) + ' Cr';
+        if (n >= 100000) return (n / 100000).toFixed(2) + ' L';
+        if (n >= 1000) return (n / 1000).toFixed(1) + ' K';
+        return String(Math.round(n));
+    }
+    function detObjects(src) {
+        return src.map(function(a) {
+            var o = {};
+            DET_COLS.forEach(function(k, i) { o[k] = a[i]; });
+            var p = String(o.date).split('-');
+            o.dateText = +p[2] + ' ' + DET_MON[+p[1] - 1] + ' ' + p[0];
+            o.valueText = detAmt(o.value);
+            o.entText = detAmt(o.ent);
+            o.realText = detAmt(o.real);
+            o.search = [o.client, o.sb, o.hsn, o.desc, o.country, o.status].join(' ').toLowerCase();
+            return o;
+        });
+    }
+    c.detList = function() {
+        var d = c.dash && c.dash.details;
+        if (!d) return [];
+        if (detCache.src !== d.rows) { detCache.src = d.rows; detCache.all = detObjects(d.rows); detCache.q = null; }
+        if (detCache.q !== c.det.q || detCache.key !== c.det.key || detCache.asc !== c.det.asc) {
+            var q = (c.det.q || '').toLowerCase().trim();
+            var list = q ? detCache.all.filter(function(o) { return o.search.indexOf(q) > -1; }) : detCache.all.slice();
+            var k = c.det.key, dir = c.det.asc ? 1 : -1;
+            list.sort(function(a, b) {
+                var x = a[k], y = b[k];
+                if (typeof x === 'number' || typeof y === 'number') return ((x || 0) - (y || 0)) * dir;
+                x = String(x || '').toLowerCase(); y = String(y || '').toLowerCase();
+                return x < y ? -dir : (x > y ? dir : 0);
+            });
+            detCache.q = c.det.q; detCache.key = c.det.key; detCache.asc = c.det.asc; detCache.list = list;
+        }
+        return detCache.list;
+    };
+    c.detPage = function() {
+        var list = c.detList(), from = c.det.page * c.det.size;
+        return list.slice(from, from + c.det.size);
+    };
+    c.detInfo = function() {
+        var n = c.detList().length, from = n ? c.det.page * c.det.size + 1 : 0;
+        return { total: n, from: from, to: Math.min(n, (c.det.page + 1) * c.det.size),
+                 first: c.det.page === 0, last: (c.det.page + 1) * c.det.size >= n };
+    };
+    c.detPageCount = function() {
+        return Math.max(1, Math.ceil(c.detList().length / c.det.size));
+    };
+    // Export the table rows (search + sort applied) - Excel / CSV
+    c.detExport = function(format) {
+        c.exportMenuOpen = false;
+        var heads = ['Date', 'Client', 'SB No', 'HSN', 'Product Description', 'Country',
+                     'Export Value (INR)', 'Incentive Entitlement (INR)', 'Realised (INR)', 'Status'];
+        var rows = c.detList().map(function(r) {
+            return [r.dateText, r.client, r.sb, r.hsn, r.desc || '', r.country || '', r.value, r.ent, r.real, r.status];
+        });
+        var stamp = (function() {
+            var d = new Date();
+            function p2(n) { return (n < 10 ? '0' : '') + n; }
+            return '(' + p2(d.getDate()) + '-' + p2(d.getMonth() + 1) + '-' + d.getFullYear() + '_' +
+                p2(d.getHours()) + '_' + p2(d.getMinutes()) + '_' + p2(d.getSeconds()) + ')';
+        })();
+        var blob, name;
+        if (format === 'csv') {
+            var cell = function(v) {
+                v = (v === null || v === undefined) ? '' : String(v);
+                return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+            };
+            var lines = [heads.map(cell).join(',')].concat(rows.map(function(r) { return r.map(cell).join(','); }));
+            blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+            name = 'Export_Incentive_Details_' + stamp + '.csv';
+        } else {
+            var esc = function(v) {
+                return String(v === null || v === undefined ? '' : v)
+                    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            };
+            var html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">' +
+                '<head><meta charset="utf-8"></head><body><table border="1"><tr>' +
+                heads.map(function(h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr>' +
+                rows.map(function(r) {
+                    return '<tr>' + r.map(function(v, i) {
+                        return (i === 2 || i === 3) ? '<td x:str>' + esc(v) + '</td>' : '<td>' + esc(v) + '</td>';
+                    }).join('') + '</tr>';
+                }).join('') + '</table></body></html>';
+            blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+            name = 'Export_Incentive_Details_' + stamp + '.xls';
+        }
+        download(blob, name);
+    };
+
+    c.detSort = function(k) {
+        if (c.det.key === k) c.det.asc = !c.det.asc;
+        else { c.det.key = k; c.det.asc = (k !== 'date' && k !== 'value' && k !== 'ent' && k !== 'real'); }
+        c.det.page = 0;
+    };
+    c.detArrow = function(k) { return c.det.key === k ? (c.det.asc ? ' ▲' : ' ▼') : ''; };
+    c.detStatusClass = function(st) {
+        return { 'Pending': 'eid-st-pend', 'Not claimable': 'eid-st-na', 'Realised': 'eid-st-ok', 'Overdue': 'eid-st-over', 'At risk': 'eid-st-risk' }[st] || 'eid-st-na';
+    };
+
+    c.toggleExportMenu = function($event) {
+        if ($event) $event.stopPropagation();
+        c.exportMenuOpen = !c.exportMenuOpen;
+        c.dateOpen = false;
+    };
+
+    function closeMenus() {
+        if (c.exportMenuOpen || c.dateOpen) {
+            $scope.$applyAsync(function() {
+                c.exportMenuOpen = false;
+                c.dateOpen = false;
+            });
+        }
+    }
+
+    $document.on('click', closeMenus);
+    $scope.$on('$destroy', function() {
+        $document.off('click', closeMenus);
+    });
+
+    function fileTimestamp() {
+        var now = new Date();
+        function pad(n) { return (n < 10 ? '0' : '') + n; }
+        return '(' + pad(now.getDate()) + '-' + pad(now.getMonth() + 1) + '-' + now.getFullYear() + '_' +
+            pad(now.getHours()) + '_' + pad(now.getMinutes()) + '_' + pad(now.getSeconds()) + ')';
+    }
+
+    function download(blob, fileName) {
+        if ($window.navigator && $window.navigator.msSaveOrOpenBlob) {
+            $window.navigator.msSaveOrOpenBlob(blob, fileName);
+            return;
+        }
+        var url = $window.URL.createObjectURL(blob);
+        var a = $window.document.createElement('a');
+        a.style.display = 'none';
+        a.href = url;
+        a.download = fileName;
+        $window.document.body.appendChild(a);
+        a.click();
+        $timeout(function() {
+            $window.document.body.removeChild(a);
+            $window.URL.revokeObjectURL(url);
+        }, 100);
+    }
+
+    function dateQuery() {
+        var f = c.data.dateField;
+        var q = c.data.scope || '';
+        if (c.filterQuery) q += c.filterQuery;
+        if (c.range.from) q += '^' + f + '>=' + c.range.from;
+        if (c.range.to) q += '^' + f + '<=' + c.range.to + (f === 'sys_created_on' ? ' 23:59:59' : '');
+        return q;
+    }
+
+    c.exportData = function(format) {
+        c.exportMenuOpen = false;
+        if (c.exporting) return;
+        c.exporting = true;
+
+        if (format === 'csv') {
+            c.server.get({ action: 'csv', from: c.range.from, to: c.range.to, filters: c.filterValues() }).then(function(r) {
+                var d = (r && r.data) || {};
+                function cell(v) {
+                    v = (v === null || v === undefined) ? '' : String(v);
+                    return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+                }
+                var lines = [(d.csvHeads || []).map(cell).join(',')];
+                (d.csvRows || []).forEach(function(row) {
+                    lines.push((d.exportFields || []).map(function(f) { return cell(row[f]); }).join(','));
+                });
+                download(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' }),
+                    'Export_Incentive_' + fileTimestamp() + '.csv');
+                c.exporting = false;
+            }, function() {
+                c.exporting = false;
+                spUtil.addErrorMessage('Export failed. Please try again.');
+            });
+            return;
+        }
+
+        var url = '/' + c.data.exportTable + '_list.do' +
+            '?sysparm_query=' + encodeURIComponent(dateQuery()) +
+            '&sysparm_fields=' + (c.data.exportFields || []).join(',') +
+            '&XLSX';
+        $http.get(url, { responseType: 'arraybuffer' }).then(function(response) {
+            download(new Blob([response.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+                'Export_Incentive_' + fileTimestamp() + '.xlsx');
+            c.exporting = false;
+        }, function(error) {
+            c.exporting = false;
+            spUtil.addErrorMessage('Export failed. Please try again.');
+            console.error('Export Incentive export failed:', error);
+        });
+    };
+
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   EXPORT INCENTIVE &amp; REALISATION DASHBOARD - HEADER
+   Heading + breadcrumb and date range as in the design;
+   Export button = the Related Party Master's Export menu
+   ========================================================= */
+
+.eid-wrap,
+.eid-wrap * {
+    box-sizing: border-box !important;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.eid-head {
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: space-between !important;
+    gap: 16px !important;
+    flex-wrap: wrap !important;
+    padding: 18px 4px 10px 4px !important;
+}
+
+.eid-titles {
+    min-width: 0 !important;
+}
+
+.eid-title {
+    margin: 0 !important;
+    font-size: 34px !important;
+    font-weight: 800 !important;
+    line-height: 1.2 !important;
+    letter-spacing: -0.5px !important;
+    color: #0F1B3D !important;
+}
+
+.eid-crumb {
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    margin-top: 10px !important;
+    font-size: 17px !important;
+    color: #64748B !important;
+}
+
+.eid-crumb-link {
+    color: #64748B !important;
+    text-decoration: none !important;
+}
+
+.eid-crumb-link:hover {
+    text-decoration: underline !important;
+}
+
+.eid-crumb-sep {
+    font-size: 15px !important;
+    color: #94A3B8 !important;
+}
+
+.eid-crumb-current {
+    color: #64748B !important;
+}
+
+.eid-actions {
+    display: flex !important;
+    align-items: center !important;
+    gap: 12px !important;
+    margin-top: 6px !important;
+}
+
+/* ---------- date range ---------- */
+.eid-date {
+    position: relative !important;
+}
+
+.eid-date-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 12px !important;
+    height: 50px !important;
+    padding: 0 18px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DDE3EC !important;
+    border-radius: 8px !important;
+    color: #1E293B !important;
+    font-size: 16px !important;
+    font-weight: 500 !important;
+    cursor: pointer !important;
+    box-shadow: 0 1px 2px rgba(15, 27, 61, 0.04) !important;
+    outline: none !important;
+    white-space: nowrap !important;
+}
+
+.eid-date-btn:hover,
+.eid-date-btn.open {
+    border-color: #C3CDDA !important;
+}
+
+.eid-ico {
+    width: 20px !important;
+    height: 20px !important;
+    color: #1E293B !important;
+}
+
+.eid-caret {
+    width: 12px !important;
+    height: 12px !important;
+    margin-left: 4px !important;
+}
+
+.eid-pop {
+    position: absolute !important;
+    top: calc(100% + 8px) !important;
+    right: 0 !important;
+    z-index: 1000 !important;
+    width: 348px !important;
+    padding: 18px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E2E8F0 !important;
+    border-radius: 10px !important;
+    box-shadow: 0 16px 36px rgba(15, 27, 61, 0.14) !important;
+}
+
+.eid-chips {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    margin-bottom: 16px !important;
+}
+
+.eid-chip {
+    height: 34px !important;
+    padding: 0 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DDE3EC !important;
+    border-radius: 6px !important;
+    color: #1E293B !important;
+    font-size: 15px !important;
+    font-weight: 500 !important;
+    cursor: pointer !important;
+    outline: none !important;
+}
+
+.eid-chip:hover {
+    border-color: #C3CDDA !important;
+    background: #F8FAFC !important;
+}
+
+.eid-chip.on {
+    background: #EAF2FC !important;
+    border-color: #1D6BC6 !important;
+    color: #0B5FBA !important;
+}
+
+.eid-lbl {
+    display: block !important;
+    margin: 0 0 8px 0 !important;
+    font-size: 13.5px !important;
+    font-weight: 400 !important;
+    color: #475569 !important;
+}
+
+.eid-input {
+    display: block !important;
+    width: 100% !important;
+    height: 46px !important;
+    margin: 0 0 18px 0 !important;
+    padding: 0 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #D5DCE6 !important;
+    border-radius: 6px !important;
+    color: #1E293B !important;
+    font-size: 15px !important;
+    outline: none !important;
+}
+
+.eid-input:focus {
+    border-color: #1D6BC6 !important;
+}
+
+.eid-pop-foot {
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    margin-top: -4px !important;
+}
+
+.eid-note {
+    font-size: 13px !important;
+    line-height: 1.5 !important;
+    color: #64748B !important;
+}
+
+.eid-reset {
+    flex: 0 0 auto !important;
+    font-size: 13.5px !important;
+    color: #1D6BC6 !important;
+    text-decoration: none !important;
+}
+
+.eid-reset:hover {
+    text-decoration: underline !important;
+}
+
+/* ---------- Export (same as the Related Party Master) ---------- */
+.eid-export {
+    position: relative !important;
+}
+
+.eid-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    height: 30px !important;
+    margin: 0 !important;
+    padding: 0 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 3px !important;
+    color: #1B2A47 !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+    cursor: pointer !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+.eid-btn:hover,
+.eid-btn.open {
+    background: #F3F5F8 !important;
+    border-color: #C9D0DB !important;
+}
+
+.eid-btn[disabled] {
+    opacity: 0.5 !important;
+    cursor: default !important;
+}
+
+.eid-btn-icon {
+    width: 14px !important;
+    height: 14px !important;
+}
+
+.eid-btn-caret {
+    width: 10px !important;
+    height: 10px !important;
+    transition: transform 0.15s ease !important;
+}
+
+.eid-btn.open .eid-btn-caret {
+    transform: rotate(180deg) !important;
+}
+
+.eid-export-menu {
+    position: absolute !important;
+    top: calc(100% + 6px) !important;
+    right: 0 !important;
+    z-index: 1000 !important;
+    width: 240px !important;
+    padding: 6px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 4px !important;
+    box-shadow: 0 10px 28px rgba(27, 42, 71, 0.16) !important;
+}
+
+.eid-export-menu,
+.eid-export-menu * {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.eid-export-menu-head {
+    margin-bottom: 4px !important;
+    padding: 6px 8px 8px 8px !important;
+    border-bottom: 1px solid #E9ECF1 !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    color: #6C7A8E !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.4px !important;
+}
+
+.eid-export-item {
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    padding: 8px !important;
+    border-radius: 3px !important;
+    color: #1B2A47 !important;
+    text-decoration: none !important;
+}
+
+.eid-export-item:hover,
+.eid-export-item:focus {
+    background: #F3F5F8 !important;
+    color: #1B2A47 !important;
+    text-decoration: none !important;
+}
+
+.eid-file-badge {
+    flex: 0 0 34px !important;
+    height: 34px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border-radius: 3px !important;
+    font-size: 10px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.3px !important;
+}
+
+.eid-file-xls { background: #E8F5EE !important; color: #1F8A5B !important; }
+.eid-file-csv { background: #EAF2FC !important; color: #1D6BC6 !important; }
+
+.eid-export-text {
+    display: flex !important;
+    flex-direction: column !important;
+    min-width: 0 !important;
+}
+
+.eid-export-title {
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    line-height: 1.3 !important;
+    color: #1B2A47 !important;
+}
+
+.eid-export-sub {
+    font-size: 11px !important;
+    line-height: 1.4 !important;
+    color: #6C7A8E !important;
+}
+
+@media (max-width: 900px) {
+    .eid-title { font-size: 26px !important; }
+    .eid-actions { width: 100% !important; }
+    .eid-pop { right: auto !important; left: 0 !important; }
+}
+
+
+/* =========================================================
+   FILTER BAR - Period | Client | Region | Country |
+   HSN / Product | Incentive Scheme | Clear Filters
+   (white cards, label above a dropdown, grey Clear button)
+   ========================================================= */
+.eif-bar {
+    display: grid !important;
+    grid-template-columns: repeat(6, minmax(0, 1fr)) auto !important;
+    align-items: center !important;
+    gap: 16px !important;
+    padding: 4px 4px 14px 4px !important;
+}
+
+.eif-card {
+    min-width: 0 !important;
+    padding: 12px 12px 12px 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E2E8F0 !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 2px rgba(15, 27, 61, 0.04) !important;
+}
+
+.eif-lbl {
+    display: block !important;
+    margin: 0 0 8px 2px !important;
+    font-size: 15px !important;
+    font-weight: 500 !important;
+    color: #1E293B !important;
+}
+
+.eif-select {
+    display: block !important;
+    width: 100% !important;
+    height: 46px !important;
+    margin: 0 !important;
+    padding: 0 34px 0 12px !important;
+    background-color: #FFFFFF !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%231E293B' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 14px center !important;
+    background-size: 10px 6px !important;
+    border: 1px solid #D5DCE6 !important;
+    border-radius: 6px !important;
+    color: #1E293B !important;
+    font-size: 16px !important;
+    font-weight: 400 !important;
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
+    box-shadow: none !important;
+    outline: none !important;
+    cursor: pointer !important;
+    text-overflow: ellipsis !important;
+}
+
+.eif-select:hover {
+    border-color: #C3CDDA !important;
+}
+
+.eif-select:focus {
+    border-color: #1D6BC6 !important;
+}
+
+.eif-clear {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 10px !important;
+    height: 58px !important;
+    margin: 0 !important;
+    padding: 0 26px !important;
+    background: #E9EEF5 !important;
+    border: 0 !important;
+    border-radius: 10px !important;
+    color: #475569 !important;
+    font-size: 16px !important;
+    font-weight: 700 !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+.eif-clear:hover {
+    background: #DDE4EE !important;
+    color: #1E293B !important;
+}
+
+.eif-clear-ico {
+    width: 18px !important;
+    height: 18px !important;
+}
+
+@media (max-width: 1200px) {
+    .eif-bar { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+}
+
+@media (max-width: 700px) {
+    .eif-bar { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+
+/* =========================================================
+   SCORE CARDS (6) - coloured left edge, round icon, title,
+   big value, small note
+   ========================================================= */
+.eik-row {
+    display: grid !important;
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+    gap: 20px !important;
+    padding: 4px 4px 22px 4px !important;
+}
+
+.eik-card {
+    display: flex !important;
+    align-items: flex-start !important;
+    gap: 16px !important;
+    min-width: 0 !important;
+    min-height: 190px !important;
+    padding: 20px 18px 18px 18px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E2E8F0 !important;
+    border-left: 5px solid #3B6FE8 !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 3px rgba(15, 27, 61, 0.06) !important;
+}
+
+.eik-blue   { border-left-color: #3B6FE8 !important; }
+.eik-amber  { border-left-color: #F4A73B !important; }
+.eik-green  { border-left-color: #2E9E6A !important; }
+.eik-red    { border-left-color: #DC4646 !important; }
+.eik-purple { border-left-color: #7C5CF0 !important; }
+.eik-teal   { border-left-color: #2FB3B8 !important; }
+
+.eik-ico {
+    flex: 0 0 56px !important;
+    width: 56px !important;
+    height: 56px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border-radius: 50% !important;
+    color: #FFFFFF !important;
+    font-size: 26px !important;
+    font-weight: 700 !important;
+}
+
+.eik-ico svg { width: 26px !important; height: 26px !important; }
+
+.eik-blue .eik-ico   { background: #3B6FE8 !important; }
+.eik-amber .eik-ico  { background: #F4A73B !important; }
+.eik-green .eik-ico  { background: #2E9E6A !important; }
+.eik-red .eik-ico    { background: #DC4646 !important; }
+.eik-purple .eik-ico { background: #7C5CF0 !important; }
+.eik-teal .eik-ico   { background: #2FB3B8 !important; }
+
+.eik-body { min-width: 0 !important; }
+
+.eik-lb {
+    font-size: 17px !important;
+    font-weight: 500 !important;
+    line-height: 1.45 !important;
+    color: #1E293B !important;
+}
+
+.eik-v {
+    margin-top: 14px !important;
+    font-size: 32px !important;
+    font-weight: 800 !important;
+    line-height: 1.15 !important;
+    letter-spacing: -0.4px !important;
+    color: #0F1B3D !important;
+    white-space: nowrap !important;
+}
+
+.eik-d {
+    margin-top: 22px !important;
+    font-size: 14.5px !important;
+    line-height: 1.5 !important;
+    color: #64748B !important;
+}
+
+.eik-d b { color: #334155 !important; font-weight: 700 !important; }
+.eik-d b.eik-crit { color: #DC4646 !important; }
+
+/* =========================================================
+   REPORT CARDS (3) - Trend | by Scheme | Top 5 Clients
+   ========================================================= */
+.eic-row {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr 0.9fr !important;
+    gap: 20px !important;
+    padding: 0 4px 20px 4px !important;
+}
+
+.eic-card {
+    min-width: 0 !important;
+    padding: 22px 20px 18px 20px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E2E8F0 !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 3px rgba(15, 27, 61, 0.06) !important;
+}
+
+.eic-head {
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+}
+
+.eic-title {
+    margin: 0 !important;
+    font-size: 21px !important;
+    font-weight: 800 !important;
+    color: #0F1B3D !important;
+}
+
+.eic-sub {
+    margin-top: 6px !important;
+    font-size: 14.5px !important;
+    color: #64748B !important;
+}
+
+.eic-sub b { color: #1E293B !important; }
+
+.eic-seg {
+    display: inline-flex !important;
+    flex: 0 0 auto !important;
+    border: 1px solid #DDE3EC !important;
+    border-radius: 6px !important;
+    overflow: hidden !important;
+}
+
+.eic-seg button {
+    height: 32px !important;
+    margin: 0 !important;
+    padding: 0 13px !important;
+    background: #FFFFFF !important;
+    border: 0 !important;
+    color: #475569 !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    cursor: pointer !important;
+    outline: none !important;
+}
+
+.eic-seg button.on {
+    background: #2F5FE0 !important;
+    color: #FFFFFF !important;
+    font-weight: 700 !important;
+}
+
+.eic-legend {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 20px !important;
+    margin: 18px 0 6px 0 !important;
+    font-size: 14.5px !important;
+    color: #1E293B !important;
+}
+
+.eic-legend span { display: inline-flex !important; align-items: center !important; gap: 8px !important; }
+.eic-sq { display: inline-block !important; width: 16px !important; height: 10px !important; border-radius: 2px !important; }
+.eic-sq-ent { background: #2F5FE0 !important; }
+.eic-sq-real { background: #3EC48A !important; }
+.eic-ln { display: inline-block !important; width: 18px !important; height: 2px !important; background: #7C5CF0 !important; }
+
+.eic-trend { display: block !important; width: 100% !important; height: auto !important; aspect-ratio: 560 / 240 !important; overflow: visible !important; }
+.eic-grid { stroke: #E9EDF3 !important; stroke-width: 1 !important; }
+.eic-axis { font-size: 9.5px !important; fill: #64748B !important; }
+.eic-bar-ent { fill: #2F5FE0 !important; }
+.eic-bar-real { fill: #3EC48A !important; }
+.eic-line { fill: none !important; stroke: #7C5CF0 !important; stroke-width: 1.8 !important; }
+.eic-dot { fill: #FFFFFF !important; stroke: #7C5CF0 !important; stroke-width: 1.8 !important; }
+.eic-dot-lbl { font-size: 10px !important; font-weight: 600 !important; fill: #6D4FE0 !important; }
+
+.eic-donut-wrap {
+    display: flex !important;
+    align-items: center !important;
+    gap: 22px !important;
+    margin-top: 22px !important;
+}
+
+.eic-donut { flex: 0 0 240px !important; width: 240px !important; height: 240px !important; }
+.eic-donut-pct { font-size: 12px !important; font-weight: 700 !important; fill: #FFFFFF !important; }
+.eic-donut-v { font-size: 17px !important; font-weight: 800 !important; fill: #0F1B3D !important; }
+.eic-donut-l { font-size: 12px !important; fill: #64748B !important; }
+
+.eic-sch-list { flex: 1 1 auto !important; min-width: 0 !important; display: flex !important; flex-direction: column !important; gap: 28px !important; }
+.eic-sch { display: flex !important; align-items: center !important; gap: 12px !important; }
+.eic-sch-dot { flex: 0 0 12px !important; width: 12px !important; height: 12px !important; border-radius: 50% !important; }
+.eic-sch-name { flex: 1 1 auto !important; min-width: 0 !important; display: flex !important; flex-direction: column !important; }
+.eic-sch-name b { font-size: 16px !important; font-weight: 700 !important; color: #0F1B3D !important; }
+.eic-sch-name span { margin-top: 3px !important; font-size: 13px !important; color: #64748B !important; }
+.eic-sch-pct { flex: 0 0 auto !important; font-size: 16px !important; color: #1E293B !important; }
+.eic-sch-amt { flex: 0 0 auto !important; min-width: 74px !important; text-align: right !important; font-size: 14.5px !important; color: #475569 !important; }
+
+.eic-top { margin-top: 26px !important; display: flex !important; flex-direction: column !important; gap: 22px !important; }
+.eic-top-row { display: flex !important; align-items: center !important; gap: 14px !important; }
+.eic-top-name {
+    flex: 0 0 34% !important;
+    min-width: 0 !important;
+    padding-right: 12px !important;
+    border-right: 1px solid #E2E8F0 !important;
+    font-size: 16px !important;
+    color: #0F1B3D !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    line-height: 34px !important;
+}
+.eic-top-track { flex: 1 1 auto !important; min-width: 0 !important; height: 34px !important; display: flex !important; align-items: center !important; }
+.eic-top-track i { display: block !important; height: 34px !important; min-width: 4px !important; border-radius: 2px !important; }
+.eic-top-amt { flex: 0 0 auto !important; min-width: 72px !important; font-size: 14.5px !important; color: #1E293B !important; }
+
+.eic-empty { padding: 40px 0 !important; text-align: center !important; font-size: 14px !important; color: #94A3B8 !important; }
+
+@media (max-width: 1400px) {
+    .eik-row { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+    .eic-row { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+@media (max-width: 800px) {
+    .eik-row { grid-template-columns: minmax(0, 1fr) !important; }
+    .eic-donut-wrap { flex-direction: column !important; }
+}
+
+
+/* =========================================================
+   FIT TO THE PAGE - the portal column is narrower and renders
+   larger than the design, so: smaller type, compact cards,
+   no letter-by-letter wrapping, wrap to fewer columns sooner
+   ========================================================= */
+.eik-row { gap: 14px !important; padding: 2px 4px 16px 4px !important; }
+.eik-card { gap: 12px !important; min-height: 0 !important; padding: 16px 14px 14px 14px !important; border-left-width: 4px !important; }
+.eik-ico { flex: 0 0 42px !important; width: 42px !important; height: 42px !important; font-size: 20px !important; }
+.eik-ico svg { width: 20px !important; height: 20px !important; }
+.eik-body { flex: 1 1 auto !important; }
+.eik-lb { font-size: 14px !important; line-height: 1.35 !important; }
+.eik-v { margin-top: 8px !important; font-size: 24px !important; letter-spacing: -0.3px !important; }
+.eik-d { margin-top: 8px !important; font-size: 12.5px !important; line-height: 1.45 !important; }
+
+.eic-row { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 14px !important; padding: 0 4px 16px 4px !important; }
+.eic-card { padding: 16px 16px 14px 16px !important; }
+.eic-title { font-size: 17px !important; line-height: 1.3 !important; }
+.eic-sub { margin-top: 4px !important; font-size: 12.5px !important; }
+.eic-seg button { height: 28px !important; padding: 0 10px !important; font-size: 12.5px !important; }
+.eic-legend { gap: 14px !important; margin: 12px 0 4px 0 !important; font-size: 12.5px !important; }
+
+.eic-donut-wrap { gap: 14px !important; margin-top: 14px !important; }
+.eic-donut { flex: 0 0 170px !important; width: 170px !important; height: 170px !important; }
+.eic-sch-list { gap: 18px !important; }
+.eic-sch {
+    display: grid !important;
+    grid-template-columns: 10px minmax(0, 1fr) auto auto !important;
+    align-items: center !important;
+    column-gap: 10px !important;
+}
+.eic-sch-dot { width: 10px !important; height: 10px !important; }
+.eic-sch-name b { font-size: 14px !important; white-space: nowrap !important; }
+.eic-sch-name span { font-size: 11.5px !important; }
+.eic-sch-pct { font-size: 13.5px !important; white-space: nowrap !important; }
+.eic-sch-amt { min-width: 0 !important; font-size: 12.5px !important; white-space: nowrap !important; }
+
+.eic-top { margin-top: 16px !important; gap: 14px !important; }
+.eic-top-name { flex: 0 0 32% !important; font-size: 13.5px !important; line-height: 26px !important; }
+.eic-top-track, .eic-top-track i { height: 24px !important; }
+.eic-top-amt { min-width: 0 !important; font-size: 12.5px !important; white-space: nowrap !important; }
+.eic-empty { padding: 28px 0 !important; font-size: 12.5px !important; }
+
+/* =========================================================
+   REPORT CARDS - ROW 2: Region | Top 5 Products | Outstanding
+   ========================================================= */
+.eic-row2 { grid-template-columns: 0.85fr 1.2fr 1fr !important; }
+.eic-flex { display: flex !important; flex-direction: column !important; min-height: 380px !important; }
+
+/* region map: dotted background with a pin per region */
+.eir-map {
+    position: relative !important;
+    flex: 1 1 auto !important;
+    min-height: 250px !important;
+    margin: 14px 0 10px 0 !important;
+    background-image: radial-gradient(#D8DEE8 1px, transparent 1.3px) !important;
+    background-size: 12px 12px !important;
+    border-radius: 6px !important;
+}
+.eir-pin { position: absolute !important; transform: translate(-9px, -9px) !important; }
+.eir-name {
+    position: absolute !important;
+    left: 4px !important;
+    bottom: 26px !important;
+    font-size: 12.5px !important;
+    white-space: nowrap !important;
+}
+.eir-dot {
+    display: block !important;
+    width: 18px !important;
+    height: 18px !important;
+    background: #FFFFFF !important;
+    border-width: 4px !important;
+    border-style: solid !important;
+    border-radius: 50% !important;
+}
+.eir-pct {
+    position: absolute !important;
+    left: 22px !important;
+    top: -6px !important;
+    font-size: 18px !important;
+    font-weight: 800 !important;
+    white-space: nowrap !important;
+}
+.eir-note {
+    padding-top: 10px !important;
+    border-top: 1px solid #E9EDF3 !important;
+    font-size: 12px !important;
+    line-height: 1.5 !important;
+    color: #64748B !important;
+}
+
+/* top 5 products table */
+.eip-wrap { margin-top: 14px !important; overflow-x: auto !important; }
+.eip-table { width: 100% !important; border-collapse: collapse !important; }
+.eip-table th {
+    padding: 10px 8px !important;
+    background: #EEF2F7 !important;
+    border: 0 !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    color: #1E293B !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+}
+.eip-table th:first-child { border-radius: 6px 0 0 6px !important; }
+.eip-table th:last-child { border-radius: 0 6px 6px 0 !important; }
+.eip-table td {
+    padding: 13px 8px !important;
+    border: 0 !important;
+    border-bottom: 1px solid #E9EDF3 !important;
+    font-size: 13px !important;
+    color: #1E293B !important;
+    white-space: nowrap !important;
+    vertical-align: middle !important;
+}
+.eip-table .eip-num { text-align: right !important; }
+.eip-desc { max-width: 150px !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+.eip-real { display: inline-flex !important; align-items: center !important; gap: 12px !important; }
+.eip-real b { min-width: 34px !important; font-weight: 700 !important; }
+.eip-track { display: inline-block !important; width: 48px !important; height: 7px !important; background: #EEF2F7 !important; border-radius: 4px !important; overflow: hidden !important; }
+.eip-track i { display: block !important; height: 100% !important; min-width: 3px !important; background: #2E9E6A !important; border-radius: 4px !important; }
+
+/* outstanding realisation list */
+.eio-list {
+    flex: 1 1 auto !important;
+    max-height: 300px !important;
+    margin-top: 12px !important;
+    overflow-y: auto !important;
+    padding-right: 6px !important;
+}
+.eio-row {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1.3fr) 0.8fr 0.9fr 0.5fr auto !important;
+    align-items: center !important;
+    column-gap: 10px !important;
+    padding: 11px 12px !important;
+    border-bottom: 1px solid #E9EDF3 !important;
+}
+.eio-who { display: flex !important; flex-direction: column !important; min-width: 0 !important; }
+.eio-client { font-size: 13.5px !important; color: #1E293B !important; }
+.eio-sb { margin-top: 2px !important; font-size: 11.5px !important; color: #64748B !important; }
+.eio-scheme, .eio-amt { font-size: 13.5px !important; color: #1E293B !important; white-space: nowrap !important; }
+.eio-days { text-align: right !important; font-size: 13.5px !important; color: #1E293B !important; }
+.eio-pill {
+    display: inline-block !important;
+    padding: 4px 12px !important;
+    border-radius: 999px !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    white-space: nowrap !important;
+}
+.eio-over { background: #FDE8E8 !important; color: #C0392B !important; }
+.eio-risk { background: #FDF1DD !important; color: #B86E00 !important; }
+
+@media (max-width: 1300px) {
+    .eic-row2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
+    .eic-row2 &gt; .eic-card:last-child { grid-column: 1 / -1 !important; }
+}
+@media (max-width: 1000px) {
+    .eic-row2 { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+/* =========================================================
+   EXPORT INCENTIVE DETAILS - table with search, sort, pages
+   ========================================================= */
+.eid-det-wrap { padding: 0 4px 20px 4px !important; }
+.eid-det { padding: 22px 20px 16px 20px !important; }
+.eid-det-head {
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: space-between !important;
+    gap: 16px !important;
+    flex-wrap: wrap !important;
+}
+.eid-det-search {
+    width: 300px !important;
+    max-width: 100% !important;
+    height: 42px !important;
+    padding: 0 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #D5DCE6 !important;
+    border-radius: 6px !important;
+    color: #1E293B !important;
+    font-size: 14px !important;
+    outline: none !important;
+    box-shadow: none !important;
+}
+.eid-det-search:focus { border-color: #1D6BC6 !important; }
+.eid-det-scroll { margin-top: 18px !important; overflow-x: auto !important; }
+.eid-det-table { width: 100% !important; border-collapse: collapse !important; }
+.eid-det-table th {
+    padding: 13px 12px !important;
+    background: #EEF2F7 !important;
+    border: 0 !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    color: #1E293B !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+    user-select: none !important;
+}
+.eid-det-table th:first-child { border-radius: 8px 0 0 8px !important; }
+.eid-det-table th:last-child { border-radius: 0 8px 8px 0 !important; }
+.eid-det-table th:hover { color: #1D6BC6 !important; }
+.eid-det-table td {
+    padding: 13px 12px !important;
+    border: 0 !important;
+    border-bottom: 1px solid #E9EDF3 !important;
+    font-size: 14px !important;
+    color: #1E293B !important;
+    white-space: nowrap !important;
+    vertical-align: middle !important;
+}
+.eid-det-table tbody tr:hover td { background: #F8FAFC !important; }
+.eid-det-table .eid-num { text-align: right !important; }
+.eid-det-desc { max-width: 330px !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+.eid-det-empty { padding: 30px 0 !important; text-align: center !important; color: #94A3B8 !important; }
+.eid-st {
+    display: inline-block !important;
+    padding: 4px 13px !important;
+    border-radius: 999px !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    white-space: nowrap !important;
+}
+.eid-st-pend { background: #FDE8E8 !important; color: #C0392B !important; }
+.eid-st-na   { background: #EEF2F7 !important; color: #475569 !important; }
+.eid-st-ok   { background: #E3F4EC !important; color: #1F8A5B !important; }
+.eid-st-over { background: #F9D6D6 !important; color: #A61B1B !important; }
+.eid-st-risk { background: #FDF1DD !important; color: #B86E00 !important; }
+.eid-det-pager {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 12px !important;
+    padding-top: 14px !important;
+    font-size: 14px !important;
+    color: #475569 !important;
+}
+.eid-det-pager button {
+    height: 34px !important;
+    padding: 0 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DDE3EC !important;
+    border-radius: 6px !important;
+    color: #1E293B !important;
+    font-size: 14px !important;
+    cursor: pointer !important;
+    outline: none !important;
+}
+.eid-det-pager button[disabled] { color: #A0AEC0 !important; cursor: default !important; }
+.eid-det-note {
+    padding: 16px 2px 4px 2px !important;
+    font-size: 13.5px !important;
+    line-height: 1.65 !important;
+    color: #64748B !important;
+}
+.eid-det-note b { color: #1E293B !important; font-weight: 700 !important; }
+
+/* =========================================================
+   EXPORT INCENTIVE DETAILS - same UI as the Import Export
+   Tracker's Transactions table (widget b58ffa93: .shp-tx-card,
+   .shp-tx-bar, .shp-tx-wrap, .shp-tx-table, .shp-tx-pager,
+   .shp-tx-note; pills = its .shp-pill)
+   ========================================================= */
+.eid-wrap .eit-card {
+    margin: 0 0 16px 0 !important;
+    padding: 13px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 2px rgba(15, 20, 25, 0.05), 0 1px 3px rgba(15, 20, 25, 0.04) !important;
+    min-width: 0 !important;
+}
+.eid-wrap .eit-card,
+.eid-wrap .eit-card * {
+    box-sizing: border-box !important;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+}
+.eid-wrap .eit-card .eit-mono {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace !important;
+    font-variant-numeric: tabular-nums !important;
+}
+.eid-wrap .eit-bar {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+    margin-bottom: 9px !important;
+}
+.eid-wrap .eit-title {
+    margin: 0 6px 0 0 !important;
+    font-size: 12.5px !important;
+    font-weight: 650 !important;
+    color: #0F1419 !important;
+}
+.eid-wrap .eit-search {
+    flex: 1 !important;
+    min-width: 150px !important;
+    height: auto !important;
+    padding: 6px 9px !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 7px !important;
+    background: #F7F9FC !important;
+    color: #0F1419 !important;
+    font-size: 12.5px !important;
+    outline: none !important;
+    box-shadow: none !important;
+}
+.eid-wrap .eit-search:focus { border-color: #2F6FD0 !important; }
+.eid-wrap .eit-count { font-size: 11.5px !important; color: #8A94A6 !important; }
+.eid-wrap .eit-wrap {
+    overflow-x: auto !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 8px !important;
+}
+.eid-wrap .eit-table {
+    width: 100% !important;
+    margin: 0 !important;
+    border-collapse: collapse !important;
+    font-size: 12px !important;
+}
+.eid-wrap .eit-table th {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 2 !important;
+    padding: 8px 10px !important;
+    background: #F7F9FC !important;
+    border: 0 !important;
+    border-bottom: 1px solid #E1E6EE !important;
+    color: #5F6B7C !important;
+    font-size: 10.5px !important;
+    font-weight: 650 !important;
+    letter-spacing: 0.04em !important;
+    text-align: left !important;
+    text-transform: uppercase !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+    user-select: none !important;
+}
+.eid-wrap .eit-table th:hover { color: #0F1419 !important; }
+.eid-wrap .eit-table th.num,
+.eid-wrap .eit-table td.num { text-align: right !important; font-variant-numeric: tabular-nums !important; }
+.eid-wrap .eit-table td {
+    padding: 7px 10px !important;
+    border: 0 !important;
+    border-bottom: 1px solid #EDF1F6 !important;
+    color: #2B333D !important;
+    font-size: 12px !important;
+    white-space: nowrap !important;
+    vertical-align: middle !important;
+}
+.eid-wrap .eit-table tbody tr:hover td { background: #EDF1F6 !important; }
+.eid-wrap .eit-table tbody tr:last-child td { border-bottom: 0 !important; }
+.eid-wrap .eit-desc { max-width: 280px !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+.eid-wrap .eit-faint { color: #8A94A6 !important; }
+.eid-wrap .eit-empty { padding: 18px 0 !important; text-align: center !important; font-size: 12px !important; color: #8A94A6 !important; }
+
+/* pills = the tracker's .shp-pill (DD tones) */
+.eid-wrap .eit-pill {
+    display: inline-block !important;
+    padding: 2px 8px !important;
+    border-radius: 3px !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.2px !important;
+    white-space: nowrap !important;
+}
+.eid-wrap .eit-pill.eid-st-pend,
+.eid-wrap .eit-pill.eid-st-over { background: #FCEDEB !important; color: #C0392B !important; }
+.eid-wrap .eit-pill.eid-st-risk { background: #FDF3E2 !important; color: #C77700 !important; }
+.eid-wrap .eit-pill.eid-st-ok   { background: #E8F5EE !important; color: #1F8A5B !important; }
+.eid-wrap .eit-pill.eid-st-na   { background: #F3F5F8 !important; color: #6C7A8E !important; }
+
+.eid-wrap .eit-pager {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 9px !important;
+    margin-top: 9px !important;
+    font-size: 12px !important;
+    color: #5F6B7C !important;
+}
+.eid-wrap .eit-pager button {
+    padding: 4px 9px !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 6px !important;
+    background: #F7F9FC !important;
+    color: #2B333D !important;
+    font-size: 12px !important;
+    cursor: pointer !important;
+}
+.eid-wrap .eit-pager button[disabled] { opacity: 0.4 !important; cursor: default !important; }
+.eid-wrap .eit-note {
+    margin: 9px 0 0 !important;
+    font-size: 10.5px !important;
+    line-height: 1.5 !important;
+    color: #8A94A6 !important;
+}
+.eid-wrap .eit-note b { color: #5F6B7C !important; font-weight: 650 !important; }
+
+/* Export button at the right of the details table bar */
+.eid-wrap .eit-export { margin-left: auto !important; }
+.eid-wrap .eit-export .eid-btn {
+    height: 30px !important;
+    padding: 0 12px !important;
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 3px !important;
+    background: #FFFFFF !important;
+    color: #1B2A47 !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+}
+.eid-wrap .eit-export .eid-btn:hover,
+.eid-wrap .eit-export .eid-btn.open { background: #F3F5F8 !important; border-color: #C9D0DB !important; }
+.eid-wrap .eit-export .eid-btn,
+.eid-wrap .eit-export .eid-export-menu,
+.eid-wrap .eit-export .eid-export-menu * {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+/* Top 5: amount right after its bar (as in the design) */
+.eic-top-track { gap: 10px !important; }
+.eic-top-track .eic-top-amt { flex: 0 0 auto !important; }
+
+/* wide screens: report cards as large as the design */
+@media (min-width: 1600px) {
+    .eic-title { font-size: 19px !important; }
+    .eic-sub { font-size: 13.5px !important; }
+    .eic-donut { flex: 0 0 210px !important; width: 210px !important; height: 210px !important; }
+    .eic-sch-name b { font-size: 15.5px !important; }
+    .eic-sch-pct { font-size: 15px !important; }
+    .eic-top-name { font-size: 15px !important; line-height: 30px !important; }
+    .eic-top-track, .eic-top-track i { height: 28px !important; }
+    .eic-top { gap: 20px !important; margin-top: 24px !important; }
+}
+
+@media (max-width: 1300px) {
+    .eik-row { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+}
+/* filter bar: fewer columns before the dropdown text gets cut */
+@media (max-width: 1450px) {
+    .eif-bar { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+    .eif-clear { height: 46px !important; align-self: end !important; margin-bottom: 13px !important; }
+}
+@media (max-width: 900px) {
+    .eif-bar { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
+@media (max-width: 1500px) {
+    .eic-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
+    .eic-row &gt; .eic-card:last-child { grid-column: 1 / -1 !important; }
+}
+@media (max-width: 1000px) {
+    .eik-row { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    .eic-row { grid-template-columns: minmax(0, 1fr) !important; }
+    .eic-donut-wrap { flex-direction: column !important; align-items: stretch !important; }
+    .eic-donut { align-self: center !important; }
+}
+@media (max-width: 600px) {
+    .eik-row { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+
+/* =========================================================
+   DEFERRED DUTY LOOK - same fonts, sizes and colours as the
+   Deferred Duty Infocard (widget dc77a8c3): KPI strip
+   (.ddt-kpi-card), chart cards (.ddt-chart-card), pills
+   (.ddt-pill), hbar chart, DD palette. Styles only.
+     ink #1B2A47 | grey #6C7A8E | line #DBDFE7 / #E9ECF1
+     soft #F3F5F8 | primary #0B5FBA | info #1D6BC6
+     ok #1F8A5B | warn #C77700 | crit #C0392B
+   ========================================================= */
+.eid-wrap,
+.eid-wrap * {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+.eid-wrap { color: #1B2A47 !important; padding: 12px 3px 10px 3px !important; }
+
+/* ---------- heading (DD page heading) ---------- */
+.eid-wrap .eid-head { padding: 14px 0 6px 8px !important; }
+.eid-wrap .eid-title { font-size: 28px !important; font-weight: 700 !important; letter-spacing: -0.3px !important; color: #1B2A47 !important; }
+.eid-wrap .eid-crumb { margin-top: 5px !important; gap: 8px !important; font-size: 14px !important; color: #6C7A8E !important; }
+.eid-wrap .eid-crumb-link { color: #1D6BC6 !important; }
+.eid-wrap .eid-crumb-sep { font-size: 14px !important; color: #6C7A8E !important; }
+.eid-wrap .eid-crumb-current { font-weight: 600 !important; color: #1B2A47 !important; }
+.eid-wrap .eid-date-btn {
+    height: 34px !important; padding: 0 12px !important; gap: 8px !important;
+    border: 1px solid #DBDFE7 !important; border-radius: 4px !important; box-shadow: none !important;
+    font-size: 12.5px !important; font-weight: 600 !important; color: #1B2A47 !important;
+}
+.eid-wrap .eid-ico { width: 15px !important; height: 15px !important; }
+.eid-wrap .eid-btn { height: 34px !important; border-radius: 4px !important; }
+
+/* ---------- filter bar (DD filter card) ---------- */
+.eid-wrap .eif-bar { gap: 12px !important; padding: 4px 0 16px 0 !important; }
+.eid-wrap .eif-card {
+    padding: 10px 12px !important;
+    border: 1px solid #DBDFE7 !important; border-radius: 4px !important; box-shadow: none !important;
+}
+.eid-wrap .eif-lbl {
+    margin: 0 0 6px 0 !important;
+    font-size: 11px !important; font-weight: 600 !important; color: #6C7A8E !important;
+    text-transform: uppercase !important; letter-spacing: 0.4px !important;
+}
+.eid-wrap .eif-select {
+    height: 34px !important; padding: 0 30px 0 10px !important;
+    border: 1px solid #DBDFE7 !important; border-radius: 3px !important;
+    font-size: 12.5px !important; color: #1B2A47 !important;
+    background-position: right 10px center !important;
+}
+.eid-wrap .eif-clear {
+    height: 34px !important; padding: 0 14px !important; gap: 6px !important;
+    background: #0B5FBA !important; color: #FFFFFF !important;
+    border-radius: 3px !important; font-size: 12.5px !important; font-weight: 700 !important;
+    align-self: end !important; margin-bottom: 11px !important;
+}
+.eid-wrap .eif-clear:hover { background: #094C96 !important; color: #FFFFFF !important; }
+.eid-wrap .eif-clear-ico { width: 13px !important; height: 13px !important; }
+
+/* ---------- KPI strip = .ddt-kpi-card ---------- */
+.eid-wrap .eik-row { gap: 12px !important; padding: 0 0 16px 0 !important; }
+.eid-wrap .eik-card {
+    display: block !important;
+    min-height: 0 !important;
+    padding: 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-left: 3px solid #1B2A47 !important;
+    border-radius: 4px !important;
+    box-shadow: none !important;
+}
+.eid-wrap .eik-ico { display: none !important; }
+.eid-wrap .eik-lb {
+    font-size: 11px !important; font-weight: 600 !important; line-height: 1.4 !important;
+    color: #6C7A8E !important; text-transform: uppercase !important; letter-spacing: 0.4px !important;
+}
+.eid-wrap .eik-v {
+    margin-top: 4px !important;
+    font-size: 22px !important; font-weight: 700 !important; line-height: 1.15 !important;
+    letter-spacing: 0 !important; color: #1B2A47 !important;
+}
+.eid-wrap .eik-d { margin-top: 3px !important; font-size: 11.5px !important; line-height: 1.45 !important; color: #6C7A8E !important; }
+.eid-wrap .eik-d b { color: #1B2A47 !important; font-weight: 700 !important; }
+.eid-wrap .eik-d b.eik-crit { color: #C0392B !important; }
+.eid-wrap .eik-blue   { border-left-color: #1D6BC6 !important; }
+.eid-wrap .eik-blue .eik-v   { color: #1D6BC6 !important; }
+.eid-wrap .eik-amber  { border-left-color: #C77700 !important; }
+.eid-wrap .eik-amber .eik-v  { color: #C77700 !important; }
+.eid-wrap .eik-green  { border-left-color: #1F8A5B !important; }
+.eid-wrap .eik-green .eik-v  { color: #1F8A5B !important; }
+.eid-wrap .eik-red    { border-left-color: #C0392B !important; }
+.eid-wrap .eik-red .eik-v    { color: #C0392B !important; }
+.eid-wrap .eik-purple { border-left-color: #1D6BC6 !important; }
+.eid-wrap .eik-purple .eik-v { color: #1D6BC6 !important; }
+.eid-wrap .eik-teal   { border-left-color: #6C7A8E !important; }
+.eid-wrap .eik-teal .eik-v   { color: #1B2A47 !important; }
+
+/* ---------- chart cards = .ddt-chart-card ---------- */
+.eid-wrap .eic-row { gap: 12px !important; padding: 0 0 16px 0 !important; }
+.eid-wrap .eic-card {
+    padding: 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-top: 3px solid #1D6BC6 !important;
+    border-radius: 4px !important;
+    box-shadow: none !important;
+}
+.eid-wrap .eic-title { font-size: 12.5px !important; font-weight: 700 !important; line-height: 1.4 !important; color: #1B2A47 !important; }
+.eid-wrap .eic-sub { margin-top: 2px !important; font-size: 11.5px !important; color: #6C7A8E !important; }
+.eid-wrap .eic-sub b { color: #1B2A47 !important; }
+.eid-wrap .eic-seg { border: 1px solid #DBDFE7 !important; border-radius: 3px !important; }
+.eid-wrap .eic-seg button { height: 24px !important; padding: 0 9px !important; font-size: 11.5px !important; color: #6C7A8E !important; }
+.eid-wrap .eic-seg button.on { background: #0B5FBA !important; color: #FFFFFF !important; }
+.eid-wrap .eic-legend { gap: 16px !important; margin: 8px 0 4px 0 !important; font-size: 11.5px !important; color: #6C7A8E !important; }
+.eid-wrap .eic-sq { width: 9px !important; height: 9px !important; border-radius: 2px !important; }
+.eid-wrap .eic-sq-ent, .eid-wrap .eic-bar-ent { background: #0B5FBA !important; fill: #0B5FBA !important; }
+.eid-wrap .eic-sq-real, .eid-wrap .eic-bar-real { background: #8CB4E4 !important; fill: #8CB4E4 !important; }
+.eid-wrap .eic-ln { background: #C77700 !important; }
+.eid-wrap .eic-line { stroke: #C77700 !important; }
+.eid-wrap .eic-dot { stroke: #C77700 !important; }
+.eid-wrap .eic-dot-lbl { fill: #C77700 !important; }
+.eid-wrap .eic-grid { stroke: #E9ECF1 !important; }
+.eid-wrap .eic-axis { fill: #6C7A8E !important; }
+.eid-wrap .eic-empty { font-size: 11.5px !important; color: #6C7A8E !important; }
+
+/* donut list */
+.eid-wrap .eic-donut-v { fill: #1B2A47 !important; font-weight: 700 !important; }
+.eid-wrap .eic-donut-l { fill: #6C7A8E !important; }
+.eid-wrap .eic-sch-name b { font-size: 12.5px !important; font-weight: 700 !important; color: #1B2A47 !important; }
+.eid-wrap .eic-sch-name span { font-size: 11px !important; color: #6C7A8E !important; }
+.eid-wrap .eic-sch-pct { font-size: 12px !important; font-weight: 600 !important; color: #1B2A47 !important; }
+.eid-wrap .eic-sch-amt { font-size: 11px !important; color: #6C7A8E !important; }
+
+/* top 5 clients = .ddt-hbar-chart */
+.eid-wrap .eic-top { gap: 14px !important; margin-top: 12px !important; }
+.eid-wrap .eic-top-name {
+    flex: 0 0 120px !important; padding-right: 0 !important; border-right: 0 !important;
+    font-size: 11px !important; line-height: 16px !important; color: #1B2A47 !important;
+}
+.eid-wrap .eic-top-track { height: 16px !important; background: #F3F5F8 !important; border-radius: 3px !important; overflow: hidden !important; gap: 0 !important; }
+.eid-wrap .eic-top-track i { height: 100% !important; border-radius: 3px !important; min-width: 2px !important; }
+.eid-wrap .eic-top-track .eic-top-amt { display: none !important; }
+.eid-wrap .eic-top-row::after {
+    content: attr(data-amt) !important;
+    flex: 0 0 60px !important; text-align: right !important;
+    font-size: 11px !important; color: #6C7A8E !important;
+}
+
+/* region pins */
+.eid-wrap .eir-map { background-image: radial-gradient(#DBDFE7 1px, transparent 1.3px) !important; }
+.eid-wrap .eir-name { font-size: 11px !important; }
+.eid-wrap .eir-pct { font-size: 15px !important; font-weight: 700 !important; }
+.eid-wrap .eir-dot { width: 15px !important; height: 15px !important; border-width: 3px !important; }
+.eid-wrap .eir-note { font-size: 11px !important; color: #6C7A8E !important; border-top-color: #E9ECF1 !important; }
+
+/* tables (products + details) = DD row text */
+.eid-wrap .eip-table th,
+.eid-wrap .eid-det-table th {
+    padding: 0 10px !important; height: 32px !important;
+    background: #F3F5F8 !important; border-radius: 0 !important;
+    border-top: 1px solid #E9ECF1 !important; border-bottom: 1px solid #DBDFE7 !important;
+    font-size: 11px !important; font-weight: 600 !important; color: #6C7A8E !important;
+    text-transform: uppercase !important; letter-spacing: 0.4px !important;
+}
+.eid-wrap .eid-det-table th:hover { color: #0B5FBA !important; }
+.eid-wrap .eip-table td,
+.eid-wrap .eid-det-table td {
+    padding: 8px 10px !important;
+    border-bottom: 1px solid #E9ECF1 !important;
+    font-size: 12px !important; line-height: 1.45 !important; color: #1B2A47 !important;
+}
+.eid-wrap .eid-det-table tbody tr:hover td { background: #F3F5F8 !important; }
+.eid-wrap .eip-real b { font-weight: 600 !important; }
+.eid-wrap .eip-track { background: #F3F5F8 !important; height: 6px !important; }
+.eid-wrap .eip-track i { background: #1F8A5B !important; }
+
+/* outstanding list */
+.eid-wrap .eio-row { padding: 8px 4px !important; border-bottom-color: #E9ECF1 !important; }
+.eid-wrap .eio-client, .eid-wrap .eio-scheme, .eid-wrap .eio-amt, .eid-wrap .eio-days { font-size: 12px !important; color: #1B2A47 !important; }
+.eid-wrap .eio-sb { font-size: 11px !important; color: #6C7A8E !important; }
+
+/* pills = .ddt-pill */
+.eid-wrap .eio-pill,
+.eid-wrap .eid-st {
+    padding: 2px 8px !important; border-radius: 3px !important;
+    font-size: 11px !important; font-weight: 600 !important; letter-spacing: 0.2px !important;
+}
+.eid-wrap .eio-over, .eid-wrap .eid-st-over, .eid-wrap .eid-st-pend { background: #FCEDEB !important; color: #C0392B !important; }
+.eid-wrap .eio-risk, .eid-wrap .eid-st-risk { background: #FDF3E2 !important; color: #C77700 !important; }
+.eid-wrap .eid-st-ok { background: #E8F5EE !important; color: #1F8A5B !important; }
+.eid-wrap .eid-st-na { background: #F3F5F8 !important; color: #6C7A8E !important; }
+
+/* fit the narrower DD cards */
+.eid-wrap .eic-row2 { grid-template-columns: 0.75fr 1.5fr 0.95fr !important; }
+.eid-wrap .eip-desc { max-width: 90px !important; }
+.eid-wrap .eip-table th, .eid-wrap .eip-table td { padding-left: 6px !important; padding-right: 6px !important; }
+.eid-wrap .eip-track { width: 32px !important; }
+.eid-wrap .eip-real { gap: 8px !important; }
+.eid-wrap .eid-det-desc { max-width: 240px !important; }
+.eid-wrap .eid-det-table th, .eid-wrap .eid-det-table td { padding-left: 8px !important; padding-right: 8px !important; }
+.eid-wrap .eic-donut { flex: 0 0 150px !important; width: 150px !important; height: 150px !important; }
+.eid-wrap .eic-sch-name span { white-space: normal !important; }
+.eid-wrap .eic-sch-name b { white-space: normal !important; }
+
+/* details card */
+.eid-wrap .eid-det-wrap { padding: 0 0 16px 0 !important; }
+.eid-wrap .eid-det { padding: 12px 14px !important; }
+.eid-wrap .eid-det-search {
+    width: 260px !important; height: 30px !important; padding: 0 10px !important;
+    border: 1px solid #DBDFE7 !important; border-radius: 3px !important; font-size: 12px !important;
+}
+.eid-wrap .eid-det-scroll { margin-top: 10px !important; }
+.eid-wrap .eid-det-pager { gap: 8px !important; padding-top: 10px !important; font-size: 12px !important; color: #6C7A8E !important; }
+.eid-wrap .eid-det-pager button {
+    height: 26px !important; padding: 0 10px !important;
+    border: 1px solid #DBDFE7 !important; border-radius: 3px !important; font-size: 12px !important; color: #1B2A47 !important;
+}
+.eid-wrap .eid-det-note { font-size: 11.5px !important; color: #6C7A8E !important; padding: 10px 2px 0 2px !important; }
+.eid-wrap .eid-det-note b { color: #1B2A47 !important; }
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description>Export Incentive &amp; Realisation Dashboard - header: heading, breadcrumb, shipping bill date range, Export (Excel / CSV), filter bar, score cards and report cards</description>
+        <docs/>
+        <field_list>sys_updated_on,title,sys_class_name,active,id,advanced_placeholder_dimensions,preserve_placeholder_size,placeholder_dimensions_script,async_load,widget_parameters,class_name,color,size,css,sys_created_on,sys_created_by,async_load_device_type,sys_name,glyph,url,async_load_trigger,order,placeholder_dimensions,placeholder_template,sys_policy,roles,short_description,sys_tags,sys_update_name,sys_updated_by,sys_mod_count,ref_sp_instance_ais.ai_search_source_filter,ref_sp_instance_link.sc_category,ref_sp_instance_link.sc_cat_item,ref_sp_instance_ais.disable_all_suggestions,ref_sp_instance_table.display_field,ref_sp_instance_table.field_list,ref_sp_instance_table.filter,ref_sp_instance_carousel.interval,ref_sp_instance_link.kb_article,ref_sp_instance_link.kb_category,ref_sp_instance_link.kb_topic,ref_sp_instance_table.sp_page,ref_sp_instance_table.maximum_entries,ref_sp_instance_table.order_by,ref_sp_instance_table.order_direction,ref_sp_instance_link.sp_page,ref_sp_instance_ais.placeholder,ref_sp_instance_ais.result_count_font_size,ref_sp_instance_ais.search_application,ref_sp_instance_ais.search_results_configuration,ref_sp_instance_ais.spell_check_font_size,ref_sp_instance_table.table,ref_sp_instance_link.type</field_list>
+        <has_preview>true</has_preview>
+        <id>export_incentive_dashboard</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Export Incentive Dashboard</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.Customer Support,x_satr_project_a_0.agent,x_satr_project_a_0.special agent,x_satr_project_a_0.tenant_admin</roles>
+        <script><![CDATA[(function() {
+
+    input = input || {};
+
+    // ============================================================
+    // EXPORT INCENTIVE & REALISATION DASHBOARD - HEADER
+    //   Heading + breadcrumb, Shipping bill date range (period
+    //   chips + From / To), Export (Excel / CSV)
+    //   Table : x_satr_project_a_0_export_annexure (shipping bills),
+    //           the logged-in user's branches (same scope as the
+    //           Import Export Tracker's export side)
+    //   Date  : shipping bill date (sb_date; if the table has no
+    //           sb_date, the record's created date)
+    // ============================================================
+
+    var EXP_TABLE = 'x_satr_project_a_0_export_annexure';
+
+    data.pageTitle = 'Export Incentive & Realisation Dashboard';
+    data.breadcrumb = 'Export Incentive & Realisation';
+    data.homePageId = 'landing_anupalan';
+
+    var probe = new GlideRecord(EXP_TABLE);
+    var DATE_FIELD = probe.isValidField('sb_date') ? 'sb_date' : 'sys_created_on';
+    data.dateField = DATE_FIELD;
+
+    // ---- user's branches (same as the Import Export Tracker) ----
+    function cleanIdList(value) {
+        var ids = [], seen = {};
+        String(value || '').split(',').forEach(function(p) {
+            var id = p.replace(/^\s+|\s+$/g, '');
+            if (id && !seen[id]) { seen[id] = true; ids.push(id); }
+        });
+        return ids;
+    }
+    var userBranches = '';
+    var me = new GlideRecord('sys_user');
+    if (me.get(gs.getUserID())) userBranches = cleanIdList(me.getValue('u_branches')).join(',');
+
+    var scope = 'sys_id=-1';
+    if (userBranches) {
+        scope = 'branch_codeIN' + userBranches + '^ORbranch_serial_numberIN' + userBranches;
+        if (probe.isValidField('active')) scope += '^active=true';
+    }
+    data.scope = scope;
+
+    function ymd(v) {
+        v = String(v || '').split(' ')[0];
+        return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+    }
+
+    // ---- full period = first .. last shipping bill date ----
+    var first = '', last = '';
+    var ga = new GlideAggregate(EXP_TABLE);
+    ga.addEncodedQuery(scope);
+    ga.addNotNullQuery(DATE_FIELD);
+    ga.addAggregate('MIN', DATE_FIELD);
+    ga.addAggregate('MAX', DATE_FIELD);
+    ga.setGroup(false);
+    ga.query();
+    if (ga.next()) {
+        first = ymd(ga.getAggregate('MIN', DATE_FIELD));
+        last = ymd(ga.getAggregate('MAX', DATE_FIELD));
+    }
+    // fallback: first / last shipping bill by record (internal value),
+    // in case the aggregate returns the date in the display format
+    function edgeDate(desc) {
+        var ge = new GlideRecord(EXP_TABLE);
+        ge.addEncodedQuery(scope);
+        ge.addNotNullQuery(DATE_FIELD);
+        if (desc) ge.orderByDesc(DATE_FIELD); else ge.orderBy(DATE_FIELD);
+        ge.setLimit(1);
+        ge.query();
+        return ge.next() ? ymd(ge.getValue(DATE_FIELD)) : '';
+    }
+    if (!first) first = edgeDate(false);
+    if (!last) last = edgeDate(true);
+    var today = new GlideDateTime().getLocalDate().getValue();
+    data.fullFrom = first || today;
+    data.fullTo = last || today;
+    data.today = today;
+
+    // ============================================================
+    // FILTER BAR LISTS (live) - distinct values of the shipping
+    // bills in the user's branches. Field = the first of the
+    // candidates that exists on the table:
+    //   Client           -> Export Annexure exporter_name / business_line / client
+    //   Region           -> Export Annexure region / state_of_origin / origin_state
+    //   Country          -> Export Annexure country_of_final_destination / consignee_country
+    //   HSN / Product    -> Export Item Details ritc_hsn_code / u_hsn_code / hsn_code
+    //                       (linked by export_transaction)
+    //   Incentive Scheme -> Export Item Details scheme_code / exim_scheme / scheme_type
+    //                       (else the same fields on Export Annexure)
+    // ============================================================
+    var ITEM_TABLE = 'x_satr_project_a_0_export_item_details';
+    var itemProbe = new GlideRecord(ITEM_TABLE);
+    var itemOk = itemProbe.isValid();
+    var itemScope = 'sys_id=-1';
+    if (userBranches) {
+        itemScope = 'export_transaction.branch_codeIN' + userBranches + '^ORexport_transaction.branch_serial_numberIN' + userBranches;
+        if (probe.isValidField('active')) itemScope += '^export_transaction.active=true';
+    }
+
+    var FILTER_DEFS = [
+        { key: 'client',  places: [['annex', ['exporter_name', 'business_line', 'client', 'exporter']]] },
+        { key: 'region',  places: [['annex', ['region', 'state_of_origin', 'origin_state', 'zone']]] },
+        { key: 'country', places: [['annex', ['country_of_final_destination', 'consignee_country', 'destination_country']],
+                                   ['item',  ['country_of_final_destination', 'consignee_country']]] },
+        { key: 'hsn',     places: [['item',  ['ritc_hsn_code', 'u_hsn_code', 'hsn_code', 'hsn']],
+                                   ['annex', ['ritc_hsn_code', 'u_hsn_code', 'hsn_code']]] },
+        { key: 'scheme',  places: [['item',  ['scheme_code', 'exim_scheme', 'scheme_type', 'incentive_scheme']],
+                                   ['annex', ['scheme_code', 'exim_scheme', 'scheme_type', 'incentive_scheme']]] }
+    ];
+
+    var filterField = {};   // key -> { place: 'annex' / 'item', field }
+    FILTER_DEFS.forEach(function(d) {
+        for (var i = 0; i < d.places.length && !filterField[d.key]; i++) {
+            var place = d.places[i][0];
+            if (place === 'item' && !itemOk) continue;
+            var pr = place === 'item' ? itemProbe : probe;
+            var cands = d.places[i][1];
+            for (var j = 0; j < cands.length; j++) {
+                if (pr.isValidField(cands[j])) { filterField[d.key] = { place: place, field: cands[j] }; break; }
+            }
+        }
+    });
+    data.filterFields = filterField;
+
+    function distinctList(def) {
+        var list = [];
+        if (!def) return list;
+        var g = new GlideAggregate(def.place === 'item' ? ITEM_TABLE : EXP_TABLE);
+        g.addEncodedQuery(def.place === 'item' ? itemScope : scope);
+        g.addNotNullQuery(def.field);
+        g.groupBy(def.field);
+        g.query();
+        while (g.next() && list.length < 1000) {
+            var v = g.getValue(def.field);
+            var l = g.getDisplayValue(def.field) || v;
+            if (v) list.push({ value: v, label: l });
+        }
+        list.sort(function(a, b) { return String(a.label).toLowerCase().localeCompare(String(b.label).toLowerCase()); });
+        return list;
+    }
+
+    if (!input.action) {
+        data.filterLists = {};
+        FILTER_DEFS.forEach(function(d) { data.filterLists[d.key] = distinctList(filterField[d.key]); });
+    }
+
+    // chosen filters -> extra encoded query on the shipping bills
+    // (item-level filters -> the shipping bills of the matching lines)
+    function filterQueryOf(f) {
+        f = f || {};
+        var q = '', itemQ = '', any = false;
+        FILTER_DEFS.forEach(function(d) {
+            var val = f[d.key], def = filterField[d.key];
+            if (!val || !def) return;
+            if (def.place === 'annex') q += '^' + def.field + '=' + val;
+            else { itemQ += '^' + def.field + '=' + val; any = true; }
+        });
+        if (any) {
+            var ids = {}, list = [];
+            var gi = new GlideAggregate(ITEM_TABLE);
+            gi.addEncodedQuery(itemScope + itemQ);
+            gi.addNotNullQuery('export_transaction');
+            gi.groupBy('export_transaction');
+            gi.query();
+            while (gi.next()) {
+                var id = gi.getValue('export_transaction');
+                if (id && !ids[id]) { ids[id] = true; list.push(id); }
+            }
+            q += '^sys_idIN' + (list.length ? list.join(',') : '-1');
+        }
+        return q;
+    }
+    var FQ = filterQueryOf(input.filters);
+    data.filterQuery = FQ;
+
+    // ============================================================
+    // SCORE CARDS + REPORT CARDS (live, action 'dash')
+    // Lines = Export Item Details (x_satr_project_a_0_export_item_details)
+    // of the shipping bills (Export Annexure, export_transaction) in
+    // the user's branches, the date range (shipping bill date) and
+    // the filter bar.
+    //   Total Export Value  -> SUM fob_value (INR); sub = SUM fob_fc
+    //   Total Incentive Entitlement -> SUM drawback_amount + rodtep_amount_inr
+    //   Incentive Realised  -> SUM of the realised fields (first that
+    //                          exists, line or shipping bill level)
+    //   Outstanding         -> Entitlement - Realised; overdue = shipping
+    //                          bills older than 90 days with an amount
+    //                          outstanding, at risk = 60-90 days
+    //   Realisation %       -> Realised / Entitlement (per scheme too)
+    //   No. of Shipping Bills -> distinct export_transaction; lines;
+    //                          business lines = distinct Client
+    // ============================================================
+    var DASH_MAP = {
+        fob:      ['fob_value'],
+        fobFc:    ['fob_fc', 'fob_value_fc', 'fob_usd', 'fob_value_usd'],
+        fobCur:   ['fob_currency'],
+        dbk:      ['drawback_amount'],
+        rod:      ['rodtep_amount_inr', 'rodtep_amount'],
+        dbkReal:  ['drawback_realised', 'drawback_realized', 'drawback_received', 'drawback_credited', 'drawback_scroll_amount', 'realised_drawback', 'dbk_realised'],
+        rodReal:  ['rodtep_realised', 'rodtep_realized', 'rodtep_received', 'rodtep_credited', 'rodtep_scroll_amount', 'realised_rodtep', 'rodtep_amount_realised'],
+        scroll:   ['scroll_number', 'scroll_no', 'drawback_scroll_no', 'scroll']
+    };
+    function pickOn(pr, list) {
+        for (var i = 0; i < list.length; i++) if (pr.isValidField(list[i])) return list[i];
+        return '';
+    }
+    // where each figure lives: line (item) first, else shipping bill (annex)
+    var DF = {};
+    for (var dk in DASH_MAP) {
+        var onItem = itemOk ? pickOn(itemProbe, DASH_MAP[dk]) : '';
+        var onAnnex = pickOn(probe, DASH_MAP[dk]);
+        DF[dk] = onItem ? { place: 'item', field: onItem } : (onAnnex ? { place: 'annex', field: onAnnex } : null);
+    }
+
+    function amt(v) {
+        var x = String(v || '');
+        if (x.indexOf(';') > -1) x = x.split(';').pop();
+        x = x.replace(/[^0-9.\-]/g, '');
+        var n = parseFloat(x);
+        return isNaN(n) ? 0 : n;
+    }
+    function fmt(n) {
+        var neg = n < 0; n = Math.abs(n);
+        var t;
+        if (n >= 10000000) t = (n / 10000000).toFixed(2) + ' Cr';
+        else if (n >= 100000) t = (n / 100000).toFixed(2) + ' L';
+        else if (n >= 1000) t = (n / 1000).toFixed(1) + ' K';
+        else t = String(Math.round(n));
+        return (neg ? '-' : '') + t;
+    }
+    function fmtFc(n) {
+        if (n >= 1000000000) return (n / 1000000000).toFixed(2) + ' B';
+        if (n >= 1000000) return (n / 1000000).toFixed(2) + ' M';
+        if (n >= 1000) return (n / 1000).toFixed(1) + ' K';
+        return String(Math.round(n));
+    }
+    function pct(a, b) { return b > 0 ? Math.round(a / b * 1000) / 10 : null; }
+    var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    // date helpers for the trend (yyyy-MM-dd, calendar days, UTC)
+    function utc(ymd) { return Date.UTC(+ymd.substr(0, 4), +ymd.substr(5, 2) - 1, +ymd.substr(8, 2)); }
+    function ymdOf(t) { var d = new Date(t); return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2); }
+    function addDaysYmd(ymd, n) { return ymdOf(utc(ymd) + n * 86400000); }
+    function mondayOf(ymd) { var t = utc(ymd); var dow = (new Date(t).getUTCDay() + 6) % 7; return ymdOf(t - dow * 86400000); }
+    function nextMonth(ym) { var y = +ym.substr(0, 4), m = +ym.substr(5, 2) + 1; if (m > 12) { m = 1; y++; } return y + '-' + (m < 10 ? '0' : '') + m; }
+    function isoWeek(monday) {   // ISO week number of the week starting on that Monday
+        var thu = utc(monday) + 3 * 86400000;
+        var y = new Date(thu).getUTCFullYear();
+        var jan4 = Date.UTC(y, 0, 4);
+        var wk1Mon = jan4 - ((new Date(jan4).getUTCDay() + 6) % 7) * 86400000;
+        return 1 + Math.floor((utc(monday) - wk1Mon) / (7 * 86400000));
+    }
+
+    function dashOf(from, to, f) {
+        f = f || {};
+        var out = { fields: DF };
+        if (!itemOk) return out;
+
+        // ---- lines in scope ----
+        var q = itemScope;
+        var dateWalk = 'export_transaction.' + DATE_FIELD;
+        if (from) q += '^' + dateWalk + '>=' + from;
+        if (to) q += '^' + dateWalk + '<=' + to + (DATE_FIELD === 'sys_created_on' ? ' 23:59:59' : '');
+        FILTER_DEFS.forEach(function(d) {
+            var val = f[d.key], def = filterField[d.key];
+            if (!val || !def) return;
+            q += '^' + (def.place === 'annex' ? 'export_transaction.' : '') + def.field + '=' + val;
+        });
+
+        var lines = 0, fob = 0, fobFc = 0, dbk = 0, rod = 0, dbkReal = 0, rodReal = 0;
+        var curSeen = {};
+        var bills = {}, billIds = [];
+        var gi = new GlideRecord(ITEM_TABLE);
+        gi.addEncodedQuery(q);
+        gi.query();
+        while (gi.next()) {
+            lines++;
+            var bid = gi.getValue('export_transaction');
+            var b = bills[bid];
+            if (!b) { b = bills[bid] = { ent: 0, real: 0, dbk: 0, rod: 0, dbkReal: 0, rodReal: 0 }; billIds.push(bid); }
+            var lf = DF.fob && DF.fob.place === 'item' ? amt(gi.getValue(DF.fob.field)) : 0;
+            var ld = DF.dbk && DF.dbk.place === 'item' ? amt(gi.getValue(DF.dbk.field)) : 0;
+            var lr = DF.rod && DF.rod.place === 'item' ? amt(gi.getValue(DF.rod.field)) : 0;
+            fob += lf; dbk += ld; rod += lr;
+            b.dbk += ld; b.rod += lr;
+            if (DF.fobFc && DF.fobFc.place === 'item') fobFc += amt(gi.getValue(DF.fobFc.field));
+            if (DF.fobCur && DF.fobCur.place === 'item') curSeen[gi.getDisplayValue(DF.fobCur.field) || ''] = true;
+            if (DF.dbkReal && DF.dbkReal.place === 'item') { var x1 = amt(gi.getValue(DF.dbkReal.field)); b.dbkReal += x1; }
+            if (DF.rodReal && DF.rodReal.place === 'item') { var x2 = amt(gi.getValue(DF.rodReal.field)); b.rodReal += x2; }
+        }
+
+        // ---- shipping bill level: date, client, scroll, bill-level amounts ----
+        var clientDef = filterField.client && filterField.client.place === 'annex' ? filterField.client : null;
+        var scrolls = {}, clients = {};
+        var today = new GlideDateTime().getLocalDate().getValue();
+        function age(ymd) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+            var a = new GlideDate(); a.setValue(ymd);
+            var t = new GlideDate(); t.setValue(today);
+            return Math.round((t.getNumericValue() - a.getNumericValue()) / 86400000);
+        }
+        for (var start = 0; start < billIds.length; start += 1000) {
+            var ga2 = new GlideRecord(EXP_TABLE);
+            ga2.addQuery('sys_id', 'IN', billIds.slice(start, start + 1000).join(','));
+            ga2.query();
+            while (ga2.next()) {
+                var b2 = bills[ga2.getUniqueValue()];
+                if (!b2) continue;
+                b2.date = String(ga2.getValue(DATE_FIELD) || '').split(' ')[0];
+                if (clientDef) {
+                    b2.client = ga2.getValue(clientDef.field) || '';
+                    b2.clientLabel = ga2.getDisplayValue(clientDef.field) || b2.client;
+                    if (b2.client) clients[b2.client] = true;
+                }
+                if (DF.scroll && DF.scroll.place === 'annex' && ga2.getValue(DF.scroll.field)) scrolls[ga2.getValue(DF.scroll.field)] = true;
+                if (DF.fob && DF.fob.place === 'annex') fob += amt(ga2.getValue(DF.fob.field));
+                if (DF.fobFc && DF.fobFc.place === 'annex') fobFc += amt(ga2.getValue(DF.fobFc.field));
+                if (DF.fobCur && DF.fobCur.place === 'annex') curSeen[ga2.getDisplayValue(DF.fobCur.field) || ''] = true;
+                if (DF.dbk && DF.dbk.place === 'annex') { var y1 = amt(ga2.getValue(DF.dbk.field)); b2.dbk += y1; dbk += y1; }
+                if (DF.rod && DF.rod.place === 'annex') { var y2 = amt(ga2.getValue(DF.rod.field)); b2.rod += y2; rod += y2; }
+                if (DF.dbkReal && DF.dbkReal.place === 'annex') b2.dbkReal += amt(ga2.getValue(DF.dbkReal.field));
+                if (DF.rodReal && DF.rodReal.place === 'annex') b2.rodReal += amt(ga2.getValue(DF.rodReal.field));
+            }
+        }
+        if (DF.scroll && DF.scroll.place === 'item') {
+            var gs3 = new GlideAggregate(ITEM_TABLE);
+            gs3.addEncodedQuery(q);
+            gs3.addNotNullQuery(DF.scroll.field);
+            gs3.groupBy(DF.scroll.field);
+            gs3.query();
+            while (gs3.next()) scrolls[gs3.getValue(DF.scroll.field)] = true;
+        }
+
+        var hasReal = !!(DF.dbkReal || DF.rodReal);
+        var overdue = 0, atRisk = 0, outstanding = 0;
+        var monthMap = {}, weekMap = {}, clientReal = {};
+        billIds.forEach(function(id) {
+            var b = bills[id];
+            b.ent = b.dbk + b.rod;
+            b.real = b.dbkReal + b.rodReal;
+            dbkReal += b.dbkReal; rodReal += b.rodReal;
+            var os = Math.max(b.ent - b.real, 0);
+            outstanding += os;
+            var a = age(b.date || '');
+            if (hasReal && os > 0 && a !== null) {
+                if (a > 90) overdue++;
+                else if (a >= 60) atRisk++;
+            }
+            // trend buckets by shipping bill date
+            if (/^\d{4}-\d{2}-\d{2}$/.test(b.date || '')) {
+                var mk = b.date.substr(0, 7);
+                var m = monthMap[mk] || (monthMap[mk] = { key: mk, ent: 0, real: 0 });
+                m.ent += b.ent; m.real += b.real;
+                var wk = mondayOf(b.date);   // week = Monday of the shipping bill date
+                var w = weekMap[wk] || (weekMap[wk] = { key: wk, ent: 0, real: 0 });
+                w.ent += b.ent; w.real += b.real;
+            }
+            if (b.client) {
+                var cr = clientReal[b.client] || (clientReal[b.client] = { name: b.clientLabel || b.client, real: 0, ent: 0 });
+                cr.real += b.real; cr.ent += b.ent;
+            }
+        });
+        var ent = dbk + rod, real = dbkReal + rodReal;
+
+        // every month / week from the first to the last one with
+        // shipping bills (gaps shown as 0), last 12 months / 16 weeks.
+        // Realisation % is not plotted for periods under 5% of the
+        // peak entitlement (too small to read).
+        function trendRows(map, isMonth) {
+            var keys = Object.keys(map).sort();
+            if (!keys.length) return [];
+            var all = [], k = keys[0], lastKey = keys[keys.length - 1], guard = 0;
+            while (k <= lastKey && guard++ < 600) {
+                all.push(k);
+                k = isMonth ? nextMonth(k) : addDaysYmd(k, 7);
+            }
+            all = all.slice(isMonth ? -12 : -16);
+            var peak = 0;
+            all.forEach(function(x) { if (map[x]) peak = Math.max(peak, map[x].ent); });
+            return all.map(function(x) {
+                var r = map[x] || { ent: 0, real: 0 };
+                var y = x.substr(0, 4), mo = parseInt(x.substr(5, 2), 10) - 1;
+                var wn = isMonth ? 0 : isoWeek(x);
+                var plotted = hasReal && r.ent > 0 && r.ent >= peak * 0.05;
+                return {
+                    key: x,
+                    l1: isMonth ? MON[mo] : 'W' + wn,
+                    l2: isMonth ? y : '',
+                    name: isMonth ? MON[mo] : 'week ' + wn,
+                    label: isMonth ? MON[mo] + ' ' + y : 'Week ' + wn + ' (from ' + x.substr(8, 2) + ' ' + MON[mo] + ' ' + y + ')',
+                    ent: r.ent, real: r.real,
+                    entText: fmt(r.ent), realText: fmt(r.real),
+                    pct: plotted ? Math.round(r.real / r.ent * 100) : null
+                };
+            });
+        }
+        function noteOf(rows, unit) {
+            var pts = rows.filter(function(r) { return r.pct !== null; });
+            var n = '';
+            if (pts.length >= 2) n = 'Realisation ' + pts[0].pct + '% in ' + pts[0].name + ' → ' + pts[pts.length - 1].pct + '% in ' + pts[pts.length - 1].name + ' · ';
+            n += 'by shipping bill date';
+            if (hasReal && rows.some(function(r) { return r.ent > 0 && r.pct === null; })) n += ' · ' + unit + ' under 5% of peak entitlement not plotted on the line';
+            return n;
+        }
+        var months = trendRows(monthMap, true);
+        var weeks = trendRows(weekMap, false);
+
+        // Incentive Realisation by Scheme (donut of realised)
+        var sch = [
+            { key: 'dbk', label: 'Duty Drawback', color: '#2F5FE0', real: dbkReal, ent: dbk },
+            { key: 'rod', label: 'RoDTEP', color: '#3DB5E6', real: rodReal, ent: rod }
+        ];
+        var slices = [], angle = -Math.PI / 2;
+        function pt(r, a) { return (110 + r * Math.cos(a)).toFixed(2) + ',' + (110 + r * Math.sin(a)).toFixed(2); }
+        sch.forEach(function(x) {
+            x.share = real > 0 ? Math.round(x.real / real * 1000) / 10 : 0;
+            x.ofEnt = x.ent > 0 ? Math.round(x.real / x.ent * 100) : 0;
+            x.realText = fmt(x.real);
+            x.entText = fmt(x.ent);
+            if (!(real > 0) || !x.real) return;
+            var share = Math.min(x.real / real, 0.9999);
+            var a0 = angle, a1 = angle + share * 2 * Math.PI, mid = (a0 + a1) / 2;
+            slices.push({
+                color: x.color,
+                d: 'M' + pt(104, a0) + 'A104,104 0 0 1 ' + pt(104, mid) + 'A104,104 0 0 1 ' + pt(104, a1) +
+                   'L' + pt(64, a1) + 'A64,64 0 0 0 ' + pt(64, mid) + 'A64,64 0 0 0 ' + pt(64, a0) + 'Z',
+                showPct: share >= 0.06, pct: x.share,
+                lx: (110 + 84 * Math.cos(mid)).toFixed(1), ly: (110 + 84 * Math.sin(mid) + 4).toFixed(1)
+            });
+            angle = a1;
+        });
+        var low = sch.slice().sort(function(a, b) { return a.ofEnt - b.ofEnt; })[0];
+
+        // Top 5 Clients by Incentive Realised
+        var top = Object.keys(clientReal).map(function(k) { return clientReal[k]; });
+        top.sort(function(a, b) { return (hasReal ? b.real - a.real : b.ent - a.ent); });
+        var totalTop = 0;
+        top.forEach(function(x) { totalTop += hasReal ? x.real : x.ent; });
+        top = top.slice(0, 5);
+        var topMax = top.length ? (hasReal ? top[0].real : top[0].ent) : 0, topSum = 0;
+        var TOP_COLORS = ['#2F5FE0', '#4F86F7', '#5AA6F0', '#2E9E6A', '#3BB27E'];
+        top.forEach(function(x, i) {
+            var v = hasReal ? x.real : x.ent;
+            topSum += v;
+            x.value = fmt(v);
+            x.width = topMax ? Math.max(Math.round(v / topMax * 100), 2) : 0;
+            x.color = TOP_COLORS[i];
+        });
+
+        var curList = Object.keys(curSeen).filter(function(k) { return k; });
+        var fcSymbol = curList.length === 1 && /usd/i.test(curList[0]) ? '$' : (curList.length === 1 ? curList[0] + ' ' : '');
+
+        out.kpi = {
+            fob: fmt(fob),
+            fobFc: DF.fobFc ? fcSymbol + fmtFc(fobFc) + ' FOB' : '',
+            ent: fmt(ent),
+            entPct: pct(ent, fob),
+            hasReal: hasReal,
+            real: fmt(real),
+            scrolls: DF.scroll ? Object.keys(scrolls).length : null,
+            outstanding: fmt(hasReal ? outstanding : ent),
+            overdue: overdue,
+            atRisk: atRisk,
+            realPct: hasReal ? pct(real, ent) : null,
+            dbkPct: hasReal && dbk > 0 ? Math.round(dbkReal / dbk * 100) : null,
+            rodPct: hasReal && rod > 0 ? Math.round(rodReal / rod * 100) : null,
+            bills: billIds.length,
+            lines: lines,
+            businessLines: Object.keys(clients).length
+        };
+        out.trend = { month: months, week: weeks, notes: { month: noteOf(months, 'months'), week: noteOf(weeks, 'weeks') } };
+        out.scheme = {
+            rows: sch, slices: slices, total: fmt(real), hasReal: hasReal,
+            note: low && hasReal ? low.label + ' has realised ' + low.ofEnt + '% of its entitlement' : ''
+        };
+        out.top = { rows: top, share: totalTop ? Math.round(topSum / totalTop * 100) : 0, byReal: hasReal };
+        return out;
+    }
+
+    // ============================================================
+    // SAMPLE DATA - the cards show the design's figures (no live
+    // data). Set USE_LIVE = true to read the live tables instead
+    // (dashOf above).
+    // ============================================================
+    var USE_LIVE = false;
+
+    function sampleDash() {
+        var L = 100000;
+        function trow(key, l1, l2, name, label, ent, pct, plotted) {
+            var real = Math.round(ent * pct / 100);
+            return { key: key, l1: l1, l2: l2, name: name, label: label, ent: ent, real: real,
+                     entText: fmt(ent), realText: fmt(real), pct: plotted ? pct : null };
+        }
+        // week: [ISO week, entitlement in lakh, realisation %, plotted on the line]
+        var W = [[8, 0.7, 86, false], [9, 6.5, 23, true], [10, 3.8, 18, true], [11, 4.2, 73, true],
+                 [12, 15.5, 24, true], [13, 12.0, 30, true], [14, 5.1, 20, true], [15, 7.3, 4, true],
+                 [16, 9.4, 16, true], [17, 18.6, 41, true], [18, 12.8, 39, true], [19, 9.6, 4, true],
+                 [20, 6.0, 37, true], [21, 11.9, 19, true], [22, 0.8, 0, false]];
+        var weeks = W.map(function(w) {
+            return trow('w' + w[0], 'W' + w[0], '', 'week ' + w[0], 'Week ' + w[0] + ' 2026', Math.round(w[1] * L), w[2], w[3]);
+        });
+        var M = [['2026-05', 'May', 6.5, 24], ['2026-06', 'Jun', 36.0, 32], ['2026-07', 'Jul', 46.8, 31], ['2026-08', 'Aug', 34.6, 16]];
+        var months = M.map(function(m) {
+            return trow(m[0], m[1], '2026', m[1], m[1] + ' 2026', Math.round(m[2] * L), m[3], true);
+        });
+
+        // scheme donut
+        var sch = [
+            { key: 'dbk', label: 'Duty Drawback', color: '#0B5FBA', real: 27.79 * L, ent: 52.94 * L, share: 83.5, ofEnt: 52 },
+            { key: 'rod', label: 'RoDTEP',        color: '#8CB4E4', real: 5.49 * L,  ent: 73.35 * L, share: 16.5, ofEnt: 7 }
+        ];
+        var slices = [], angle = -Math.PI / 2;
+        function pt(r, a) { return (110 + r * Math.cos(a)).toFixed(2) + ',' + (110 + r * Math.sin(a)).toFixed(2); }
+        sch.forEach(function(x) {
+            x.realText = fmt(x.real);
+            x.entText = fmt(x.ent);
+            var share = x.share / 100;
+            var a0 = angle, a1 = angle + share * 2 * Math.PI, mid = (a0 + a1) / 2;
+            slices.push({
+                color: x.color,
+                d: 'M' + pt(104, a0) + 'A104,104 0 0 1 ' + pt(104, mid) + 'A104,104 0 0 1 ' + pt(104, a1) +
+                   'L' + pt(64, a1) + 'A64,64 0 0 0 ' + pt(64, mid) + 'A64,64 0 0 0 ' + pt(64, a0) + 'Z',
+                showPct: true, pct: x.share,
+                lx: (110 + 84 * Math.cos(mid)).toFixed(1), ly: (110 + 84 * Math.sin(mid) + 4).toFixed(1)
+            });
+            angle = a1;
+        });
+
+        // top 5 clients
+        var top = [
+            { name: 'PTRDC',  value: '30.00 L', width: 100, color: '#0B5FBA' },
+            { name: 'HUMIPL', value: '1.05 L',  width: 3,   color: '#0B5FBA' },
+            { name: 'STT',    value: '97.9 K',  width: 3,   color: '#0B5FBA' },
+            { name: 'DFE',    value: '54.8 K',  width: 2,   color: '#0B5FBA' },
+            { name: 'SC',     value: '45.3 K',  width: 2,   color: '#0B5FBA' }
+        ];
+
+        return {
+            sample: true,
+            kpi: {
+                fob: '234.45 Cr', fobFc: '$24.80 M FOB',
+                ent: '1.26 Cr', entPct: 0.54,
+                hasReal: true, real: '33.28 L', scrolls: 72,
+                outstanding: '93.01 L', overdue: 146, atRisk: 160,
+                realPct: 26.4, dbkPct: 52, rodPct: 7,
+                bills: 652, lines: '1,545', businessLines: 16
+            },
+            trend: {
+                month: months, week: weeks,
+                notes: {
+                    month: 'Realisation 24% in May → 16% in Aug · by shipping bill date',
+                    week: 'Realisation 23% in week 9 → 19% in week 21 · by shipping bill date · weeks under 5% of peak entitlement not plotted on the line'
+                }
+            },
+            scheme: { rows: sch, slices: slices, total: '33.28 L', hasReal: true, note: 'RoDTEP has realised 7% of its entitlement' },
+            top: { rows: top, share: 99, byReal: true },
+
+            // Incentive Realisation by Region (share of realised incentive
+            // by destination region); x / y = position on the map card (%)
+            region: {
+                rows: [
+                    { name: 'N. America',  pct: 1.3,  color: '#C77700', x: 14, y: 30, lx: 'right' },
+                    { name: 'Europe',      pct: 57.8, color: '#0B5FBA', x: 45, y: 22, lx: 'right' },
+                    { name: 'Asia',        pct: 18.0, color: '#1F8A5B', x: 78, y: 36, lx: 'right' },
+                    { name: 'Middle East', pct: 21.9, color: '#D98E1F', x: 60, y: 54, lx: 'right' },
+                    { name: 'Africa',      pct: 0.9,  color: '#6C7A8E', x: 45, y: 76, lx: 'right' }
+                ],
+                note: 'Destination is known for 22% of FOB value; ₹ 10.76 L realised on bills with no destination is not plotted.'
+            },
+
+            // Top 5 Products / HS Codes (ranked by incentive entitlement)
+            products: [
+                { hsn: '90262000', desc: 'PRESSURE TRANSMITTERS',         value: '39.66 Cr',  incentive: '54.69 L', pct: 54 },
+                { hsn: '90328990', desc: '',                              value: '161.42 Cr', incentive: '44.77 L', pct: 1 },
+                { hsn: '90269000', desc: 'Parts of Pressure Transmitters', value: '11.99 Cr',  incentive: '14.13 L', pct: 11 },
+                { hsn: '90251990', desc: 'SMARTLINE TEMPERATURE TRANSMITTER', value: '12.09 Cr', incentive: '5.55 L', pct: 18 },
+                { hsn: '90258090', desc: '',                              value: '1.97 Cr',   incentive: '3.16 L',  pct: 0 }
+            ],
+
+            // Outstanding Realisation (bill-scheme items, oldest due first)
+            outstanding: {
+                items: 528, overdue: 146, atRisk: 160,
+                rows: [
+                    { client: 'PTRDC',  sb: '4372544', scheme: 'DBK',    amount: '1.47 L', days: 87,  status: 'Overdue' },
+                    { client: 'DFE',    sb: '3651257', scheme: 'RoDTEP', amount: '1.43 L', days: 112, status: 'Overdue' },
+                    { client: 'HUMIPL', sb: '4406283', scheme: 'DBK',    amount: '1.43 L', days: 86,  status: 'Overdue' },
+                    { client: 'DFE',    sb: '4591062', scheme: 'RoDTEP', amount: '1.35 L', days: 80,  status: 'Overdue' },
+                    { client: 'DFE',    sb: '3726076', scheme: 'RoDTEP', amount: '1.29 L', days: 110, status: 'Overdue' },
+                    { client: 'PTRDC',  sb: '4418390', scheme: 'DBK',    amount: '1.18 L', days: 95,  status: 'Overdue' },
+                    { client: 'STT',    sb: '4502716', scheme: 'RoDTEP', amount: '1.06 L', days: 64,  status: 'At risk' },
+                    { client: 'SC',     sb: '4610944', scheme: 'DBK',    amount: '98.4 K', days: 58,  status: 'At risk' },
+                    { client: 'HUMIPL', sb: '4633125', scheme: 'RoDTEP', amount: '91.2 K', days: 52,  status: 'At risk' },
+                    { client: 'DFE',    sb: '4702881', scheme: 'DBK',    amount: '87.6 K', days: 47,  status: 'At risk' }
+                ]
+            }
+        };
+    }
+
+    // Export Incentive Details - sample invoice lines (the first 12 as in
+    // the design, the rest generated the same way, newest first).
+    // row = [date yyyy-MM-dd, client, SB no, HSN, description, country,
+    //        export value, incentive entitlement, realised, status]
+    function sampleDetails() {
+        var rows = [
+            ['2026-08-29', 'PTRDC', '6382077', '90262000', '', '', 140000, 2100, 0, 'Pending'],
+            ['2026-08-29', 'PTRDC', '6382077', '90262000', '', '', 761000, 11400, 0, 'Pending'],
+            ['2026-08-28', 'PTRDC', '6343779', '90262000', '', '', 3473000, 52100, 0, 'Pending'],
+            ['2026-08-28', 'PTRDC', '6343779', '90262000', '', '', 395000, 5900, 0, 'Pending'],
+            ['2026-08-28', 'PTRDC', '6343779', '90262000', '', '', 328000, 4900, 0, 'Pending'],
+            ['2026-08-28', 'PTRDC', '6343779', '90262000', '', '', 131000, 2000, 0, 'Pending'],
+            ['2026-08-28', 'PTRDC', '6343779', '90262000', '', '', 347000, 5200, 0, 'Pending'],
+            ['2026-08-28', 'PTRDC', '6343779', '90262000', '', '', 13600000, 0, 0, 'Not claimable'],
+            ['2026-08-27', 'STT', '6298860', '90269000', 'PARTS & ACCESSORIES - SMART TEMPERATURE TRANSMITTER', 'Saudi Arabia', 104, 0, 0, 'Not claimable'],
+            ['2026-08-27', 'STT', '6298860', '90269000', 'PARTS & ACCESSORIES - PRESSURE TRANSMITTER', 'Saudi Arabia', 32000, 0, 0, 'Not claimable'],
+            ['2026-08-27', 'STT', '6298860', '90269000', 'PARTS & ACCESSORIES - SMART TEMPERATURE TRANSMITTER', 'Saudi Arabia', 42100, 126, 0, 'Pending'],
+            ['2026-08-27', 'STT', '6298860', '90269000', 'PARTS & ACCESSORIES - SMART TEMPERATURE TRANSMITTER', 'Saudi Arabia', 35800, 71, 0, 'Pending']
+        ];
+        var CLIENTS = ['PTRDC', 'HUMIPL', 'STT', 'DFE', 'SC', 'HAIL', 'HTS', 'PMT', 'SPS', 'HBT', 'HCE', 'IAS', 'HPS', 'BSD', 'ESS', 'GTS'];
+        var PRODUCTS = [
+            ['90262000', 'PRESSURE TRANSMITTERS'], ['90328990', ''], ['90269000', 'Parts of Pressure Transmitters'],
+            ['90251990', 'SMARTLINE TEMPERATURE TRANSMITTER'], ['90258090', ''], ['85371000', 'CONTROL PANELS'],
+            ['90261010', 'FLOW METERS'], ['84818090', 'VALVES AND ACTUATORS']
+        ];
+        var COUNTRIES = ['', '', 'Germany', 'United States', 'Saudi Arabia', 'United Arab Emirates', 'Singapore', 'China', 'United Kingdom', 'Netherlands'];
+        var seed = 20260829;
+        function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+        var day = Date.UTC(2026, 7, 27), sb = 6298000, left = 1545 - rows.length;
+        while (left > 0) {
+            day -= 86400000 * (rnd() < 0.55 ? 1 : 0);
+            if (day < Date.UTC(2026, 4, 25)) day = Date.UTC(2026, 4, 25);
+            var d = new Date(day);
+            var ymdS = d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2);
+            var client = CLIENTS[Math.floor(Math.pow(rnd(), 2.2) * CLIENTS.length)];
+            var prod = PRODUCTS[Math.floor(rnd() * PRODUCTS.length)];
+            var country = COUNTRIES[Math.floor(rnd() * COUNTRIES.length)];
+            sb -= Math.floor(rnd() * 900) + 1;
+            var lines = 1 + Math.floor(rnd() * 4);
+            for (var i = 0; i < lines && left > 0; i++, left--) {
+                var value = Math.round(Math.pow(10, 3 + rnd() * 4));
+                var claim = rnd() < 0.85;
+                var ent = claim ? Math.round(value * (0.004 + rnd() * 0.02)) : 0;
+                var age = Math.round((Date.UTC(2026, 8, 17) - day) / 86400000);
+                var real = 0, st;
+                if (!ent) st = 'Not claimable';
+                else if (rnd() < 0.3 && age > 20) { real = ent; st = 'Realised'; }
+                else if (age > 30) st = 'Overdue';
+                else if (age > 20) st = 'At risk';
+                else st = 'Pending';
+                rows.push([ymdS, client, String(sb), prod[0], prod[1], country, value, ent, real, st]);
+            }
+        }
+        return {
+            rows: rows,
+            rule: 'Drawback is Overdue past 30 days from the shipping bill date and At Risk from day 21 — Sec 75A makes unpaid drawback interest-bearing one month after the claim. RoDTEP has no statutory clock; an internal SLA of 60 days applies, At Risk from day 46.',
+            data: 'DBK, RoDTEP and Export MIS, snapshot 17 Sep 2026; shipping bill dates 25 May – 29 Aug 2026.'
+        };
+    }
+
+    if (input.action === 'dash') {
+        data.dash = USE_LIVE ? dashOf(input.from, input.to, input.filters) : sampleDash();
+        if (!USE_LIVE) data.dash.details = sampleDetails();
+    }
+
+    // ---- Excel export (platform list export) ----
+    data.exportTable = EXP_TABLE;
+    var exportCandidates = ['number', 'sb_number', DATE_FIELD, 'sb_type', 'mode_of_transport', 'custom_port_id', 'agent_state'];
+    data.exportFields = exportCandidates.filter(function(f, i) {
+        return exportCandidates.indexOf(f) === i && probe.isValidField(f);
+    });
+
+    // ---- CSV export: the shipping bills in the chosen range ----
+    if (input.action === 'csv') {
+        var rows = [];
+        var gr = new GlideRecord(EXP_TABLE);
+        gr.addEncodedQuery(scope + FQ);
+        if (input.from) gr.addQuery(DATE_FIELD, '>=', input.from);
+        if (input.to) gr.addQuery(DATE_FIELD, '<=', input.to + (DATE_FIELD === 'sys_created_on' ? ' 23:59:59' : ''));
+        gr.orderBy(DATE_FIELD);
+        gr.setLimit(20000);
+        gr.query();
+        while (gr.next()) {
+            var row = {};
+            data.exportFields.forEach(function(f) { row[f] = gr.getDisplayValue(f); });
+            rows.push(row);
+        }
+        data.csvRows = rows;
+        data.csvHeads = data.exportFields.map(function(f) {
+            return gr.isValidField(f) ? (gr.getElement(f).getLabel() || f) : f;
+        });
+    }
+
+    // ---- number of shipping bills in a range (Export menu head) ----
+    if (input.action === 'count') {
+        var gc = new GlideAggregate(EXP_TABLE);
+        gc.addEncodedQuery(scope + FQ);
+        if (input.from) gc.addQuery(DATE_FIELD, '>=', input.from);
+        if (input.to) gc.addQuery(DATE_FIELD, '<=', input.to + (DATE_FIELD === 'sys_created_on' ? ' 23:59:59' : ''));
+        gc.addAggregate('COUNT');
+        gc.query();
+        data.rangeCount = gc.next() ? parseInt(gc.getAggregate('COUNT'), 10) || 0 : 0;
+    }
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-28 07:50:35</sys_created_on>
+        <sys_id>4e015b1b0446484295ea5f1af144a842</sys_id>
+        <sys_mod_count>3</sys_mod_count>
+        <sys_name>Export Incentive Dashboard</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_4e015b1b0446484295ea5f1af144a842</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-01 05:08:15</sys_updated_on>
+        <template><![CDATA[<!-- =====================================================
+     EXPORT INCENTIVE & REALISATION DASHBOARD - HEADER
+     Heading + breadcrumb | date range | Export
+     ===================================================== -->
+<div class="eid-wrap">
+
+    <header class="eid-head">
+
+        <div class="eid-titles">
+            <h1 class="eid-title">{{data.pageTitle}}</h1>
+            <div class="eid-crumb">
+                <a href="?id={{data.homePageId}}" class="eid-crumb-link">Home</a>
+                <span class="eid-crumb-sep">&rsaquo;</span>
+                <span class="eid-crumb-current">{{data.breadcrumb}}</span>
+            </div>
+        </div>
+
+        <!-- date range button and Export button removed from the heading
+             (the Period filter sets the shipping bill date range) -->
+
+    </header>
+
+    <!-- FILTER BAR: Period | Client | Region | Country | HSN / Product | Incentive Scheme | Clear Filters -->
+    <section class="eif-bar" aria-label="Filters">
+
+        <div class="eif-card">
+            <label class="eif-lbl">Period</label>
+            <select class="eif-select" ng-model="c.filters.period" ng-change="c.onPeriodChange()"
+                    ng-options="p.id as p.label for p in c.periodOptions()"></select>
+        </div>
+
+        <div class="eif-card">
+            <label class="eif-lbl">Client</label>
+            <select class="eif-select" ng-model="c.filters.client" ng-change="c.onFilterChange()"
+                    ng-options="o.value as o.label for o in data.filterLists.client">
+                <option value="">All business lines</option>
+            </select>
+        </div>
+
+        <div class="eif-card">
+            <label class="eif-lbl">Region</label>
+            <select class="eif-select" ng-model="c.filters.region" ng-change="c.onFilterChange()"
+                    ng-options="o.value as o.label for o in data.filterLists.region">
+                <option value="">All regions</option>
+            </select>
+        </div>
+
+        <div class="eif-card">
+            <label class="eif-lbl">Country</label>
+            <select class="eif-select" ng-model="c.filters.country" ng-change="c.onFilterChange()"
+                    ng-options="o.value as o.label for o in data.filterLists.country">
+                <option value="">All countries</option>
+            </select>
+        </div>
+
+        <div class="eif-card">
+            <label class="eif-lbl">HSN / Product</label>
+            <select class="eif-select" ng-model="c.filters.hsn" ng-change="c.onFilterChange()"
+                    ng-options="o.value as o.label for o in data.filterLists.hsn">
+                <option value="">All products</option>
+            </select>
+        </div>
+
+        <div class="eif-card">
+            <label class="eif-lbl">Incentive Scheme</label>
+            <select class="eif-select" ng-model="c.filters.scheme" ng-change="c.onFilterChange()"
+                    ng-options="o.value as o.label for o in data.filterLists.scheme">
+                <option value="">All schemes</option>
+            </select>
+        </div>
+
+        <button type="button" class="eif-clear" ng-click="c.clearFilters()">
+            <svg class="eif-clear-ico" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.75M2.6 1.8v3h3" fill="none" stroke="currentColor"
+                      stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>Clear Filters</span>
+        </button>
+
+    </section>
+
+    <!-- ===================== SCORE CARDS ===================== -->
+    <section class="eik-row" ng-if="c.dash">
+
+        <div class="eik-card eik-blue">
+            <span class="eik-ico">&#8377;</span>
+            <div class="eik-body">
+                <div class="eik-lb">Total Export Value</div>
+                <div class="eik-v">&#8377; {{c.dash.kpi.fob}}</div>
+                <div class="eik-d" ng-if="c.dash.kpi.fobFc">{{c.dash.kpi.fobFc}}</div>
+            </div>
+        </div>
+
+        <div class="eik-card eik-amber">
+            <span class="eik-ico">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="8" width="14" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M2.5 5.5h15v3h-15zM10 5.5V17M10 5.5c-1.5-3-4.5-3-4.5-1s3 1 4.5 1c1.5 0 4.5 1 4.5-1s-3-2-4.5 1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+            </span>
+            <div class="eik-body">
+                <div class="eik-lb">Total Incentive Entitlement</div>
+                <div class="eik-v">&#8377; {{c.dash.kpi.ent}}</div>
+                <div class="eik-d" ng-if="c.dash.kpi.entPct !== null"><b>{{c.dash.kpi.entPct}}%</b> of FOB value</div>
+            </div>
+        </div>
+
+        <div class="eik-card eik-green">
+            <span class="eik-ico">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10.5l3.2 3.2L15 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <div class="eik-body">
+                <div class="eik-lb">Incentive Realised</div>
+                <div class="eik-v">{{c.dash.kpi.hasReal ? '&#8377; ' + c.dash.kpi.real : '&ndash;'}}</div>
+                <div class="eik-d" ng-if="c.dash.kpi.hasReal && c.dash.kpi.scrolls !== null">credited against <b>{{c.dash.kpi.scrolls}}</b> {{c.dash.kpi.scrolls === 1 ? 'scroll' : 'scrolls'}}</div>
+                <div class="eik-d" ng-if="!c.dash.kpi.hasReal">realised amount field not connected</div>
+            </div>
+        </div>
+
+        <div class="eik-card eik-red">
+            <span class="eik-ico">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 6v4.3l2.8 1.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </span>
+            <div class="eik-body">
+                <div class="eik-lb">Outstanding Realisation</div>
+                <div class="eik-v">&#8377; {{c.dash.kpi.outstanding}}</div>
+                <div class="eik-d" ng-if="c.dash.kpi.hasReal"><b class="eik-crit">{{c.dash.kpi.overdue}} overdue</b> &middot; {{c.dash.kpi.atRisk}} at risk</div>
+                <div class="eik-d" ng-if="!c.dash.kpi.hasReal">whole entitlement (no realised field)</div>
+            </div>
+        </div>
+
+        <div class="eik-card eik-purple">
+            <span class="eik-ico">%</span>
+            <div class="eik-body">
+                <div class="eik-lb">Realisation %</div>
+                <div class="eik-v">{{c.dash.kpi.realPct !== null ? c.dash.kpi.realPct + '%' : '&ndash;'}}</div>
+                <div class="eik-d" ng-if="c.dash.kpi.realPct !== null">Drawback <b>{{c.dash.kpi.dbkPct !== null ? c.dash.kpi.dbkPct + '%' : '&ndash;'}}</b> &middot; RoDTEP <b class="eik-crit">{{c.dash.kpi.rodPct !== null ? c.dash.kpi.rodPct + '%' : '&ndash;'}}</b></div>
+            </div>
+        </div>
+
+        <div class="eik-card eik-teal">
+            <span class="eik-ico">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 2.5h6l3.5 3.5v11.5h-9.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 10h5M8 13h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            </span>
+            <div class="eik-body">
+                <div class="eik-lb">No. of Shipping Bills</div>
+                <div class="eik-v">{{c.dash.kpi.bills}}</div>
+                <div class="eik-d">{{c.dash.kpi.lines}} invoice {{c.dash.kpi.lines === 1 ? 'line' : 'lines'}}<span ng-if="c.dash.kpi.businessLines"> &middot; {{c.dash.kpi.businessLines}} business {{c.dash.kpi.businessLines === 1 ? 'line' : 'lines'}}</span></div>
+            </div>
+        </div>
+
+    </section>
+
+    <!-- ===================== REPORT CARDS ===================== -->
+    <section class="eic-row" ng-if="c.dash">
+
+        <!-- Incentive vs Realisation Trend -->
+        <div class="eic-card">
+            <div class="eic-head">
+                <div>
+                    <h3 class="eic-title">Incentive vs Realisation Trend</h3>
+                    <div class="eic-sub">{{c.dash.trend.notes[c.trendMode]}}</div>
+                </div>
+                <span class="eic-seg">
+                    <button type="button" ng-class="{ 'on': c.trendMode === 'week' }" ng-click="c.setTrendMode('week')">Week</button>
+                    <button type="button" ng-class="{ 'on': c.trendMode === 'month' }" ng-click="c.setTrendMode('month')">Month</button>
+                </span>
+            </div>
+            <div class="eic-legend">
+                <span><i class="eic-sq eic-sq-ent"></i>Incentive Entitlement</span>
+                <span><i class="eic-sq eic-sq-real"></i>Incentive Realised</span>
+                <span ng-if="c.dash.kpi.hasReal"><i class="eic-ln"></i>Realisation %</span>
+            </div>
+            <svg class="eic-trend" ng-if="c.trend && c.trend.bars.length" viewBox="0 0 560 240" preserveAspectRatio="xMidYMid meet">
+                <g ng-repeat="t in c.trend.ticks">
+                    <line ng-attr-x1="{{t.x1}}" ng-attr-x2="{{t.x2}}" ng-attr-y1="{{t.y}}" ng-attr-y2="{{t.y}}" class="eic-grid"></line>
+                    <text ng-attr-x="{{t.x1 - 6}}" ng-attr-y="{{t.y + 3}}" text-anchor="end" class="eic-axis">{{t.left}}</text>
+                    <text ng-attr-x="{{t.x2 + 6}}" ng-attr-y="{{t.y + 3}}" text-anchor="start" class="eic-axis" ng-if="c.dash.kpi.hasReal">{{t.right}}</text>
+                </g>
+                <rect ng-repeat="b in c.trend.bars" ng-attr-x="{{b.x}}" ng-attr-y="{{b.y}}" ng-attr-width="{{b.w}}" ng-attr-height="{{b.h}}" ng-attr-class="{{b.cls}}"><title>{{b.title}}</title></rect>
+                <polyline ng-if="c.trend.points" ng-attr-points="{{c.trend.points}}" class="eic-line"></polyline>
+                <g ng-repeat="d in c.trend.dots">
+                    <circle ng-attr-cx="{{d.x}}" ng-attr-cy="{{d.y}}" r="3.5" class="eic-dot"></circle>
+                    <text ng-attr-x="{{d.x}}" ng-attr-y="{{d.y - 8}}" text-anchor="middle" class="eic-dot-lbl">{{d.text}}</text>
+                </g>
+                <g ng-repeat="l in c.trend.labels">
+                    <text ng-attr-x="{{l.x}}" ng-attr-y="{{l.y}}" text-anchor="middle" class="eic-axis">{{l.l1}}</text>
+                    <text ng-if="l.l2" ng-attr-x="{{l.x}}" ng-attr-y="{{l.y + 11}}" text-anchor="middle" class="eic-axis">{{l.l2}}</text>
+                </g>
+            </svg>
+            <div class="eic-empty" ng-if="!c.trend || !c.trend.bars.length">No shipping bills in this range</div>
+        </div>
+
+        <!-- Incentive Realisation by Scheme -->
+        <div class="eic-card">
+            <div class="eic-head">
+                <div>
+                    <h3 class="eic-title">Incentive Realisation by Scheme</h3>
+                    <div class="eic-sub" ng-if="c.dash.scheme.note">{{c.dash.scheme.note}}</div>
+                    <div class="eic-sub" ng-if="!c.dash.scheme.hasReal">Realised amount field not connected</div>
+                </div>
+            </div>
+            <div class="eic-donut-wrap">
+                <svg class="eic-donut" viewBox="0 0 220 220">
+                    <circle cx="110" cy="110" r="84" fill="none" stroke="#EEF2F7" stroke-width="40" ng-if="!c.dash.scheme.slices.length"></circle>
+                    <path ng-repeat="sl in c.dash.scheme.slices" ng-attr-d="{{sl.d}}" ng-attr-fill="{{sl.color}}"></path>
+                    <text ng-repeat="sl in c.dash.scheme.slices" ng-if="sl.showPct" ng-attr-x="{{sl.lx}}" ng-attr-y="{{sl.ly}}" text-anchor="middle" class="eic-donut-pct">{{sl.pct}}%</text>
+                    <text x="110" y="110" text-anchor="middle" class="eic-donut-v">&#8377; {{c.dash.scheme.total}}</text>
+                    <text x="110" y="128" text-anchor="middle" class="eic-donut-l">Realised</text>
+                </svg>
+                <div class="eic-sch-list">
+                    <div class="eic-sch" ng-repeat="x in c.dash.scheme.rows">
+                        <i class="eic-sch-dot" ng-style="{ background: x.color }"></i>
+                        <div class="eic-sch-name">
+                            <b>{{x.label}}</b>
+                            <span>{{x.ofEnt}}% of &#8377; {{x.entText}} entitled</span>
+                        </div>
+                        <span class="eic-sch-pct">{{x.share}}%</span>
+                        <span class="eic-sch-amt">&#8377; {{x.realText}}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Top 5 Clients by Incentive Realised -->
+        <div class="eic-card">
+            <div class="eic-head">
+                <div>
+                    <h3 class="eic-title">Top 5 Clients by Incentive {{c.dash.top.byReal ? 'Realised' : 'Entitlement'}}</h3>
+                    <div class="eic-sub" ng-if="c.dash.top.rows.length">Business lines &middot; top five hold <b>{{c.dash.top.share}}%</b> of {{c.dash.top.byReal ? 'realised' : 'entitlement'}}</div>
+                </div>
+            </div>
+            <div class="eic-top">
+                <div class="eic-top-row" ng-repeat="x in c.dash.top.rows" data-amt="&#8377; {{x.value}}">
+                    <span class="eic-top-name" title="{{x.name}}">{{x.name}}</span>
+                    <span class="eic-top-track"><i ng-style="{ width: x.width + '%', background: x.color }"></i><span class="eic-top-amt">&#8377; {{x.value}}</span></span>
+                </div>
+                <div class="eic-empty" ng-if="!c.dash.top.rows.length">No client on the shipping bills in this range</div>
+            </div>
+        </div>
+
+    </section>
+
+    <!-- ===================== REPORT CARDS - ROW 2 ===================== -->
+    <section class="eic-row eic-row2" ng-if="c.dash && c.dash.region">
+
+        <!-- Incentive Realisation by Region -->
+        <div class="eic-card eic-flex">
+            <div class="eic-head">
+                <div>
+                    <h3 class="eic-title">Incentive Realisation by Region</h3>
+                    <div class="eic-sub">Share of realised incentive by destination region</div>
+                </div>
+            </div>
+            <div class="eir-map">
+                <div class="eir-pin" ng-repeat="r in c.dash.region.rows" ng-style="{ left: r.x + '%', top: r.y + '%' }">
+                    <span class="eir-name" ng-style="{ color: r.color }">{{r.name}}</span>
+                    <span class="eir-dot" ng-style="{ 'border-color': r.color, 'box-shadow': '0 0 0 5px ' + r.color + '33' }"></span>
+                    <span class="eir-pct" ng-style="{ color: r.color }">{{r.pct | number:1}}%</span>
+                </div>
+            </div>
+            <div class="eir-note">{{c.dash.region.note}}</div>
+        </div>
+
+        <!-- Top 5 Products / HS Codes -->
+        <div class="eic-card eic-flex">
+            <div class="eic-head">
+                <div>
+                    <h3 class="eic-title">Top 5 Products / HS Codes</h3>
+                    <div class="eic-sub">Ranked by incentive entitlement</div>
+                </div>
+            </div>
+            <div class="eip-wrap">
+                <table class="eip-table">
+                    <thead>
+                        <tr>
+                            <th>HSN</th>
+                            <th>Product Description</th>
+                            <th class="eip-num">Export Value</th>
+                            <th class="eip-num">Incentive</th>
+                            <th>Realisation %</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="x in c.dash.products">
+                            <td class="eip-hsn">{{x.hsn}}</td>
+                            <td class="eip-desc" title="{{x.desc}}">{{x.desc || '&mdash;'}}</td>
+                            <td class="eip-num">&#8377; {{x.value}}</td>
+                            <td class="eip-num">&#8377; {{x.incentive}}</td>
+                            <td>
+                                <span class="eip-real">
+                                    <b>{{x.pct}}%</b>
+                                    <span class="eip-track"><i ng-style="{ width: x.pct + '%' }"></i></span>
+                                </span>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Outstanding Realisation -->
+        <div class="eic-card eic-flex">
+            <div class="eic-head">
+                <div>
+                    <h3 class="eic-title">Outstanding Realisation</h3>
+                    <div class="eic-sub"><b>{{c.dash.outstanding.items}}</b> bill-scheme items &middot; {{c.dash.outstanding.overdue}} overdue &middot; {{c.dash.outstanding.atRisk}} at risk</div>
+                </div>
+            </div>
+            <div class="eio-list">
+                <div class="eio-row" ng-repeat="r in c.dash.outstanding.rows">
+                    <div class="eio-who">
+                        <span class="eio-client">{{r.client}}</span>
+                        <span class="eio-sb">SB {{r.sb}}</span>
+                    </div>
+                    <span class="eio-scheme">{{r.scheme}}</span>
+                    <span class="eio-amt">&#8377; {{r.amount}}</span>
+                    <span class="eio-days" title="days since the shipping bill">{{r.days}}</span>
+                    <span class="eio-pill" ng-class="r.status === 'Overdue' ? 'eio-over' : 'eio-risk'">{{r.status}}</span>
+                </div>
+            </div>
+        </div>
+
+    </section>
+
+    <!-- ===================== EXPORT INCENTIVE DETAILS =====================
+         Same table UI as the Import Export Tracker's Transactions table
+         (shp-tx-card / shp-tx-bar / shp-tx-wrap / shp-tx-table / pager) -->
+    <section class="eit-card" ng-if="c.dash && c.dash.details">
+
+        <div class="eit-bar">
+            <h4 class="eit-title">Export Incentive Details</h4>
+            <input type="search"
+                   class="eit-search"
+                   ng-model="c.det.q"
+                   ng-change="c.det.page = 0"
+                   placeholder="Search invoice, SB, client, HSN&hellip;"
+                   aria-label="Search export incentive lines">
+            <span class="eit-count">{{c.detInfo().total | number}} invoice {{c.detInfo().total === 1 ? 'line' : 'lines'}} &middot; click a column to sort</span>
+
+            <!-- EXPORT (same as the other dashboards: Excel Export / CSV Export) -->
+            <div class="eid-export eit-export">
+                <button type="button"
+                        class="eid-btn"
+                        ng-class="{ 'open': c.exportMenuOpen }"
+                        ng-disabled="c.exporting"
+                        ng-click="c.toggleExportMenu($event)">
+                    <svg class="eid-btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M8 1.5v8.2M4.6 6.6 8 10l3.4-3.4M2.5 11.5v2h11v-2"
+                              fill="none" stroke="currentColor" stroke-width="1.6"
+                              stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    <span ng-if="!c.exporting">Export</span>
+                    <span ng-if="c.exporting">Exporting&hellip;</span>
+                    <svg class="eid-btn-caret" viewBox="0 0 10 10" aria-hidden="true">
+                        <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor"
+                              stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </button>
+
+                <div class="eid-export-menu" ng-if="c.exportMenuOpen" ng-click="$event.stopPropagation()">
+                    <div class="eid-export-menu-head">Export {{c.detInfo().total | number}} row(s) as</div>
+                    <a href="" class="eid-export-item" ng-click="c.detExport('excel')">
+                        <span class="eid-file-badge eid-file-xls">XLS</span>
+                        <span class="eid-export-text">
+                            <span class="eid-export-title">Excel Export</span>
+                            <span class="eid-export-sub">Excel workbook (.xls)</span>
+                        </span>
+                    </a>
+                    <a href="" class="eid-export-item" ng-click="c.detExport('csv')">
+                        <span class="eid-file-badge eid-file-csv">CSV</span>
+                        <span class="eid-export-text">
+                            <span class="eid-export-title">CSV Export</span>
+                            <span class="eid-export-sub">Comma-separated values (.csv)</span>
+                        </span>
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <div class="eit-wrap">
+            <table class="eit-table">
+                <thead>
+                    <tr>
+                        <th ng-click="c.detSort('date')" scope="col">Date{{c.detArrow('date')}}</th>
+                        <th ng-click="c.detSort('client')" scope="col">Client{{c.detArrow('client')}}</th>
+                        <th ng-click="c.detSort('sb')" scope="col">SB No{{c.detArrow('sb')}}</th>
+                        <th ng-click="c.detSort('hsn')" scope="col">HSN{{c.detArrow('hsn')}}</th>
+                        <th ng-click="c.detSort('desc')" scope="col">Product Description{{c.detArrow('desc')}}</th>
+                        <th ng-click="c.detSort('country')" scope="col">Country{{c.detArrow('country')}}</th>
+                        <th class="num" ng-click="c.detSort('value')" scope="col">Export Value{{c.detArrow('value')}}</th>
+                        <th class="num" ng-click="c.detSort('ent')" scope="col">Incentive Entitlement{{c.detArrow('ent')}}</th>
+                        <th class="num" ng-click="c.detSort('real')" scope="col">Realised{{c.detArrow('real')}}</th>
+                        <th ng-click="c.detSort('status')" scope="col">Status{{c.detArrow('status')}}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr ng-repeat="r in c.detPage()">
+                        <td>{{r.dateText}}</td>
+                        <td>{{r.client}}</td>
+                        <td class="eit-mono">{{r.sb}}</td>
+                        <td class="eit-mono">{{r.hsn}}</td>
+                        <td class="eit-desc" title="{{r.desc}}"><span ng-if="r.desc">{{r.desc}}</span><span class="eit-faint" ng-if="!r.desc">&mdash;</span></td>
+                        <td><span ng-if="r.country">{{r.country}}</span><span class="eit-faint" ng-if="!r.country">&mdash;</span></td>
+                        <td class="num">&#8377;{{r.valueText}}</td>
+                        <td class="num">&#8377;{{r.entText}}</td>
+                        <td class="num">&#8377;{{r.realText}}</td>
+                        <td><span class="eit-pill" ng-class="c.detStatusClass(r.status)">{{r.status}}</span></td>
+                    </tr>
+                    <tr ng-if="!c.detPage().length">
+                        <td colspan="10"><div class="eit-empty">No invoice lines match the search</div></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="eit-pager">
+            <button type="button" ng-disabled="c.detInfo().first" ng-click="c.det.page = c.det.page - 1">Previous</button>
+            <span>Page {{c.det.page + 1}} of {{c.detPageCount()}}</span>
+            <button type="button" ng-disabled="c.detInfo().last" ng-click="c.det.page = c.det.page + 1">Next</button>
+        </div>
+
+        <p class="eit-note"><b>Status rule.</b> {{c.dash.details.rule}} <b>Client</b> is the business line. <b>Data</b> {{c.dash.details.data}}</p>
+
+    </section>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

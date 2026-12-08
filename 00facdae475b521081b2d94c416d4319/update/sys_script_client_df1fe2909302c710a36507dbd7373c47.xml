@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>false</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field/>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Onsubmit Duplicate Invoice</name>
+        <order/>
+        <script><![CDATA[function onSubmit() {
+    // If we have already validated, let the form submit normally
+    if (g_form._validatedSubmit === true) {
+        return true;
+    }
+
+    var ga = new GlideAjax("LoadDetails");
+    ga.addParam("sysparm_name", "duplicateInvoice");
+    ga.addParam("sysparm_invoice_sys_id", g_form.getUniqueValue());
+    ga.addParam("sysparm_invoice_number", g_form.getValue("invoice_number"));
+    ga.addParam("sysparm_invoice_date", g_form.getValue("invoice_date"));
+	ga.addParam("sysparam_invoice_value",g_form.getValue("invoice_value"));
+
+    ga.getXMLAnswer(function(response) {
+        var dup = JSON.parse(response);
+		//g_form.addErrorMessage(dup+"invoice Number"+g_form.getValue('invoice_number')+""+);
+
+        if (dup && dup.length > 0) {
+            // --- BUILD THE HTML TABLE WITH ALL 5 FIELDS ---
+            var htmlBody = "<div style='font-family: Arial, sans-serif; padding: 10px;'>";
+            
+            // APPLY ROLE CHECK: If the user DOES NOT have the role, inject CSS to hide the button completely
+            if (!g_user.hasRole('x_satr_project_a_0.admin')) {
+                htmlBody += "<style>#ok_button { display: none !important; }</style>";
+                htmlBody += "<p style='color: #d9534f; font-weight: bold; font-size: 14px; margin-bottom: 12px;'>Duplicate Invoice Found. (Review Only - Only Admins can confirm creation)</p>";
+            } else {
+                htmlBody += "<p style='color: #d9534f; font-weight: bold; font-size: 14px; margin-bottom: 12px;'>Duplicate Invoice Found. Confirm the record Creation?</p>";
+            }
+            
+            htmlBody += "<table style='width:100%; border-collapse: collapse; font-size: 12px;'>";
+            htmlBody += "<tr style='background-color: #f2f2f2; border-bottom: 2px solid #ddd; font-weight: bold;'>";
+            htmlBody += "<th style='padding: 8px; text-align: left; border: 1px solid #ddd;'>Transaction Number</th>";
+            htmlBody += "<th style='padding: 8px; text-align: left; border: 1px solid #ddd;'>Consignor Name</th>";
+            htmlBody += "<th style='padding: 8px; text-align: left; border: 1px solid #ddd;'>Invoice Number</th>";
+            htmlBody += "<th style='padding: 8px; text-align: left; border: 1px solid #ddd;'>Invoice Date</th>";
+            htmlBody += "<th style='padding: 8px; text-align: left; border: 1px solid #ddd;'>Invoice Value</th>";
+            htmlBody += "</tr>";
+
+            // Loop through the parsed duplicates
+            for (var i = 0; i < dup.length; i++) {
+                htmlBody += "<tr style='border-bottom: 1px solid #ddd;'>";
+                htmlBody += "<td style='padding: 8px; border: 1px solid #ddd;'>" + (dup[i].Transcation_Number || 'N/A') + "</td>";
+                htmlBody += "<td style='padding: 8px; border: 1px solid #ddd;'>" + (dup[i].Consignor_Name || 'N/A') + "</td>";
+                htmlBody += "<td style='padding: 8px; border: 1px solid #ddd;'>" + (dup[i].Invoice_Number || 'N/A') + "</td>";
+                htmlBody += "<td style='padding: 8px; border: 1px solid #ddd;'>" + (dup[i].invoice_date || 'N/A') + "</td>";
+                htmlBody += "<td style='padding: 8px; border: 1px solid #ddd;'>" + (dup[i].invoice_value || 'N/A') + "</td>";
+                htmlBody += "</tr>";
+            }
+            htmlBody += "</table></div>";
+
+            // --- RENDER GLIDEMODAL ---
+            var modal = new GlideModal('glide_confirm_basic', false, 750);
+            modal.setTitle('Duplicate Warning');
+            modal.setPreference('title', htmlBody); 
+            
+            // USER CLICKS OK:
+            modal.setPreference('onPromptComplete', function() {
+                var remarksMessage = "User approved duplicate creation. Duplicate details: " + response;
+                
+                // 1. Log the approval remark to the server
+                var logGa = new GlideAjax("LoadDetails");
+                logGa.addParam("sysparm_name", "logTransactionRemarks"); 
+                logGa.addParam("sysparm_remarks", remarksMessage);
+                logGa.addParam("sysparm_sys_id", g_form.getValue("transaction_number"));
+                
+                logGa.getXMLAnswer(function() {
+                    // 2. Submit the form safely AFTER the logging response completes
+                    executeSubmit();
+                });
+            });
+
+            // USER CLICKS CANCEL / CLOSE:
+            modal.setPreference('onPromptCancel', function() {
+                var logGa = new GlideAjax("LoadDetails");
+                logGa.addParam("sysparm_name", "logTransactionRemarks"); 
+                logGa.addParam("sysparm_remarks", "User cancelled record creation after duplicate warning alert.");
+                logGa.addParam("sysparm_sys_id", g_form.getValue("transaction_number"));
+                logGa.getXMLAnswer();
+            });
+
+            modal.render();
+
+        } else {
+            // No duplicates found, bypass and submit safely
+            executeSubmit();
+        }
+    });
+
+    // Hold the initial submission to wait for the asynchronous duplicate validation check
+    return false; 
+}
+
+function executeSubmit() {
+    g_form._validatedSubmit = true;
+    
+    // Get the UI Action name (e.g., 'sysverb_insert', 'sysverb_update')
+    var actionName = g_form.getActionName() || 'sysverb_insert'; 
+    
+    if (typeof gsftSubmit !== 'undefined') {
+        gsftSubmit(null, g_form.getFormElement(), actionName);
+    } else {
+        g_form.submit(actionName);
+    }
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-09 06:48:50</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>df1fe2909302c710a36507dbd7373c47</sys_id>
+        <sys_mod_count>24</sys_mod_count>
+        <sys_name>Onsubmit Duplicate Invoice</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_df1fe2909302c710a36507dbd7373c47</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-13 12:05:08</sys_updated_on>
+        <table>x_satr_project_a_0_invoice_details</table>
+        <type>onSubmit</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

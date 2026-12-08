@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_email">
+    <sys_script_email action="INSERT_OR_UPDATE">
+        <name>show_duplicate_igms</name>
+        <new_lines_to_html>false</new_lines_to_html>
+        <script><![CDATA[(function() {
+
+    // =========================================================
+    // GET DUPLICATE DATA FROM EVENT
+    // =========================================================
+
+    var data = {};
+
+    try {
+
+        data = JSON.parse(
+            event.parm1 || '{}'
+        );
+
+    } catch (e) {
+
+        gs.error(
+            '[Duplicate IGM Email] Invalid event data: ' +
+            e.message
+        );
+
+        return;
+    }
+
+
+    var mawbDuplicates =
+        data.mawb_duplicates || [];
+
+    var hawbDuplicates =
+        data.hawb_duplicates || [];
+
+
+    // =========================================================
+    // START HTML
+    // =========================================================
+
+    var html = '';
+
+    html += '<div style="font-family:Arial,sans-serif; ' +
+        'font-size:14px; color:#333;">';
+
+
+    // =========================================================
+    // HEADER
+    // =========================================================
+
+    html += '<div style="background:#f8d7da; ' +
+        'border:1px solid #f5c2c7; ' +
+        'padding:15px; ' +
+        'margin-bottom:15px;">';
+
+    html += '<h2 style="margin:0; color:#b02a37;">';
+    html += 'Duplicate IGM Records Found';
+    html += '</h2>';
+
+    html += '</div>';
+
+
+    // =========================================================
+    // MESSAGE
+    // =========================================================
+
+    html += '<p>';
+    html += 'The IGM you recently submitted contains duplicate ';
+    html += 'MAWB/MBL or HAWB/HBL records that already exist ';
+    html += 'in the system.';
+    html += '</p>';
+
+    html += '<p>';
+    html += 'Please review the duplicate records below before ';
+    html += 'proceeding with the IGM submission.';
+    html += '</p>';
+
+
+    // =========================================================
+    // MAWB / MBL DUPLICATES
+    // =========================================================
+
+    if (mawbDuplicates.length > 0) {
+
+        html += '<h3 style="color:#333; margin-top:20px;">';
+        html += 'Duplicate MAWB / MBL Records';
+        html += '</h3>';
+
+
+        html += '<table border="1" ' +
+            'cellpadding="8" ' +
+            'cellspacing="0" ' +
+            'style="border-collapse:collapse; ' +
+            'width:100%; border:1px solid #ccc;">';
+
+
+        // HEADER
+        html += '<tr style="background:#f2f2f2;">';
+
+        html += '<th style="text-align:left;">';
+        html += 'MAWB / MBL Number';
+        html += '</th>';
+
+        html += '<th style="text-align:left;">';
+        html += 'Date';
+        html += '</th>';
+
+        html += '<th style="text-align:left;">';
+        html += 'Transaction Number';
+        html += '</th>';
+
+        html += '</tr>';
+
+
+        // ROWS
+        for (
+            var i = 0;
+            i < mawbDuplicates.length;
+            i++
+        ) {
+
+            var mawb =
+                mawbDuplicates[i];
+
+
+            html += '<tr>';
+
+
+            html += '<td>';
+            html += mawb.MAWB_MBL_No || '';
+            html += '</td>';
+
+
+            html += '<td>';
+            html += mawb.Date || '';
+            html += '</td>';
+
+
+            html += '<td>';
+            html += mawb.Transcation_Number || '';
+            html += '</td>';
+
+
+            html += '</tr>';
+        }
+
+
+        html += '</table>';
+    }
+
+
+    // =========================================================
+    // HAWB / HBL DUPLICATES
+    // =========================================================
+
+    if (hawbDuplicates.length > 0) {
+
+        html += '<h3 style="color:#333; margin-top:25px;">';
+        html += 'Duplicate HAWB / HBL Records';
+        html += '</h3>';
+
+
+        html += '<table border="1" ' +
+            'cellpadding="8" ' +
+            'cellspacing="0" ' +
+            'style="border-collapse:collapse; ' +
+            'width:100%; border:1px solid #ccc;">';
+
+
+        // HEADER
+        html += '<tr style="background:#f2f2f2;">';
+
+        html += '<th style="text-align:left;">';
+        html += 'HAWB / HBL Number';
+        html += '</th>';
+
+        html += '<th style="text-align:left;">';
+        html += 'Date';
+        html += '</th>';
+
+        html += '<th style="text-align:left;">';
+        html += 'Transaction Number';
+        html += '</th>';
+
+        html += '</tr>';
+
+
+        // ROWS
+        for (
+            var j = 0;
+            j < hawbDuplicates.length;
+            j++
+        ) {
+
+            var hawb =
+                hawbDuplicates[j];
+
+
+            html += '<tr>';
+
+
+            html += '<td>';
+            html += hawb.HAWB_HBL_No || '';
+            html += '</td>';
+
+
+            html += '<td>';
+            html += hawb.Date || '';
+            html += '</td>';
+
+
+            html += '<td>';
+            html += hawb.Transcation_Number || '';
+            html += '</td>';
+
+
+            html += '</tr>';
+        }
+
+
+        html += '</table>';
+    }
+
+
+    // =========================================================
+    // INSTRUCTION BOX
+    // =========================================================
+
+    html += '<div style="margin-top:25px; ' +
+        'padding:15px; ' +
+        'background:#fff3cd; ' +
+        'border:1px solid #ffecb5;">';
+
+
+    html += '<strong>';
+    html += 'Action Required';
+    html += '</strong>';
+
+
+    html += '<p style="margin-bottom:0;">';
+
+    html += 'Please review the duplicate IGM records carefully. ';
+    html += 'You may either continue with the existing IGM data ';
+    html += 'or submit revised IGM data.';
+
+    html += '</p>';
+
+    html += '</div>';
+
+
+    // =========================================================
+    // END HTML
+    // =========================================================
+
+    html += '</div>';
+
+
+    // =========================================================
+    // PRINT EMAIL CONTENT
+    // =========================================================
+
+    template.print(html);
+
+})();]]></script>
+        <sys_class_name>sys_script_email</sys_class_name>
+        <sys_created_by>madhuri@cargomen.com</sys_created_by>
+        <sys_created_on>2026-09-08 05:36:32</sys_created_on>
+        <sys_id>77f8688c935f4350a36507dbd7373c99</sys_id>
+        <sys_mod_count>2</sys_mod_count>
+        <sys_name>show_duplicate_igms</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_email_77f8688c935f4350a36507dbd7373c99</sys_update_name>
+        <sys_updated_by>madhuri@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-09-08 06:34:40</sys_updated_on>
+    </sys_script_email>
+</record_update>

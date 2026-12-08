@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_export_controls</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>BasedOnSchemeCodeAutopopulateRate</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+    var itemIds = current.item ? current.item.split(',') : [];
+
+    while (itemIds.length > 0) {
+        var itemSysId = itemIds.shift().trim();
+
+        var itemGR = new GlideRecord('x_satr_project_a_0_export_item_details');
+        if (!itemGR.get(itemSysId))
+            continue;
+
+        /* Get HSN code */
+        var hsnCode = '';
+        if (itemGR.ritc_hsn_code) {
+            var hsnGR = itemGR.ritc_hsn_code.getRefRecord();
+            hsnCode = hsnGR.u_hsn_code + '';
+        }
+
+        /* Get Scheme code */
+        var schemeCode = '';
+        if (current.scheme_code) {
+            var schemeGR = current.scheme_code.getRefRecord();
+            schemeCode = schemeGR.u_scheme_code + '';
+        }
+
+        var specialCodes = ['17', '21', '01', '02', '03', '04', '05'];
+
+        /* SPECIAL SCHEME */
+        if (specialCodes.indexOf(schemeCode) > -1 && hsnCode) {
+
+            var exportLibGr = new GlideRecord('u_export_schme_code');
+            exportLibGr.addQuery('u_tariff_heading', hsnCode);
+            exportLibGr.query();
+
+            if (exportLibGr.next()) {
+                itemGR.rate = parseFloat(exportLibGr.getValue('u_rate_as_age_of_fob')) || 0;
+                itemGR.rodtep_claim = exportLibGr.u_rodtep_claim;
+                itemGR.cap_value = exportLibGr.u_cap_rs_per_uqc;
+                itemGR.update();
+            }
+
+        }
+        /* NORMAL SCHEME */
+        else if (hsnCode) {
+
+            var exportLibGr2 = new GlideRecord('u_export_library');
+            exportLibGr2.addQuery('u_tariff_heading', hsnCode);
+            exportLibGr2.query();
+
+            if (exportLibGr2.next()) {
+                itemGR.rate = parseFloat(exportLibGr2.getValue('u_rate_as_age_of_fob')) || 0;
+                itemGR.rodtep_claim = exportLibGr2.u_rodtep_claim;
+                itemGR.cap_value = exportLibGr2.u_cap_rs_per_uqc;
+                itemGR.update();
+            }
+        }
+    }
+
+})(current, previous);
+]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-26 08:48:57</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>a4d66a9e932fa210a36507dbd7373c28</sys_id>
+        <sys_mod_count>11</sys_mod_count>
+        <sys_name>BasedOnSchemeCodeAutopopulateRate</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_a4d66a9e932fa210a36507dbd7373c28</sys_update_name>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-12-24 07:17:04</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=a4d66a9e932fa210a36507dbd7373c28"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>a4d66a9e932fa210a36507dbd7373c28</id>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-26 08:48:57</sys_created_on>
+        <sys_id>985ca652936fa210a36507dbd7373c94</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-08-26 08:48:57</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

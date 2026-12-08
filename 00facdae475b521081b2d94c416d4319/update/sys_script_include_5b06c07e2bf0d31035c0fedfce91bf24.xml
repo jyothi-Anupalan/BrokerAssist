@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>false</active>
+        <api_name>x_satr_project_a_0.FleetXAttachmentCheck</api_name>
+        <caller_access/>
+        <client_callable>true</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>FleetXAttachmentCheck</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var FleetXAttachmentCheck = Class.create();
+
+FleetXAttachmentCheck.prototype = Object.extendsObject(global.AbstractAjaxProcessor, {
+
+    /*
+     * Returns 'true' when the FleetX PDF is attached to the transaction.
+     * Name: 'Consignment-Note-<number>.pdf'
+     * (the old name without '.pdf' is also accepted, for transactions sent earlier)
+     */
+
+    hasFleetXPdf: function() {
+
+        var transactionSysId = this.getParameter('sysparm_transaction_id');
+
+        if (!transactionSysId) {
+            return 'false';
+        }
+
+        var tGr = new GlideRecord('x_satr_project_a_0_transaction');
+
+        if (!tGr.get(transactionSysId) || !tGr.canRead()) {
+            return 'false';
+        }
+
+        var baseName = 'Consignment-Note-' + tGr.getValue('number');
+
+        var attGr = new GlideRecord('sys_attachment');
+        attGr.addQuery('table_name', 'x_satr_project_a_0_transaction');
+        attGr.addQuery('table_sys_id', transactionSysId);
+        attGr.addQuery('file_name', 'IN', baseName + '.pdf,' + baseName);
+        attGr.setLimit(1);
+        attGr.query();
+
+        return attGr.hasNext() ? 'true' : 'false';
+    },
+
+    type: 'FleetXAttachmentCheck'
+});]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-30 05:41:00</sys_created_on>
+        <sys_id>5b06c07e2bf0d31035c0fedfce91bf24</sys_id>
+        <sys_mod_count>3</sys_mod_count>
+        <sys_name>FleetXAttachmentCheck</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_5b06c07e2bf0d31035c0fedfce91bf24</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-01 11:34:49</sys_updated_on>
+    </sys_script_include>
+</record_update>

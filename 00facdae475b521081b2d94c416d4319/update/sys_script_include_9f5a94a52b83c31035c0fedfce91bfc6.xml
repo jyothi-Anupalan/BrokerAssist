@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.TransactionDocumentRequest</api_name>
+        <caller_access/>
+        <client_callable>true</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>TransactionDocumentRequest</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var TransactionDocumentRequest = Class.create();
+
+TransactionDocumentRequest.prototype = Object.extendsObject(global.AbstractAjaxProcessor, {
+
+    createTask: function() {
+
+        try {
+
+            // Get parameters from UI Action
+            var transactionSysId =
+                this.getParameter('sysparm_transaction_sys_id');
+
+            var documentRequest =
+                this.getParameter('sysparm_document_request');
+
+
+            // Validate transaction
+            if (!transactionSysId) {
+                return "Transaction sys_id is missing";
+            }
+
+
+            // Validate document request
+            if (!documentRequest) {
+                return "Document request is missing";
+            }
+
+
+            // =====================================================
+            // GET TRANSACTION
+            // =====================================================
+
+            var transaction = new GlideRecord(
+                'x_satr_project_a_0_transaction'
+            );
+
+            if (!transaction.get(transactionSysId)) {
+                return "Transaction record not found";
+            }
+
+
+            // =====================================================
+            // GET BRANCH
+            // =====================================================
+
+            var branchSysId = transaction.getValue(
+                'x_satr_project_a_0_importer_name'
+            );
+
+            if (!branchSysId) {
+                return "Branch is not selected on Transaction";
+            }
+
+
+            // =====================================================
+            // GET BRANCH RECORD
+            // =====================================================
+
+            var branch = new GlideRecord(
+                'x_satr_project_a_0_branches'
+            );
+
+            if (!branch.get(branchSysId)) {
+                return "Branch record not found";
+            }
+
+
+            // =====================================================
+            // GET PRIMARY CONTACT
+            // =====================================================
+
+            var primaryContact =
+                branch.getValue('primary_contact');
+
+            if (!primaryContact) {
+                return "Primary Contact is empty on Branch";
+            }
+
+
+            // =====================================================
+            // CREATE TRANSACTION TASK
+            // =====================================================
+
+            var task = new GlideRecord(
+                'x_satr_project_a_0_import_transaction_task'
+            );
+
+            task.initialize();
+
+
+            // Transaction
+            task.setValue(
+                'transaction',
+                transactionSysId
+            );
+
+
+            // Assigned to = Branch Primary Contact
+            task.setValue(
+                'assigned_to',
+                primaryContact
+            );
+         
+
+            // Short description = user input
+            task.setValue(
+                'short_description',
+                documentRequest
+            );
+
+
+            // Set Priority if field exists
+            if (task.isValidField('priority')) {
+                task.setValue('priority', '4');
+            }
+
+
+            // Set State if field exists
+            if (task.isValidField('state')) {
+                task.setValue('state', '1');
+            }
+
+            // =====================================================
+            // INSERT TASK
+            // =====================================================
+
+            var taskSysId = task.insert();
+
+
+            if (!taskSysId) {
+
+                var errorMessage = '';
+
+                try {
+                    errorMessage = task.getLastErrorMessage();
+                } catch (e) {
+                    errorMessage = 'Unable to retrieve insert error';
+                }
+
+                gs.error(
+                    'DOCUMENT REQUEST TASK INSERT FAILED: ' +
+                    errorMessage
+                );
+
+                return 'Task insert failed: ' + errorMessage;
+            }
+
+
+            // =====================================================
+            // SUCCESS
+            // =====================================================
+
+            gs.info(
+                'DOCUMENT REQUEST TASK CREATED: ' +
+                taskSysId
+            );
+
+            return "SUCCESS";
+
+
+        } catch (ex) {
+
+            gs.error(
+                'TransactionDocumentRequest ERROR: ' +
+                ex.message
+            );
+
+            return "Script error: " + ex.message;
+        }
+    },
+
+
+    type: 'TransactionDocumentRequest'
+});]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>madhuri@cargomen.com</sys_created_by>
+        <sys_created_on>2026-08-31 10:20:40</sys_created_on>
+        <sys_id>9f5a94a52b83c31035c0fedfce91bfc6</sys_id>
+        <sys_mod_count>4</sys_mod_count>
+        <sys_name>TransactionDocumentRequest</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_9f5a94a52b83c31035c0fedfce91bfc6</sys_update_name>
+        <sys_updated_by>madhuri@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-08-31 11:54:25</sys_updated_on>
+    </sys_script_include>
+</record_update>

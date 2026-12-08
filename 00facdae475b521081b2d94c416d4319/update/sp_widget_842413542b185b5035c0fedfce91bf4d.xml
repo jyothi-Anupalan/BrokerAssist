@@ -1,0 +1,997 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller($scope) {
+
+    var c = this;
+
+    // ============================================================
+    // COVERAGE
+    // Summary row click selects a coverage class.
+    // Loading verification opens / closes.
+    // Filters from the SVB Dashboard arrive on svb.filtersChanged.
+    // ============================================================
+
+    c.selectedClass = '';
+
+    c.selectClass = function(row) {
+        c.selectedClass = (c.selectedClass === row.id) ? '' : row.id;
+        $scope.$emit('svb.coverageClass', c.selectedClass);
+    };
+
+    c.loadingOpen = false;
+
+
+    // ============================================================
+    // EXCEPTIONS - follows the selected summary class
+    // ============================================================
+
+    c.exceptionRows = function() {
+        var rows = c.data.exceptions || [];
+        if (!c.selectedClass) return rows;
+        return rows.filter(function(r) { return r.classIds.indexOf(c.selectedClass) > -1; });
+    };
+
+    c.selectedClassLabel = function() {
+        var s = (c.data.summary || []).filter(function(r) { return r.id === c.selectedClass; })[0];
+        return s ? s.label : '';
+    };
+
+    c.exportExceptions = function() {
+        var cols = [
+            ['BE', 'be'], ['BE date', 'beDate'], ['Importer', 'importer'], ['Part', 'part'],
+            ['Supplier', 'supplier'], ['SVB ref on BE', 'svbRef'], ['PCP', 'pcp'],
+            ['Assessable', 'assessableNum'], ['Class', 'classText'], ['Finding', 'finding']
+        ];
+
+        function cell(v) {
+            v = (v === null || v === undefined) ? '' : String(v);
+            return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+        }
+
+        var lines = [cols.map(function(col) { return cell(col[0]); }).join(',')];
+        c.exceptionRows().forEach(function(r) {
+            var row = angular.extend({}, r, { classText: r.classes.map(function(x) { return x.label; }).join('; ') });
+            lines.push(cols.map(function(col) { return cell(row[col[1]]); }).join(','));
+        });
+
+        var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'coverage_exceptions' + (c.selectedClass ? '_' + c.selectedClass : '') + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    };
+
+    c.filters = { importer: '', svbRef: '', search: '' };
+
+    $scope.$on('svb.filtersChanged', function(e, f) {
+        c.filters = f || c.filters;
+    });
+
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   COVERAGE - SCORE CARDS, COVERAGE SUMMARY, LOADING VERIFICATION
+   Cards: same sizes as the SVB Overview score cards.
+   Panels / table: same as the other SVB tabs (same class
+   names, so the dashboard's dark theme applies).
+   ========================================================= */
+
+.svc-wrap {
+    width: 100% !important;
+}
+
+/* ---------- score cards ---------- */
+
+.svc-cards {
+    display: flex !important;
+    gap: 16px !important;
+}
+
+.svc-card {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    min-height: 113px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 14px 18px 14px 18px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DADFE9 !important;
+    border-left: 3px solid #64748B !important;
+    border-radius: 3px !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+}
+
+.svc-card.svc-green { border-left-color: #1F8A5B !important; }
+.svc-card.svc-amber { border-left-color: #B86E00 !important; }
+.svc-card.svc-red   { border-left-color: #C0392B !important; }
+
+.svc-label {
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    line-height: 20px !important;
+    color: #48546A !important;
+}
+
+.svc-value {
+    margin-top: 8px !important;
+    text-align: left !important;
+    font-size: 29px !important;
+    font-weight: 600 !important;
+    line-height: 34px !important;
+    height: 34px !important;
+    color: #172033 !important;
+    white-space: nowrap !important;
+}
+
+.svc-suffix {
+    font-size: 17px !important;
+    font-weight: 600 !important;
+    color: #76829A !important;
+}
+
+.svc-sub {
+    margin-top: 6px !important;
+    text-align: left !important;
+    font-size: 14px !important;
+    line-height: 20px !important;
+    color: #48546A !important;
+}
+
+
+/* ---------- panels + table (shared look) ---------- */
+
+.svo-panel {
+    min-width: 0 !important;
+    background: #FFFFFF !important;
+    border: 1px solid #D9DEE8 !important;
+    border-radius: 4px !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+}
+
+.svo-panel {
+    display: flex !important;
+    flex-direction: column !important;
+}
+
+.svo-panel-head {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    min-height: 49px !important;
+    padding: 6px 20px !important;
+    background: #EAF0F9 !important;
+    border-bottom: 1px solid #D9DEE8 !important;
+}
+
+.svo-panel-title {
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    color: #172033 !important;
+    white-space: nowrap !important;
+}
+
+.svo-head-note {
+    font-size: 14px !important;
+    color: #76829A !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+.svp-table-scroll {
+    max-height: 287px !important;
+    overflow-y: auto !important;
+    overflow-x: auto !important;
+}
+
+.svp-table {
+    width: 100% !important;
+    margin: 0 !important;
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+    background: #FFFFFF !important;
+}
+
+.svp-table th {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 1 !important;
+    height: 40px !important;
+    padding: 0 15px !important;
+    background: #F6F8FB !important;
+    border-bottom: 1px solid #D9DEE8 !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    color: #76829A !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+    vertical-align: middle !important;
+}
+
+.svp-table td {
+    padding: 12px 15px !important;
+    border-bottom: 1px solid #E8ECF3 !important;
+    border-top: 0 !important;
+    font-size: 15px !important;
+    line-height: 22px !important;
+    color: #172033 !important;
+    vertical-align: top !important;
+}
+
+.svp-table tbody tr:last-child td {
+    border-bottom: 0 !important;
+}
+
+.svp-table tbody tr:hover td {
+    background: #F6F8FB !important;
+}
+
+.svp-table .svp-num {
+    text-align: right !important;
+    white-space: nowrap !important;
+}
+
+.svp-table .svp-center {
+    text-align: center !important;
+}
+
+
+
+.svc-panel {
+    margin-top: 21px !important;
+}
+
+
+/* ---------- coverage summary ---------- */
+
+/* all classes visible, no inner scroll */
+.svc-panel .svp-table-scroll {
+    max-height: none !important;
+    overflow-y: visible !important;
+}
+
+.svc-sum td {
+    padding: 13px 15px 11px 15px !important;
+    vertical-align: middle !important;
+}
+
+.svc-sum td.svp-num {
+    font-size: 16px !important;
+    white-space: nowrap !important;
+}
+
+.svc-sum tbody tr {
+    cursor: pointer !important;
+}
+
+.svc-sum tbody tr.svc-row-on td {
+    background: #E3EEFB !important;
+}
+
+.svc-col-class { width: 20% !important; }
+.svc-col-n     { width: 86px !important; }
+.svc-col-amt   { width: 160px !important; }
+
+.svc-meaning {
+    font-size: 15px !important;
+    color: #48546A !important;
+}
+
+.svc-badge {
+    display: inline-block !important;
+    padding: 2px 8px !important;
+    border-radius: 3px !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    line-height: 21px !important;
+    white-space: nowrap !important;
+}
+
+.svc-badge-green { background: #E6F4EC !important; color: #1F8A5B !important; }
+.svc-badge-blue  { background: #E3EEFB !important; color: #0A4C94 !important; }
+.svc-badge-red   { background: #FBE7E5 !important; color: #C0392B !important; }
+.svc-badge-grey  { background: #EEF1F6 !important; color: #76829A !important; }
+.svc-badge-amber { background: #FBF1DF !important; color: #B86E00 !important; }
+
+
+/* ---------- loading verification (collapsible) ---------- */
+
+.svc-collapse {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 9px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: none !important;
+    border: 0 !important;
+    cursor: pointer !important;
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+.svc-caret {
+    display: inline-block !important;
+    font-size: 11px !important;
+    color: #76829A !important;
+    transition: transform 0.15s !important;
+}
+
+.svc-open .svc-caret {
+    transform: rotate(90deg) !important;
+}
+
+.svc-panel.svc-closed .svo-panel-head {
+    border-bottom: 0 !important;
+}
+
+.svc-loading-body {
+    padding: 14px 20px !important;
+    font-size: 15px !important;
+    line-height: 22px !important;
+    color: #48546A !important;
+}
+
+/* ---------- exceptions ---------- */
+
+.svo-panel-head.svc-exc-head {
+    min-height: 61px !important;
+}
+
+.svc-exc-class {
+    font-weight: 500 !important;
+    color: #48546A !important;
+}
+
+.svc-head-right {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    min-width: 0 !important;
+}
+
+.svc-show-all {
+    margin-right: 10px !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    color: #0A4C94 !important;
+    cursor: pointer !important;
+}
+
+.svc-btn {
+    flex: 0 0 auto !important;
+    height: 36px !important;
+    margin: 0 !important;
+    padding: 0 13px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #D9DEE8 !important;
+    border-radius: 3px !important;
+    color: #172033 !important;
+    font-size: 15px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    cursor: pointer !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+.svc-btn:hover {
+    border-color: #0B5FBA !important;
+    color: #0A4C94 !important;
+}
+
+.svc-panel .svp-table-scroll.svc-exc-scroll {
+    max-height: 775px !important;
+    overflow-y: auto !important;
+}
+
+.svc-exc td {
+    padding: 13px 15px 11px 15px !important;
+    vertical-align: top !important;
+}
+
+.svc-exc-be   { width: 88px !important; }
+.svc-exc-imp  { width: 175px !important; }
+.svc-exc-sup  { width: 205px !important; }
+
+.svc-be {
+    font-size: 16px !important;
+    color: #172033 !important;
+}
+
+.svc-be-date {
+    margin-top: 2px !important;
+    font-size: 14px !important;
+    line-height: 21px !important;
+    color: #76829A !important;
+}
+
+.svc-exc td.svc-exc-imp,
+.svc-exc td.svc-exc-sup,
+.svc-exc td.svc-finding {
+    font-size: 14px !important;
+    line-height: 21px !important;
+    color: #48546A !important;
+}
+
+.svc-part {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+    font-size: 15px !important;
+    white-space: pre !important;
+    word-spacing: 3px !important;
+}
+
+.svc-ref {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+    font-size: 15px !important;
+    line-height: 22px !important;
+    color: #0A4C94 !important;
+}
+
+.svc-dash {
+    color: #48546A !important;
+}
+
+.svc-exc td.svc-amt {
+    font-size: 16px !important;
+    white-space: nowrap !important;
+}
+
+.svc-exc-class-col .svc-badge {
+    margin: 0 4px 4px 0 !important;
+}
+
+/* dark theme: in the SVB Dashboard widget's CSS (the theme is set there) */
+
+@media (max-width: 1100px) {
+    .svc-cards { flex-wrap: wrap !important; }
+    .svc-card { flex: 1 1 calc(50% - 10px) !important; }
+}
+
+
+/* =========================================================
+   DEFERRED DUTY LOOK (same fonts, sizes and colours as the
+   Deferred Duty Infocard widget dc77a8c32ba2071035c0fedfce91bf3b)
+   Score cards = .ddt-kpi-card, panels = .ddt-chart-card,
+   badges = .ddt-pill. Exceptions table = Import Export
+   Tracker table look (at the end). Styles only.
+   (Dark theme keeps its colours from the SVB Dashboard CSS.)
+   ========================================================= */
+
+.svc-wrap,
+.svc-wrap * {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+.svc-wrap .svc-part,
+.svc-wrap .svc-ref {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+}
+
+.svc-wrap { color: #1B2A47 !important; }
+
+/* ---------- score cards = ddt-kpi-card ---------- */
+.svc-cards { gap: 12px !important; }
+
+.svc-card {
+    min-height: 0 !important;
+    padding: 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-left: 3px solid #6C7A8E !important;
+    border-radius: 4px !important;
+    box-shadow: none !important;
+}
+.svc-card.svc-green { border-left-color: #1F8A5B !important; }
+.svc-card.svc-amber { border-left-color: #C77700 !important; }
+.svc-card.svc-red   { border-left-color: #C0392B !important; }
+
+.svc-label {
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    line-height: 1.4 !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.4px !important;
+    color: #6C7A8E !important;
+}
+.svc-value {
+    height: auto !important;
+    margin-top: 4px !important;
+    font-size: 22px !important;
+    font-weight: 700 !important;
+    line-height: 1.15 !important;
+    color: #1B2A47 !important;
+}
+.svc-card.svc-green .svc-value { color: #1F8A5B !important; }
+.svc-card.svc-amber .svc-value { color: #C77700 !important; }
+.svc-card.svc-red .svc-value   { color: #C0392B !important; }
+
+.svc-suffix {
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    color: #6C7A8E !important;
+}
+.svc-sub {
+    margin-top: 3px !important;
+    font-size: 11.5px !important;
+    line-height: 1.4 !important;
+    color: #6C7A8E !important;
+}
+
+/* ---------- panels = ddt-chart-card ---------- */
+.svc-panel { margin-top: 16px !important; }
+
+.svo-panel {
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-top: 3px solid #1D6BC6 !important;
+    border-radius: 4px !important;
+    box-shadow: none !important;
+}
+
+.svo-panel-head,
+.svo-panel-head.svc-exc-head {
+    min-height: 0 !important;
+    padding: 12px 14px 8px 14px !important;
+    background: transparent !important;
+    border-bottom: 0 !important;
+}
+
+.svo-panel-title {
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    color: #1B2A47 !important;
+}
+.svo-head-note {
+    font-size: 11.5px !important;
+    color: #6C7A8E !important;
+}
+
+.svc-caret { font-size: 9px !important; color: #6C7A8E !important; }
+
+.svc-loading-body {
+    padding: 0 14px 12px 14px !important;
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    color: #6C7A8E !important;
+}
+
+/* ---------- coverage summary table (DD row text) ---------- */
+.svc-sum th {
+    height: 32px !important;
+    padding: 0 12px !important;
+    background: #F3F5F8 !important;
+    border-top: 1px solid #E9ECF1 !important;
+    border-bottom: 1px solid #DBDFE7 !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.4px !important;
+    color: #6C7A8E !important;
+}
+.svc-sum td,
+.svc-sum td.svp-num {
+    padding: 8px 12px !important;
+    border-bottom: 1px solid #E9ECF1 !important;
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    color: #1B2A47 !important;
+}
+.svc-sum tbody tr:hover td { background: #F3F5F8 !important; }
+.svc-sum tbody tr.svc-row-on td { background: #EAF2FC !important; }
+.svc-sum td.svc-meaning { font-size: 11.5px !important; color: #6C7A8E !important; }
+
+/* badges = ddt-pill */
+.svc-badge {
+    padding: 2px 8px !important;
+    border-radius: 3px !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    line-height: 1.5 !important;
+    letter-spacing: 0.2px !important;
+}
+.svc-badge-green { background: #E8F5EE !important; color: #1F8A5B !important; }
+.svc-badge-blue  { background: #EAF2FC !important; color: #1D6BC6 !important; }
+.svc-badge-red   { background: #FCEDEB !important; color: #C0392B !important; }
+.svc-badge-grey  { background: #F3F5F8 !important; color: #6C7A8E !important; }
+.svc-badge-amber { background: #FDF3E2 !important; color: #C77700 !important; }
+
+
+/* =========================================================
+   EXCEPTIONS TABLE = Import Export Tracker "Transactions"
+   table look
+   ========================================================= */
+
+.svc-wrap &gt; .svc-panel:last-child {
+    padding: 13px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 2px rgba(15, 20, 25, 0.05), 0 1px 3px rgba(15, 20, 25, 0.04) !important;
+}
+
+.svc-wrap &gt; .svc-panel:last-child .svo-panel-head.svc-exc-head {
+    min-height: 0 !important;
+    margin-bottom: 9px !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+}
+
+.svc-wrap &gt; .svc-panel:last-child .svo-panel-title {
+    font-size: 12.5px !important;
+    font-weight: 650 !important;
+    color: #0F1419 !important;
+}
+.svc-exc-class { font-weight: 500 !important; color: #5F6B7C !important; }
+
+.svc-wrap &gt; .svc-panel:last-child .svo-head-note {
+    font-size: 11.5px !important;
+    color: #8A94A6 !important;
+}
+
+.svc-head-right { gap: 10px !important; }
+
+.svc-show-all {
+    margin-right: 0 !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    color: #2F6FD0 !important;
+}
+
+.svc-btn {
+    height: auto !important;
+    padding: 4px 10px !important;
+    background: #F7F9FC !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 6px !important;
+    color: #2B333D !important;
+    font-size: 11.5px !important;
+    font-weight: 500 !important;
+}
+.svc-btn:hover {
+    background: #F7F9FC !important;
+    border-color: #8A94A6 !important;
+    color: #2B333D !important;
+}
+
+.svc-panel .svp-table-scroll.svc-exc-scroll {
+    border: 1px solid #E1E6EE !important;
+    border-radius: 8px !important;
+}
+
+.svc-exc {
+    font-size: 12px !important;
+    background: #FFFFFF !important;
+}
+
+.svc-exc th {
+    height: auto !important;
+    padding: 8px 10px !important;
+    background: #F7F9FC !important;
+    border: 0 !important;
+    border-bottom: 1px solid #E1E6EE !important;
+    color: #5F6B7C !important;
+    font-size: 10.5px !important;
+    font-weight: 650 !important;
+    letter-spacing: 0.04em !important;
+    text-transform: uppercase !important;
+}
+
+.svc-exc td,
+.svc-exc td.svc-exc-imp,
+.svc-exc td.svc-exc-sup,
+.svc-exc td.svc-finding,
+.svc-exc td.svc-amt {
+    padding: 7px 10px !important;
+    border: 0 !important;
+    border-bottom: 1px solid #EDF1F6 !important;
+    background: transparent !important;
+    color: #2B333D !important;
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+}
+.svc-exc td.svc-finding { font-size: 11.5px !important; color: #5F6B7C !important; }
+.svc-exc tbody tr:last-child td { border-bottom: 0 !important; }
+.svc-exc tbody tr:hover td { background: #EDF1F6 !important; }
+
+.svc-be      { font-size: 12px !important; color: #2B333D !important; }
+.svc-be-date { margin-top: 1px !important; font-size: 11px !important; line-height: 1.4 !important; color: #8A94A6 !important; white-space: nowrap !important; }
+.svc-exc td.svc-part { font-size: 11.5px !important; color: #2B333D !important; word-spacing: 0 !important; }
+.svc-ref     { white-space: nowrap !important; font-size: 11.5px !important; line-height: 1.45 !important; color: #2F6FD0 !important; }
+.svc-dash    { color: #8A94A6 !important; }
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id/>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>coverage</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.special agent,x_satr_project_a_0.admin,x_satr_project_a_0.KAM,x_satr_project_a_0.Customer Support,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+    input = input || {};
+
+    // ============================================================
+    // COVERAGE - SCORE CARDS, COVERAGE SUMMARY, LOADING VERIFICATION
+    // Sample figures (the dashboard shows SAMPLE DATA) until the
+    // SVB backend fields are connected.
+    // tone = left bar: 'green', 'amber', 'red'
+    // ============================================================
+
+    data.cards = [
+        { label: 'Shipments covered under SVB', value: '87',  suffix: '/ 112 BEs', sub: '172 lines · ₹121.08 Cr assessable',        tone: 'green' },
+        { label: 'Related-party coverage',      value: '85%', suffix: '',          sub: 'by value · 82% of 207 PCP-flagged lines',  tone: 'amber' },
+        { label: 'Related party, no SVB ref',   value: '30',  suffix: '',          sub: '27 BEs · ₹15.43 Cr',                       tone: 'red' },
+        { label: 'Reference not supported',     value: '7',   suffix: '',          sub: 'not in master · outside order · predates order', tone: 'amber' }
+    ];
+
+
+    // ============================================================
+    // COVERAGE SUMMARY - one row per coverage class
+    // tone = badge colour
+    // ============================================================
+
+    data.summary = [
+        { id: 'covered',     label: 'Covered',                    tone: 'green', lines: 111, bes: 65, assessable: '₹83.50 Cr', duty: '₹13.86 Cr',
+          meaning: 'Cites a Final master order for this importer, reference and consignor' },
+        { id: 'provisional', label: 'Covered — order provisional', tone: 'blue',  lines: 61,  bes: 43, assessable: '₹37.58 Cr', duty: '₹6.65 Cr',
+          meaning: 'Valid reference, but every matching master row is Provisional' },
+        { id: 'notinmaster', label: 'Ref not in master',          tone: 'red',   lines: 5,   bes: 5,  assessable: '₹5.12 Cr',  duty: '₹88.67 L',
+          meaning: 'Reference on the BE has no master record for this importer (typo or missing order)' },
+        { id: 'consignor',   label: 'Consignor outside order',    tone: 'red',   lines: 2,   bes: 2,  assessable: '₹65.81 L',  duty: '₹11.17 L',
+          meaning: 'Order exists, but the supplier is not a listed consignor and no blank-consignor row applies' },
+        { id: 'predates',    label: 'BE predates order',          tone: 'red',   lines: 0,   bes: 0,  assessable: '₹0',        duty: '₹0',
+          meaning: 'BE is dated before the order reference date' },
+        { id: 'noref',       label: 'Related party — no SVB ref', tone: 'red',   lines: 30,  bes: 27, assessable: '₹15.43 Cr', duty: '₹2.71 Cr',
+          meaning: 'PCP marks the part related-party; the BE line has no SVB reference' },
+        { id: 'outscope',    label: 'Out of scope',               tone: 'grey',  lines: 60,  bes: 37, assessable: '₹60.08 Cr', duty: '₹10.07 Cr',
+          meaning: 'Not related-party per PCP and no SVB reference' },
+        { id: 'pcpconflict', label: 'PCP conflict',               tone: 'amber', lines: 2,   bes: 2,  assessable: '₹6.73 L',   duty: '₹1.03 L',
+          meaning: 'SVB ref cited but PCP says not related-party. Reconcile the PCP flag or the order scope.' }
+    ];
+
+
+    // ============================================================
+    // EXCEPTIONS - one row per BE line
+    // [BE, BE date, importer, part, supplier, SVB ref on BE,
+    //  PCP related ('yes' / 'no'), assessable, assessable (number),
+    //  kind]
+    // kind: 'P' covered - order provisional, 'N' related party -
+    //       no SVB ref, 'C' covered + PCP conflict
+    // ============================================================
+
+    var PIL = 'PHILIPS INDIA LIMITED';
+    var PGBS = 'PHILIPS GLOBAL BUSINESS SERVICES LLP';
+
+    var exceptionRows = [
+        ['2417693', '26-08-2025', PIL, '4522 962 10244', 'PHILIPS ELECTRONICS NEDERLAND B.V.', 'S/9-118 GATT/2023GVC', 'yes', '₹4.18 Cr', 41800000, 'P'],
+        ['2417693', '26-08-2025', PIL, '4522 962 10042', 'PHILIPS ELECTRONICS NEDERLAND B.V.', 'S/9-118 GATT/2023GVC', 'yes', '₹13.74 L', 1374000, 'P'],
+        ['2417693', '26-08-2025', PIL, '4522 962 10042', 'PHILIPS ELECTRONICS NEDERLAND B.V.', 'S/9-118 GATT/2023GVC', 'yes', '₹1.83 L', 183000, 'P'],
+        ['2429912', '26-02-2024', PIL, '4522 962 10105', 'PHILIPS MEDICAL SYSTEMS NEDERLAND B.V.', 'S/9-118 GATT/2023GVC', 'yes', '₹1.31 Cr', 13100000, 'P'],
+        ['2431456', '06-10-2025', PIL, '4522 962 10161', 'PHILIPS ELECTRONICS HONG KONG LTD', 'S/9-118 GATT/2023GVC', 'yes', '₹86.51 L', 8651000, 'P'],
+        ['2431995', '04-05-2024', PIL, '4522 962 10011', 'PHILIPS HEALTHCARE (SUZHOU) CO., LTD', '', 'yes', '₹77.61 L', 7761000, 'N'],
+        ['2431995', '04-05-2024', PIL, '4522 962 10011', 'PHILIPS HEALTHCARE (SUZHOU) CO., LTD', '', 'yes', '₹6.28 L', 628000, 'N'],
+        ['2431995', '04-05-2024', PIL, '4522 962 10011', 'PHILIPS HEALTHCARE (SUZHOU) CO., LTD', 'S/9-118 GATT/2023GVC', 'yes', '₹15.46 L', 1546000, 'P'],
+        ['2446231', '26-03-2025', PIL, '4522 962 10188', 'PHILIPS CONSUMER LIFESTYLE B.V.', 'S/9-118 GATT/2023GVC', 'yes', '₹13.90 L', 1390000, 'P'],
+        ['2446231', '26-03-2025', PIL, '4522 962 10188', 'PHILIPS CONSUMER LIFESTYLE B.V.', '', 'yes', '₹1.50 Cr', 15000000, 'N'],
+        ['2446231', '26-03-2025', PIL, '4522 962 10188', 'PHILIPS CONSUMER LIFESTYLE B.V.', 'S/9-118 GATT/2023GVC', 'yes', '₹1.67 Cr', 16700000, 'P'],
+        ['2455081', '24-09-2023', PIL, '4522 962 10161', 'PHILIPS ELECTRONICS HONG KONG LTD', 'S/9-118 GATT/2023GVC', 'yes', '₹82.71 L', 8271000, 'P'],
+        ['2461948', '30-07-2024', PIL, '4522 962 10161', 'PHILIPS ELECTRONICS HONG KONG LTD', '', 'yes', '₹53,955', 53955, 'N'],
+        ['2461948', '30-07-2024', PIL, '4522 962 10244', 'PHILIPS ELECTRONICS NEDERLAND B.V.', 'S/9-118 GATT/2023GVC', 'yes', '₹3.83 L', 383000, 'P'],
+        ['2471041', '25-05-2025', PGBS, '4522 965 30011', 'PHILIPS ELECTRONICS NEDERLAND B.V.', '', 'yes', '₹1.74 L', 174000, 'N'],
+        ['2473292', '31-05-2026', PIL, '4522 962 10105', 'PHILIPS MEDICAL SYSTEMS NEDERLAND B.V.', 'S/9-118 GATT/2023GVC', 'yes', '₹2.34 Cr', 23400000, 'P'],
+        ['2845931', '06-05-2025', PIL, '4522 962 10161', 'PHILIPS ELECTRONICS HONG KONG LTD', 'S/9-118 GATT/2023GVC', 'yes', '₹22.43 L', 2243000, 'P'],
+        ['2860140', '01-02-2026', PGBS, '4522 965 30088', 'PHILIPS HEALTHCARE (SUZHOU) CO., LTD', '', 'yes', '₹1.62 L', 162000, 'N'],
+        ['2862988', '19-11-2025', PIL, '4522 962 10011', 'PHILIPS HEALTHCARE (SUZHOU) CO., LTD', 'S/9-118 GATT/2023GVC', 'yes', '₹1.06 L', 106000, 'P'],
+        ['2864504', '01-11-2025', PIL, '9965 000 20140', 'TE CONNECTIVITY GMBH', 'S/9-253 GATT/1988GVC', 'no', '₹5.32 L', 532000, 'C'],
+        ['2873978', '01-03-2026', PGBS, '4522 965 30011', 'PHILIPS ELECTRONICS NEDERLAND B.V.', '', 'yes', '₹55,200', 55200, 'N'],
+        ['2879764', '17-01-2026', PIL, '4522 962 10161', 'PHILIPS ELECTRONICS HONG KONG LTD', '', 'yes', '₹52.26 L', 5226000, 'N'],
+        ['2897517', '18-12-2024', PIL, '4522 962 10011', 'PHILIPS HEALTHCARE (SUZHOU) CO., LTD', 'S/9-118 GATT/2023GVC', 'yes', '₹1.40 L', 140000, 'P'],
+        ['2936484', '04-07-2024', PIL, '4522 962 10105', 'PHILIPS MEDICAL SYSTEMS NEDERLAND B.V.', '', 'yes', '₹3.03 Cr', 30300000, 'N']
+    ];
+
+    var KINDS = {
+        P: { classes: ['provisional'],            finding: '' },
+        N: { classes: ['noref'],                  finding: 'PCP flags part as related-party; BE line carries no SVB ref' },
+        C: { classes: ['covered', 'pcpconflict'], finding: 'SVB ref cited but PCP says not related-party' }
+    };
+
+    // class id -> badge label / tone (from the summary)
+    var classInfo = {};
+    data.summary.forEach(function(s) { classInfo[s.id] = { label: s.label, tone: s.tone }; });
+
+    data.exceptions = exceptionRows.map(function(e) {
+        var k = KINDS[e[9]];
+        return {
+            be: e[0],
+            beDate: e[1],
+            importer: e[2],
+            part: e[3],
+            supplier: e[4],
+            svbRef: e[5],
+            pcp: e[6] === 'yes' ? 'Related' : 'No',
+            pcpRelated: e[6] === 'yes',
+            assessable: e[7],
+            assessableNum: e[8],
+            classIds: k.classes,
+            classes: k.classes.map(function(id) { return { id: id, label: classInfo[id].label, tone: classInfo[id].tone }; }),
+            finding: k.finding
+        };
+    });
+
+
+    // ============================================================
+    // LOADING VERIFICATION (collapsed)
+    // ============================================================
+
+    data.loading = {
+        note: '0 of 172 covered lines can be tested'
+    };
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-29 05:44:42</sys_created_on>
+        <sys_id>842413542b185b5035c0fedfce91bf4d</sys_id>
+        <sys_mod_count>3</sys_mod_count>
+        <sys_name>coverage</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_842413542b185b5035c0fedfce91bf4d</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-13 06:54:32</sys_updated_on>
+        <template><![CDATA[<!-- =====================================================
+     COVERAGE - SCORE CARDS, COVERAGE SUMMARY,
+     LOADING VERIFICATION
+     ===================================================== -->
+
+<div class="svc-wrap">
+
+    <!-- SCORE CARDS -->
+    <div class="svc-cards">
+        <div class="svc-card" ng-repeat="card in data.cards" ng-class="'svc-' + card.tone">
+            <div class="svc-label">{{card.label}}</div>
+            <div class="svc-value">
+                {{card.value}}<span class="svc-suffix" ng-if="card.suffix"> {{card.suffix}}</span>
+            </div>
+            <div class="svc-sub" ng-if="card.sub">{{card.sub}}</div>
+        </div>
+    </div>
+
+
+    <!-- COVERAGE SUMMARY -->
+    <section class="svo-panel svc-panel">
+
+        <header class="svo-panel-head">
+            <span class="svo-panel-title">Coverage summary</span>
+            <span class="svo-head-note">click a row to list its lines</span>
+        </header>
+
+        <div class="svp-table-scroll">
+            <table class="svp-table svc-sum">
+                <thead>
+                    <tr>
+                        <th class="svc-col-class">Class</th>
+                        <th class="svp-num svc-col-n">Lines</th>
+                        <th class="svp-num svc-col-n">BEs</th>
+                        <th class="svp-num svc-col-amt">Assessable</th>
+                        <th class="svp-num svc-col-amt">Duty</th>
+                        <th>Meaning</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr ng-repeat="r in data.summary"
+                        ng-class="{ 'svc-row-on': c.selectedClass === r.id }"
+                        ng-click="c.selectClass(r)">
+                        <td><span class="svc-badge" ng-class="'svc-badge-' + r.tone">{{r.label}}</span></td>
+                        <td class="svp-num">{{r.lines}}</td>
+                        <td class="svp-num">{{r.bes}}</td>
+                        <td class="svp-num">{{r.assessable}}</td>
+                        <td class="svp-num">{{r.duty}}</td>
+                        <td class="svc-meaning">{{r.meaning}}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+    </section>
+
+
+    <!-- LOADING VERIFICATION (collapsed) -->
+    <section class="svo-panel svc-panel" ng-class="c.loadingOpen ? 'svc-open' : 'svc-closed'">
+
+        <header class="svo-panel-head">
+            <button type="button" class="svc-collapse" ng-click="c.loadingOpen = !c.loadingOpen">
+                <span class="svc-caret">&#9654;</span>
+                <span class="svo-panel-title">Loading verification</span>
+            </button>
+            <span class="svo-head-note">{{data.loading.note}}</span>
+        </header>
+
+        <div class="svc-loading-body" ng-if="c.loadingOpen">
+            {{data.loading.note}}.
+        </div>
+
+    </section>
+
+
+    <!-- EXCEPTIONS (follows the selected summary class) -->
+    <section class="svo-panel svc-panel">
+
+        <header class="svo-panel-head svc-exc-head">
+            <span class="svo-panel-title">
+                Exceptions<span class="svc-exc-class" ng-if="c.selectedClass"> &middot; {{c.selectedClassLabel()}}</span>
+            </span>
+            <span class="svc-head-right">
+                <a href="" class="svc-show-all" ng-if="c.selectedClass" ng-click="c.selectedClass = ''">Show all</a>
+                <span class="svo-head-note">{{c.exceptionRows().length}} lines</span>
+                <button type="button" class="svc-btn" ng-click="c.exportExceptions()">Export CSV</button>
+            </span>
+        </header>
+
+        <div class="svp-table-scroll svc-exc-scroll">
+            <table class="svp-table svc-exc">
+                <thead>
+                    <tr>
+                        <th>BE</th>
+                        <th>Importer</th>
+                        <th>Part</th>
+                        <th>Supplier</th>
+                        <th>SVB ref on BE</th>
+                        <th class="svp-center">PCP</th>
+                        <th class="svp-num">Assessable</th>
+                        <th>Class</th>
+                        <th>Finding</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr ng-repeat="r in c.exceptionRows()">
+                        <td class="svc-exc-be">
+                            <div class="svc-be">{{r.be}}</div>
+                            <div class="svc-be-date">{{r.beDate}}</div>
+                        </td>
+                        <td class="svc-exc-imp">{{r.importer}}</td>
+                        <td class="svc-part">{{r.part}}</td>
+                        <td class="svc-exc-sup">{{r.supplier}}</td>
+                        <td>
+                            <span class="svc-ref" ng-if="r.svbRef">{{r.svbRef}}</span>
+                            <span class="svc-dash" ng-if="!r.svbRef">&ndash;</span>
+                        </td>
+                        <td class="svp-center">
+                            <span class="svc-badge" ng-class="r.pcpRelated ? 'svc-badge-blue' : 'svc-badge-grey'">{{r.pcp}}</span>
+                        </td>
+                        <td class="svp-num svc-amt">{{r.assessable}}</td>
+                        <td class="svc-exc-class-col">
+                            <span class="svc-badge" ng-repeat="x in r.classes" ng-class="'svc-badge-' + x.tone">{{x.label}}</span>
+                        </td>
+                        <td class="svc-finding">{{r.finding}}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+    </section>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

@@ -1,0 +1,855 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($scope, $rootScope, $timeout) {
+  var c = this;
+
+  c.data.selectedTable = c.data.selectedTable || 'x_satr_project_a_0_transaction';
+
+  c.dateRanges = [
+    { value: 'today', label: 'Today' },
+    { value: 'yesterday', label: 'Yesterday' },
+    { value: 'this_week', label: 'This Week' },
+    { value: 'last_week', label: 'Last Week' },
+    { value: 'this_month', label: 'This Month' },
+    { value: 'last_month', label: 'Last Month' },
+    { value: 'last_3_months', label: 'Last 3 Months' },
+    { value: 'custom', label: 'Custom Dt' }
+  ];
+
+  c.dateRanges2 = [
+    { value: 'today', label: 'Today' },
+    { value: 'yesterday', label: 'Yesterday' },
+    { value: 'this_week', label: 'This Week' },
+    { value: 'last_week', label: 'Last Week' },
+    { value: 'this_month', label: 'This Month' },
+    { value: 'last_month', label: 'Last Month' },
+    { value: 'last_3_months', label: 'Last 3 Months' },
+    { value: 'custom', label: 'Custom Dt' }
+  ];
+
+  c.dateRanges3 = [
+    { value: 'today', label: 'Today' },
+    { value: 'yesterday', label: 'Yesterday' },
+    { value: 'this_week', label: 'This Week' },
+    { value: 'last_week', label: 'Last Week' },
+    { value: 'this_month', label: 'This Month' },
+    { value: 'last_month', label: 'Last Month' },
+    { value: 'last_3_months', label: 'Last 3 Months' },
+    { value: 'custom', label: 'Custom Dt' }
+  ];
+
+  c.data.modeoftransport1 = c.data.mode_of_transport_choices || [];
+
+  // --- Initial Options for Typeahead ---
+  c.filteredOrgOptions = c.data.organization_choices || [];
+  c.filteredBranchOptions = c.data.branch_choices || [];
+
+  // --- Organization Typeahead Logic ---
+  c.onOrgSearchChange = function() {
+    var search = (c.data.organizationSearchText || '').toLowerCase();
+    c.filteredOrgOptions = c.data.organization_choices.filter(function(org) {
+      return org.label.toLowerCase().indexOf(search) > -1;
+    });
+    if (!search) {
+      c.data.organization_name = '';
+      c.applyFilters();
+    }
+  };
+
+  c.selectOrg = function(org) {
+    c.data.organization_name = org.value;
+    c.data.organizationSearchText = org.label;
+    c.showOrgDropdown = false;
+    c.applyFilters();
+  };
+
+  // --- Branch Typeahead Logic ---
+  c.onBranchSearchChange = function() {
+    var search = (c.data.branchSearchText || '').toLowerCase();
+    c.filteredBranchOptions = c.data.branch_choices.filter(function(br) {
+      return br.label.toLowerCase().indexOf(search) > -1;
+    });
+    if (!search) {
+      c.data.branch_code = '';
+      c.applyFilters();
+    }
+  };
+
+  c.selectBranch = function(br) {
+    c.data.branch_code = br.value;
+    c.data.branchSearchText = br.label;
+    c.showBranchDropdown = false;
+    c.applyFilters();
+  };
+
+  // --- Hide Dropdown on Blur ---
+  c.hideDropdown = function(type) {
+    $timeout(function() {
+      if (type === 'org') {
+        c.showOrgDropdown = false;
+        if (!c.data.organizationSearchText) c.data.organization_name = '';
+      } else if (type === 'branch') {
+        c.showBranchDropdown = false;
+        if (!c.data.branchSearchText) c.data.branch_code = '';
+      }
+    }, 200);
+  };
+
+  // --- Date Change Logic ---
+  c.onDateRangeChange = function() {
+    if (c.data.dateRange !== 'custom') {
+      c.data.dateDue3 = '';
+      c.data.dateDue4 = '';
+      c.applyFilters();
+    }
+  };
+
+  c.onDateRangeChange2 = function() {
+    if (c.data.dateRange2 !== 'custom') {
+      c.data.dateDue1 = '';
+      c.data.dateDue2 = '';
+      c.applyFilters();
+    }
+  };
+
+  // Assessment Dt
+  c.onDateRangeChange3 = function() {
+    if (c.data.dateRange3 !== 'custom') {
+      c.data.dateDue5 = '';
+      c.data.dateDue6 = '';
+      c.applyFilters();
+    }
+  };
+
+  c.onDatePickerChange = function() {
+    if (c.data.dateDue1 || c.data.dateDue2 || c.data.dateDue3 || c.data.dateDue4 ||
+        c.data.dateDue5 || c.data.dateDue6) {
+      c.applyFilters();
+    }
+  };
+
+  // --- Apply Filters ---
+  c.applyFilters = function() {
+    if (c.applyFiltersTimeout) $timeout.cancel(c.applyFiltersTimeout);
+
+    c.applyFiltersTimeout = $timeout(function() {
+      c.server.update({
+        table: c.data.selectedTable,
+        branch_code: c.data.branch_code,
+        benum: c.data.benum,
+        organization_name: c.data.organization_name,
+        modeoftransport: c.data.modeoftransport,
+        port_of_landing: c.data.port_of_landing,
+        dateRange: c.data.dateRange,
+        dateRange2: c.data.dateRange2,
+        dateRange3: c.data.dateRange3,
+        dateDue1: c.data.dateDue1,
+        dateDue2: c.data.dateDue2,
+        dateDue3: c.data.dateDue3,
+        dateDue4: c.data.dateDue4,
+        dateDue5: c.data.dateDue5,
+        dateDue6: c.data.dateDue6
+      }).then(function() {
+        $rootScope.$broadcast('data_table.setFilter', c.data.dataTableWidget.filter);
+        // Broadcast the same encoded query string the data table uses, so the
+        // infocard can apply it directly (it already contains the base
+        // "x_satr_project_a_0_payment_method_code=D" plus any filters).
+        $rootScope.$broadcast('ddt.filtersChanged', c.data.dataTableWidget.filter || '');
+      });
+    }, 400);
+  };
+
+  // --- Clear Filters ---
+  c.clearFilters = function() {
+    c.data.branch_code = '';
+    c.data.branchSearchText = '';
+    c.data.organization_name = '';
+    c.data.organizationSearchText = '';
+    c.data.benum = '';
+    c.data.modeoftransport = '';
+    c.data.port_of_landing = '';
+    c.data.dateRange = '';
+    c.data.dateRange2 = '';
+    c.data.dateRange3 = '';
+    c.data.dateDue1 = '';
+    c.data.dateDue2 = '';
+    c.data.dateDue3 = '';
+    c.data.dateDue4 = '';
+    c.data.dateDue5 = '';
+    c.data.dateDue6 = '';
+    c.applyFilters();
+  };
+};
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.filters-container {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: #FFFFFF;
+  border: 1px solid #DBDFE7;
+  border-radius: 4px;
+  padding: 10px 14px;
+  margin: 14px 0 16px;
+}
+
+.dl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dl-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #43536E;
+  white-space: nowrap;
+}
+
+.dl-sep {
+  height: 28px;
+  width: 1px;
+  background: #DBDFE7;
+  align-self: center;
+}
+
+.filter-select, .filter-date {
+  min-width: 110px;
+  max-width: 150px;
+  padding: 5px 8px;
+  border: 1px solid #DBDFE7;
+  border-radius: 3px;
+  height: 30px;
+  font-size: 12.5px;
+  color: #1B2A47;
+  background-color: #ffffff;
+  transition: border-color 0.15s ease;
+}
+
+.filter-select:focus, .filter-date:focus {
+  border-color: #0B5FBA;
+  box-shadow: 0 0 0 2px rgba(11,95,186,0.15);
+  outline: none;
+}
+
+.date-range-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.date-row {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center;
+  gap: 5px;
+}
+
+.date-field {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 5px;
+}
+
+.date-field label {
+  margin: 0 !important;
+  white-space: nowrap;
+  font-weight: normal;
+  font-size: 11px;
+  color: #6C7A8E;
+}
+
+.date-filter-group {
+    position: relative; /* Anchors the floating date fields */
+    display: flex;
+    flex-direction: column;
+}
+
+.calendar-container {
+    position: absolute;
+    bottom: calc(100% + 4px); /* Pushes the dates just above the dropdown */
+    left: 0; 
+    margin-top: 0;
+    margin-left: 0;
+    background: #FFFFFF;
+    padding: 6px 12px;
+    border: 1px solid #DBDFE7;
+    border-radius: 4px;
+    box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.15); /* Flipped shadow direction to point upwards */
+    z-index: 1000;
+    white-space: nowrap; 
+}
+
+.calendar-container2 {
+    position: absolute;
+    top: calc(100% + 4px); /* Pushes the dates just below the dropdown */
+    left: 0; 
+    margin-top: 0;
+    margin-left: 0;
+    background: #FFFFFF;
+    padding: 6px 12px;
+    border: 1px solid #DBDFE7;
+    border-radius: 4px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); /* Standard shadow pointing downwards */
+    z-index: 1000;
+    white-space: nowrap; 
+}
+
+.filter-btn {
+  background-color: #0B5FBA;
+  color: white;
+  border: none;
+  padding: 0 14px;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  height: 30px;
+  transition: background-color 0.15s ease;
+}
+
+.filter-btn:hover {
+  background-color: #164f9c;
+}
+
+.btn-clear {
+  background: none;
+  border: 1px solid #DBDFE7;
+  border-radius: 3px;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #6C7A8E;
+  transition: all 0.15s ease;
+  padding: 0;
+}
+
+.btn-clear:hover {
+  background-color: #FCEDEB;
+  color: #C0392B;
+  border-color: #C0392B;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.7;
+  padding: 2px;
+  border-radius: 2px;
+  background-color: #f1f1f1;
+}
+
+@media (max-width: 768px) {
+  .filters-container {
+    gap: 8px;
+  }
+
+  .filter-select, .filter-date {
+    min-width: 100%;
+    max-width: 100%;
+  }
+
+  .dl-sep {
+    display: none;
+  }
+}
+
+.typeahead-wrapper {
+  position: relative;
+  min-width: 110px;
+  max-width: 150px;
+}
+.typeahead-input {
+  width: 100%;
+  margin: 0;
+}
+.typeahead-list {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  min-width: 240px;
+  max-width: 320px;
+  z-index: 1000;
+  max-height: 220px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #DBDFE7;
+  border-radius: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.12);
+  font-family: inherit;
+}
+.typeahead-list li {
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 13px;
+  color: #333;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 0.1s ease;
+}
+.typeahead-list li:hover,
+.typeahead-list li .active {
+  background-color: #0B5FBA;
+  color: #fff;
+}
+.typeahead-list li .selected {
+  font-weight: 600;
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>deferment_ledger</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Deferment Ledger</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.Customer Support,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.agent,x_satr_project_a_0.special agent</roles>
+        <script><![CDATA[(function () {
+  data = data || {};
+  input = input || {};
+  options = options || {};
+
+  var tableName = 'x_satr_project_a_0_transaction';
+	
+	data.organization_choices = getUserListChoices('u_organization');
+	data.branch_choices = getBranchAliasChoices();
+	
+  data.dataTableWidget = {
+    table: tableName,
+    filter: buildFilter(),
+    view: options.view || '',
+    show_new: (options.show_new !== undefined) ? options.show_new : true,
+    show_breadcrumbs: true,
+    show_keywords: true,
+    enable_filter: true
+  };
+
+  data.mode_of_transport_choices = getChoices(
+    tableName,
+    'x_satr_project_a_0_mode_of_transport_air_sea'
+  );
+
+  function buildFilter() {
+		var base = 'x_satr_project_a_0_payment_method_code=D';
+    var filter = '';
+
+    if (input.branch_code)
+      filter += 'x_satr_project_a_0_importer_name.branch_nameLIKE' + input.branch_code;
+
+    if (input.organization_name) {
+      if (filter) filter += '^';
+      filter += 'organization_name.organization_nameLIKE' + input.organization_name;
+    }
+
+    if (input.benum) {
+      if (filter) filter += '^';
+      filter += 'be_numberLIKE' + input.benum;
+    }
+
+    if (input.modeoftransport) {
+      if (filter) filter += '^';
+      filter += 'x_satr_project_a_0_mode_of_transport_air_sea=' + input.modeoftransport;
+    }
+
+    /* ========= DATE PICKER VALUE -> YYYY-MM-DD (USER'S TIMEZONE) =========
+       The date pickers send a UTC string, e.g. 05 Oct picked in IST
+       arrives as "2026-10-04T18:30:00.000Z". Taking the part before "T"
+       gave the PREVIOUS day, so convert it to the user's local date. */
+    function toLocalDate(value) {
+      if (!value) return '';
+      var text = value.toString();
+      if (text.indexOf('T') === -1) return text.split(' ')[0];
+      var gdt = new GlideDateTime();
+      gdt.setValueUTC(text.substring(0, 19).replace('T', ' '), 'yyyy-MM-dd HH:mm:ss');
+      return gdt.getLocalDate().getValue();
+    }
+
+    /* ========= TRX DATE (SYS_CREATED_ON) ========= */
+    if (input.dateRange && input.dateRange !== 'custom') {
+        var rangeFilter = getDateRangeFilter(input.dateRange);
+        if (rangeFilter) {
+            if (filter) filter += '^';
+            filter += rangeFilter;
+        }
+    } else if (input.dateDue3 && input.dateDue4) {
+        if (filter) filter += '^';
+        var fromDate3 = toLocalDate(input.dateDue3);
+        var toDate4 = toLocalDate(input.dateDue4);
+        
+        filter += 'sys_created_onBETWEENjavascript:gs.dateGenerate("' + fromDate3 + '","00:00:00")@javascript:gs.dateGenerate("' + toDate4 + '","23:59:59")';
+    }
+
+    /* ========= BE DATE ========= */
+    if (input.dateRange2 && input.dateRange2 !== 'custom') {
+        var be = getBEDateRange(input.dateRange2);
+        if (be) {
+            if (filter) filter += '^';
+            filter += be;
+        }
+    } else if (input.dateDue1 && input.dateDue2) {
+        if (filter) filter += '^';
+        var fromDate1 = toLocalDate(input.dateDue1);
+        var toDate2 = toLocalDate(input.dateDue2);
+        
+        filter += 'be_dateBETWEENjavascript:gs.dateGenerate("' + fromDate1 + '","00:00:00")@javascript:gs.dateGenerate("' + toDate2 + '","23:59:59")';
+    }
+
+    /* ========= ASSESSMENT DATE ========= */
+    if (input.dateRange3 && input.dateRange3 !== 'custom') {
+        var assessment = getAssessmentDateRange(input.dateRange3);
+        if (assessment) {
+            if (filter) filter += '^';
+            filter += assessment;
+        }
+    } else if (input.dateDue5 && input.dateDue6) {
+        if (filter) filter += '^';
+        var fromDate5 = toLocalDate(input.dateDue5);
+        var toDate6 = toLocalDate(input.dateDue6);
+
+        filter += 'assessment_dateBETWEENjavascript:gs.dateGenerate("' + fromDate5 + '","00:00:00")@javascript:gs.dateGenerate("' + toDate6 + '","23:59:59")';
+    }
+
+    return filter ? base + '^' + filter : base;
+  }
+
+  function getChoices(table, element) {
+    var choices = [];
+    var gr = new GlideRecord('sys_choice');
+    gr.addQuery('name', table);
+    gr.addQuery('element', element);
+    gr.orderBy('sequence');
+    gr.query();
+
+    while (gr.next()) {
+      choices.push({
+        label: gr.getValue('label'),
+        value: gr.getValue('value')
+      });
+    }
+    return choices;
+  }
+
+  function getDateRangeFilter(range) {
+    switch (range) {
+      case 'today': return 'sys_created_onONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()';
+      case 'yesterday': return 'sys_created_onONYesterday@javascript:gs.beginningOfYesterday()@javascript:gs.endOfYesterday()';
+      case 'this_week': return 'sys_created_onONThis week@javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()';
+      case 'last_week': return 'sys_created_onONLast week@javascript:gs.beginningOfLastWeek()@javascript:gs.endOfLastWeek()';
+      case 'this_month': return 'sys_created_onONThis month@javascript:gs.beginningOfThisMonth()@javascript:gs.endOfThisMonth()';
+      case 'last_month': return 'sys_created_onONLast month@javascript:gs.beginningOfLastMonth()@javascript:gs.endOfLastMonth()';
+      case 'last_3_months': return 'sys_created_onONLast 3 months@javascript:gs.beginningOfLast3Months()@javascript:gs.endOfLast3Months()';
+      default: return '';
+    }
+  }
+
+  function getBEDateRange(range) {
+    switch (range) {
+      case 'today': return 'be_dateONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()';
+      case 'yesterday': return 'be_dateONYesterday@javascript:gs.beginningOfYesterday()@javascript:gs.endOfYesterday()';
+      case 'this_week': return 'be_dateONThis week@javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()';
+      case 'last_week': return 'be_dateONLast week@javascript:gs.beginningOfLastWeek()@javascript:gs.endOfLastWeek()';
+      case 'this_month': return 'be_dateONThis month@javascript:gs.beginningOfThisMonth()@javascript:gs.endOfThisMonth()';
+      case 'last_month': return 'be_dateONLast month@javascript:gs.beginningOfLastMonth()@javascript:gs.endOfLastMonth()';
+      case 'last_3_months': return 'be_dateONLast 3 months@javascript:gs.beginningOfLast3Months()@javascript:gs.endOfLast3Months()';
+      default: return '';
+    }
+  }
+	
+  function getAssessmentDateRange(range) {
+    switch (range) {
+      case 'today': return 'assessment_dateONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()';
+      case 'yesterday': return 'assessment_dateONYesterday@javascript:gs.beginningOfYesterday()@javascript:gs.endOfYesterday()';
+      case 'this_week': return 'assessment_dateONThis week@javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()';
+      case 'last_week': return 'assessment_dateONLast week@javascript:gs.beginningOfLastWeek()@javascript:gs.endOfLastWeek()';
+      case 'this_month': return 'assessment_dateONThis month@javascript:gs.beginningOfThisMonth()@javascript:gs.endOfThisMonth()';
+      case 'last_month': return 'assessment_dateONLast month@javascript:gs.beginningOfLastMonth()@javascript:gs.endOfLastMonth()';
+      case 'last_3_months': return 'assessment_dateONLast 3 months@javascript:gs.beginningOfLast3Months()@javascript:gs.endOfLast3Months()';
+      default: return '';
+    }
+  }
+	
+	function getBranchAliasChoices() {
+				var choices = [];
+				var userGr = new GlideRecord('sys_user');
+				if (!userGr.get(gs.getUserID())) return choices;
+
+				var rawValue = userGr.getValue('u_branches');
+				if (!rawValue) return choices;
+
+				var values = rawValue.split(',');
+				var branchGr = new GlideRecord('x_satr_project_a_0_branches');
+				branchGr.addQuery('sys_id', 'IN', values.join(','));
+				branchGr.query();
+
+				while (branchGr.next()) {
+						var alias = branchGr.getValue('branch_name');
+						if (alias) choices.push({ label: alias, value: alias });
+				}
+
+				var seen = {};
+				choices = choices.filter(function (c) {
+						if (seen[c.value]) return false;
+						seen[c.value] = true;
+						return true;
+				}).sort(function (a, b) { return a.label.localeCompare(b.label); });
+
+				return choices;
+		}
+
+		function getUserListChoices(userField) {
+				var choices = [];
+				var userGr = new GlideRecord('sys_user');
+				if (!userGr.get(gs.getUserID())) return choices;
+
+				var rawValue = userGr.getValue(userField);
+				if (!rawValue) return choices;
+
+				var values = rawValue.split(',');
+				var refTable = getDictionaryReferenceTable('sys_user', userField);
+
+				if (refTable) {
+						var refGr = new GlideRecord(refTable);
+						refGr.addQuery('sys_id', 'IN', values.join(','));
+						refGr.query();
+						while (refGr.next()) {
+								var display = refGr.getDisplayValue();
+								choices.push({ label: display, value: display });
+						}
+				} else {
+						for (var i = 0; i < values.length; i++) {
+								if (values[i]) choices.push({ label: values[i], value: values[i] });
+						}
+				}
+
+				var seen = {};
+				choices = choices.filter(function (c) {
+						if (seen[c.value]) return false;
+						seen[c.value] = true;
+						return true;
+				}).sort(function (a, b) { return a.label.localeCompare(b.label); });
+
+				return choices;
+		}
+
+		function getDictionaryReferenceTable(table, element) {
+				var dictGr = new GlideRecord('sys_dictionary');
+				dictGr.addQuery('name', table);
+				dictGr.addQuery('element', element);
+				dictGr.query();
+				if (dictGr.next()) return dictGr.getValue('reference') || '';
+				return '';
+		}
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2025-12-24 04:35:57</sys_created_on>
+        <sys_id>6031bbf42b0a725035c0fedfce91bf8b</sys_id>
+        <sys_mod_count>103</sys_mod_count>
+        <sys_name>Deferment Ledger</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_6031bbf42b0a725035c0fedfce91bf8b</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-06 04:53:22</sys_updated_on>
+        <template><![CDATA[<div>
+  <!-- Filter Section --->
+  <div class="filters-container">
+
+    <!-- Organization -->
+    <div class="dl-field">
+      <div class="typeahead-wrapper">
+        <input type="text"
+               ng-model="c.data.organizationSearchText"
+               ng-focus="c.showOrgDropdown = true"
+               ng-blur="c.hideDropdown('org')"
+               ng-change="c.onOrgSearchChange()"
+               placeholder="Importer Name"
+               class="form-control filter-select typeahead-input"
+               autocomplete="off">
+        <ul class="typeahead-list" ng-show="c.showOrgDropdown && c.filteredOrgOptions.length">
+          <li ng-repeat="org in c.filteredOrgOptions"
+              ng-class="{'selected': org.value === c.data.organization_name}"
+              ng-mousedown="c.selectOrg(org)"
+              title="{{org.label}}">
+            {{org.label}}
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Branch -->
+    <div class="dl-field">
+      <div class="typeahead-wrapper">
+        <input type="text"
+               ng-model="c.data.branchSearchText"
+               ng-focus="c.showBranchDropdown = true"
+               ng-blur="c.hideDropdown('branch')"
+               ng-change="c.onBranchSearchChange()"
+               placeholder="Branch"
+               class="form-control filter-select typeahead-input"
+               autocomplete="off">
+        <ul class="typeahead-list" ng-show="c.showBranchDropdown && c.filteredBranchOptions.length">
+          <li ng-repeat="br in c.filteredBranchOptions"
+              ng-class="{'selected': br.value === c.data.branch_code}"
+              ng-mousedown="c.selectBranch(br)"
+              title="{{br.label}}">
+            {{br.label}}
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- BE No -->
+    <div class="dl-field">
+      <input type="text" ng-model="c.data.benum"
+             ng-change="c.applyFilters()"
+             placeholder="BE No"
+             class="form-control filter-select">
+    </div>
+
+    <!-- Mode of Transport -->
+    <div class="dl-field">
+      <select ng-model="c.data.modeoftransport"
+              ng-change="c.applyFilters()"
+              class="form-control filter-select">
+        <option value="" disabled selected hidden>MODE</option>
+        <option ng-repeat="mode in c.data.modeoftransport1" value="{{mode.value}}">
+          {{mode.label}}
+        </option>
+      </select>
+    </div>
+
+    <!-- BE DATE RANGE -->
+    <div class="dl-field date-filter-group">
+      <div class="date-range-picker">
+        <select ng-model="c.data.dateRange2"
+                class="form-control filter-select"
+                ng-change="c.onDateRangeChange2()">
+          <option value="" disabled selected hidden>BE Dt</option>
+          <option ng-repeat="range in c.dateRanges2" value="{{range.value}}">
+            {{range.label}}
+          </option>
+        </select>
+      </div>
+      <div class="calendar-container2" ng-show="c.data.dateRange2 === 'custom'">
+        <div class="date-row">
+          <div class="date-field">
+            <label>From</label>
+            <input type="date"
+                   ng-model="c.data.dateDue1"
+                   class="form-control filter-date"
+                   ng-change="c.onDatePickerChange()" />
+          </div>
+          <div class="date-field">
+            <label>To</label>
+            <input type="date"
+                   ng-model="c.data.dateDue2"
+                   class="form-control filter-date"
+                   ng-change="c.onDatePickerChange()" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ASSESSMENT DATE RANGE -->
+    <div class="dl-field date-filter-group">
+      <div class="date-range-picker">
+        <select ng-model="c.data.dateRange3"
+                class="form-control filter-select"
+                ng-change="c.onDateRangeChange3()">
+          <option value="" disabled selected hidden>Assmt Dt</option>
+          <option ng-repeat="range in c.dateRanges3" value="{{range.value}}">
+            {{range.label}}
+          </option>
+        </select>
+      </div>
+      <div class="calendar-container2" ng-show="c.data.dateRange3 === 'custom'">
+        <div class="date-row">
+          <div class="date-field">
+            <label>From</label>
+            <input type="date"
+                   ng-model="c.data.dateDue5"
+                   class="form-control filter-date"
+                   ng-change="c.onDatePickerChange()" />
+          </div>
+          <div class="date-field">
+            <label>To</label>
+            <input type="date"
+                   ng-model="c.data.dateDue6"
+                   class="form-control filter-date"
+                   ng-change="c.onDatePickerChange()" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SYS CREATED DATE -->
+    <div class="dl-field date-filter-group">
+      <div class="date-range-picker">
+        <select ng-model="c.data.dateRange"
+                class="form-control filter-select"
+                ng-change="c.onDateRangeChange()">
+          <option value="" disabled selected hidden>Trx Dt</option>
+          <option ng-repeat="range in c.dateRanges" value="{{range.value}}">
+            {{range.label}}
+          </option>
+        </select>
+      </div>
+      <div class="calendar-container" ng-show="c.data.dateRange === 'custom'">
+        <div class="date-row">
+          <div class="date-field">
+            <label>From</label>
+            <input type="date"
+                   ng-model="c.data.dateDue3"
+                   class="form-control filter-date"
+                   ng-change="c.onDatePickerChange()" />
+          </div>
+          <div class="date-field">
+            <label>To</label>
+            <input type="date"
+                   ng-model="c.data.dateDue4"
+                   class="form-control filter-date"
+                   ng-change="c.onDatePickerChange()" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="dl-field">
+      <div style="display:flex;gap:8px;">
+        <button class="btn filter-btn" ng-click="c.applyFilters()">Apply</button>
+        <button class="btn btn-clear" ng-click="c.clearFilters()" title="Clear all">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"
+               fill="currentColor" viewBox="0 0 16 16">
+            <path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z"/>
+            <path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+  </div>
+
+  
+</div>]]></template>
+    </sp_widget>
+</record_update>

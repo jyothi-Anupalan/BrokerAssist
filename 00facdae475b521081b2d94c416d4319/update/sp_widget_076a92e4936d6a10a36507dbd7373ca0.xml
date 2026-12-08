@@ -1,0 +1,743 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function loginCtrl($scope, $http, $window, $location,$timeout, glideUserSession, glideSystemProperties, spUtil) {
+
+	var c = this;
+	c.remember_me = c.data.forgetMe ? false : c.data.rememberMeDefault;
+	c.data.url_suffix = $scope.portal ? $scope.portal.url_suffix : "";
+	c.masked = true;
+	if (!c.data.is_logged_in && c.data.multisso_enabled && c.data.default_idp) {
+		var pageId = $location.search().id || $scope.page.id;
+		var isLoginPage = ($scope.portal.login_page_dv == pageId) || ('login' == pageId);
+		c.server.get({
+			action: "set_sso_destination",
+			pageURI: isLoginPage ? null : $location.url()
+		}).then(function() {
+			$window.location = "/login_with_sso.do?glide_sso_id=" + c.data.default_idp;
+		});
+	} else if (!c.data.is_logged_in && c.data.certAuthRedirect && c.data.cert_based_auth && c.data.certHeader == "true") {
+        login(null, null, true);
+    }
+    
+    c.login = function(username, password, isCertLogin) {
+        login(username, password, isCertLogin);
+    };
+	
+	function login(username, password, isCertLogin) {
+		var url = spUtil.getURL({sysparm_type: 'view_form.login'});
+		
+		// If the page isn't public, then the ID in the
+		// URL won't match the rendered page ID
+		var pageId = $location.search().id || $scope.page.id;
+		var isLoginPage = ($scope.portal.login_page_dv == pageId) || ('login' == pageId);
+
+		return $http({
+			method: 'post',
+			url: url,
+			data: $.param({
+				'sysparm_type': 'login',
+				'ni.nolog.user_password': true,
+				'remember_me': !!c.remember_me ? true : false,
+				'user_name': username,
+				'user_password': password,
+				'get_redirect_url': true,
+				'is_direct_redirect': true,
+				'sysparm_goto_url': isLoginPage ? null : $location.url(),
+				'mfa_redirect_url': isLoginPage ? null : c.data.pageURI,
+				'cert_login' : !!isCertLogin
+			}),
+			headers: {
+				'Content-Type': 'application/x-www-form-urlencoded'
+			}
+		}).then(function(response) {
+			if (!response.data) {
+				c.message = $scope.data.errorMsg;
+				return;
+			}
+
+			if (response.data.status == 'success') {
+				if (c.data.multiFactorAuthEnabled) {
+					c.server.get({
+						action: "multi_factor_auth_setup",
+						directTo: response.data.redirect_url
+					}).then(handleLoginResponse.bind(response), handleLoginResponse.bind(response));
+				} else {
+					handleLoginResponse.call(response);
+				}
+			} else if (response.data.status == 'mfa_code_required') {
+					$window.location = '/validate_multifactor_auth_code.do';
+			} else {
+				// wrong username or password
+				c.message = response.data.message;
+				c.password = "";
+				c.username = "";
+				angular.element("#username").focus();
+			}
+
+		}, function errorCallback(response) {
+			c.message = $scope.data.errorMsg;
+		});
+	};
+
+	c.oidcLogin = function(idProvider){
+		var pageId = $location.search().id || $scope.page.id;
+		var isLoginPage = $scope.portal.login_page_dv == pageId;
+		c.server.get({
+			action: "set_sso_destination",
+			pageURI: isLoginPage ? null : $location.url()
+		}).then(function() {
+			$window.location = "/login_with_sso.do?glide_sso_id=" + idProvider;
+		});
+	};
+	
+	c.externalLogin = function() {
+		var pageId = $location.search().id || $scope.page.id;
+		var isLoginPage = ($scope.portal.login_page_dv == pageId) || ('login' == pageId);
+		c.server.get({
+			action: "set_sso_destination",
+			pageURI: isLoginPage ? null : $location.url()
+		}).then(function() {
+			glideSystemProperties.set("glide.authenticate.multisso.enabled", true);
+
+			glideUserSession.getSsoRedirectUrlForUsername(c.username)
+				.then(function(url) {
+					$window.location = url;
+				}, function(err) {
+					spUtil.addErrorMessage($scope.data.errorMsg2);
+				});
+		});
+	}
+
+	function handleLoginResponse() {
+		c.success = this.data.message;
+		$window.location = this.data.redirect_url;
+		if ($window.location.hash.length > 0)
+			$window.location.reload();
+	}
+
+	c.setExternalLogin = function(newVal) {
+		c.externalLoginMode = newVal;
+		if(!newVal)
+			c.masked = true;
+	}
+	
+	c.renderMaskIcon = function() {
+		var passwordEle = document.getElementById("password");
+		var maskEle = document.getElementById("mask_icon");
+		$(maskEle).tooltip('hide');
+		var btnDescription = document.getElementById("btnDescription");
+		var element = document.getElementsByClassName("mask_btn")[0];
+		var isPasswordType = passwordEle.type === 'password';
+		maskEle.classList.toggle('active', isPasswordType);
+    		maskEle.setAttribute('data-original-title', (isPasswordType) ? '${Hide password}' : '${Show password}');
+    		element.setAttribute('aria-label', (isPasswordType) ? '${Hide password}' : '${Show password}');		
+		passwordEle.type  = (isPasswordType) ? 'text' : 'password';
+		btnDescription.textContent = (isPasswordType)? '${Password shown}' : '${Password hidden}';
+	}
+}]]></client_script>
+        <controller_as>c</controller_as>
+        <css>body {
+
+overflow:hidden;
+}
+
+.hello{
+color:#045576;  
+}
+
+.welcome{
+  font-size:20px;
+  color:  $sidebar-active-bg;
+  margin-top:-1	0px;
+}
+
+.sp-login-widget {
+  
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100vh;
+  padding: 40px;
+  //position: relative; /* Optional, based on your layout */
+}
+
+.login-left {
+  flex: 1;
+}
+
+.left-section{
+  
+   margin-top: -13rem;
+}
+
+
+
+.login-right {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/*.login-container {
+  //background: rgba(255, 255, 255, 0.9);
+  background-color:white;
+  padding: 40px;
+  background-image:url("x_satr_project_a_0.logincard_background.jpg");
+  border-radius: 10px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+  max-width: 380px;
+  width: 120%;
+  margin-top: -18rem;
+  margin-left:85%
+    
+} */
+
+.login-container {
+  position: relative;
+  overflow: hidden;
+  margin-left: 730px;
+  margin-top: -150px;
+
+}
+
+
+.login-form {
+  position: relative;
+  z-index: 1;
+  background-color: rgba(255, 255, 255, 0.8);
+  padding: 30px;
+  border-radius: 28px;
+}
+
+.welcome-message h1 {
+  font-size: 32px;
+  color: #333;
+  text-align: center;
+  margin-top: -0.4rem;
+}
+
+.highlight {
+  color: #c48845;
+}
+
+
+.form-control {
+  width: 100%;
+  padding: 15px;
+  margin-bottom: 30px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 16px;
+  transition: border-color 0.3s;
+}
+
+.form-control:focus {
+  border-color: #8DC641;
+  outline: none;
+  box-shadow: 0 0 8px rgba(141, 198, 97, 0.5);
+}
+
+.password-group {
+  position: relative;
+}
+
+.mask_btn {
+  position: absolute;
+  right: 10px;
+  top: 12px;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.btn-primary {
+  background-color: #8DC641;
+  border: none;
+  color: white;
+  padding: 15px;
+  font-size: 18px;
+  cursor: pointer;
+  transition: background-color 0.3s;
+}
+
+.btn-primary:hover {
+  background-color: #7CB136;
+}
+
+.forgot-pwd-link {
+  text-align: right;
+  margin-bottom: 15px;
+  color: #3498db;
+}
+
+.external-login {
+  text-align: center;
+  margin-top: 20px;
+}
+
+.external-login p {
+  margin-bottom: 10px;
+  color: #666;
+}
+
+/* Right side "Hello" text styling */
+.hello-text {
+  font-size: 48px;
+  font-weight: bold;
+  color: white;
+  //margin-right:auto;
+}
+
+.hello-text2 {
+  font-size: 48px;
+  font-weight: bold;
+  color: white;
+  margin-left:40px;
+}
+
+
+.password-group {
+    position: relative;
+}
+
+.mask_btn {
+    position: absolute;
+    right: 10px;
+    top: 8px; /* Adjust based on your input padding */
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: black; /* Change the color as per your design */
+   display: flex; /* Ensure it takes up space */
+    align-items: center; /* Center the icon vertically */
+}
+
+.mask_btn i {
+    font-size: 15px; /* Adjust size as needed */
+}
+
+
+
+.navbar-transparent {
+  background-color: transparent;
+  border: none;
+}
+
+.navbar-transparent .navbar-brand,
+.navbar-transparent .navbar-nav &gt; li &gt; a {
+  color: white; /* Change to your desired text color */
+}
+
+.navbar-transparent .navbar-nav &gt; li &gt; a:hover {
+  color: white; /* Change to your desired hover color */
+  background-color: transparent;
+}
+
+.dropdown-menu {
+  background-color: transparent; /* Fully transparent background for dropdown */
+  border: 1px solid rgba(255, 255, 255, 0.2); /* Border color for dropdown */
+}
+
+.dropdown-menu &gt; li &gt; a {
+  color: white; /* Dropdown text color */
+}
+
+.dropdown-menu &gt; li &gt; a:hover {
+  background-color: rgba(0, 0, 0, 0.1); /* Optional: Hover color for dropdown items */
+}
+
+/* Additional styles for alignment and spacing */
+.navbar-nav {
+  margin: 0; /* Remove default margins */
+}
+
+.navbar-nav &gt; li {
+  margin: 0 15px; /* Add horizontal spacing between nav items */
+}
+
+.navbar-toggle {
+  margin-right: 15px; /* Space from the right for the toggle button */
+}
+
+/* Ensuring the navbar is responsive */
+@media (max-width: 768px) {
+  .navbar-nav {
+    text-align: center; /* Center nav items on smaller screens */
+  }
+
+  .navbar-nav &gt; li {
+    margin: 10px 0; /* Vertical spacing for nav items on smaller screens */
+  }
+}
+
+/* Multi-color Anupalan text */
+.anupalan-title {
+    text-align: center !important;
+    font-size: 28px !important;
+    margin-bottom: 5px !important;
+}
+
+.multi-color {
+    background: linear-gradient(to right, 
+        #ff3366, 
+        #ff6633, 
+        #ffcc33, 
+        #33cc33, 
+        #3399ff, 
+        #9966ff);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: rainbow 8s ease infinite;
+    background-size: 400% 100%;
+    font-weight: bold;
+}
+
+@keyframes rainbow {
+    0% { background-position: 0% 50% }
+    50% { background-position: 100% 50% }
+    100% { background-position: 0% 50% }
+}
+
+
+
+
+.rainbow-login-button {
+    /* Text styling */
+    font-weight: bold;
+    font-size: 16px;
+    padding: 12px 24px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    position: relative;
+    
+    /* Rainbow text effect */
+    background: white;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: white;
+    animation: rainbow 8s ease infinite;
+    background-size: 400% 100%;
+    
+    /* Optional: Add a border with the same rainbow effect */
+    border: 2px solid transparent;
+    position: relative;
+    z-index: 1;
+}
+
+/* Optional: If you want the border to have the rainbow effect too */
+.rainbow-login-button::before {
+    content: '';
+  
+    position: absolute;
+    top: -2px;
+    left: -2px;
+    right: -2px;
+    bottom: -2px;
+    z-index: -1;
+    background: linear-gradient(to left, 
+        #ff3366, 
+        #ff6633, 
+        #ffcc33, 
+        #33cc33, 
+        #3399ff, 
+        #9966ff);
+    border-radius: 10px;
+    opacity: 0.9;
+    animation: rainbow 8s ease infinite;
+    background-size: 400% 100%;
+  
+}
+
+@keyframes rainbow {
+    0% { background-position: 0% 50% }
+    50% { background-position: 100% 50% }
+    100% { background-position: 0% 50% }
+}
+
+/* Hover effect */
+.rainbow-login-button:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+}
+
+.multi-color2 {
+    background: linear-gradient(to left, 
+        #ff3366, 
+        #ff6633, 
+        #ffcc33, 
+        #33cc33, 
+        #3399ff, 
+        #9966ff);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: rainbow1 8s ease infinite;
+    background-size: 400% 100%;
+    font-weight: bold;
+}
+
+@keyframes rainbow1 {
+    0% { background-position: 0% 50% }
+    50% { background-position: 100% 50% }
+    100% { background-position: 0% 50% }
+}
+
+
+.form-control input-advanced ng-pristine ng-untouched ng-valid ng-empty{
+  
+
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id>custom_login</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>custom login</name>
+        <option_schema/>
+        <public>true</public>
+        <roles/>
+        <script><![CDATA[(function() {
+    options.show_panel = options.show_panel == "true" || options.show_panel == true;
+
+    if (input && input.action === "multi_factor_auth_setup") {
+        if (gs.getSession().getProperty("setup_multifactor_authn")) {
+            gs.getSession().putProperty("nav_to", input.directTo);
+            gs.getSession().putProperty("starting_page", input.directTo);
+            gs.getSession().putProperty("is_direct_redirect", "true");
+        }
+        return;
+    }
+
+    // We don't want to set a starting page until we've begun the login process.
+    if (input && input.action === "set_sso_destination") {
+        var gs_nav_to = gs.getSession().getProperty("nav_to");
+        gs.getSession().putProperty("nav_to", null);
+
+        if (input.pageURI) {
+            gs.getSession().putProperty("is_direct_redirect", "true");
+            gs.getSession().putProperty("starting_page", input.pageURI);
+        } else if (!gs.getSession().getProperty("starting_page") && gs_nav_to)
+            gs.getSession().putProperty("starting_page", gs_nav_to);
+        return;
+
+    }
+
+    // for self registration fields
+    var portalRecord = $sp.getPortalRecord();
+    var self_registration_field = portalRecord ? portalRecord.getValue("user_registration_config") : "";
+    if (self_registration_field) {
+        var registration_config = new GlideRecord("sys_user_registration_config");
+        registration_config.addActiveQuery();
+        registration_config.query('sys_id', self_registration_field);
+        if (registration_config.next()) {
+            var self_registration_record_producer = registration_config.getValue("record_producer");
+            var self_registration_label = registration_config.getValue("registration_label") || gs.getMessage("Sign Up");
+            data.self_registration_record_producer = self_registration_record_producer;
+            data.self_registration_label = self_registration_label;
+        }
+    }
+
+    //Enabling certificate based authentication per portal
+    if (portalRecord && (portalRecord.getValue('enable_certificate_based_authentication') == 1))
+        data.cert_based_auth = gs.getProperty('glide.authenticate.mutual.enabled', 'false') == 'true';
+    
+    //get the certificate header
+    if (data.cert_based_auth) {
+	var request = GlideTransaction.get().getRequest();
+	var certHeader = request.getHeader("X-Client-Cert");
+	if (!certHeader) {
+		data.certHeader = "false";
+            gs.log("Failed to register PIV/CAC certificate to the user account.");
+        } else
+		data.certHeader = "true";    
+    }
+
+    //Get the OpenID Connect type Identity provider which can be shown on the Portal login page.
+    data.isShowLoginWithIdps = false;
+    data.isMultiSSOActive = gs.getProperty('glide.authenticate.multisso.enabled', 'false') == 'true';
+    var gr = new GlideRecord("oidc_identity_provider");
+    if (data.isMultiSSOActive && gr.isValid()) {
+        var oidcUtil = new MultiSSO_OidcUtil();
+        data.oidcRecords = oidcUtil.getOidcIdpRecords();
+        data.isShowLoginWithIdps = (data.oidcRecords.length > 0);
+    }    
+        
+
+    //STRY50033370: Forgot Password link in the login widget
+    data.pswdResetUrl = gs.getProperty('glide.security.password_reset.uri');
+    data.forgotPwdLinkProp = gs.getProperty('glide.security.forgot_password.display.link');
+
+    data.errorMsg = gs.getMessage("There was an error processing your request");
+    data.errorMsg2 = gs.getMessage("An error has occurred - please contact your system administrator");
+    data.passwordMsg = gs.getMessage("Password");
+    data.usernameMsg = gs.getMessage("User name");
+    data.forgetMe = GlideProperties.getBoolean("glide.ui.forgetme");
+	//data.forgetMe = gs.getProperty("glide.ui.forgetme") == "true";
+    data.rememberMeDefault = GlideProperties.getBoolean('glide.ui.remember.me.default', true);
+//	data.rememberMeDefault = gs.getProperty('glide.ui.remember.me.default', 'true') == "true";
+    data.is_logged_in = gs.getSession().isLoggedIn();
+    var bypass_sso = options.bypass_sso == "true";
+    data.multisso_enabled = !bypass_sso && GlideProperties.getBoolean("glide.authenticate.multisso.enabled");
+   	
+    data.default_idp = GlideProperties.get("glide.authenticate.sso.redirect.idp");
+    data.pageURI = new GlideSPUtil().getPageUri();
+    data.multiFactorAuthEnabled = GlideProperties.getBoolean('glide.authenticate.multifactor', false);
+    data.certAuthRedirect = gs.getProperty('glide.authenticate.cert.redirect.enable', 'false') == 'true';
+
+    //STRY53144967: Handle user redirection to specific Identity provider mapped in Custom Url record for Portals
+    var customURL = GlideProperties.getBoolean('glide.customurl.enabled', false);
+	//var customURL = gs.getProperty('glide.customurl.enabled', 'false') == "true";
+    if (customURL == true && data.multisso_enabled == true) {
+		var idp = SNC.CustomURLSPUtil.getAutoRedirectIDPForCustomURLWithPortal();
+		if(GlideStringUtil.notNil(idp))
+			data.default_idp = idp;
+    }
+	
+	//Show info message is session access is reduced
+    var isSessionAccessReduced = GlideSession.get().getBooleanProperty("isSessionAccessReduced", false);
+    var isSessionAccessMessageShown = GlideSession.get().getBooleanProperty("isSessionAccessReducedMessageShown", false);
+    if (isSessionAccessReduced && !isSessionAccessMessageShown)
+        SNC.SessionAccessUtil.showUserInfoMessageIfAccessReduced();
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>thayanithi.a@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-13 10:57:16</sys_created_on>
+        <sys_id>076a92e4936d6a10a36507dbd7373ca0</sys_id>
+        <sys_mod_count>83</sys_mod_count>
+        <sys_name>custom login</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_076a92e4936d6a10a36507dbd7373ca0</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-09-02 06:42:15</sys_updated_on>
+        <template><![CDATA[<script src="https://kit.fontawesome.com/a076d05399.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+
+
+
+<nav class="navbar navbar-default navbar-transparent">
+  <div class="container-fluid">
+    <div class="navbar-header">
+      <a class="navbar-brand" target="_blank">
+       <!-- <img style="margin-top:-12px;" src="logowhite.png" width="45" height="45" alt="Logo" />-->
+                <img ng-src="{{::portal.logo}}" title="{{::portal.title}}" alt="{{::portal.title}} ${Logo}"  style="margin-top:-12px; width:300px"  />
+
+      </a>
+      <button type="button" class="navbar-toggle" data-toggle="collapse" data-target="#navbar-collapse">
+        <span class="icon-bar"></span>
+        <span class="icon-bar"></span>
+        <span class="icon-bar"></span>
+      </button>
+    </div>
+    <div class="collapse navbar-collapse" id="navbar-collapse">
+
+        <!-- Uncomment if needed
+        <li class="dropdown">
+          <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="false">
+            Services <span class="caret"></span>
+          </a>
+          <ul class="dropdown-menu">
+            <li><a href="https://www.lmteq.com/" target="_blank">Service 1</a></li>
+            <li><a href="https://www.lmteq.com/" target="_blank">Service 2</a></li>
+            <li><a href="https://www.lmteq.com/" target="_blank">Service 3</a></li>
+          </ul>
+        </li>
+        -->
+
+    </div>
+  </div>
+</nav>
+
+
+
+
+
+
+
+
+
+<div class="sp-login-widget">
+   <!-- <div class="left-section" style="margin-right:auto;">
+      
+    <h1 class="hello-text">Welcome to Time<span class="highlight">Sheet</span> Portal</h1>
+  </div> -->
+  
+  <div class="right-section">
+   <div class="login-container">
+ 
+  <div class="welcome-message">
+   <!-- <h1 class="panel-title anupalan-title">
+      Welcome to <span class="multi-color">Anupalan</span>
+    </h1>-->
+        <!--<h1 class="hello">Hello!</h1>-->
+        <p  class="welcome">
+          <!--We are really happy to see you again!-->
+        </p>
+      </div>
+      <form class="form-signin" ng-submit="c.login(c.username, c.password)">
+        <div class="login-form">
+          <h1 class="panel-title anupalan-title">
+      Welcome to <span class="multi-color">Anupalan</span>
+            
+    </h1>
+          <label for="username" class="label-advanced">{{::data.usernameMsg}}</label>
+          <input id="username" name="username" class="form-control input-advanced" type="text" ng-model="c.username" placeholder="Username"/>
+
+          <label for="password" class="label-advanced">{{::data.passwordMsg}}</label>
+<div class="password-group">
+    <input id="password" name="password" class="form-control input-advanced" type="{{c.masked ? 'password' : 'text'}}" ng-model="c.password" placeholder="Password"/>
+    <button id="mask_icon" class="mask_btn" type="button" aria-label="{{c.masked ? 'Show Password' : 'Hide Password'}}" ng-click="c.renderMaskIcon()">
+        <i class="fas" ng-class="{'fa-eye': c.masked, 'fa-eye-slash': !c.masked}"></i>
+    </button>
+</div>
+
+
+          <div class="forgot-pwd-link">
+            <a href="#" ng-href="{{::c.data.pswdResetUrl}}">Forgot Password?</a>
+          </div>
+
+        <span class="multi-color2">  <button  class="rainbow-login-button" style="width:300px" > Login</button></span>
+        <div class="row set-login-type-link m-t" ng-if="::data.multisso_enabled">
+          <div class="col-xs-12 text-center">
+            <a href="javascript:void(0)"
+               ng-click="c.setExternalLogin(true)">${Use external login}</a>
+          </div>
+        </div> 
+
+        <!--  <div class="external-login">
+            <p>Or log in with:</p>
+            <button class="btn btn-secondary">PIV/CAC Card</button>
+          </div> -->
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+
+]]></template>
+    </sp_widget>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>076a92e4936d6a10a36507dbd7373ca0</id>
+        <sys_created_by>thayanithi.a@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-13 10:57:16</sys_created_on>
+        <sys_id>50cad2e4936d6a10a36507dbd7373c8e</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>thayanithi.a@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-13 10:57:16</sys_updated_on>
+        <table>sp_widget</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

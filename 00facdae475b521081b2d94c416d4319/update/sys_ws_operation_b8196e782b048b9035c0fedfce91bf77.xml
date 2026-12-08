@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ws_operation">
+    <sys_ws_operation action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <consumes>application/json,application/xml,text/xml</consumes>
+        <consumes_customized>false</consumes_customized>
+        <default_operation_uri/>
+        <enforce_acl/>
+        <http_method>GET</http_method>
+        <name>ToGetData</name>
+        <operation_script><![CDATA[(function process(/*RESTAPIRequest*/ request, /*RESTAPIResponse*/ response) {
+	try{
+
+           var orgSysId = request.queryParams.sys_id || request.body.data.sys_id;
+
+        if (!orgSysId) {
+            response.setStatus(400);
+            response.setBody({
+                status: "error",
+                message: "org_sys_id is required"
+            });
+            return;
+        }
+
+        var gr = new GlideRecord('x_satr_project_a_0_branches');
+        gr.addQuery('organization_name', orgSysId);
+		gr.addQuery("status","approved");
+        gr.query();
+        var results = [];
+        while (gr.next()) {
+
+            var record = {
+                name: gr.getValue('branch_name'),
+                sys_id: gr.getUniqueValue(),
+                sezuserid: gr.getValue('sez_user_id'),      
+                // ]]>🔐<![CDATA[ Decrypt password (only if field is password2)
+                sezpassword: gr.getElement('sez_password').getDecryptedValue()
+            };
+
+            results.push(record);
+        }
+
+        response.setStatus(200);
+        response.setBody({
+            status: "success",
+            count: results.length,
+            data: results
+        });
+
+    } catch (ex) {
+
+        response.setStatus(500);
+        response.setBody({
+            status: "error",
+            message: ex.message
+        });
+    }
+
+
+
+})(request, response);]]></operation_script>
+        <operation_uri>/api/x_satr_project_a_0/sez_api/GetData</operation_uri>
+        <produces>application/json,application/xml,text/xml</produces>
+        <produces_customized>false</produces_customized>
+        <relative_path>/GetData</relative_path>
+        <request_example/>
+        <requires_acl_authorization>true</requires_acl_authorization>
+        <requires_authentication>true</requires_authentication>
+        <requires_snc_internal_role>true</requires_snc_internal_role>
+        <short_description/>
+        <support_trailing_slash>false</support_trailing_slash>
+        <sys_class_name>sys_ws_operation</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-04-02 09:27:38</sys_created_on>
+        <sys_id>b8196e782b048b9035c0fedfce91bf77</sys_id>
+        <sys_mod_count>8</sys_mod_count>
+        <sys_name>ToGetData</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ws_operation_b8196e782b048b9035c0fedfce91bf77</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-04-02 10:04:46</sys_updated_on>
+        <web_service_definition display_value="SEZ_API">1958a6382b048b9035c0fedfce91bf29</web_service_definition>
+        <web_service_version/>
+    </sys_ws_operation>
+</record_update>

@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>false</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>sys_attachment</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Product master</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous) {
+
+    // ============================================================
+    // This BR must be configured on table: sys_attachment
+    // When to run: after INSERT (Update not required - replacing a
+    // file through the standard UI deletes the old sys_attachment
+    // row and inserts a brand new one, so "insert" alone covers it).
+    // A filter condition of table_name = SOURCE_TABLE is recommended
+    // for performance, in addition to the check below.
+    // ============================================================
+
+    var SOURCE_TABLE = "x_satr_project_a_0_product_master";
+
+    if (current.table_name != SOURCE_TABLE) {
+        return;
+    }
+gs.addInfoMessage("helllo");
+
+    // ============================================================
+    // MAPPINGS - keyed by the attachment "slot" name recorded in
+    // sys_attachment.table_field when the file was uploaded.
+    // ============================================================
+
+    var mappings = {
+
+        "bis_document": { existing: "existing_document_bis", start: "start_date_bis", end: "end_date_bis" },
+        "sims_document": { existing: "existing_document_sims", start: "start_date_sims", end: "end_date_sims" },
+        "chims_document": { existing: "existing_document_chims", start: "start_date_chims", end: "end_date_chims" },
+        "epr_document": { existing: "existing_document_epr", start: "start_date_epr", end: "end_date_epr" },
+        "lmpc_document": { existing: "existing_document_lmpc", start: "start_date_lmpc", end: "end_date_lmpc" },
+        "fssai_document": { existing: "existing_document_fssai", start: "start_date_fssai", end: "end_date_fssai" },
+        "drug_license_document": { existing: "existing_document_drug_license", start: "start_date_drug_license", end: "end_date_drug_license" },
+        "cdsco_license_document": { existing: "existing_document_cdsco_license", start: "start_date_cdsco_license", end: "end_date_cdsco_license" },
+        "md_15_document": { existing: "existing_document_md_15", start: "start_date_md_15", end: "end_date_md_15" },
+        "restrictied_license_document": { existing: "existing_document_restrictied_license", start: "start_date_restrictied_license", end: "end_date_restrictied_license" },
+        "nfmims_document": { existing: "existing_document_nfmims", start: "start_date_nfmims", end: "end_date_nfmims" },
+        "pims_document": { existing: "existing_document_pims", start: "start_date_pims", end: "end_date_pims" },
+        "peso_document": { existing: "existing_document_peso", start: "start_date_peso", end: "end_date_peso" },
+        "cpcb_document": { existing: "existing_document_cpcb", start: "start_date_cpcb", end: "end_date_cpcb" },
+        "dgca_document": { existing: "existing_document_dgca", start: "start_date_dgca", end: "end_date_dgca" },
+        "council_of_leather_exports_document": { existing: "existing_document_council_of_leather_exports", start: "start_date_council_of_leather_exports", end: "end_date_council_of_leather_exports" },
+        // FIXME: verify the real attachment field name for TEC - "te0" from the
+        // original mapping looked like a typo. Update the key below once confirmed.
+        "te0": { existing: "existing_document_tec", start: "start_date_tec", end: "end_date_tec" },
+        "tea_board_document": { existing: "existing_document_tea_board", start: "start_date_tea_board", end: "end_date_tea_board" },
+        "tobacco_board_document": { existing: "existing_document_tobacco_board", start: "start_date_tobacco_board", end: "end_date_tobacco_board" },
+        "rubber_board_document": { existing: "existing_document_rubber_board", start: "start_date_rubber_board", end: "end_date_rubber_board" }
+    };
+
+
+    var map = mappings[current.table_field];
+
+    if (!map) {
+        // Not one of our tracked document slots - ignore this attachment.
+        gs.info(
+            'E-Sanchit attachment BR | Ignoring attachment with table_field="' +
+            current.table_field + '" (not in mappings). file=' + current.file_name
+        );
+        return;
+    }
+
+
+    // ============================================================
+    // LOAD THE PRODUCT MASTER RECORD THIS ATTACHMENT BELONGS TO
+    // ============================================================
+
+    var sourceGR = new GlideRecord(SOURCE_TABLE);
+
+    if (!sourceGR.get(current.table_sys_id)) {
+        gs.error('E-Sanchit attachment BR | Source record not found: ' + current.table_sys_id);
+        return;
+    }
+
+    var existingSysId = sourceGR.getValue(map.existing);
+    var startDate = sourceGR.getValue(map.start);
+    var endDate = sourceGR.getValue(map.end);
+
+
+    gs.info(
+        'E-Sanchit attachment BR | field=' + current.table_field +
+        ' | new attachment=' + current.getUniqueValue() +
+        ' | existing e-sanchit=' + existingSysId +
+        ' | start=' + startDate + ' | end=' + endDate
+    );
+
+
+    // ============================================================
+    // CREATE NEW E-SANCHIT (no e-sanchit linked for this doc type yet)
+    // ============================================================
+
+    if (gs.nil(existingSysId)) {
+
+        var esanchit = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+        esanchit.initialize();
+
+       // if (!gs.nil(startDate)) {
+            esanchit.issue_date = startDate;
+        //}
+
+       // if (!gs.nil(endDate)) {
+            esanchit.expiry_date = endDate;
+       // }
+
+        esanchit.organization_name = sourceGR.getValue('organization_name');
+
+        var esanchitSysId = esanchit.insert();
+
+        if (!esanchitSysId) {
+            gs.error('Failed to create E-Sanchit for ' + current.table_field);
+            return;
+        }
+
+        gs.info('Created E-Sanchit: ' + esanchitSysId + ' for ' + current.table_field);
+
+        sourceGR.setValue(map.existing, esanchitSysId);
+        sourceGR.update();
+
+        copySingleAttachment(current.getUniqueValue(), esanchitSysId);
+
+
+    // ============================================================
+    // UPDATE EXISTING E-SANCHIT (this doc type already has one -
+    // the user is replacing the file for the same slot)
+    // ============================================================
+
+    } else {
+
+        var existing = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+
+        if (!existing.get(existingSysId)) {
+            gs.error('E-Sanchit record not found: ' + existingSysId);
+            return;
+        }
+
+        if (!gs.nil(startDate)) {
+            existing.issue_date = startDate;
+        }
+
+        if (!gs.nil(endDate)) {
+            existing.expiry_date = endDate;
+        }
+
+        existing.organization_name = sourceGR.getValue('organization_name');
+        existing.update();
+
+        // Replace whatever was previously copied onto this e-sanchit
+        // record with the newly uploaded file.
+        deleteAttachments('x_satr_project_a_0_e_sanchit_master', existing.getUniqueValue());
+        copySingleAttachment(current.getUniqueValue(), existing.getUniqueValue());
+    }
+
+
+    // ============================================================
+    // FUNCTION: COPY SINGLE ATTACHMENT
+    // ============================================================
+    //
+    // Copies exactly the one attachment identified by attachmentSysId -
+    // does NOT use GlideSysAttachment.copy(sourceTable, sourceSysId, ...),
+    // which would copy every attachment on the source record instead of
+    // just this one.
+
+    function copySingleAttachment(attachmentSysId, targetRecordSysId) {
+
+        var attachmentGR = new GlideRecord('sys_attachment');
+
+        if (!attachmentGR.get(attachmentSysId)) {
+            gs.error('Attachment not found: ' + attachmentSysId);
+            return;
+        }
+
+        var targetGR = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+
+        if (!targetGR.get(targetRecordSysId)) {
+            gs.error('Target E-Sanchit record not found: ' + targetRecordSysId);
+            return;
+        }
+
+        var attachmentAPI = new GlideSysAttachment();
+        var inputStream = attachmentAPI.getContentStream(attachmentSysId);
+
+        var newAttachmentSysId = attachmentAPI.write(
+            targetGR,
+            attachmentGR.getValue('file_name'),
+            attachmentGR.getValue('content_type'),
+            inputStream
+        );
+
+        gs.info(
+            'Attachment copied. Source Attachment: ' + attachmentSysId +
+            ' | Target E-Sanchit: ' + targetRecordSysId +
+            ' | New Attachment: ' + newAttachmentSysId
+        );
+    }
+
+
+    // ============================================================
+    // FUNCTION: DELETE ATTACHMENTS
+    // ============================================================
+
+    function deleteAttachments(tableName, recordSysId) {
+
+        var attachmentGR = new GlideRecord('sys_attachment');
+        attachmentGR.addQuery('table_name', tableName);
+        attachmentGR.addQuery('table_sys_id', recordSysId);
+        attachmentGR.query();
+
+        while (attachmentGR.next()) {
+            gs.info('Deleting old E-Sanchit attachment: ' + attachmentGR.getValue('file_name'));
+            attachmentGR.deleteRecord();
+        }
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-25 05:20:39</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>f33fd8a793fa0710a36507dbd7373ca4</sys_id>
+        <sys_mod_count>5</sys_mod_count>
+        <sys_name>Product master</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_f33fd8a793fa0710a36507dbd7373ca4</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-25 05:57:33</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=f33fd8a793fa0710a36507dbd7373ca4"/>
+</record_update>

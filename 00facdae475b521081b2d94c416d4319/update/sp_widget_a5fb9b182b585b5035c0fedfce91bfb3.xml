@@ -1,0 +1,491 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller($scope, $element, $timeout) {
+
+    var c = this;
+
+    // ============================================================
+    // RULES & DATA
+    // Panels open / close. Parameter changes and loaded data are
+    // sent to the SVB Dashboard (svb.parameters / svb.realData),
+    // which passes them on to every tab.
+    // ============================================================
+
+    c.open = { params: true, load: true, gaps: false, rules: false };
+
+
+    // ---------------- parameters ----------------
+
+    c.params = {};
+    (c.data.parameters || []).forEach(function(p) {
+        c.params[p.key] = p.type === 'date' ? new Date(p.value + 'T00:00:00') : p.value;
+    });
+
+    function paramValues() {
+        var out = {};
+        Object.keys(c.params).forEach(function(k) {
+            var v = c.params[k];
+            if (v instanceof Date) {
+                var d = ('0' + v.getDate()).slice(-2), m = ('0' + (v.getMonth() + 1)).slice(-2);
+                v = d + '-' + m + '-' + v.getFullYear();
+            }
+            out[k] = v;
+        });
+        return out;
+    }
+
+    var paramTimer = null;
+
+    c.onParamChange = function() {
+        if (paramTimer) $timeout.cancel(paramTimer);
+        paramTimer = $timeout(function() {
+            $scope.$emit('svb.parameters', paramValues());
+        }, 300);
+    };
+
+
+    // ---------------- load real data ----------------
+
+    c.loadStatus = '';
+    c.loadError = '';
+
+    c.onFileChosen = function(input) {
+        var file = input.files && input.files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function() {
+            $scope.$evalAsync(function() {
+                c.loadError = '';
+                c.loadStatus = '';
+                var json;
+                try {
+                    json = JSON.parse(reader.result);
+                } catch (e) {
+                    c.loadError = file.name + ' is not valid JSON.';
+                    return;
+                }
+                var missing = ['master', 'lines', 'pcp'].filter(function(k) { return !angular.isArray(json[k]); });
+                if (missing.length) {
+                    c.loadError = file.name + ' has no ' + missing.join('[], ') + '[] list.';
+                    return;
+                }
+                c.loadStatus = 'Loaded ' + file.name + ': ' + json.master.length + ' master rows, ' +
+                    json.lines.length + ' lines, ' + json.pcp.length + ' PCP rows' +
+                    (angular.isArray(json.bonds) ? ', ' + json.bonds.length + ' bonds' : '') + '.';
+                $scope.$emit('svb.realData', json);
+            });
+        };
+        reader.readAsText(file);
+    };
+
+    // file input change bubbles up to the widget element
+    function onChange(ev) {
+        if (ev.target && ev.target.classList && ev.target.classList.contains('svr-file')) {
+            c.onFileChosen(ev.target);
+        }
+    }
+
+    $element[0].addEventListener('change', onChange);
+    $scope.$on('$destroy', function() { $element[0].removeEventListener('change', onChange); });
+
+    c.downloadSample = function() {
+        var blob = new Blob([JSON.stringify(c.data.sampleJson, null, 2)], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'svb_sample.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    };
+
+    c.resetToSample = function() {
+        c.loadStatus = 'Using the sample data.';
+        c.loadError = '';
+        var fileInput = $element[0].querySelector('.svr-file');
+        if (fileInput) fileInput.value = '';
+        $scope.$emit('svb.realData', null);
+    };
+
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   RULES &amp; DATA
+   Collapsible panels (same panel look as the other SVB tabs,
+   same class names, so the dashboard's dark theme applies).
+   21px apart.
+   ========================================================= */
+
+.svr-wrap {
+    width: 100% !important;
+}
+
+.svo-panel {
+    min-width: 0 !important;
+    background: #FFFFFF !important;
+    border: 1px solid #D9DEE8 !important;
+    border-radius: 4px !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+}
+
+.svo-panel {
+    display: flex !important;
+    flex-direction: column !important;
+}
+
+.svo-panel-head {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    min-height: 49px !important;
+    padding: 6px 20px !important;
+    background: #EAF0F9 !important;
+    border-bottom: 1px solid #D9DEE8 !important;
+}
+
+.svo-panel-title {
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    color: #172033 !important;
+    white-space: nowrap !important;
+}
+
+.svo-head-note {
+    font-size: 14px !important;
+    color: #76829A !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+
+.svr-panel + .svr-panel {
+    margin-top: 21px !important;
+}
+
+.svr-panel.svr-closed .svo-panel-head {
+    border-bottom: 0 !important;
+}
+
+.svr-collapse {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 9px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: none !important;
+    border: 0 !important;
+    cursor: pointer !important;
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+.svr-caret {
+    display: inline-block !important;
+    font-size: 10px !important;
+    color: #76829A !important;
+    transform: rotate(90deg) !important;
+    transition: transform 0.15s !important;
+}
+
+.svr-closed .svr-caret {
+    transform: none !important;
+}
+
+.svr-body {
+    padding: 18px 20px !important;
+}
+
+
+/* ---------- parameters ---------- */
+
+.svr-params {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 19px 18px !important;
+}
+
+.svr-field {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    margin: 0 !important;
+    font-weight: 400 !important;
+}
+
+.svr-label {
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    color: #48546A !important;
+    white-space: nowrap !important;
+}
+
+.svr-input {
+    width: 87px !important;
+    height: 37px !important;
+    margin: 0 !important;
+    padding: 0 10px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #D9DEE8 !important;
+    border-radius: 3px !important;
+    color: #172033 !important;
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+.svr-input.svr-input-date {
+    width: 165px !important;
+}
+
+.svr-input:focus {
+    border-color: #0B5FBA !important;
+}
+
+
+/* ---------- load real data ---------- */
+
+.svr-load {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 18px !important;
+}
+
+.svr-file {
+    width: 316px !important;
+    font-size: 16px !important;
+    color: #172033 !important;
+}
+
+.svr-btn {
+    flex: 0 0 auto !important;
+    height: 36px !important;
+    margin: 0 !important;
+    padding: 0 13px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #D9DEE8 !important;
+    border-radius: 3px !important;
+    color: #172033 !important;
+    font-size: 15px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    cursor: pointer !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+.svr-btn:hover {
+    border-color: #0B5FBA !important;
+    color: #0A4C94 !important;
+}
+
+.svr-status {
+    margin-top: 12px !important;
+    font-size: 14px !important;
+    color: #1F8A5B !important;
+}
+
+.svr-status.svr-error {
+    color: #C0392B !important;
+}
+
+.svr-empty {
+    font-size: 15px !important;
+    color: #76829A !important;
+}
+
+/* dark theme: in the SVB Dashboard widget's CSS (the theme is set there) */
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id/>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Rules &amp; Data</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.agent,x_satr_project_a_0.special agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.admin,x_satr_project_a_0.KAM,x_satr_project_a_0.Customer Support,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+    input = input || {};
+
+    // ============================================================
+    // RULES & DATA - PARAMETERS, LOAD REAL DATA,
+    // DATA CONTRACT AND GAPS, RULE REGISTRY
+    // ============================================================
+
+    // ------------------------------------------------------------
+    // PARAMETERS - policy values, not statute.
+    // type: 'date' / 'number'. Date value is yyyy-MM-dd (today).
+    // ------------------------------------------------------------
+
+    var today = new GlideDateTime().getLocalDate().getByFormat('yyyy-MM-dd');
+
+    data.parameters = [
+        { key: 'asOf',             label: 'As-of date',                            type: 'date',   value: today },
+        { key: 'reviewCycleYrs',   label: 'Review cycle (yrs)',                    type: 'number', value: 3 },
+        { key: 'provAlertMonths',  label: 'Provisional order alert (months)',      type: 'number', value: 12 },
+        { key: 'assumedLoadPct',   label: 'Assumed load % where master blank',     type: 'number', value: 2 },
+        { key: 'securityPct',      label: 'Security % of differential duty',       type: 'number', value: 100 },
+        { key: 'verifyWindowDays', label: 'Verification window after reply (days)', type: 'number', value: 45 },
+        { key: 'finalWindowYrs',   label: 'Finalisation window (yrs)',             type: 'number', value: 2 }
+    ];
+
+    data.parametersNote = 'policy values, not statute. Change one and the desk recalculates';
+
+
+    // ------------------------------------------------------------
+    // LOAD REAL DATA - JSON with master[], lines[], pcp[] and
+    // optional bonds[]. The sample below is what
+    // "Download sample JSON" gives.
+    // ------------------------------------------------------------
+
+    data.loadNote = 'JSON with master[], lines[], pcp[] and optional bonds[], same field names as the sample';
+
+    data.sampleJson = {
+        master: [
+            { organization: 'PHILIPS INDIA LIMITED', svb_reference: 'S/9-253 GATT/1988GVC', ref_date: '26-04-2018',
+              consignor: '', loading: true, loading_base: '', load_rate: '', status: 'F',
+              bond_number: '', bond_port: '', bond_type: '' },
+            { organization: 'PHILIPS INDIA LIMITED', svb_reference: 'S/9-118 GATT/2023GVC', ref_date: '14-08-2023',
+              consignor: 'PHILIPS ELECTRONICS NEDERLAND B.V.', loading: true, loading_base: 'Assessable Value', load_rate: '1.5',
+              status: 'P', bond_number: 'CB/BOM/2023/118', bond_port: 'INBOM4', bond_type: 'Continuity' }
+        ],
+        lines: [
+            { be_no: '2417693', be_date: '26-08-2025', importer: 'PHILIPS INDIA LIMITED', part_no: '4522 962 10244',
+              supplier: 'PHILIPS ELECTRONICS NEDERLAND B.V.', svb_ref: 'S/9-118 GATT/2023GVC',
+              assessable_value: 41800000, duty: 0, assessment: 'P', assessment_date: '27-08-2025' }
+        ],
+        pcp: [
+            { importer: 'PHILIPS INDIA LIMITED', part_no: '4522 962 10244',
+              supplier: 'PHILIPS ELECTRONICS NEDERLAND B.V.', related_party: true }
+        ],
+        bonds: [
+            { bond_no: 'CB/BOM/2023/118', type: 'Continuity', importer: 'PHILIPS INDIA LIMITED', port: 'INBOM4',
+              bond_value: 300000000, security_held: 20000000, security_ref: 'BG 0412/2023', valid_to: '31-01-2027' }
+        ]
+    };
+
+
+    // ------------------------------------------------------------
+    // DATA CONTRACT AND GAPS / RULE REGISTRY (collapsed)
+    // ------------------------------------------------------------
+
+    data.gapsNote = '15 missing · what this desk needs before it can be quoted';
+    data.rulesNote = '23 rules';
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-29 06:19:09</sys_created_on>
+        <sys_id>a5fb9b182b585b5035c0fedfce91bfb3</sys_id>
+        <sys_mod_count>2</sys_mod_count>
+        <sys_name>Rules &amp; Data</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_a5fb9b182b585b5035c0fedfce91bfb3</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-12 04:56:10</sys_updated_on>
+        <template><![CDATA[<!-- =====================================================
+     RULES & DATA - PARAMETERS, LOAD REAL DATA,
+     DATA CONTRACT AND GAPS, RULE REGISTRY
+     ===================================================== -->
+
+<div class="svr-wrap">
+
+    <!-- PARAMETERS -->
+    <section class="svo-panel svr-panel" ng-class="{ 'svr-closed': !c.open.params }">
+        <header class="svo-panel-head">
+            <button type="button" class="svr-collapse" ng-click="c.open.params = !c.open.params">
+                <span class="svr-caret">&#9654;</span>
+                <span class="svo-panel-title">Parameters</span>
+            </button>
+            <span class="svo-head-note">{{data.parametersNote}}</span>
+        </header>
+
+        <div class="svr-body svr-params" ng-if="c.open.params">
+            <label class="svr-field" ng-repeat="p in data.parameters">
+                <span class="svr-label">{{p.label}}</span>
+                <input ng-if="p.type === 'date'" type="date" class="svr-input svr-input-date"
+                       ng-model="c.params[p.key]" ng-change="c.onParamChange()">
+                <input ng-if="p.type === 'number'" type="number" class="svr-input"
+                       ng-model="c.params[p.key]" ng-change="c.onParamChange()">
+            </label>
+        </div>
+    </section>
+
+
+    <!-- LOAD REAL DATA -->
+    <section class="svo-panel svr-panel" ng-class="{ 'svr-closed': !c.open.load }">
+        <header class="svo-panel-head">
+            <button type="button" class="svr-collapse" ng-click="c.open.load = !c.open.load">
+                <span class="svr-caret">&#9654;</span>
+                <span class="svo-panel-title">Load real data</span>
+            </button>
+            <span class="svo-head-note">{{data.loadNote}}</span>
+        </header>
+
+        <div class="svr-body" ng-if="c.open.load">
+            <div class="svr-load">
+                <input type="file" accept=".json,application/json" class="svr-file">
+                <button type="button" class="svr-btn" ng-click="c.downloadSample()">Download sample JSON</button>
+                <button type="button" class="svr-btn" ng-click="c.resetToSample()">Reset to sample</button>
+            </div>
+            <div class="svr-status" ng-if="c.loadStatus">{{c.loadStatus}}</div>
+            <div class="svr-status svr-error" ng-if="c.loadError">{{c.loadError}}</div>
+        </div>
+    </section>
+
+
+    <!-- DATA CONTRACT AND GAPS (closed) -->
+    <section class="svo-panel svr-panel" ng-class="{ 'svr-closed': !c.open.gaps }">
+        <header class="svo-panel-head">
+            <button type="button" class="svr-collapse" ng-click="c.open.gaps = !c.open.gaps">
+                <span class="svr-caret">&#9654;</span>
+                <span class="svo-panel-title">Data contract and gaps</span>
+            </button>
+            <span class="svo-head-note">{{data.gapsNote}}</span>
+        </header>
+
+        <div class="svr-body svr-empty" ng-if="c.open.gaps">
+            {{data.gapsNote}}.
+        </div>
+    </section>
+
+
+    <!-- RULE REGISTRY (closed) -->
+    <section class="svo-panel svr-panel" ng-class="{ 'svr-closed': !c.open.rules }">
+        <header class="svo-panel-head">
+            <button type="button" class="svr-collapse" ng-click="c.open.rules = !c.open.rules">
+                <span class="svr-caret">&#9654;</span>
+                <span class="svo-panel-title">Rule registry</span>
+            </button>
+            <span class="svo-head-note">{{data.rulesNote}}</span>
+        </header>
+
+        <div class="svr-body svr-empty" ng-if="c.open.rules">
+            {{data.rulesNote}}.
+        </div>
+    </section>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

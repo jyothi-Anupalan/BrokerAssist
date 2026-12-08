@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field/>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Applicable for all invoices</name>
+        <order/>
+        <script><![CDATA[function onLoad() {
+    var sl_no = g_form.getValue('invoice_si_no');
+    var transaction = g_form.getValue('transaction_number');
+
+    if (sl_no == '01') {
+        return;
+    }
+
+    // Charges controlled by each checkbox on invoice 01.
+    // [field for amount, field for rate, field for currency]
+    var FREIGHT = [
+        ['freight_amoun0', 'freight_rate', 'freight_currency']
+    ];
+
+    var INSURANCE = [
+        ['insurance_amoun0', 'insurance_rate', 'insurance_currency']
+    ];
+
+    var MISC = [
+        ['miscellaneous_charges_amount', 'miscellaneous_charges', 'miscellaneous_charges_currenc0']
+    ];
+
+    // The other charges are split together with Freight by the business rule
+    var OTHER_CHARGES = [
+        ['cost_of_containers_amount', 'cost_of_containers', 'cost_of_containers_currency'],
+        ['brokerage_and_commissions_amount', 'brokerage_and_commissions', 'brokerage_and_commissions_currency'],
+        ['handling_charges_amount', 'handling_charges_rate_i', 'handling_charges_currency'],
+        ['cost_of_packing_amount', 'cost_of_packing', 'cost_of_packing_currency'],
+        ['documentation_amount', 'documentation', 'documentation_currency'],
+        ['cost_of_goods_and_services_amount', 'cost_of_goods_and_services_rate', 'cost_of_goods_and_services_currency'],
+        ['royalties_and_licence_fees', 'royalties_and_licence_fees_rate', 'royalties_and_licence_fees_currency'],
+        ['value_of_proceeds_which_accrue_amount', 'value_of_proceeds_which_accrue_rate_in', 'value_of_proceeds_which_accrue_currency'],
+        ['cost_of_warranty_services_amount', 'cost_of_warranty_services_rate_in', 'cost_of_warranty_services_currency'],
+        ['other_cost_or_payment_amount', 'other_cost_or_payment_rate', 'other_cost_or_payment_currency'],
+        ['other_charges_related_to_the_carriage_of_goods_amount', 'other_charges_related_to_the_carriage_of_goods', 'other_charges_related_to_the_carriage_of_goods_currency'],
+        ['other_charges_amount', 'other_charges_rate', 'other_charges_and_payments_currency']
+    ];
+
+    // Applied on invoice 01 -> amount, rate and currency are read-only here.
+    // Not applied -> the amount is editable again (same as the old script).
+    function apply(groups, applied) {
+        for (var i = 0; i < groups.length; i++) {
+            if (applied) {
+                g_form.setReadOnly(groups[i][0], true);
+                g_form.setReadOnly(groups[i][1], true);
+                g_form.setReadOnly(groups[i][2], true);
+            } else {
+                g_form.setReadOnly(groups[i][0], false);
+            }
+        }
+    }
+
+    var ga = new GlideAjax('LoadDetails');
+    ga.addParam('sysparm_name', 'getApplicableFlags');
+    ga.addParam('sysparm_transaction', transaction);
+
+    ga.getXMLAnswer(function(response) {
+        var flags;
+        try {
+            flags = JSON.parse(response);
+        } catch (e) {
+            return;
+        }
+
+        apply(FREIGHT, flags.freight);
+        apply(OTHER_CHARGES, flags.freight);
+        apply(INSURANCE, flags.insurance);
+        apply(MISC, flags.misc);
+
+        // The checkboxes are only meaningful on invoice 01
+        if (flags.freight) {
+            g_form.setDisplay('applicable_for_the_invoices', false);
+        }
+        if (flags.insurance) {
+            g_form.setDisplay('insurance_applicable_for_the_invoices', false);
+        }
+        if (flags.misc) {
+            g_form.setDisplay('miscellaneous_applicable_for_the_invoices', false);
+        }
+    });
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-30 13:06:52</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>7382ce8c932e6250a36507dbd7373c16</sys_id>
+        <sys_mod_count>21</sys_mod_count>
+        <sys_name>Applicable for all invoices</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_7382ce8c932e6250a36507dbd7373c16</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-09 10:51:42</sys_updated_on>
+        <table>x_satr_project_a_0_invoice_details</table>
+        <type>onLoad</type>
+        <ui_type>0</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

@@ -1,0 +1,480 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_email">
+    <sys_script_email action="INSERT_OR_UPDATE">
+        <name>consignment_note_be_download_links</name>
+        <new_lines_to_html>false</new_lines_to_html>
+        <script><![CDATA[(function runMailScript(
+    current,
+    template,
+    email,
+    email_action,
+    event
+) {
+
+    gs.info(
+        '========== CONSIGNMENT DOCUMENT EMAIL SCRIPT START =========='
+    );
+
+    /*
+     * ---------------------------------------------------------
+     * TRANSACTION DETAILS
+     * ---------------------------------------------------------
+     */
+
+    var transactionSysId = current.getUniqueValue();
+
+    var jobNo =
+        current.getValue('number') ||
+        transactionSysId;
+
+    gs.info(
+        '[Consignment Email] Transaction: ' +
+        transactionSysId +
+        ' | Job No: ' +
+        jobNo
+    );
+
+
+    /*
+     * ---------------------------------------------------------
+     * BASE URL
+     * ---------------------------------------------------------
+     */
+
+    var baseUrl =
+        gs.getProperty('glide.servlet.uri');
+
+
+    /*
+     * =========================================================
+     * 1. FIND LATEST CONSIGNMENT NOTE
+     * =========================================================
+     *
+     * Consignment Note is attached directly to Transaction.
+     *
+     * Example:
+     * Consignment-Note-IMP105028.pdf
+     *
+     */
+
+    var dcAttachmentGR =
+        new GlideRecord('sys_attachment');
+
+    dcAttachmentGR.addQuery(
+        'table_name',
+        'x_satr_project_a_0_transaction'
+    );
+
+    dcAttachmentGR.addQuery(
+        'table_sys_id',
+        transactionSysId
+    );
+
+    dcAttachmentGR.addQuery(
+        'file_name',
+        'STARTSWITH',
+        'Consignment-Note-'
+    );
+
+    dcAttachmentGR.addQuery(
+        'content_type',
+        'application/pdf'
+    );
+
+    dcAttachmentGR.orderByDesc('sys_created_on');
+
+    dcAttachmentGR.setLimit(1);
+
+    dcAttachmentGR.query();
+
+    var dcHtml = '';
+
+    if (dcAttachmentGR.next()) {
+
+        var dcSysId =
+            dcAttachmentGR.getUniqueValue();
+
+        var dcFileName =
+            dcAttachmentGR.getValue('file_name');
+
+        var dcDownloadUrl =
+            baseUrl +
+            'api/x_satr_project_a_0/' +
+            'consignment_document_download/' +
+            dcSysId;
+
+        dcHtml =
+            '<div style="margin-top:15px;">' +
+
+                '<strong>Consignment Note:</strong> ' +
+
+                '<a href="' +
+                    dcDownloadUrl +
+                '" ' +
+                'style="' +
+                    'color:#1a73e8;' +
+                    'text-decoration:underline;' +
+                '">' +
+
+                    dcFileName +
+
+                '</a>' +
+
+            '</div>';
+
+        gs.info(
+            '[Consignment Email] DC FOUND' +
+            ' | File: ' + dcFileName +
+            ' | Attachment Sys ID: ' + dcSysId +
+            ' | URL: ' + dcDownloadUrl
+        );
+
+    } else {
+
+        gs.error(
+            '[Consignment Email] DC NOT FOUND' +
+            ' | Transaction: ' + transactionSysId
+        );
+
+        dcHtml =
+            '<div style="margin-top:15px;">' +
+
+                '<strong>Consignment Note:</strong> ' +
+
+                'PDF is currently unavailable.' +
+
+            '</div>';
+    }
+
+
+    /*
+     * =========================================================
+     * 2. GET ANNEXURE REFERENCE FROM TRANSACTION
+     * =========================================================
+     */
+
+    var annexureSysId =
+        current.getValue('annexure');
+
+    gs.info(
+        '[Consignment Email] Annexure Sys ID: ' +
+        annexureSysId
+    );
+
+    var beHtml = '';
+
+
+    /*
+     * =========================================================
+     * 3. CHECK ANNEXURE
+     * =========================================================
+     */
+
+    if (!annexureSysId) {
+
+        gs.error(
+            '[Consignment Email] Annexure reference is empty' +
+            ' | Transaction: ' + transactionSysId
+        );
+
+        beHtml =
+            '<div style="margin-top:15px;">' +
+
+                '<strong>BE / BE Amendment:</strong> ' +
+
+                'Document is currently unavailable.' +
+
+            '</div>';
+
+    } else {
+
+
+        /*
+         * =====================================================
+         * 4. FIRST CHECK FOR LATEST BE AMENDMENT
+         * =====================================================
+         *
+         * Actual amendment extension:
+         *
+         *     .beamd
+         *
+         * Example:
+         *
+         *     1050282026.beamd
+         *
+         * If .beamd exists:
+         *
+         *     Pick latest .beamd
+         *
+         * Do NOT select normal .be in this case.
+         *
+         * NOTE:
+         * No content_type filter is used because the actual
+         * .beamd attachment is stored as text/plain.
+         *
+         */
+
+        var beAmendGR =
+            new GlideRecord('sys_attachment');
+
+        beAmendGR.addQuery(
+            'table_name',
+            'x_satr_project_a_0_annexure'
+        );
+
+        beAmendGR.addQuery(
+            'table_sys_id',
+            annexureSysId
+        );
+
+        beAmendGR.addQuery(
+            'file_name',
+            'ENDSWITH',
+            '.beamd'
+        );
+
+        beAmendGR.orderByDesc('sys_created_on');
+
+        beAmendGR.setLimit(1);
+
+        beAmendGR.query();
+
+
+        /*
+         * =====================================================
+         * 5. BE AMENDMENT FOUND
+         * =====================================================
+         */
+
+        if (beAmendGR.next()) {
+
+            var beSysId =
+                beAmendGR.getUniqueValue();
+
+            var beFileName =
+                beAmendGR.getValue('file_name');
+
+            var beDownloadUrl =
+                baseUrl +
+                'api/x_satr_project_a_0/' +
+                'consignment_document_download/' +
+                beSysId;
+
+            beHtml =
+                '<div style="margin-top:15px;">' +
+
+                    '<strong>BE / BE Amendment:</strong> ' +
+
+                    '<a href="' +
+                        beDownloadUrl +
+                    '" ' +
+                    'style="' +
+                        'color:#1a73e8;' +
+                        'text-decoration:underline;' +
+                    '">' +
+
+                        beFileName +
+
+                    '</a>' +
+
+                '</div>';
+
+            gs.info(
+                '[Consignment Email] BE AMENDMENT FOUND' +
+                ' | File: ' + beFileName +
+                ' | Attachment Sys ID: ' + beSysId +
+                ' | URL: ' + beDownloadUrl
+            );
+
+
+        } else {
+
+
+            /*
+             * =================================================
+             * 6. NO BE AMENDMENT
+             *    FIND LATEST NORMAL BE
+             * =================================================
+             *
+             * Actual normal BE extension:
+             *
+             *     .be
+             *
+             * Example:
+             *
+             *     1050282026.be
+             *
+             * No content_type filter is used because the actual
+             * BE attachment is stored as text/plain or
+             * application/octet-stream.
+             *
+             */
+
+            var beGR =
+                new GlideRecord('sys_attachment');
+
+            beGR.addQuery(
+                'table_name',
+                'x_satr_project_a_0_annexure'
+            );
+
+            beGR.addQuery(
+                'table_sys_id',
+                annexureSysId
+            );
+
+            beGR.addQuery(
+                'file_name',
+                'ENDSWITH',
+                '.be'
+            );
+
+            beGR.orderByDesc('sys_created_on');
+
+            beGR.setLimit(1);
+
+            beGR.query();
+
+
+            /*
+             * =================================================
+             * 7. NORMAL BE FOUND
+             * =================================================
+             */
+
+            if (beGR.next()) {
+
+                var beSysId =
+                    beGR.getUniqueValue();
+
+                var beFileName =
+                    beGR.getValue('file_name');
+
+                var beDownloadUrl =
+                    baseUrl +
+                    'api/x_satr_project_a_0/' +
+                    'consignment_document_download/' +
+                    beSysId;
+
+                beHtml =
+                    '<div style="margin-top:15px;">' +
+
+                        '<strong>BE / BE Amendment:</strong> ' +
+
+                        '<a href="' +
+                            beDownloadUrl +
+                        '" ' +
+                        'style="' +
+                            'color:#1a73e8;' +
+                            'text-decoration:underline;' +
+                        '">' +
+
+                            beFileName +
+
+                        '</a>' +
+
+                    '</div>';
+
+                gs.info(
+                    '[Consignment Email] BE FOUND' +
+                    ' | File: ' + beFileName +
+                    ' | Attachment Sys ID: ' + beSysId +
+                    ' | URL: ' + beDownloadUrl
+                );
+
+
+            } else {
+
+
+                /*
+                 * =================================================
+                 * 8. NO BE / BE AMENDMENT FOUND
+                 * =================================================
+                 */
+
+                gs.error(
+                    '[Consignment Email] BE / BE AMENDMENT NOT FOUND' +
+                    ' | Annexure: ' + annexureSysId +
+                    ' | Transaction: ' + transactionSysId
+                );
+
+                beHtml =
+                    '<div style="margin-top:15px;">' +
+
+                        '<strong>BE / BE Amendment:</strong> ' +
+
+                        'Document is currently unavailable.' +
+
+                    '</div>';
+            }
+        }
+    }
+
+
+    /*
+     * =========================================================
+     * 9. PRINT EMAIL BODY
+     * =========================================================
+     */
+
+    template.print(
+
+        'Dear Sir/Madam,<br><br>' +
+
+        'Please find the documents for ' +
+
+        '<strong>' +
+            jobNo +
+        '</strong>.' +
+
+        '<br><br>' +
+
+        dcHtml +
+
+        beHtml +
+
+        '<br><br>' +
+
+        'Please click the document name above to download the PDF.' +
+
+        '<br><br>' +
+
+        'Regards,<br>' +
+
+        'Cargomen Logistics India Private Limited'
+
+    );
+
+
+    /*
+     * =========================================================
+     * 10. COMPLETED
+     * =========================================================
+     */
+
+    gs.info(
+        '[Consignment Email] EMAIL SCRIPT COMPLETED' +
+        ' | Transaction: ' + transactionSysId +
+        ' | Job No: ' + jobNo
+    );
+
+    gs.info(
+        '========== CONSIGNMENT DOCUMENT EMAIL SCRIPT END =========='
+    );
+
+
+})(current, template, email, email_action, event);
+]]></script>
+        <sys_class_name>sys_script_email</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-18 11:37:45</sys_created_on>
+        <sys_id>8bab99972bdbcb1035c0fedfce91bf84</sys_id>
+        <sys_mod_count>6</sys_mod_count>
+        <sys_name>consignment_note_be_download_links</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_email_8bab99972bdbcb1035c0fedfce91bf84</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-22 05:23:37</sys_updated_on>
+    </sys_script_email>
+</record_update>

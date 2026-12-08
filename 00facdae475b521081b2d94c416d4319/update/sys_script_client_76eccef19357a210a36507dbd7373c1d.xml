@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description>Calculate the Insurance amount when Currency is changed  according to the insurance currency</description>
+        <field>insurance_currency</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Insurance amount on changeOfCurrency(ET)</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+    if (isLoading || newValue === '') return;
+
+    // Skip if this currency was auto-set from invoice
+    if (g_form.getValue('insurance_currency_auto_set') === 'true') {
+        g_form.setValue('insurance_currency_auto_set', ''); // reset the flag
+        return; // skip calculation for auto-populated change
+    }
+
+    // Show Export Rate message
+    g_form.getReference('insurance_currency', function(response) {
+        var exchange_rate = parseFloat(response.u_rate_export || 0);
+        g_form.showFieldMsg('insurance_currency', 'Export Rate: ' + exchange_rate, 'info');
+        setTimeout(function() {
+            g_form.hideFieldMsg('insurance_currency', true);
+        }, 10000);
+    });
+
+    var productValue = parseFloat(g_form.getValue('product_value') || 0);
+    var invoiceCurrency = g_form.getValue('invoice_currency');
+    var insuranceRate = parseFloat(g_form.getValue('insurance_rate') || 0);
+
+   
+    if (!insuranceRate || insuranceRate <= 0) {
+        return;
+    }
+
+    var insuranceCurrency = g_form.getValue('insurance_currency');
+    var transaction = g_form.getValue('export_transaction');
+
+    var gaInsurance = new GlideAjax('LoadDetails');
+    gaInsurance.addParam('sysparm_name', 'calculateF_I_Export');
+    gaInsurance.addParam('sysparm_invoice', productValue);
+    gaInsurance.addParam('sysparm_invoiceCurrency', invoiceCurrency);
+    gaInsurance.addParam('sysparm_currency', insuranceCurrency);
+    gaInsurance.addParam('sysparm_rate', insuranceRate);
+    gaInsurance.addParam('sysparm_transaction', transaction);
+
+    gaInsurance.getXMLAnswer(function(response) {
+        if (response) {
+            g_form.setValue('insurance_amount', response);
+        }
+    });
+}
+]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-12 07:04:12</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>76eccef19357a210a36507dbd7373c1d</sys_id>
+        <sys_mod_count>8</sys_mod_count>
+        <sys_name>Insurance amount on changeOfCurrency(ET)</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_76eccef19357a210a36507dbd7373c1d</sys_update_name>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-09-18 10:21:04</sys_updated_on>
+        <table>x_satr_project_a_0_export_invoice</table>
+        <type>onChange</type>
+        <ui_type>0</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_export_e_sanchit</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Populate beneficiary details- Insert</name>
+        <order>50</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+
+    var txnGR = new GlideRecord('x_satr_project_a_0_export_annexure');
+    if (!txnGR.get(current.export_transaction.toString())) {
+        return;
+    }
+
+    //gs.info('Export Txn: ' + current.export_transaction);
+    //gs.info('Organization: ' + current.organization_name);
+	 var invGR = new GlideRecord('x_satr_project_a_0_export_invoice');
+    invGR.addQuery('export_transaction','IN', current.export_transaction);
+    invGR.addQuery('invoice_si_no', '01');
+    invGR.setLimit(1);
+    invGR.query();
+
+    if (invGR.next()) {
+        current.setValue('issued_date', invGR.getValue('invoice_date'));
+    }
+
+    current.organization_name = txnGR.exporter_name;
+    //gs.info('Organization: ' + current.organization_name);
+    current.beneficiary_name = txnGR.exporter_name;
+    current.issuing_party_name = txnGR.exporter_name;
+
+    var fullAddress = txnGR.exporter_address;
+    fullAddress = fullAddress.trim();
+
+    var firstPart = '';
+    var secondPart = '';
+
+    if (fullAddress.length <= 70) {
+        firstPart = fullAddress;
+    } else {
+        var spaceIndex = fullAddress.lastIndexOf(' ', 70);
+        var commaIndex = fullAddress.lastIndexOf(',', 70);
+        var cutoff = Math.max(spaceIndex, commaIndex);
+        if (cutoff === -1) cutoff = 70;
+
+        firstPart = fullAddress.substring(0, cutoff).trim();
+        secondPart = fullAddress.substring(cutoff).trim();
+    }
+
+    current.beneficiary_address_1 = firstPart;
+    current.beneficiary_address_2 = secondPart;
+    current.issuing_party_address_1 = firstPart;
+    current.issuing_party_address_2 = secondPart;
+
+
+    current.beneficiary_code = txnGR.importer_exporter_code;
+    //gs.addInfoMessage('beneficiary code', + current.beneficiary_code );
+    current.issuing_party_code = txnGR.importer_exporter_code;
+    current.iec = txnGR.importer_exporter_code;
+
+    //current.icegate_user_id = txnGR.ice_gate_id;
+
+
+    if (current.organization_name) {
+
+        var orgGR = new GlideRecord('x_satr_project_a_0_organization_directory');
+        if (orgGR.get(current.organization_name)) {
+
+            current.beneficiary_pin = orgGR.u_pin;
+            current.beneficiary_city = orgGR.u_city;
+
+            current.issuing_party_pin = orgGR.u_pin;
+            current.issuing_party_city = orgGR.u_city;
+        }
+    }
+
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>govindaraj.bandigani@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-21 11:45:20</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>1e94e9f0932bea10a36507dbd7373c2b</sys_id>
+        <sys_mod_count>48</sys_mod_count>
+        <sys_name>Populate beneficiary details- Insert</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_1e94e9f0932bea10a36507dbd7373c2b</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-05-21 05:46:15</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=1e94e9f0932bea10a36507dbd7373c2b"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>1e94e9f0932bea10a36507dbd7373c2b</id>
+        <sys_created_by>govindaraj.bandigani@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-21 11:45:20</sys_created_on>
+        <sys_id>9bb469b0932bea10a36507dbd7373cec</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>govindaraj.bandigani@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-08-21 11:45:20</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

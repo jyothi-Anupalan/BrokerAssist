@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_fix">
+    <sys_script_fix action="INSERT_OR_UPDATE">
+        <before>false</before>
+        <description>For populating Freight, Insurance &amp; Misc</description>
+        <name>Populate INR amounts of INV</name>
+        <record_for_rollback>true</record_for_rollback>
+        <script><![CDATA[var invoiceGR = new GlideRecord('x_satr_project_a_0_invoice_details');
+
+// Optional: Uncomment the lines below to test on a small batch or specific record first
+// invoiceGR.addQuery('sys_id', 'YOUR_TEST_RECORD_SYS_ID'); 
+// invoiceGR.setLimit(5); 
+
+invoiceGR.query();
+var updateCount = 0;
+
+while (invoiceGR.next()) {
+    // 1. Get the fallback exchange rate from the invoice record
+    var fallbackRate = parseFloat(invoiceGR.getValue('exchange_rate')) || 0;
+
+    // 2. Get the base amounts
+    var freight_amount = parseFloat(invoiceGR.getValue('freight_amoun0')) || 0;
+    var insurance_amount = parseFloat(invoiceGR.getValue('insurance_amoun0')) || 0;
+    var misc_amount = parseFloat(invoiceGR.getValue('miscellaneous_charges_amount')) || 0;
+
+    // 3. Get the currency sys_ids (for querying the exchange rate table)
+    var freight_currency_id = invoiceGR.getValue('freight_currency');
+    var insurance_currency_id = invoiceGR.getValue('insurance_currency');
+    var misc_currency_id = invoiceGR.getValue('miscellaneous_charges_currenc0'); 
+
+    // 4. Get the currency display values (for checking if it is already "INR")
+    var freight_currency_disp = invoiceGR.getDisplayValue('freight_currency');
+    var insurance_currency_disp = invoiceGR.getDisplayValue('insurance_currency');
+    var misc_currency_disp = invoiceGR.getDisplayValue('miscellaneous_charges_currenc0');
+
+    // 5. Calculate the INR amounts using the helper function
+    var freight_inr = calculateInrAmount(invoiceGR.getUniqueValue(), freight_amount, freight_currency_id, freight_currency_disp, fallbackRate);
+    var insurance_inr = calculateInrAmount(invoiceGR.getUniqueValue(), insurance_amount, insurance_currency_id, insurance_currency_disp, fallbackRate);
+    var misc_inr = calculateInrAmount(invoiceGR.getUniqueValue(), misc_amount, misc_currency_id, misc_currency_disp, fallbackRate);
+
+    // 6. Populate the INR fields
+    invoiceGR.setValue('freight_amount_inr', freight_inr);
+    invoiceGR.setValue('insurance_amount_inr', insurance_inr);
+    invoiceGR.setValue('misc_charges_amount_inr', misc_inr);
+
+    // 7. System Best Practices: Prevent business rules/workflows and system field updates
+    invoiceGR.setWorkflow(false); 
+    invoiceGR.autoSysFields(false); 
+    
+    invoiceGR.update();
+    updateCount++;
+}
+
+gs.info('Amount Calculation Fix Script completed. Successfully updated ' + updateCount + ' invoice records.');
+
+/**
+ * Helper function to calculate the INR amount based on conditions.
+ */
+function calculateInrAmount(invoiceId, amount, currencyId, currencyDisp, fallbackRate) {
+    // If the amount is 0 or empty, return 0
+    if (!amount || amount === 0) {
+        return 0;
+    }
+
+    // CONDITION 1: If the currency display value is already INR, populate the same amount
+    if (currencyDisp === 'INR') {
+        return amount;
+    }
+
+    // CONDITION 2: Match Invoice AND Currency (using sys_id) in the Import Exchange Rate table
+    var exRateGR = new GlideRecord('x_satr_project_a_0_import_exchange_rate');
+    exRateGR.addQuery('invoice', invoiceId);
+    
+    // We only query if we have a valid currency reference sys_id
+    if (currencyId) {
+        exRateGR.addQuery('currency', currencyId);
+    }
+    exRateGR.query();
+
+    if (exRateGR.next()) {
+        var specificRate = parseFloat(exRateGR.getValue('exchange_rate')) || 0;
+        return amount * specificRate;
+    }
+
+    // CONDITION 3: If no record exists in the exchange rate table, use the fallback rate from the invoice
+    return amount * fallbackRate;
+}]]></script>
+        <sys_class_name>sys_script_fix</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-06-19 04:51:25</sys_created_on>
+        <sys_id>9eb55bf12b614b5035c0fedfce91bffc</sys_id>
+        <sys_mod_count>2</sys_mod_count>
+        <sys_name>Populate INR amounts of INV</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_fix_9eb55bf12b614b5035c0fedfce91bffc</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-22 05:26:25</sys_updated_on>
+        <unloadable>false</unloadable>
+    </sys_script_fix>
+</record_update>

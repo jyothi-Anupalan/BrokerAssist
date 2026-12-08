@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="promin_job">
+    <promin_job action="INSERT_OR_UPDATE">
+        <active>false</active>
+        <advanced>false</advanced>
+        <business_calendar/>
+        <condition><![CDATA[(function executeACMESRefresh() {
+
+    var source = 'Scheduled Job';
+
+    var igmGr = new GlideRecord(
+        'x_satr_project_a_0_igm_detail'
+    );
+
+    // Only records where IGM No, AWB and HAWB are available
+    igmGr.addNotNullQuery('igm_no');
+    igmGr.addNotNullQuery('mawb_mbl_no');
+    igmGr.addNotNullQuery('hawb_hbl_no');
+
+    igmGr.query();
+
+    gs.info(
+        'ACMES ' + source + ' started. ' +
+        'Eligible IGM records: ' +
+        igmGr.getRowCount()
+    );
+
+    while (igmGr.next()) {
+
+        var igmSysId =
+            igmGr.getUniqueValue();
+
+        var igmNumber =
+            igmGr.getValue('number') || '';
+
+        var customsIgmNumber =
+            igmGr.getValue('igm_no') || '';
+
+        var transactionSysId =
+            igmGr.getValue('igm') || '';
+
+        var awbNumber =
+            igmGr.getValue('mawb_mbl_no') || '';
+
+        var hawbNumber =
+            igmGr.getValue('hawb_hbl_no') || '';
+
+        try {
+
+            gs.info(
+                'ACMES API triggered from ' + source + '. ' +
+                'IGM Record: ' + igmNumber +
+                ', IGM No: ' + customsIgmNumber +
+                ', AWB: ' + awbNumber +
+                ', HAWB: ' + hawbNumber
+            );
+
+            var acmesIntegration =
+                new ACMESIGMIntegration();
+
+            var apiResponse =
+                acmesIntegration.callACMES(
+                    igmSysId,
+                    igmNumber,
+                    transactionSysId,
+                    awbNumber,
+                    hawbNumber
+                );
+
+            if (!apiResponse) {
+
+                gs.error(
+                    'ACMES API triggered from ' + source +
+                    ' but no valid response was received. ' +
+                    'IGM Record: ' + igmNumber +
+                    ', IGM No: ' + customsIgmNumber +
+                    ', AWB: ' + awbNumber +
+                    ', HAWB: ' + hawbNumber
+                );
+
+                continue;
+            }
+
+            if (
+                apiResponse.error === true ||
+                apiResponse.error === 'true'
+            ) {
+
+                gs.error(
+                    'ACMES API triggered from ' + source +
+                    ' returned an error. ' +
+                    'IGM Record: ' + igmNumber +
+                    ', IGM No: ' + customsIgmNumber +
+                    ', AWB: ' + awbNumber +
+                    ', HAWB: ' + hawbNumber +
+                    ', Code: ' +
+                    (apiResponse.code || '') +
+                    ', Message: ' +
+                    (apiResponse.message || '') +
+                    ', Response: ' +
+                    JSON.stringify(apiResponse)
+                );
+
+                continue;
+            }
+
+            gs.info(
+                'ACMES API triggered from ' + source +
+                ' completed successfully. ' +
+                'IGM Record: ' + igmNumber +
+                ', IGM No: ' + customsIgmNumber +
+                ', AWB: ' + awbNumber +
+                ', HAWB: ' + hawbNumber +
+                ', Response: ' +
+                JSON.stringify(apiResponse)
+            );
+
+        } catch (ex) {
+
+            gs.error(
+                'ACMES API triggered from ' + source +
+                ' failed due to a script exception. ' +
+                'IGM Record: ' + igmNumber +
+                ', IGM No: ' + customsIgmNumber +
+                ', AWB: ' + awbNumber +
+                ', HAWB: ' + hawbNumber +
+                ', Error: ' +
+                (ex.message || ex)
+            );
+        }
+    }
+
+    gs.info(
+        'ACMES ' + source + ' completed.'
+    );
+
+})();]]></condition>
+        <conditional>false</conditional>
+        <entered_run_end/>
+        <entered_run_start/>
+        <entered_time>1970-01-01 12:02:00</entered_time>
+        <max_drift/>
+        <name>ACMES/02 4 Hrs Schedule Job test</name>
+        <offset/>
+        <offset_type/>
+        <repeat_every/>
+        <run_as display_value="Samba Siva Rao Challa">f209a51893063250a36507dbd7373c3e</run_as>
+        <run_as_tz/>
+        <run_dayofmonth>1</run_dayofmonth>
+        <run_dayofweek>1</run_dayofweek>
+        <run_daysofweek/>
+        <run_end/>
+        <run_month/>
+        <run_period>1970-01-01 00:00:04</run_period>
+        <run_start/>
+        <run_time>1969-12-31 18:30:00</run_time>
+        <run_type>periodically</run_type>
+        <run_weekinmonth/>
+        <script><![CDATA[try {
+	SNC.ProcessOptimization.executeScheduledJob(current.getUniqueValue());
+}catch (error){
+	gs.error(error.getMessage());
+}]]></script>
+        <sys_class_name>promin_job</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-15 11:44:38</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_id>57522ade93868350a36507dbd7373ce7</sys_id>
+        <sys_mod_count>3</sys_mod_count>
+        <sys_name>ACMES/02 4 Hrs Schedule Job test</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>promin_job_57522ade93868350a36507dbd7373ce7</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-15 11:54:21</sys_updated_on>
+        <time_zone>Asia/Kolkata</time_zone>
+        <upgrade_safe>false</upgrade_safe>
+    </promin_job>
+</record_update>

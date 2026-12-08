@@ -1,0 +1,224 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller=function() {
+  /* widget controller */
+  var c = this;
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.btn-circle {
+width: 30px;
+height: 30px;
+text-align: center;
+padding: 6% 0;
+font-size: 3px;
+line-height: 0.6;
+border-radius: 100%;
+}
+
+
+
+.btn-arrow::after {
+  content: "";
+  position: absolute;
+  right: -15px;
+  top: 0;
+  width: 0;
+  height: 0;
+  border-top: 15px solid transparent;
+  border-bottom: 15px solid transparent;
+  border-left: 15px solid #ccc;
+}
+
+.process-row {
+display: table-row;
+}
+
+.process {
+display: table;
+width: 100%;
+position: relative;
+} 
+
+
+.process-step button[disabled] {
+opacity: 1 !important;
+filter: alpha(opacity=100) !important;
+}
+
+.process-row:before {
+top: 20px;
+bottom: 0;
+position: absolute;
+content: " ";
+width: 100%;
+height: 1px;
+background-color: #ccc;
+z-order: 0;
+
+}
+
+.process-step {
+display: table-cell;
+text-align: center;
+position: relative;
+padding-left: 0%;
+padding-right: 5%;
+}
+
+.process-step p {
+margin-top:10px;
+
+}
+
+
+.btn-success {
+  background-color: #28a745 !important;
+  border-color: #28a745 !important;
+  color: #fff !important;
+}
+
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id>process_flow</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Process Flow</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external</roles>
+        <script><![CDATA[(function() {
+/* populate the 'data' object */
+/* e.g., data.table = $sp.getValue('table'); */
+
+data.choices = [];
+data.recId = $sp.getParameter('sys_id');
+data.currentStateIndex = -1;  // <- this will hold the index of current state
+
+// Get current incident state value
+var ar = new GlideRecord("x_satr_project_a_0_transaction");
+if (ar.get(data.recId)) {
+  data.customer_state = ar.getValue('customer_state'); // the VALUE of the state (e.g., "1", "2", etc.)
+}
+	else {
+    data.customer_state = "1"; // Default to "New"
+  }
+
+// Get all state choices in order
+var gr = new GlideRecord('sys_choice');
+gr.addQuery("name", "x_satr_project_a_0_transaction");
+gr.addQuery("element", "customer_state");
+gr.orderBy("sequence"); // Will sort by the display order in sys_choice
+gr.query();
+gr.query();
+
+var index = 0;
+while (gr.next()) {
+  var stateValue = gr.getValue('value');
+
+  var choice = {
+    label: gr.getValue('label'),
+    value: stateValue,
+    index: index
+  };
+  data.choices.push(choice);
+
+if (String(stateValue) === String(data.customer_state)) {
+  data.currentStateIndex = index;
+}
+
+  index++;
+}
+
+//gs.addInfoMessage('data.choices '+ data.choices);
+
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>thayanithi.a@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-13 11:44:14</sys_created_on>
+        <sys_id>2765622493ad6a10a36507dbd7373cc4</sys_id>
+        <sys_mod_count>97</sys_mod_count>
+        <sys_name>Process Flow</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_2765622493ad6a10a36507dbd7373cc4</sys_update_name>
+        <sys_updated_by>thayanithi.a@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-26 05:40:47</sys_updated_on>
+        <template><![CDATA[<div class="container" style="margin-top:35px">
+  <div class="process">
+    <div class="process-row">
+      <div class="process-step" ng-repeat="d in c.data.choices">
+        <button type="button" disabled="disabled"
+          class="btn btn-circle"
+          ng-class="{
+            'btn-success': d.index <= c.data.currentStateIndex,
+            'btn-default': d.index > c.data.currentStateIndex
+          }">
+          <i class="fa fa-check fa-3x" aria-hidden="true"></i>
+        </button>
+        <p>{{d.label}}</p>
+      </div>
+    </div>
+  </div>
+</div> 
+
+
+
+<!--<div class="container" style="margin-top:35px">
+
+  <div class="process">
+    <div class="process-row">
+      <div class="process-step" ng-repeat="d in c.data.choices.slice(0, 9)">
+        <button type="button" disabled="disabled"
+          class="btn btn-circle"
+          ng-class="{
+            'btn-success': d.index <= c.data.currentStateIndex,
+            'btn-default': d.index > c.data.currentStateIndex
+          }">
+          <i class="fa fa-check fa-3x" aria-hidden="true"></i>
+        </button>
+        <p>{{d.label}}</p>
+      </div>
+    </div>
+  </div>
+  <div class="process" style="margin-top:30px">
+    <div class="process-row">
+      <div class="process-step" ng-repeat="d in c.data.choices.slice(9)">
+        <button type="button" disabled="disabled"
+          class="btn btn-circle"
+          ng-class="{
+            'btn-success': d.index <= c.data.currentStateIndex,
+            'btn-default': d.index > c.data.currentStateIndex
+          }">
+          <i class="fa fa-check fa-3x" aria-hidden="true"></i>
+        </button>
+        <p>{{d.label}}</p>
+      </div>
+    </div>
+  </div>
+
+</div>-->
+
+]]></template>
+    </sp_widget>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>2765622493ad6a10a36507dbd7373cc4</id>
+        <sys_created_by>thayanithi.a@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-13 11:44:14</sys_created_on>
+        <sys_id>d085aea093ad6a10a36507dbd7373c81</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>thayanithi.a@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-13 11:44:14</sys_updated_on>
+        <table>sp_widget</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

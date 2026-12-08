@@ -1,0 +1,253 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($scope, $rootScope) {
+	var c = this;
+	$scope.selectedTab = 'Overview';
+
+	// A cycle card / trend bar was clicked on the Overview tab:
+	// open the Cycle Ledger tab, which the Overview widget has already
+	// filtered to that cycle's BoEs.
+	$scope.selectedCycle = null;
+
+	$scope.$on('ddt.cycleChanged', function(e, cycle) {
+		$scope.selectedCycle = cycle || null;
+		if (cycle) {
+			$scope.selectedTab = 'Ledger';
+		}
+	});
+
+	$scope.clearCycle = function() {
+		$rootScope.$broadcast('ddt.clearCycle');
+	};
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.ddt-cycle-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 10px 0;
+    padding: 8px 12px;
+    background: #EAF2FC;
+    border: 1px solid #0B5FBA;
+    border-left: 4px solid #0B5FBA;
+    border-radius: 4px;
+    color: #1B2A47;
+    font-size: 12.5px;
+}
+.ddt-cycle-banner b {
+    color: #0B5FBA;
+}
+.ddt-cycle-banner-clear {
+    margin-left: auto;
+    border: 1px solid #0B5FBA;
+    background: #FFFFFF;
+    color: #0B5FBA;
+    border-radius: 3px;
+    padding: 2px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.ddt-cycle-banner-clear:hover {
+    background: #0B5FBA;
+    color: #FFFFFF;
+}
+
+.ddt-breadcrumb-header {
+    background: #FFFFFF;
+    padding: 14px 0;
+  	margin-left: 8px;
+}
+.ddt-page-title {
+    font-size: 28px;
+    font-weight: 700;
+    margin: 0;
+    letter-spacing: -0.3px;
+    color: #1B2A47;
+}
+.ddt-breadcrumb {
+    display: flex;
+    align-items: center;
+    font-size: 14px;
+    color: #6C7A8E;
+    margin-top: 5px;
+    padding-bottom: 6px;
+}
+.ddt-breadcrumb-link {
+    color: #1D6BC6;
+    text-decoration: none;
+}
+a.ddt-breadcrumb-link:hover {
+    text-decoration: underline;
+}
+.ddt-breadcrumb-sep {
+    margin: 0 8px;
+    color: #6C7A8E;
+}
+.ddt-breadcrumb-current {
+    font-weight: 600;
+    color: #1B2A47;
+}
+
+.tab-header{
+    background:#FFFFFF;
+    border-bottom: 1px solid #DBDFE7;
+}
+
+.tab-container{
+    display:flex;
+    gap: 2px;
+}
+
+.sn-tab{
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:5px;
+    padding: 8px 14px;
+    cursor:pointer;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif;
+    font-size:13px;
+    font-weight:500;
+    color:#43536E;
+    background:transparent;
+    border-bottom: 3px solid transparent;
+    transition: all .2s ease;
+}
+
+.sn-tab:hover{
+    color:#0B5FBA;
+}
+
+.sn-tab.active{
+    color:#0B5FBA;
+    font-weight:700;
+    border-bottom: 3px solid #0B5FBA;
+}
+
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id>deferred_duty_tracker</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Deferred Duty Tracker</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>x_satr_project_a_0.Customer Support,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.agent,x_satr_project_a_0.special agent,x_satr_project_a_0.tenant_admin,snc_external,snc_internal</roles>
+        <script><![CDATA[(function() {
+	var urlFilter = $sp.getParameter('filter') || "";
+	data.homePageId = "landing_anupalan"; // TODO: set to the portal's home page ID once you give it to me
+
+	// Overview tab
+	data.overview_dashboard = $sp.getWidget('deferred_duty_infocard');
+
+	// Filter bar (shared across both tabs)
+	data.ledger_filter = $sp.getWidget('deferment_ledger');
+
+	// Cycle Ledger tab
+	var ledgerFilterQuery = "x_satr_project_a_0_payment_method_code=D";
+	if (urlFilter) {
+		ledgerFilterQuery += "^" + urlFilter;
+	}
+
+	var ledgerTableOptions = {
+		label: "Cycle Ledger",
+		table: "x_satr_project_a_0_transaction",
+		fields: "number,sys_created_on,be_number,be_date,assessment_date,organization_name,x_satr_project_a_0_importer_name.branch_name,x_satr_project_a_0_port_of_origin,terms_of_invoice,nature_of_transaction,total_basic_duty,total_sws_duty,total_igst,total_duty",
+		maximum_entries: "5",
+		window_size: 20,
+		o: "assessment_date",
+		d: "desc",
+		view: "lr",
+		page: "ticket",
+		filter: ledgerFilterQuery,
+		show_breadcrumbs: true,
+		show_header: true,
+		show_keywords: true,
+		show_export_button: true
+	};
+	data.ledger_table = $sp.getWidget("copy_of_data_table_transaction", ledgerTableOptions);
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-17 04:58:53</sys_created_on>
+        <sys_id>d03d47bc93724710a36507dbd7373c20</sys_id>
+        <sys_mod_count>35</sys_mod_count>
+        <sys_name>Deferred Duty Tracker</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_d03d47bc93724710a36507dbd7373c20</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-07 04:58:04</sys_updated_on>
+        <template><![CDATA[<div class="dashboard-wrapper">
+
+    <!--================== BREADCRUMB ==================-->
+    <div class="ddt-breadcrumb-header">
+      <h1 class="ddt-page-title">Deferred Duty Tracker</h1>
+      <div class="ddt-breadcrumb">
+            <a href="?id={{data.homePageId}}" class="ddt-breadcrumb-link">Home</a>
+            <span class="ddt-breadcrumb-sep">›</span>
+            <span class="ddt-breadcrumb-current">Deferred Duty Tracker</span>
+        </div>
+    </div>
+
+    <!--================== TAB HEADER ==================-->
+    <div class="tab-header">
+        <div class="tab-container">
+            <div class="sn-tab" ng-class="{'active': selectedTab=='Overview'}" ng-click="selectedTab='Overview'">
+                Overview
+            </div>
+            <div class="sn-tab" ng-class="{'active': selectedTab=='Ledger'}" ng-click="selectedTab='Ledger'">
+                Cycle Ledger
+            </div>
+        </div>
+    </div>
+
+    <!--================== SHARED FILTER BAR (applies to both tabs) ==================-->
+    <div ng-if="data.ledger_filter">
+        <sp-widget widget="data.ledger_filter"></sp-widget>
+    </div>
+
+    <!--================== CONTENT ==================-->
+    <div class="dashboard-container">
+
+        <div class="fade-in" ng-show="selectedTab=='Overview'">
+            <div ng-if="data.overview_dashboard">
+                <sp-widget widget="data.overview_dashboard"></sp-widget>
+            </div>
+        </div>
+
+        <div class="fade-in" ng-show="selectedTab=='Ledger'">
+
+            <!-- Cycle picked on the Overview tab -->
+            <div class="ddt-cycle-banner" ng-if="selectedCycle">
+                <span>
+                    Showing <b>{{selectedCycle.label}}</b> cycle &mdash;
+                    <span ng-if="selectedCycle.unpaidOnly"><b>{{selectedCycle.count}} unpaid</b> of {{selectedCycle.total}} BoEs</span>
+                    <span ng-if="!selectedCycle.unpaidOnly">{{selectedCycle.count}} BoE{{selectedCycle.count == 1 ? '' : 's'}}</span>
+                    assessed {{selectedCycle.start}} to {{selectedCycle.end}}
+                </span>
+                <button type="button" class="ddt-cycle-banner-clear" ng-click="clearCycle()">
+                    Show all cycles &times;
+                </button>
+            </div>
+
+            <div ng-if="data.ledger_table">
+                <sp-widget widget="data.ledger_table"></sp-widget>
+            </div>
+        </div>
+
+    </div>
+</div>]]></template>
+    </sp_widget>
+</record_update>

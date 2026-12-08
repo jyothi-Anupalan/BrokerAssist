@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller=function($window) {
+  /* widget controller */
+  var c = this;
+  
+  c.navigateTo = function(type) {
+    var url = 'x_satr_project_a_0_transaction_list.do?sysparm_query=';
+    var query = '';
+    
+    switch(type) {
+      case 'active':
+        query = 'agent_stateBETWEEN1@27^assigned_to=' + g_user.userID;
+        break;
+      case 'pending':
+        query = 'agent_stateIN3,4^assigned_to=' + g_user.userID;
+        break;
+      case 'approval':
+        // Redirect to approvals page
+        $window.location.href = 'approvals_list.do';
+        return;
+      case 'new':
+        query = 'agent_state=1^assigned_to=' + g_user.userID;
+        break;
+      case 'sla':
+        query = 'sla_breach=true^assigned_to=' + g_user.userID;
+        break;
+      case 'ratings':
+        // Redirect to ratings page
+        $window.location.href = 'ratings_page.do';
+        return;
+    }
+    
+    $window.location.href = url + query;
+  };
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.transaction-dashboard {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 20px;
+  padding-left :1px;
+  padding-right:1px;
+  background: #ffffff;
+  border-radius: 10px;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.dashboard-item {
+  flex: 1;
+  min-width: 160px;
+  background: #ffffff;
+  padding: 20px 15px;
+  border-radius: 8px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  border: 1px solid #87CEEB; /* Sky blue border color */
+  box-shadow: 0 2px 4px rgba(135, 206, 235, 0.2); /* Subtle sky blue shadow */
+}
+
+.dashboard-item:hover {
+  border-color: #00BFFF; /* Brighter sky blue on hover */
+  box-shadow: 0 4px 8px rgba(135, 206, 235, 0.3);
+}
+
+.count {
+  font-size: 32px;
+  font-weight: 700;
+  color: #2c3e50;
+  margin-bottom: 5px;
+}
+
+.label {
+  font-size: 16px;
+  color: #3498db;
+  margin-top: 8px;
+  font-weight: 600;
+}
+
+/* Responsive adjustments */
+@media (max-width: 1200px) {
+  .dashboard-item {
+    min-width: 140px;
+  }
+}
+
+@media (max-width: 768px) {
+  .transaction-dashboard {
+    gap: 15px;
+    padding: 15px;
+  }
+  
+  .dashboard-item {
+    min-width: calc(50% - 20px);
+    padding: 15px 10px;
+  }
+  
+  .count {
+    font-size: 28px;
+  }
+  
+  .label {
+    font-size: 15px;
+  }
+}
+
+@media (max-width: 480px) {
+  .dashboard-item {
+    min-width: 100%;
+  }
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>dashboard_summary</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Dashboard Summary</name>
+        <option_schema/>
+        <public>false</public>
+        <roles/>
+        <script><![CDATA[(function() {
+  /* populate the 'data' object */
+  var userId = gs.getUserID();
+  
+  // Active Jobs (agent_state between 1-27)
+  var activeGr = new GlideAggregate('x_satr_project_a_0_transaction');
+  //activeGr.addQuery('agent_state', 'BETWEEN', '1,27');
+  activeGr.addEncodedQuery('agent_stateIN1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26')
+	activeGr.addQuery('sys_created_by', gs.getUserName());
+  activeGr.addAggregate('COUNT');
+  activeGr.query();
+  data.activeCount = activeGr.next() ? activeGr.getAggregate('COUNT') : 0;
+  
+  // Pending Jobs (agent_state 3 or 4)
+  var pendingGr = new GlideAggregate('x_satr_project_a_0_transaction');
+  pendingGr.addQuery('agent_state', 'IN', '3,4');
+ activeGr.addQuery('sys_created_by', gs.getUserName());
+  pendingGr.addAggregate('COUNT');
+  pendingGr.query();
+  data.pendingCount = pendingGr.next() ? pendingGr.getAggregate('COUNT') : 0;
+  
+  // Pending Approvals (from approvals table)
+  var approvalGr = new GlideAggregate('sysapproval_approver');
+  approvalGr.addQuery('state', 'requested');
+  approvalGr.addQuery('approver', userId);
+  approvalGr.addAggregate('COUNT');
+  approvalGr.query();
+  data.approvalCount = approvalGr.next() ? approvalGr.getAggregate('COUNT') : 0;
+  
+  // New Requests (agent_state = 1)
+  var newGr = new GlideAggregate('x_satr_project_a_0_transaction');
+  newGr.addQuery('agent_state', '1');
+ activeGr.addQuery('sys_created_by', gs.getUserName());
+  newGr.addAggregate('COUNT');
+  newGr.query();
+  data.newRequestCount = newGr.next() ? newGr.getAggregate('COUNT') : 0;
+  
+  // SLA Breach
+  var slaGr = new GlideAggregate('x_satr_project_a_0_transaction');
+  slaGr.addQuery('sla_breach', true);
+activeGr.addQuery('sys_created_by', gs.getUserName());
+  slaGr.addAggregate('COUNT');
+  slaGr.query();
+  data.slaBreachCount = slaGr.next() ? slaGr.getAggregate('COUNT') : 0;
+  
+  // Ratings (hardcoded as per your example)
+  data.ratings = '6.2';
+  data.ratingsCount = '6.2k';
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-05 11:48:37</sys_created_on>
+        <sys_id>17a0054c930a6610a36507dbd7373ca7</sys_id>
+        <sys_mod_count>16</sys_mod_count>
+        <sys_name>Dashboard Summary</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_17a0054c930a6610a36507dbd7373ca7</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-06 05:49:22</sys_updated_on>
+        <template><![CDATA[<div class="transaction-dashboard">
+  <div class="dashboard-item" ng-click="navigateTo('active')">
+    <div class="count">{{c.data.activeCount}}</div>
+    <div class="label">Active Jobs</div>
+  </div>
+  
+  <div class="dashboard-item" ng-click="navigateTo('pending')">
+    <div class="count">{{c.data.pendingCount}}</div>
+    <div class="label">Pending Jobs</div>
+  </div>
+  
+  <div class="dashboard-item" ng-click="navigateTo('approval')">
+    <div class="count">{{c.data.approvalCount}}</div>
+    <div class="label">Approval</div>
+  </div>
+  
+  <div class="dashboard-item" ng-click="navigateTo('new')">
+    <div class="count">{{c.data.newRequestCount}}</div>
+    <div class="label">New Request</div>
+  </div>
+  
+  <div class="dashboard-item" ng-click="navigateTo('sla')">
+    <div class="count">{{c.data.slaBreachCount}}</div>
+    <div class="label">SLA Breach</div>
+  </div>
+  
+ 
+</div>]]></template>
+    </sp_widget>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>17a0054c930a6610a36507dbd7373ca7</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-05 11:48:37</sys_created_on>
+        <sys_id>b01301cc930a6610a36507dbd7373cdb</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-05 11:48:37</sys_updated_on>
+        <table>sp_widget</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

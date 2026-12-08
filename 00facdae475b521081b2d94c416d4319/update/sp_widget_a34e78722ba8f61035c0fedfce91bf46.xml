@@ -1,0 +1,420 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller =function($scope, spUtil) {
+  /* widget controller */
+  var c = this;
+  
+  // Watch for record changes
+  spUtil.recordWatch($scope, c.data.table, "sys_id=" + c.data.id, function(response) {
+    spUtil.update($scope); // Refresh the widget when record changes
+  });
+}]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.breadcrumb {
+  padding: 0;
+  background: #D4D4D4;
+  list-style: none; 
+  overflow: hidden;
+  margin-top: 20px;
+  border-radius: 4px;
+  white-space: nowrap;
+  display: inline-block;
+  width: auto;
+  font-size: 14px;
+}
+
+.breadcrumb&gt;li+li:before {
+  padding: 0;
+  content: "";
+}
+
+.breadcrumb li { 
+  display: inline-block;
+  vertical-align: top;
+  min-width: 140px;
+}
+
+/* Default state (inactive) */
+.breadcrumb li a {
+  color: #555;
+  text-decoration: none; 
+  padding: 10px 0 10px 40px;
+  position: relative; 
+  display: block;
+  background: #D4D4D4;
+  font-size: inherit;
+  text-align: center;
+}
+
+/* Arrow styling - increased size */
+.breadcrumb li a:after { 
+  content: " "; 
+  display: block; 
+  width: 0; 
+  height: 0;
+  border-top: 40px solid transparent;
+  border-bottom: 40px solid transparent;
+  border-left: 25px solid #D4D4D4;
+  position: absolute;
+  top: 50%;
+  margin-top: -40px;
+  left: 100%;
+  z-index: 2; 
+}	
+
+.breadcrumb li a:before { 
+  content: " "; 
+  display: block; 
+  width: 0; 
+  height: 0;
+  border-top: 40px solid transparent;
+  border-bottom: 40px solid transparent;
+  border-left: 25px solid white;
+  position: absolute;
+  top: 50%;
+  margin-top: -40px;
+  margin-left: 1px;
+  left: 100%;
+  z-index: 1; 
+}	
+
+/* Active state */
+.breadcrumb li.active a {
+  background: #ffc107;
+  color: white;
+}
+.breadcrumb li.active a:after {
+  border-left: 25px solid #ffc107;
+}
+
+/* Completed state */
+.breadcrumb li.completed a {
+  background: #2ecc71;
+  color: white;
+}
+.breadcrumb li.completed a:after {
+  border-left: 25px solid #2ecc71;
+}
+
+/* Waiting state */
+.breadcrumb li.waiting a {
+  background: #D4D4D4;
+  color: #555;
+}
+.breadcrumb li.waiting a:after {
+  border-left: 25px solid #D4D4D4;
+}
+
+/* Skipped state */
+.breadcrumb li.skipped a {
+  background: #D4D4D4;
+  color: black;
+}
+.breadcrumb li.skipped a:after {
+  border-left: 25px solid #D4D4D4;
+}
+
+.breadcrumb li:first-child a {
+  padding-left: 20px;
+  border-top-left-radius: 4px;
+  border-bottom-left-radius: 4px;
+}
+
+/* Container adjustments */
+.container {
+  overflow-x: auto;
+  width: 100%;
+  -webkit-overflow-scrolling: touch;
+  margin-bottom: 15px;
+}
+.row {
+  white-space: nowrap;
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>process_flow_adv</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Process Flow Adv</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal,sn_customerservice.customer,x_satr_check.admin,x_satr_project_a_0.Customer Support,x_satr_project_a_0.admin,x_satr_project_a_0.KAM,x_satr_project_a_0.agent,x_satr_project_a_0.annexure_user,x_satr_project_a_0.special agent,x_satr_project_a_0.user</roles>
+        <script><![CDATA[
+(function() {
+
+    data.table = $sp.getParameter("table");
+    data.id = $sp.getParameter("sys_id");
+
+    if (data.table == "x_satr_project_a_0_transaction") {
+
+        var boe = "";
+        var boeFilingStatus = "";
+
+        var grboe = new GlideRecord("x_satr_project_a_0_transaction");
+
+        if (grboe.get(data.id)) {
+
+            boe = grboe.getValue("type_of_bill_of_entry");
+
+            // Get BOE Filing Status
+            boeFilingStatus = grboe.getDisplayValue(
+                "bill_of_entry_filing_status"
+            );
+        }
+			var showPBERegularization = false;
+
+// Check current value
+if (boeFilingStatus == "Prior B/E") {
+    showPBERegularization = true;
+}
+
+// Check audit history if current value is not Prior B/E
+if (!showPBERegularization) {
+
+    var auditGR = new GlideRecord('sys_audit');
+
+    auditGR.addQuery('tablename', grboe.getTableName());
+    auditGR.addQuery('documentkey', grboe.getUniqueValue());
+    auditGR.addQuery('fieldname', 'bill_of_entry_filing_status');
+
+    var condition = auditGR.addQuery('newvalue', 'Prior B/E');
+    condition.addOrCondition('oldvalue', 'Prior B/E');
+
+    auditGR.setLimit(1);
+    auditGR.query();
+
+    if (auditGR.hasNext()) {
+        showPBERegularization = true;
+    }
+}
+
+        var customerStatesArray = [
+            { customerState: "Draft Request", backendValue: 18, order: 1 },
+            { customerState: "Job Number Allocated", backendValue: 1, order: 2 },
+            { customerState: "CDF Submitted", backendValue: 2, order: 3 },
+            { customerState: "CDF Approved", backendValue: 19, order: 4 },
+            { customerState: "B/E Submitted", backendValue: 5, order: 5 },
+            { customerState: "B/E Generated", backendValue: 6, order: 6 },
+            { customerState: "B/E Appr. Status", backendValue: 7, order: 7 },
+            { customerState: "B/E Query", backendValue: 8, order: 8 },
+            { customerState: "B/E Query Reply", backendValue: 9, order: 9 },
+            { customerState: "B/E Processed", backendValue: 10, order: 10 },
+            { customerState: "Prior to Final", backendValue: 11, order: 11 },
+            { customerState: "Goods In-Transit", backendValue: 3, order: 12 },
+            { customerState: "Duty Payment", backendValue: 12, order: 13 },
+            { customerState: "B/E Examination", backendValue: 13, order: 14 },
+            { customerState: "B/E Out of Charge", backendValue: 14, order: 15 },
+            { customerState: "B/E Gate Pass", backendValue: 15, order: 16 },
+            { customerState: "Dispatch", backendValue: 16, order: 17 },
+            { customerState: "Delivered", backendValue: 20, order: 18 },
+            { customerState: "Completed", backendValue: 21, order: 20 }
+        ];
+
+        // ------------------------------------------------
+        // ADD PBE REGULARIZATION WHEN BOE FILING IS PRIOR B/E
+        // ------------------------------------------------
+
+        if (showPBERegularization)  {
+
+            customerStatesArray.push({
+                customerState: "PBE Regularization",
+                backendValue: "pbe_regularization",
+                order: 5.5
+            });
+
+        }
+
+        var sezTypes = [
+            'Z',
+            'T',
+            'M',
+            'V',
+            'S',
+            'sez_info_for_it_ites'
+        ];
+
+        // Add Rewarehousing only for SEZ
+        if (sezTypes.indexOf(boe) > -1) {
+
+            customerStatesArray.push({
+                customerState: "Rewarehousing",
+                backendValue: 17,
+                order: 19
+            });
+        }
+
+        processStates(customerStatesArray, "Draft Request");
+
+    } else if (data.table == "x_satr_project_a_0_export_annexure") {
+
+        var customerStatesArray1 = [
+            { customerState: "Draft Request", backendValue: 1, order: 0 },
+            { customerState: "Job Number Allocated", backendValue: 2, order: 1 },
+            { customerState: "CDF Submitted", backendValue: 3, order: 2 },
+            { customerState: "CDF Approved", backendValue: 4, order: 3 },
+            { customerState: "SB Generated", backendValue: 5, order: 4 },
+            { customerState: "SB Processed", backendValue: 6, order: 5 },
+            { customerState: "SB Assessed", backendValue: 7, order: 6 },
+            { customerState: "Goods Receipt", backendValue: 8, order: 7 },
+            { customerState: "SB Examined", backendValue: 9, order: 8 },
+            { customerState: "LEO", backendValue: 10, order: 9 }
+        ];
+
+        processStates(customerStatesArray1, "Draft Request");
+    }
+
+    function processStates(statesArray, defaultState) {
+
+        var stepArray = [];
+
+        statesArray.sort(function(a, b) {
+            return a.order - b.order;
+        });
+
+        // Default for new record
+        if (data.id == "-1") {
+
+            statesArray.forEach(function(state) {
+
+                stepArray.push({
+                    order: state.order,
+                    id: "step_" + state.backendValue,
+                    label: state.customerState,
+                    name: state.customerState.replace(/\s+/g, '_').toLowerCase(),
+                    backendValue: state.backendValue,
+                    status: state.customerState === defaultState ? "active" : "waiting"
+                });
+
+            });
+
+        } else {
+
+            var recordGlide = new GlideRecord(data.table);
+
+            if (recordGlide.get(data.id)) {
+
+                var currentStateValue = recordGlide.getValue("customer_state");
+
+                var completedStates = [];
+
+                if (recordGlide.completed_customer_states) {
+
+                    completedStates = recordGlide.completed_customer_states
+                        .getDisplayValue()
+                        .split(',')
+                        .map(function(s) {
+                            return s.trim();
+                        })
+                        .filter(Boolean);
+                }
+
+                // Find current state label for comparison
+                var currentStateLabel = "";
+
+                for (var i = 0; i < statesArray.length; i++) {
+
+                    if (currentStateValue == statesArray[i].backendValue + "") {
+
+                        currentStateLabel = statesArray[i].customerState;
+                        break;
+                    }
+                }
+
+                var currentOrder = 0;
+
+                // Find current order
+                for (var j = 0; j < statesArray.length; j++) {
+
+                    if (statesArray[j].customerState == currentStateLabel) {
+
+                        currentOrder = statesArray[j].order;
+                        break;
+                    }
+                }
+
+                for (var i = 0; i < statesArray.length; i++) {
+
+                    var state = statesArray[i];
+                    var label = state.customerState;
+                    var stepStatus = "waiting";
+
+                    // Completed stages
+                    if (
+                        completedStates.indexOf(label) > -1 ||
+                        label === completedStates[completedStates.length - 1]
+                    ) {
+
+                        stepStatus = "completed";
+                    }
+
+                    // Current stage
+                    if (label == currentStateLabel) {
+
+                        stepStatus = "active";
+
+                        if (
+                            label == "Delivered" ||
+                            label == "Rewarehousing" ||
+                            label == "Completed"
+                        ) {
+
+                            stepStatus = "completed";
+                        }
+                    }
+
+                    // Skipped detection
+                    if (
+                        state.order < currentOrder &&
+                        completedStates.indexOf(label) === -1
+                    ) {
+
+                        stepStatus = "skipped";
+                    }
+
+                    stepArray.push({
+                        order: state.order,
+                        id: "step_" + state.backendValue,
+                        label: label,
+                        name: label.replace(/\s+/g, '_').toLowerCase(),
+                        backendValue: state.backendValue,
+                        status: stepStatus
+                    });
+
+                }
+            }
+        }
+
+        data.stepDetails = stepArray;
+    }
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-10-16 07:08:02</sys_created_on>
+        <sys_id>a34e78722ba8f61035c0fedfce91bf46</sys_id>
+        <sys_mod_count>49</sys_mod_count>
+        <sys_name>Process Flow Adv</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_a34e78722ba8f61035c0fedfce91bf46</sys_update_name>
+        <sys_updated_by>madhuri@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-11-26 10:01:30</sys_updated_on>
+        <template><![CDATA[<div class="container">
+  <div class="row">
+    <ul class="breadcrumb">
+      <li ng-repeat="step in data.stepDetails" class="{{step.status}}"><a href="javascript:void(0);">{{step.label}}</a></li>
+    </ul>
+  </div>
+</div>]]></template>
+    </sp_widget>
+</record_update>

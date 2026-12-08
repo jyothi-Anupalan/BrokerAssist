@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller=function($window, $location) {  // Add $location dependency
+  /* widget controller */
+  var c = this;
+  
+  c.navigateTo = function(type) {
+    var query = '';
+    
+    switch(type) {
+      case 'active':
+        
+        $location.url('/acp?id=active_jobs');
+        break;
+      case 'pending':
+      
+        $location.url('/acp?id=pending_jobs');
+        break;
+      case 'approval':
+        // Open approvals page in same window
+        $location.url('/acp?id=approvals_acp');
+        break;
+      case 'new':
+        $location.url('/acp?id=new_jobs');
+        break;
+    
+    }
+  };
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.card-container {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px; /* Reduced from 10px */
+  width: 100%;
+  margin: 12px 0;
+  justify-content: space-between;
+}
+
+.info-card {
+  border-radius: 12px;
+  padding: 24px 20px; /* Increased padding */
+  width: 250px; /* Increased from 180px */
+  transition: all 0.3s ease-in-out;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  cursor: pointer;
+  color: #222;
+}
+
+.info-title {
+  font-size: 18px; /* Slightly larger */
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+  color: inherit;
+}
+
+.info-title i {
+  font-size: 18px; /* Slightly larger */
+  margin-right: 8px;
+}
+
+.info-number {
+  font-size: 32px; /* Slightly larger */
+  font-weight: 700;
+  margin-top: 4px;
+  color: inherit;
+}
+
+/* Color themes per card — set using nth-child selector */
+.info-card:nth-child(1) {
+  background-color: #e8f0fe;
+  color: #1967d2;
+}
+
+.info-card:nth-child(2) {
+  background-color: #fff8dc;
+  color: #d97706;
+}
+
+.info-card:nth-child(3) {
+   background-color: #e6f9ec;
+  color: #15803d;
+}
+
+.info-card:nth-child(4) {
+   background-color: #fee2e2;
+  color: #dc2626;
+}
+
+.info-card:nth-child(5) {
+  background-color: #fee2e2;
+  color: #dc2626;
+}
+
+/* Hover Effects */
+.info-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .card-container {
+    gap: 10px; /* Slightly larger gap on mobile */
+    justify-content: center;
+  }
+
+  .info-card {
+    width: calc(50% - 10px); /* Adjusted for new gap */
+    padding: 20px 16px; /* Slightly larger padding on mobile */
+  }
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>approval_custom_card</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Approval Custom Card</name>
+        <option_schema/>
+        <public>true</public>
+        <roles/>
+        <script><![CDATA[(function() {
+  /* populate the 'data' object */
+  var userId = gs.getUserID();
+  
+  // Active Jobs (agent_state between 1-27)
+  var activeGr = new GlideAggregate('sysapproval_approver');
+	activeGr.addQuery('approver',gs.getUserID());
+  activeGr.addAggregate('COUNT');
+  activeGr.query();
+  data.activeCount = activeGr.next() ? activeGr.getAggregate('COUNT') : 0;
+  
+  // Pending Jobs (agent_state 3 or 4)
+  var pendingGr = new GlideAggregate('sysapproval_approver');
+ pendingGr.addQuery('approver',gs.getUserID());
+	pendingGr.addQuery('state','requested')
+  pendingGr.addAggregate('COUNT');
+  pendingGr.query();
+  data.pendingCount = pendingGr.next() ? pendingGr.getAggregate('COUNT') : 0;
+  
+  // Pending Approvals (from approvals table)
+  var approvalGr = new GlideAggregate('sysapproval_approver');
+  approvalGr.addQuery('state', 'approved');
+  approvalGr.addQuery('approver', userId);
+  approvalGr.addAggregate('COUNT');
+  approvalGr.query();
+  data.approvalCount = approvalGr.next() ? approvalGr.getAggregate('COUNT') : 0;
+  
+  // New Requests (agent_state = 1)
+  var newGr = new GlideAggregate('sysapproval_approver');
+    newGr.addQuery('state', 'rejected');
+  newGr.addQuery('approver', userId);
+  newGr.addAggregate('COUNT');
+  newGr.query();
+  data.newRequestCount = newGr.next() ? newGr.getAggregate('COUNT') : 0;
+  
+
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-12 07:22:39</sys_created_on>
+        <sys_id>4d59c05693066610a36507dbd7373c07</sys_id>
+        <sys_mod_count>24</sys_mod_count>
+        <sys_name>Approval Custom Card</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_4d59c05693066610a36507dbd7373c07</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-12 07:59:31</sys_updated_on>
+        <template><![CDATA[<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+<div class="card-container" ng-if="user.logged_in || data.hasLogin">
+  <!-- Active Jobs Card -->
+  <div class="info-card" ng-click="c.navigateTo('active')">
+    <div class="info-title">
+      <i class="fas fa-tasks"></i> All
+    </div>
+    <div class="info-number">{{data.activeCount}}</div>
+<div class="info-unit">Approved, Rejected & Requested</div> 
+ 
+  </div>
+  
+  <!-- Pending Jobs Card -->
+  <div class="info-card" ng-click="c.navigateTo('pending')">
+    <div class="info-title">
+      <i class="fas fa-clock"></i> Pending
+    </div>
+    <div class="info-number">{{data.pendingCount}}</div>
+    <div class="info-unit">Awaiting your approval</div>
+  </div>
+  
+  <!-- Approvals Card -->
+  <div class="info-card" ng-click="c.navigateTo('approval')">
+    <div class="info-title">
+      <i class="fas fa-check-circle"></i> Approved
+    </div>
+    <div class="info-number">{{data.approvalCount}}</div>
+    <div class="info-unit">Approved requests</div>
+  </div>
+  
+  <!-- New Requests Card -->
+  <div class="info-card" ng-click="c.navigateTo('new')">
+    <div class="info-title">
+      <i class="fas fa-exclamation-triangle"></i>Rejected</i>
+    </div>
+    <div class="info-number">{{data.newRequestCount}}</div>
+    <div class="info-unit">Rejected requests</div>
+  </div>
+  
+  <!-- SLA Breach Card 
+  <div class="info-card" ng-click="c.navigateTo('sla')">
+    <div class="info-title">
+      <i class="fas fa-exclamation-triangle"></i> SLA Breach
+    </div>
+    <div class="info-number">{{data.slaBreachCount}}</div>
+    <div class="info-unit">Overdue items</div>
+  </div> 
+  
+  <!-- Ratings Card 
+  <div class="info-card" ng-click="c.navigateTo('ratings')">
+    <div class="info-title">
+      <i class="fas fa-star"></i> Ratings
+    </div>
+    <div class="info-number">{{data.ratings}}</div>
+    <div class="info-unit">Average rating</div>
+  </div>-->
+</div>]]></template>
+    </sp_widget>
+</record_update>

@@ -1,0 +1,342 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($location) {
+
+    var c = this;
+
+    c.navigateTo = function(type) {
+
+        var query = '';
+
+        switch (type) {
+
+            case 'active':
+                $location.url('/acp?id=active_jobs');
+                break;
+
+            case 'pending':
+                $location.url('/acp?id=pending_jobs');
+                break;
+
+            case 'approval':
+                $location.url('/acp?id=approvals_acp');
+                break;
+
+            case 'approval1':
+                $location.url('/acp?id=export_approvals_acp');
+                break;
+
+            case 'new':
+                $location.url('/acp?id=new_jobs');
+                break;
+
+            case 'sla':
+
+                query = 'sla_breach=true^assigned_to=' + g_user.userID;
+
+                $location.url(
+                    '/x_satr_project_a_0_transaction_list.do?sysparm_query=' +
+                    encodeURIComponent(query)
+                );
+
+                break;
+
+            case 'task':
+
+               
+                $location.url(
+                    '/acp?id=ts');
+
+                break;
+
+            case 'ratings':
+
+                $location.url('/ratings_page.do');
+
+                break;
+        }
+    };
+
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.card-container {
+  display: flex;
+  //flex-wrap: wrap; /* Allow wrapping on small screens */
+  gap: 12px;
+  width: 100%;
+  margin: 12px 0;
+  padding-bottom: 8px;
+}
+
+.info-card {
+  border-radius: 12px;
+  padding: 20px;
+  flex: 1 1 260px; /* Grow and shrink with minimum width of 260px */
+  max-width: calc(50% - 12px); /* Two cards per row on medium screens */
+  transition: all 0.3s ease-in-out;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  cursor: pointer;
+  color: #222;
+  margin-bottom: 12px;
+}
+
+.info-title {
+  font-size: clamp(16px, 2vw, 18px); /* Responsive font size */
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+  color: inherit;
+}
+
+.info-title i {
+  font-size: clamp(16px, 2vw, 18px);
+  margin-right: 8px;
+}
+
+.info-number {
+  font-size: clamp(24px, 4vw, 32px); /* Responsive font size */
+  font-weight: 700;
+  margin-top: 4px;
+  color: inherit;
+}
+
+/* Color themes per card */
+.info-card:nth-child(1) { background-color: #e8f0fe; color: #2d3e5f; }
+.info-card:nth-child(2) { background-color: #fff8dc; color: #d97706; }
+.info-card:nth-child(3) { background-color: #fce7f3; color: #be185d; }
+.info-card:nth-child(4) { background-color: #ebf9ef; color: #1c9f92; }
+.info-card:nth-child(5) { background-color: #fee2e2; color: #dc2626; }
+.info-card:nth-child(6) {
+  background-color: #ede9fe;
+  color: #6d28d9;
+}
+/* Hover Effects */
+.info-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+
+/* Media Queries for different screen sizes */
+@media (max-width: 768px) {
+  .info-card {
+    flex: 1 1 calc(50% - 12px); /* Two cards per row */
+    max-width: calc(50% - 12px);
+    padding: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .card-container {
+    flex-direction: column; /* Stack cards vertically on very small screens */
+  }
+  
+  .info-card {
+    flex: 1 1 100%;
+    max-width: 100%;
+    min-width: 0; /* Allow full width */
+  }
+  
+  .info-number {
+    font-size: 28px; /* Slightly larger on small screens */
+  }
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>custom_card</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>custom card</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.agent,x_satr_project_a_0.Customer Support,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.special agent</roles>
+        <script><![CDATA[(function() {
+  /* populate the 'data' object */
+  var userId = gs.getUserID();
+  
+  // Active Jobs (agent_state between 1-27)
+  var activeGrimport = new GlideAggregate('x_satr_project_a_0_transaction');
+  //activeGr.addQuery('agent_state', 'BETWEEN', '1,27');
+	activeGrimport.addEncodedQuery('customer_stateNOT IN28,21^active=true');
+	activeGrimport.addQuery('sys_created_by', gs.getUserName());
+  activeGrimport.addAggregate('COUNT');
+  activeGrimport.query();
+  var importCount = activeGrimport.next() ? activeGrimport.getAggregate('COUNT') : 0;
+  
+	
+	 var activeGrExport = new GlideAggregate('x_satr_project_a_0_export_annexure');
+  //activeGr.addQuery('agent_state', 'BETWEEN', '1,27');
+	activeGrExport.addEncodedQuery('customer_stateNOT IN0,8');
+	activeGrExport.addQuery('sys_created_by', gs.getUserName());
+  activeGrExport.addAggregate('COUNT');
+  activeGrExport.query();
+  var exportCount = activeGrExport.next() ? activeGrExport.getAggregate('COUNT') : 0;
+	 data.activeCount=parseFloat(importCount)  + parseFloat(exportCount); 
+  
+  // Pending Jobs (agent_state 3 or 4)
+  var pendingGr = new GlideAggregate('x_satr_project_a_0_transaction');
+  //pendingGr.addEncodedQuery('approval_status=validation_pending');
+	pendingGr.addEncodedQuery('customer_stateNOT IN28,21');
+  pendingGr.addQuery('sys_created_by', gs.getUserName());
+  pendingGr.addAggregate('COUNT');
+  pendingGr.query();
+  data.pendingCount = pendingGr.next() ? pendingGr.getAggregate('COUNT') : 0;
+  
+  // Pending Approvals (from approvals table)
+  var approvalGr = new GlideAggregate('sysapproval_approver');
+	approvalGr.addQuery("source_table",'x_satr_project_a_0_annexure');
+  approvalGr.addQuery('state', 'requested');
+  approvalGr.addQuery('approver', userId);
+  approvalGr.addAggregate('COUNT');
+  approvalGr.query();
+  data.approvalCount = approvalGr.next() ? approvalGr.getAggregate('COUNT') : 0;
+	
+	var approvalGr1 = new GlideAggregate('sysapproval_approver');
+	approvalGr1.addQuery("source_table",'x_satr_project_a_0_annexure_export');
+  approvalGr1.addQuery('state', 'requested');
+  approvalGr1.addQuery('approver', userId);
+  approvalGr1.addAggregate('COUNT');
+  approvalGr1.query();
+  data.approvalCount1 = approvalGr1.next() ? approvalGr1.getAggregate('COUNT') : 0;
+  
+  // New Requests (agent_state = 1)
+  var newGr = new GlideAggregate('x_satr_project_a_0_transaction');
+  newGr.addQuery('customer_state', '18');
+  newGr.addQuery('sys_created_by', gs.getUserName());
+  newGr.addAggregate('COUNT');
+  newGr.query();
+  var importCount1 = newGr.next() ? newGr.getAggregate('COUNT') : 0;
+  
+	var newGr1 = new GlideAggregate('x_satr_project_a_0_export_annexure');
+  newGr1.addQuery('customer_state', '1');
+  newGr1.addQuery('sys_created_by', gs.getUserName());
+  newGr1.addAggregate('COUNT');
+  newGr1.query();
+  var exportCount2 = newGr1.next() ? newGr1.getAggregate('COUNT') : 0;
+	data.newRequestCount = parseFloat(importCount1) + parseFloat(exportCount2);
+  
+  // SLA Breach
+  var slaGr = new GlideAggregate('task_sla');
+	var loggedInUser=gs.getUserName();
+	slaGr.addEncodedQuery('sla=933fcff82bf2a25035c0fedfce91bf3e^has_breached=true^task.ref_x_satr_project_a_0_import_transaction_task.transaction.sys_created_by='+loggedInUser);
+	slaGr.addAggregate('COUNT');
+  slaGr.query();
+  data.slaBreachCount = slaGr.next() ? slaGr.getAggregate('COUNT') : 0;
+  
+  // Ratings (hardcoded as per your example)
+	var task = new GlideAggregate('x_satr_project_a_0_import_transaction_task');
+	task.addQuery("state","!=",'3');
+	task.addQuery("assigned_to",userId);
+ //task.addQuery('state', 'requested');
+  //task.addQuery('approver', userId);
+  task.addAggregate('COUNT');
+  task.query();
+  data.task = task.next() ? task.getAggregate('COUNT') : 0;
+  data.ratings = '6.2';
+  data.ratingsCount = '6.2k';
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>thayanithi.a@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-13 10:47:49</sys_created_on>
+        <sys_id>2a78d664936d6a10a36507dbd7373c30</sys_id>
+        <sys_mod_count>161</sys_mod_count>
+        <sys_name>custom card</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_2a78d664936d6a10a36507dbd7373c30</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-07 11:46:44</sys_updated_on>
+        <template><![CDATA[<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+<div class="card-container" ng-if="user.logged_in || data.hasLogin">
+  <!-- Active Jobs Card -->
+  <div class="info-card" ng-click="c.navigateTo('active')">
+    <div class="info-title">
+      <i class="fas fa-tasks"></i> Active Jobs
+    </div>
+    <div class="info-number">{{data.activeCount}}</div>
+  <div class="info-unit">Jobs in progress</div>
+ 
+  </div>
+  
+  <!-- Pending Jobs Card -->
+  <!--<div class="info-card" ng-click="c.navigateTo('pending')">
+    <div class="info-title">
+      <i class="fas fa-clock"></i> Pending Jobs
+    </div>
+    <div class="info-number">{{data.pendingCount}}</div>
+    <div class="info-unit">Awaiting action</div>
+  </div> -->
+  
+  <!-- Approvals Card -->
+  <div class="info-card" ng-click="c.navigateTo('approval')">
+    <div class="info-title">
+      <i class="fas fa-check-circle"></i> Import Approvals
+    </div>
+    <div class="info-number">{{data.approvalCount}}</div>
+    <div class="info-unit">CDF Pending approvals</div>
+  </div>
+  <!-- Approvals Card -->
+  <div class="info-card" ng-click="c.navigateTo('approval1')">
+    <div class="info-title">
+      <i class="fas fa-check-circle"></i> Export Approvals
+    </div>
+    <div class="info-number">{{data.approvalCount1}}</div>
+    <div class="info-unit">CDF Pending approvals</div>
+  </div>
+  
+  <!-- New Requests Card -->
+  <div class="info-card" ng-click="c.navigateTo('new')">
+    <div class="info-title">
+      <i class="fas fa-plus-circle"></i> New Requests
+    </div>
+    <div class="info-number">{{data.newRequestCount}}</div>
+    <div class="info-unit">New submissions</div>
+  </div>
+  
+  <!-- SLA Breach Card -->
+  <div class="info-card" ng-click="c.navigateTo('sla')">
+    <div class="info-title">
+      <i class="fas fa-exclamation-triangle"></i> SLA Breach
+    </div>
+    <div class="info-number">{{data.slaBreachCount}}</div>
+    <div class="info-unit">Overdue items</div>
+  </div>
+  <!-----task--------->
+  <div class="info-card" ng-click="c.navigateTo('task')">
+    <div class="info-title">
+     <i class="fas fa-clipboard-list"></i>Tasks</div>
+    <div class="info-number">{{data.task}}</div>
+    <div class="info-unit"></div>
+  </div>
+  
+  <!-- Ratings Card 
+  <div class="info-card" ng-click="c.navigateTo('ratings')">
+    <div class="info-title">
+      <i class="fas fa-star"></i> Ratings
+    </div>
+    <div class="info-number">{{data.ratings}}</div>
+    <div class="info-unit">Average rating</div>
+  </div>-->
+</div>]]></template>
+    </sp_widget>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>2a78d664936d6a10a36507dbd7373c30</id>
+        <sys_created_by>thayanithi.a@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-13 10:47:49</sys_created_on>
+        <sys_id>4a98d264936d6a10a36507dbd7373c21</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>thayanithi.a@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-13 10:47:49</sys_updated_on>
+        <table>sp_widget</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

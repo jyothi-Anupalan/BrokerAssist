@@ -1,0 +1,465 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sysevent_in_email_action">
+    <sysevent_in_email_action action="INSERT_OR_UPDATE">
+        <action>record_action</action>
+        <active>true</active>
+        <assignment_operator/>
+        <condition_script/>
+        <description/>
+        <event_name>email.read</event_name>
+        <filter_condition/>
+        <from/>
+        <name>Reply for email to ticket</name>
+        <order>100</order>
+        <reply_email/>
+        <required_roles/>
+        <script><![CDATA[(function runAction(current, event, email, logger, classifier) {
+
+    // =================================================
+    // 1. GET EXISTING TRANSACTION
+    // =================================================
+
+    gs.info(
+        'PRE ALERT REPLY: Current Table = ' +
+        current.getTableName()
+    );
+
+    var transactionGR = new GlideRecord(
+        'x_satr_project_a_0_transaction'
+    );
+
+    var transactionFound = false;
+
+    if (
+        current.getTableName() ==
+        'x_satr_project_a_0_transaction'
+    ) {
+
+        if (transactionGR.get(current.getUniqueValue())) {
+
+            transactionFound = true;
+
+            gs.info(
+                'PRE ALERT REPLY: Existing Transaction FOUND'
+            );
+        }
+    }
+
+    // =================================================
+    // 2. VALIDATE TRANSACTION
+    // =================================================
+
+    if (
+        !transactionFound ||
+        !transactionGR.isValidRecord()
+    ) {
+
+        gs.error(
+            'PRE ALERT REPLY: Existing Transaction NOT FOUND'
+        );
+
+        return;
+    }
+
+    var transactionSysId =
+        transactionGR.getUniqueValue();
+
+    var transactionNumber =
+        transactionGR.getValue('number');
+ 
+
+    // =================================================
+    // 3. CURRENT REPLY EMAIL
+    // =================================================
+
+    var currentEmailSysId =
+        sys_email.getUniqueValue();
+
+    gs.info(
+        'PRE ALERT REPLY: Current Email Sys_ID = ' +
+        currentEmailSysId
+    );
+
+    // =================================================
+    // 4. FIND REPLY EMAIL ATTACHMENTS
+    // =================================================
+
+    var attachmentGR = new GlideRecord(
+        'sys_attachment'
+    );
+
+    attachmentGR.addQuery(
+        'table_name',
+        'sys_email'
+    );
+
+    attachmentGR.addQuery(
+        'table_sys_id',
+        currentEmailSysId
+    );
+
+    attachmentGR.query();
+
+    var attachmentCount = 0;
+
+    var sourceAttachments = [];
+
+    // =================================================
+    // 5. COLLECT REPLY EMAIL ATTACHMENTS
+    // =================================================
+
+    while (attachmentGR.next()) {
+
+        attachmentCount++;
+
+        var sourceFileName =
+            attachmentGR.getValue('file_name');
+
+        var sourceAttachmentSysId =
+            attachmentGR.getUniqueValue();
+
+        sourceAttachments.push({
+            sys_id: sourceAttachmentSysId,
+            file_name: sourceFileName
+        });
+
+
+        gs.info(
+            'PRE ALERT REPLY: Attachment Found'
+        );
+
+    }
+
+    // =================================================
+    // 6. NO ATTACHMENT
+    // =================================================
+
+    if (attachmentCount == 0) {
+
+        gs.info(
+            'PRE ALERT REPLY: NO ATTACHMENT FOUND'
+        );
+
+        gs.info(
+            'Current Email = ' +
+            currentEmailSysId
+        );
+
+        return;
+    }
+
+    // =================================================
+    // 7. COPY ATTACHMENTS TO TRANSACTION - ONCE ONLY
+    // =================================================
+
+    gs.info(
+        'PRE ALERT REPLY: Copying attachments to Transaction...'
+    );
+
+    var gsa = new GlideSysAttachment();
+
+    /*
+     * copy() copies ALL attachments from the source record.
+     *
+     * Since we are using sys_email as source,
+     * this will copy the email attachments to Transaction.
+     *
+     * IMPORTANT:
+     * copy() is executed ONLY ONCE.
+     */
+
+    var copiedAttachmentIds = '';
+
+    /*
+     * Existing sys_attachment Business Rule skip.
+     *
+     * COPY creates new sys_attachment records on Transaction.
+     * Your existing BR can create E-Sanchit automatically.
+     *
+     * We are creating E-Sanchit manually below, so skip the BR
+     * to avoid duplicate E-Sanchit records.
+     */
+
+    gs.getSession().putClientData(
+        'x_satr_project_a_0_skip_esanchit_attachment_br',
+        'true'
+    );
+
+    try {
+
+        copiedAttachmentIds = gsa.copy(
+            'sys_email',
+            currentEmailSysId,
+            'x_satr_project_a_0_transaction',
+            transactionSysId
+        );
+
+    } catch (ex) {
+
+        gs.error(
+            'PRE ALERT REPLY: COPY ERROR = ' +
+            ex.message
+        );
+
+        gs.getSession().putClientData(
+            'x_satr_project_a_0_skip_esanchit_attachment_br',
+            'false'
+        );
+
+        return;
+    }
+
+    /*
+     * Remove skip flag
+     */
+
+    gs.getSession().putClientData(
+        'x_satr_project_a_0_skip_esanchit_attachment_br',
+        'false'
+    );
+
+    gs.info(
+        'PRE ALERT REPLY: Copied Attachment IDs = ' +
+        copiedAttachmentIds
+    );
+
+    // =================================================
+    // 8. VALIDATE COPY RESULT
+    // =================================================
+
+    if (!copiedAttachmentIds) {
+
+        gs.error(
+            'PRE ALERT REPLY: COPY RETURNED EMPTY'
+        );
+
+        return;
+    }
+
+    // =================================================
+    // 9. GET COPIED ATTACHMENT IDS
+    // =================================================
+
+    var copiedIds =
+        copiedAttachmentIds.toString().split(',');
+
+    gs.info(
+        'PRE ALERT REPLY: Total Copied Attachments = ' +
+        copiedIds.length
+    );
+
+    // =================================================
+    // 10. PROCESS COPIED ATTACHMENTS
+    // =================================================
+
+    for (var i = 0; i < copiedIds.length; i++) {
+
+        var copiedAttachmentSysId =
+            copiedIds[i].toString().trim();
+
+        if (!copiedAttachmentSysId) {
+            continue;
+        }
+
+        // =================================================
+        // 11. GET COPIED ATTACHMENT
+        // =================================================
+
+        var copiedAttachmentGR = new GlideRecord(
+            'sys_attachment'
+        );
+
+        if (
+            !copiedAttachmentGR.get(
+                copiedAttachmentSysId
+            )
+        ) {
+
+            gs.error(
+                'PRE ALERT REPLY: Copied Attachment NOT FOUND = ' +
+                copiedAttachmentSysId
+            );
+
+            continue;
+        }
+
+        var copiedFileName =
+            copiedAttachmentGR.getValue('file_name');
+
+        gs.info(
+            '---------------------------------------------'
+        );
+
+        gs.info(
+            'PRE ALERT REPLY: Checking Copied Attachment'
+        );
+
+       
+
+        gs.info(
+            'Copied Attachment Sys_ID = ' +
+            copiedAttachmentSysId
+        );
+
+        // =================================================
+        // 12. VERIFY ATTACHMENT BELONGS TO TRANSACTION
+        // =================================================
+
+        if (
+            copiedAttachmentGR.getValue('table_name') !=
+            'x_satr_project_a_0_transaction'
+        ) {
+
+            gs.info(
+                'PRE ALERT REPLY: Attachment is NOT Transaction attachment'
+            );
+
+            continue;
+        }
+
+        if (
+            copiedAttachmentGR.getValue('table_sys_id') !=
+            transactionSysId
+        ) {
+
+            gs.info(
+                'PRE ALERT REPLY: Attachment belongs to another record'
+            );
+
+            continue;
+        }
+
+        // =================================================
+        // 13. CHECK WHETHER E-SANCHIT ALREADY EXISTS
+        // =================================================
+
+        /*
+         * IMPORTANT:
+         *
+         * Existing E-Sanchit records ni preserve chestam.
+         *
+         * attachment_sys_id already E-Sanchit lo unte,
+         * new E-Sanchit create cheyyakoodadu.
+         */
+
+        // var existingESanchitGR = new GlideRecord(
+        //     'x_satr_project_a_0_e_sanchit_master'
+        // );
+
+        // existingESanchitGR.addQuery(
+        //     'attachment_sys_id',
+        //     copiedAttachmentSysId
+        // );
+
+        // existingESanchitGR.setLimit(1);
+
+        // existingESanchitGR.query();
+
+        // if (existingESanchitGR.next()) {
+
+        //     gs.info(
+        //         'PRE ALERT REPLY: E-Sanchit ALREADY EXISTS'
+        //     );
+
+        //     gs.info(
+        //         'Existing E-Sanchit Sys_ID = ' +
+        //         existingESanchitGR.getUniqueValue()
+        //     );
+
+        //     gs.info(
+        //         'Attachment = ' +
+        //         copiedAttachmentSysId
+        //     );
+
+        //     /*
+        //      * Existing E-Sanchit ni touch cheyyakunda
+        //      * next attachment ki move avutham.
+        //      */
+
+        //     continue;
+        // }
+
+        // =================================================
+        // 14. CREATE NEW E-SANCHIT
+        // =================================================
+
+        
+      
+
+        var esanchitGR = new GlideRecord(
+            'x_satr_project_a_0_e_sanchit_master'
+        );
+
+        esanchitGR.initialize();
+
+        // =================================================
+        // SAME TRANSACTION
+        // =================================================
+
+        esanchitGR.setValue(
+            'transaction_name',
+            transactionSysId
+        );
+
+     
+        esanchitGR.setValue(
+            'document_level',
+            'Job'
+        );
+
+       
+        esanchitGR.setValue(
+            'document_name',
+            copiedFileName
+        );
+
+
+        esanchitGR.setValue(
+            'attachment_sys_id',
+            copiedAttachmentSysId
+        );
+
+        var esanchitSysId =
+            esanchitGR.insert();
+
+        if (esanchitSysId) {
+
+            gs.info(
+                'PRE ALERT REPLY: NEW E-SANCHIT CREATED'
+            );
+            gs.info(
+                'Transaction = ' +
+                transactionNumber
+            );
+
+        } else {
+
+            gs.error(
+                'PRE ALERT REPLY: E-SANCHIT CREATION FAILED'
+            );
+			
+        }
+    }
+
+
+})(current, event, email, logger, classifier);]]></script>
+        <stop_processing>false</stop_processing>
+        <sys_class_name>sysevent_in_email_action</sys_class_name>
+        <sys_created_by>subash@cargomen.com</sys_created_by>
+        <sys_created_on>2026-09-03 10:19:12</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>da893752938b0b10a36507dbd7373c9d</sys_id>
+        <sys_mod_count>27</sys_mod_count>
+        <sys_name>Reply for email to ticket</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sysevent_in_email_action_da893752938b0b10a36507dbd7373c9d</sys_update_name>
+        <sys_updated_by>subash@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-09-04 12:25:16</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <template/>
+        <type>reply</type>
+    </sysevent_in_email_action>
+</record_update>

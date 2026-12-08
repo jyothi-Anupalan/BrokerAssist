@@ -1,0 +1,3280 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller=function($scope, $rootScope) {
+  /* widget controller */
+  var c = this;
+
+  // ============================================================
+  // CARD FILTERING (same as the Custom Duty Dashboard / Shipments
+  // tab): clicking a card item filters the whole page. The click
+  // goes to the Import Export Tracker ('clientTradeDesk.
+  // reverseFilter'), which applies it and refreshes every tab.
+  // Clicking the selected item again takes the filter off.
+  //   Top suppliers        -> supplier (consignor)
+  //   Country of origin    -> country
+  //   Duty paid by HS      -> hsn
+  //   Top destinations     -> destination
+  //   Export scheme mix    -> scheme
+  //   Month columns        -> Trx Dt = that month
+  // c.tf = the tracker's current filters (highlights the item)
+  // ============================================================
+
+  c.tf = {};
+
+  function reverseFilter(key, value, label) {
+    $rootScope.$broadcast('clientTradeDesk.reverseFilter', {
+      key: key,
+      value: value || '',
+      label: label || ''
+    });
+  }
+
+  function tfValue(key) {
+    var v = c.tf[key];
+    if (v && typeof v === 'object' && v.length !== undefined) {
+      return v[0] || '';
+    }
+    return v || '';
+  }
+
+  // bar rows and donut segments: { filterKey, filterValue }
+  c.isItemOn = function(it) {
+    return !!it && !!it.filterKey && tfValue(it.filterKey) === it.filterValue;
+  };
+
+  c.pickItem = function(it, label) {
+    if (!it || !it.filterKey) {
+      return;
+    }
+    reverseFilter(it.filterKey, c.isItemOn(it) ? '' : it.filterValue, label || it.label || it.name);
+  };
+
+  // month columns: Trx Dt = that month
+  c.isMonthOn = function(m) {
+    return !!m && !!m.from && c.tf.trxDateRange === 'custom' &&
+      c.tf.trxDateFrom === m.from && c.tf.trxDateTo === m.to;
+  };
+
+  c.pickMonth = function(m) {
+    if (!m || !m.from) {
+      return;
+    }
+    reverseFilter('trxMonth', c.isMonthOn(m) ? '' : m.from + '|' + m.to, m.label);
+  };
+
+  // something is selected in this card -> dim the other rows
+  c.hasPick = function(items) {
+    for (var i = 0; i < (items || []).length; i++) {
+      if (c.isItemOn(items[i])) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // ============================================================
+  // IMPORT EXPORT TRACKER FILTERS
+  // The tracker broadcasts its filter bar ('clientTradeDesk.
+  // filtersChanged'); the widget is re-read for those filters
+  // (server action 'trackerFilter') and every card refreshed.
+  // ============================================================
+
+  var tfSeq = 0;
+
+  var offTrackerFilters = $rootScope.$on('clientTradeDesk.filtersChanged', function(evt, payload) {
+
+    var seq = ++tfSeq;
+
+    // highlight the clicked item straight away
+    c.tf = angular.copy(payload || {});
+
+    c.server.get({ action: 'trackerFilter', trackerFilters: payload || {} }).then(function(resp) {
+
+      if (seq !== tfSeq || !resp || !resp.data) {
+        return;
+      }
+
+      angular.forEach(resp.data, function(v, k) {
+        c.data[k] = v;
+      });
+
+    });
+
+  });
+
+  $scope.$on('$destroy', offTrackerFilters);
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   TRADE &amp; DUTY - SCORE CARDS
+   Reference design sizes x0.78 (same scale as the Track widget,
+   because the portal renders widgets ~1.28x larger).
+   !important so the portal theme can't override them.
+   ========================================================= */
+
+.tdd-card-row {
+    display: grid !important;
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+    margin: 10px 0 !important;
+    align-items: stretch !important;
+}
+
+.tdd-card-row,
+.tdd-card-row * {
+    box-sizing: border-box;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.tdd-card {
+    min-width: 0;
+    padding: 11px 12px 12px 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E3E7EE !important;
+    border-radius: 8px !important;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04) !important;
+}
+
+.tdd-label {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    line-height: 14px !important;
+    color: #1F2937 !important;
+}
+
+.tdd-dot {
+    flex: 0 0 auto;
+    width: 7px !important;
+    height: 7px !important;
+    border-radius: 2px !important;
+}
+
+.tdd-dot-blue {
+    background: #2F6FD0 !important;
+}
+
+.tdd-dot-teal {
+    background: #1F8A74 !important;
+}
+
+.tdd-value {
+    margin-top: 6px !important;
+    font-size: 22.5px !important;
+    font-weight: 700 !important;
+    line-height: 27px !important;
+    letter-spacing: -0.3px !important;
+    color: #111827 !important;
+    white-space: nowrap;
+}
+
+.tdd-tone-red {
+    color: #B42318 !important;
+}
+
+.tdd-tone-green {
+    color: #1F7A52 !important;
+}
+
+.tdd-tone-grey {
+    color: #6B7280 !important;
+}
+
+.tdd-unit {
+    margin-left: 3px !important;
+    font-size: 11.5px !important;
+    font-weight: 500 !important;
+    letter-spacing: 0 !important;
+    line-height: 1 !important;
+    color: #7A8699 !important;
+}
+
+.tdd-sub {
+    margin-top: 4px !important;
+    font-size: 10px !important;
+    line-height: 14.5px !important;
+    color: #7A8699 !important;
+}
+
+.tdd-trend {
+    margin-top: 5px !important;
+    font-size: 10px !important;
+    line-height: 14px !important;
+}
+
+.tdd-trend-val {
+    margin-right: 6px !important;
+    font-weight: 700 !important;
+}
+
+/* arrow colour is independent of direction: good = green, bad = red */
+.tdd-trend-bad {
+    color: #B42318 !important;
+}
+
+.tdd-trend-good {
+    color: #1F7A52 !important;
+}
+
+.tdd-trend-text {
+    color: #7A8699 !important;
+}
+
+.tdd-foot {
+    margin-top: 10px !important;
+    font-size: 10px !important;
+    line-height: 13px !important;
+    color: #7A8699 !important;
+}
+
+@media (max-width: 1200px) {
+    .tdd-card-row {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+}
+
+@media (max-width: 640px) {
+    .tdd-card-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+}
+
+
+/* =========================================================
+   DUTY COMPOSITION BY MONTH | TRADE VALUE BY MONTH
+   Reference design sizes x0.78. !important so the theme can't win.
+   ========================================================= */
+
+.tdd-chart-row {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+    margin: 12px 0 !important;
+    align-items: stretch !important;
+}
+
+.tdd-chart-row,
+.tdd-chart-row * {
+    box-sizing: border-box;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.tdd-chart-card {
+    min-width: 0;
+    padding: 14px 14px 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E3E7EE !important;
+    border-radius: 8px !important;
+}
+
+.tdd-chart-titleline {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+}
+
+.tdd-chart-tag {
+    display: inline-flex;
+    align-items: center;
+    height: 19px !important;
+    padding: 0 6px !important;
+    border-radius: 4px !important;
+    background: #E6EEFB !important;
+    color: #2F6FD0 !important;
+    font-size: 10px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.6px !important;
+}
+
+.tdd-chart-title {
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    line-height: 16px !important;
+    color: #111827 !important;
+}
+
+.tdd-chart-intro {
+    margin: 5px 0 9px 0 !important;
+    font-size: 10px !important;
+    line-height: 14.5px !important;
+    color: #7A8699 !important;
+}
+
+/* LEGEND */
+
+.tdd-legend {
+    display: flex !important;
+    flex-wrap: wrap;
+    gap: 12px !important;
+    margin-bottom: 8px !important;
+}
+
+.tdd-legend-item {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    font-size: 11px !important;
+    color: #1F2937 !important;
+}
+
+.tdd-legend-swatch {
+    width: 8px !important;
+    height: 8px !important;
+    border-radius: 2px !important;
+}
+
+/* CHART FRAME */
+
+.tdd-chart {
+    display: flex !important;
+    gap: 6px !important;
+    height: 188px !important;
+    margin-top: 12px !important;
+}
+
+.tdd-chart-y {
+    position: relative;
+    flex: 0 0 34px;
+    height: calc(100% - 18px);
+}
+
+.tdd-chart-y span {
+    position: absolute;
+    right: 2px;
+    transform: translateY(50%);
+    white-space: nowrap;
+    font-size: 9px !important;
+    line-height: 10px !important;
+    color: #7A8699 !important;
+}
+
+.tdd-chart-plot {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex !important;
+    align-items: stretch;
+}
+
+.tdd-chart-gridwrap {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 18px;
+    pointer-events: none;
+}
+
+.tdd-chart-grid {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: #E8ECF1 !important;
+    transform: translateY(50%);
+}
+
+.tdd-chart-slot {
+    position: relative;
+    z-index: 1;
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex !important;
+    flex-direction: column;
+}
+
+.tdd-chart-bars {
+    flex: 1 1 auto;
+    display: flex !important;
+    align-items: flex-end !important;
+    justify-content: center !important;
+}
+
+.tdd-chart-x {
+    flex: 0 0 18px;
+    padding-top: 5px;
+    text-align: center;
+    white-space: nowrap;
+    font-size: 9px !important;
+    line-height: 10px !important;
+    color: #7A8699 !important;
+}
+
+/* STACKED COLUMN */
+
+.tdd-stack {
+    width: 44% !important;
+    max-width: 46px;
+    height: 100%;
+    display: flex !important;
+    flex-direction: column-reverse !important;
+}
+
+.tdd-stack-seg {
+    width: 100%;
+    flex: 0 0 auto;
+    border-top: 1px solid #FFFFFF;
+}
+
+.tdd-stack-seg:last-child {
+    border-radius: 1.5px 1.5px 0 0;
+}
+
+/* GROUPED COLUMNS */
+
+.tdd-group {
+    gap: 2px !important;
+}
+
+.tdd-group-bar {
+    width: 20px !important;
+    border-radius: 1.5px 1.5px 0 0 !important;
+}
+
+@media (max-width: 1100px) {
+    .tdd-chart-row {
+        grid-template-columns: 1fr !important;
+    }
+}
+
+
+/* =========================================================
+   BAR CARDS - Top suppliers | Country of origin | Duty by HS chapter
+   Reference design sizes x0.78. !important so the theme can't win.
+   ========================================================= */
+
+.tdd-bar-row {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+    margin: 12px 0 !important;
+    align-items: stretch !important;
+}
+
+.tdd-bar-row,
+.tdd-bar-row * {
+    box-sizing: border-box;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.tdd-bar-card {
+    min-width: 0;
+    padding: 14px 14px 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E3E7EE !important;
+    border-radius: 8px !important;
+}
+
+.tdd-bar-title {
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    line-height: 16px !important;
+    color: #111827 !important;
+}
+
+.tdd-bar-intro {
+    margin: 5px 0 9px 0 !important;
+    font-size: 10px !important;
+    line-height: 14px !important;
+    color: #7A8699 !important;
+}
+
+.tdd-bar-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px !important;
+}
+
+.tdd-bar-item {
+    padding: 3px 2px 5px 2px !important;
+    border-radius: 4px !important;
+    transition: background-color 0.15s ease;
+}
+
+.tdd-bar-item:hover {
+    background: #EEF1F5 !important;
+}
+
+.tdd-bar-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 5px !important;
+}
+
+.tdd-bar-label {
+    min-width: 0;
+    font-size: 11.5px !important;
+    line-height: 15px !important;
+    color: #1F2937 !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tdd-bar-meta {
+    color: #7A8699 !important;
+}
+
+.tdd-bar-value {
+    flex: 0 0 auto;
+    font-size: 11.5px !important;
+    font-weight: 700 !important;
+    color: #111827 !important;
+    white-space: nowrap;
+}
+
+.tdd-bar-track {
+    position: relative;
+    height: 6px !important;
+    border-radius: 3px !important;
+    background: #E8ECF1 !important;
+}
+
+.tdd-bar-fill {
+    height: 100%;
+    border-radius: 3px;
+}
+
+/* Book-average tick on the Turnaround by port bars */
+.tdd-bar-marker {
+    position: absolute;
+    top: -2px;
+    width: 2px !important;
+    height: 10px !important;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: #A3610A !important;
+}
+
+.tdd-fill-amber  { background: #C97A1A !important; }
+.tdd-fill-blue   { background: #2F6FD0 !important; }
+.tdd-fill-red    { background: #C0352B !important; }
+.tdd-fill-green  { background: #1F7A52 !important; }
+.tdd-fill-brown  { background: #9A6206 !important; }
+.tdd-fill-purple { background: #7451D8 !important; }
+
+@media (max-width: 1100px) {
+    .tdd-bar-row {
+        grid-template-columns: 1fr !important;
+    }
+}
+
+
+/* =========================================================
+   TOP DESTINATIONS | EXPORT SCHEME MIX (donut) | REALISATION
+   Reference design sizes x0.78. !important so the theme can't win.
+   ========================================================= */
+
+.tdd-fill-teal      { background: #0B8F8A !important; }
+.tdd-fill-darkgreen { background: #166F4D !important; }
+
+.tdd-donut-wrap {
+    display: flex !important;
+    align-items: flex-start !important;
+    gap: 22px !important;
+    padding: 2px 0 0 8px;
+}
+
+.tdd-donut {
+    position: relative;
+    flex: 0 0 auto;
+    width: 88px !important;
+    height: 88px !important;
+}
+
+.tdd-donut svg {
+    display: block;
+}
+
+.tdd-donut-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.tdd-donut-total {
+    font-size: 15px !important;
+    font-weight: 700 !important;
+    line-height: 17px !important;
+    color: #111827 !important;
+}
+
+.tdd-donut-unit {
+    font-size: 8px !important;
+    line-height: 10px !important;
+    color: #7A8699 !important;
+}
+
+.tdd-donut-legend {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px !important;
+}
+
+.tdd-donut-row {
+    display: flex !important;
+    align-items: center !important;
+    gap: 7px !important;
+    font-size: 11.5px !important;
+    line-height: 16px !important;
+    color: #1F2937 !important;
+}
+
+.tdd-donut-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tdd-donut-count {
+    flex: 0 0 auto;
+    font-weight: 700 !important;
+    color: #111827 !important;
+}
+
+
+/* =========================================================
+   INCENTIVE ACCRUAL BY MONTH - one full-width chart card
+   ========================================================= */
+
+.tdd-chart-row.tdd-chart-full {
+    grid-template-columns: 1fr !important;
+}
+
+
+/* =========================================================
+   MEASURE DEFINITIONS AND STATUTORY BASIS
+   Reference design sizes x0.78. !important so the theme can't win.
+   ========================================================= */
+
+.tdd-def-card {
+    margin: 12px 0 !important;
+    padding: 16px 16px 14px 16px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E3E7EE !important;
+    border-radius: 8px !important;
+    box-sizing: border-box;
+}
+
+.tdd-def-card * {
+    box-sizing: border-box;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.tdd-def-title {
+    margin-bottom: 9px !important;
+    font-size: 10.5px !important;
+    font-weight: 700 !important;
+    letter-spacing: 1px !important;
+    color: #1F2937 !important;
+}
+
+.tdd-def-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px !important;
+}
+
+.tdd-def-row {
+    display: grid !important;
+    grid-template-columns: 148px minmax(0, 1fr) !important;
+    gap: 12px !important;
+}
+
+.tdd-def-term {
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    line-height: 18px !important;
+    color: #111827 !important;
+}
+
+.tdd-def-text {
+    font-size: 11.5px !important;
+    line-height: 18px !important;
+    color: #4B5565 !important;
+}
+
+.tdd-def-text strong {
+    font-weight: 700 !important;
+    color: #111827 !important;
+}
+
+.tdd-def-note {
+    margin-top: 12px !important;
+    padding: 9px 11px !important;
+    background: #FDF6E7 !important;
+    border: 1px solid #F0D9A8 !important;
+    border-radius: 6px !important;
+    font-size: 10.5px !important;
+    line-height: 17px !important;
+    color: #8F5A06 !important;
+}
+
+.tdd-def-note strong {
+    font-weight: 700 !important;
+    color: #7A4C05 !important;
+}
+
+@media (max-width: 700px) {
+    .tdd-def-row {
+        grid-template-columns: 1fr !important;
+        gap: 0 !important;
+    }
+}
+
+
+/* =========================================================
+   MONTHLY CHART POP-UP (Duty composition / Trade value by month)
+   Each month column holds its own pop-up, shown by CSS on hover
+   only (no click). Opens to the right of
+   the column; the last two months open to the left.
+   ========================================================= */
+
+.tdd-chart-row .tdd-chart-card {
+    position: relative !important;
+    overflow: visible !important;
+}
+
+.tdd-chart-click {
+    cursor: default !important;
+    border-radius: 4px !important;
+    outline: none !important;
+}
+
+.tdd-chart-click:hover {
+    background: rgba(47, 111, 208, 0.06) !important;
+    z-index: 30 !important;
+}
+
+.tdd-chart-click .tdd-tip {
+    display: none !important;
+    position: absolute !important;
+    z-index: 40 !important;
+    /* just below the month labels, so the bars stay visible */
+    top: calc(100% + 4px) !important;
+    left: 62% !important;
+    width: 262px !important;
+    padding: 11px 13px 10px 13px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E3E7EE !important;
+    border-radius: 9px !important;
+    box-shadow: 0 10px 30px rgba(15, 20, 25, 0.16) !important;
+    pointer-events: none !important;
+    text-align: left !important;
+    white-space: normal !important;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.tdd-chart-click.tip-left .tdd-tip {
+    left: auto !important;
+    right: 62% !important;
+}
+
+.tdd-chart-click:hover .tdd-tip {
+    display: block !important;
+}
+
+.tdd-tip-title {
+    margin-bottom: 7px !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    line-height: 16px !important;
+    color: #111827 !important;
+}
+
+.tdd-tip-row {
+    display: flex !important;
+    align-items: center !important;
+    gap: 7px !important;
+    padding: 1.5px 0 !important;
+    font-size: 11.5px !important;
+    line-height: 16px !important;
+}
+
+.tdd-tip-swatch {
+    flex: 0 0 auto !important;
+    width: 8px !important;
+    height: 8px !important;
+    border-radius: 2px !important;
+}
+
+.tdd-tip-name {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    color: #4B5565 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+.tdd-tip-val {
+    flex: 0 0 auto !important;
+    font-weight: 700 !important;
+    color: #111827 !important;
+    white-space: nowrap !important;
+}
+
+.tdd-tip-total {
+    display: flex !important;
+    justify-content: space-between !important;
+    margin-top: 7px !important;
+    padding-top: 7px !important;
+    border-top: 1px solid #E8ECF1 !important;
+    font-size: 11.5px !important;
+    line-height: 16px !important;
+    color: #4B5565 !important;
+}
+
+
+/* =========================================================
+   WORK IN PROGRESS score card - data hidden, watermark text
+   centred in the card (title stays at the top)
+   ========================================================= */
+
+.tdd-card.tdd-card-wip {
+    position: relative !important;
+    min-height: 96px !important;
+}
+
+.tdd-wip {
+    position: absolute !important;
+    top: 0 !important; right: 0 !important; bottom: 0 !important; left: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding-top: 14px !important;
+    font-size: 15px !important;
+    font-weight: 700 !important;
+    letter-spacing: 1.5px !important;
+    text-transform: uppercase !important;
+    color: rgba(107, 114, 128, 0.35) !important;
+    transform: none !important;
+    pointer-events: none !important;
+    user-select: none !important;
+}
+
+/* Incentive realisation bar card - work in progress */
+.tdd-bar-card.tdd-card-wip {
+    position: relative !important;
+    min-height: 180px !important;
+}
+
+.tdd-bar-card.tdd-card-wip .tdd-wip {
+    font-size: 18px !important;
+    letter-spacing: 2px !important;
+}
+
+
+/* =========================================================
+   SHIPMENT OVERVIEW LOOK (same as the Shipment overview widget's
+   Deferred Duty dashboard look) - appended overrides, styling only.
+     ink #1B2A47 | grey #6C7A8E | line #DBDFE7 / #E9ECF1
+     info #1D6BC6 | ok #1F8A5B | warn #C77700 | crit #C0392B
+   Score cards  = KPI cards (3px coloured left edge, uppercase
+                  grey label, coloured value)
+   Other cards  = 3px info top edge, title left in the card
+   ========================================================= */
+
+.tdd-card-row,
+.tdd-card-row *,
+.tdd-chart-row,
+.tdd-chart-row *,
+.tdd-bar-row,
+.tdd-bar-row *,
+.tdd-def-card,
+.tdd-def-card * {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+/* ---------- score cards ---------- */
+
+/* keeps its 6 / 3 / 2 columns; spacing as Shipment overview */
+.tdd-card-row {
+    gap: 12px !important;
+    margin: 12px 0 16px 0 !important;
+}
+
+.tdd-card {
+    padding: 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-left: 3px solid #1B2A47 !important;
+    border-radius: 4px !important;
+    box-shadow: none !important;
+}
+
+.tdd-label {
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    line-height: 14px !important;
+    color: #6C7A8E !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.4px !important;
+}
+
+.tdd-dot { display: none !important; }
+
+.tdd-value {
+    margin-top: 4px !important;
+    font-size: 22px !important;
+    font-weight: 700 !important;
+    line-height: 1.15 !important;
+    letter-spacing: 0 !important;
+    color: #1B2A47 !important;
+}
+
+.tdd-unit { color: #6C7A8E !important; }
+
+.tdd-sub,
+.tdd-foot {
+    margin-top: 3px !important;
+    font-size: 11.5px !important;
+    line-height: 15px !important;
+    color: #6C7A8E !important;
+}
+
+.tdd-trend { margin-top: 4px !important; font-size: 11.5px !important; }
+.tdd-trend-text { color: #6C7A8E !important; }
+.tdd-trend-good { color: #1F8A5B !important; }
+.tdd-trend-bad { color: #C0392B !important; }
+
+/* tones (left edge + value):
+   Import assessable value = info, Customs duty paid = crit,
+   Effective duty rate = warn, Export FOB value = ok,
+   Export incentives accrued = neutral, IGST on imports = ink */
+.tdd-card-row .tdd-card:nth-child(1) { border-left-color: #1D6BC6 !important; }
+.tdd-card-row .tdd-card:nth-child(1) .tdd-value { color: #1D6BC6 !important; }
+.tdd-card-row .tdd-card:nth-child(2) { border-left-color: #C0392B !important; }
+.tdd-card-row .tdd-card:nth-child(2) .tdd-value { color: #C0392B !important; }
+.tdd-card-row .tdd-card:nth-child(3) { border-left-color: #C77700 !important; }
+.tdd-card-row .tdd-card:nth-child(3) .tdd-value { color: #C77700 !important; }
+.tdd-card-row .tdd-card:nth-child(4) { border-left-color: #1F8A5B !important; }
+.tdd-card-row .tdd-card:nth-child(4) .tdd-value { color: #1F8A5B !important; }
+.tdd-card-row .tdd-card:nth-child(5) { border-left-color: #6C7A8E !important; }
+.tdd-card-row .tdd-card:nth-child(5) .tdd-value { color: #6C7A8E !important; }
+.tdd-card-row .tdd-card:nth-child(6) { border-left-color: #1B2A47 !important; }
+
+/* ---------- chart cards / bar cards ---------- */
+
+.tdd-chart-row,
+.tdd-bar-row {
+    gap: 12px !important;
+    margin: 0 0 16px 0 !important;
+}
+
+/* overflow stays visible on chart cards so the month pop-up shows */
+.tdd-chart-card,
+.tdd-bar-card {
+    padding: 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-top: 3px solid #1D6BC6 !important;
+    border-radius: 4px !important;
+    box-shadow: none !important;
+}
+
+.tdd-chart-title,
+.tdd-bar-title {
+    margin: 0 0 4px 0 !important;
+    text-align: left !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    line-height: 16px !important;
+    color: #1B2A47 !important;
+}
+
+.tdd-chart-titleline .tdd-chart-title { margin: 0 !important; }
+
+.tdd-chart-intro,
+.tdd-bar-intro {
+    margin: 4px 0 10px 0 !important;
+    text-align: left !important;
+    font-size: 11.5px !important;
+    line-height: 15px !important;
+    color: #6C7A8E !important;
+}
+
+/* tag = pill */
+.tdd-chart-tag {
+    height: auto !important;
+    padding: 2px 8px !important;
+    border-radius: 3px !important;
+    background: #EAF2FC !important;
+    color: #1D6BC6 !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.2px !important;
+}
+
+.tdd-bar-label { font-size: 11.5px !important; color: #1B2A47 !important; }
+.tdd-bar-meta { color: #6C7A8E !important; }
+.tdd-bar-value { font-size: 11.5px !important; font-weight: 700 !important; color: #1B2A47 !important; }
+
+.tdd-bar-track {
+    background: #F3F5F8 !important;
+    border-radius: 3px !important;
+}
+
+.tdd-bar-fill { border-radius: 3px !important; }
+.tdd-bar-item:hover { background: #F3F5F8 !important; }
+
+.tdd-legend-item { font-size: 11.5px !important; color: #6C7A8E !important; }
+.tdd-chart-grid { background: #E9ECF1 !important; }
+.tdd-chart-y span,
+.tdd-chart-x { color: #6C7A8E !important; }
+
+.tdd-donut-name { color: #1B2A47 !important; }
+.tdd-donut-count,
+.tdd-donut-unit { color: #6C7A8E !important; }
+.tdd-donut-total { color: #1B2A47 !important; }
+
+/* ---------- measure definitions ---------- */
+
+.tdd-def-card {
+    margin: 0 0 16px 0 !important;
+    padding: 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-top: 3px solid #1D6BC6 !important;
+    border-radius: 4px !important;
+}
+
+.tdd-def-title {
+    margin-bottom: 8px !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0 !important;
+    color: #1B2A47 !important;
+}
+
+.tdd-def-term { font-size: 12px !important; color: #1B2A47 !important; }
+.tdd-def-text { font-size: 12px !important; color: #43536E !important; }
+
+.tdd-def-note {
+    background: #EAF2FC !important;
+    border: 1px solid #DCE4F5 !important;
+    border-radius: 3px !important;
+    color: #43536E !important;
+    font-size: 12px !important;
+}
+
+.tdd-def-note strong { color: #1B2A47 !important; }
+
+/* Incentive accrual by month chart - work in progress */
+.tdd-chart-card.tdd-card-wip {
+    position: relative !important;
+    min-height: 180px !important;
+}
+
+.tdd-chart-card.tdd-card-wip .tdd-wip {
+    font-size: 18px !important;
+    letter-spacing: 2px !important;
+}
+
+
+/* =========================================================
+   CARD FILTERING - clickable bars / months / scheme segments;
+   the selected one (the page's current filter) is highlighted,
+   the rest of that card dimmed (same as the Shipments tab)
+   ========================================================= */
+
+.tdd-bar-item.tdd-pick,
+.tdd-donut-row.tdd-pick,
+.tdd-chart-slot.tdd-pick,
+.tdd-donut-seg.tdd-pick {
+    cursor: pointer !important;
+}
+
+.tdd-bar-item {
+    border-radius: 4px !important;
+    transition: background-color 0.15s ease;
+}
+
+.tdd-bar-item.tdd-pick:hover,
+.tdd-donut-row.tdd-pick:hover {
+    background: #F3F5F8 !important;
+}
+
+.tdd-bar-item.selected,
+.tdd-donut-row.selected {
+    background: #EAF2FC !important;
+}
+
+.tdd-bar-item.selected .tdd-bar-label,
+.tdd-donut-row.selected .tdd-donut-name {
+    font-weight: 700 !important;
+    color: #0B5FBA !important;
+}
+
+.tdd-bar-list.has-selection .tdd-bar-item:not(.selected) .tdd-bar-fill {
+    opacity: 0.35;
+}
+
+.tdd-donut-row {
+    border-radius: 4px !important;
+}
+
+.tdd-donut-seg.dim {
+    opacity: 0.35;
+}
+
+.tdd-chart-slot.tdd-pick {
+    border-radius: 4px !important;
+}
+
+.tdd-chart-slot.tdd-pick:hover {
+    background: rgba(29, 107, 198, 0.06) !important;
+}
+
+.tdd-chart-slot.selected {
+    background: rgba(29, 107, 198, 0.12) !important;
+}
+
+.tdd-chart-slot.selected .tdd-chart-x {
+    color: #1D6BC6 !important;
+    font-weight: 700 !important;
+}
+
+
+/* =========================================================
+   SCORE CARDS - every count in one colour (black)
+   ========================================================= */
+
+.tdd-card-row .tdd-card .tdd-value,
+.tdd-card-row .tdd-card:nth-child(n) .tdd-value,
+.tdd-card-row .tdd-card .tdd-value[class*="tdd-tone-"] {
+    color: #111827 !important;
+}
+
+
+/* =========================================================
+   EXPORT SCHEME MIX - larger donut centred in the card,
+   legend + counts below it (scrolls when there are many)
+   ========================================================= */
+
+.tdd-donut-wrap {
+    flex-direction: column !important;
+    align-items: center !important;
+    gap: 12px !important;
+    padding: 4px 0 0 0 !important;
+}
+
+.tdd-donut {
+    width: 124px !important;
+    height: 124px !important;
+}
+
+.tdd-donut-total {
+    font-size: 19px !important;
+    line-height: 21px !important;
+}
+
+.tdd-donut-unit {
+    font-size: 10px !important;
+    line-height: 12px !important;
+}
+
+.tdd-donut-legend {
+    width: 100% !important;
+    flex: 0 0 auto !important;
+    max-height: 132px !important;
+    overflow-y: auto !important;
+    gap: 2px !important;
+    padding-right: 4px !important;
+    scrollbar-width: thin;
+    scrollbar-color: #C8D1DC transparent;
+}
+
+.tdd-donut-legend::-webkit-scrollbar {
+    width: 6px;
+}
+
+.tdd-donut-legend::-webkit-scrollbar-thumb {
+    background: #C8D1DC;
+    border-radius: 3px;
+}
+
+.tdd-donut-row {
+    padding: 3px 6px !important;
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id/>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Trade&amp;Duty</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.agent,x_satr_project_a_0.special agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.admin,x_satr_project_a_0.KAM,x_satr_project_a_0.Customer Support,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+    // ============================================================
+    // TRADE & DUTY - SCORE CARDS (sys_id 20567f132b238b1035c0fedfce91bfeb)
+    // Embedded in the Import Export Tracker widget's Trade & Duty tab.
+    //
+    // Values are design placeholders - they will be connected to
+    // the backend in the next step.
+    //
+    // dot   : blue | teal        (small square before the label)
+    // tone  : green | grey | red (colour of the big value; default dark)
+    // unit  : small grey suffix after the value (e.g. "%")
+    // trend : { direction: up | down (arrow),
+    //           tone: good (green) | bad (red), value, text }
+    // ============================================================
+
+    data.cards = [
+        {
+            key: 'importAssessable',
+            label: 'Import declared value',
+            dot: 'blue',
+            value: '₹50.38 Cr',
+            sub: '142 Bills of Entry · 333 lines',
+            trend: { direction: 'down', tone: 'bad', value: '18%', text: 'vs prior 30 days' }
+        },
+        {
+            key: 'dutyPaid',
+            label: 'Customs duty paid',
+            value: '₹4.00 Cr',
+            sub: 'BCD ₹3.53 Cr · SWS ₹35.27 L',
+            trend: { direction: 'down', tone: 'good', value: '21%', text: 'vs prior 30 days' }
+        },
+        {
+            key: 'effectiveRate',
+            label: 'Effective duty rate',
+            value: '7.94',
+            unit: '%',
+            sub: 'Duty paid ÷ assessable value'
+        },
+        {
+            key: 'exportFob',
+            label: 'Export FOB value',
+            dot: 'teal',
+            value: '₹36.00 Cr',
+            sub: '110 Shipping Bills · 229 lines',
+            trend: { direction: 'down', tone: 'bad', value: '7%', text: 'vs prior 30 days' }
+        },
+        {
+            key: 'exportIncentives',
+            label: 'Export incentives accrued',
+            tone: 'green',
+            value: '₹61.99 L',
+            sub: 'Drawback ₹33.83 L · RoDTEP ₹28.15 L',
+            trend: { direction: 'up', tone: 'good', value: '50%', text: 'vs prior 30 days' }
+        },
+        {
+            key: 'igstImports',
+            label: 'IGST on imports',
+            tone: 'grey',
+            value: '₹10.10 Cr',
+            sub: 'Creditable — Section 16, CGST Act 2017'
+        }
+    ];
+
+    // ============================================================
+    // DUTY COMPOSITION BY MONTH | TRADE VALUE BY MONTH
+    // (design placeholders - monthly totals from the template's
+    // demo data). Amounts in rupees; the server works out each
+    // bar's height as a % of the y-axis maximum.
+    // ============================================================
+
+    function lakh(v) {
+        return '\u20B9' + (v / 100000).toFixed(2) + ' L';
+    }
+
+    function crore(v) {
+        return '\u20B9' + (v / 10000000).toFixed(2) + ' Cr';
+    }
+
+    function buildChart(cfg) {
+        var months = [];
+        for (var i = 0; i < cfg.labels.length; i++) {
+            var values = [];
+            for (var s = 0; s < cfg.series.length; s++) {
+                var v = cfg.series[s].values[i] || 0;
+                values.push({
+                    raw: v,
+                    pct: Math.min(100, v / cfg.max * 100),
+                    display: cfg.fmt(v)
+                });
+            }
+            months.push({ label: cfg.labels[i], values: values });
+        }
+        var ticks = [];
+        for (var t = 0; t < cfg.ticks.length; t++) {
+            ticks.push({ pct: cfg.ticks[t] / cfg.max * 100, label: cfg.tickLabel(cfg.ticks[t]) });
+        }
+        return {
+            key: cfg.key,
+            tag: cfg.tag || '',
+            title: cfg.title,
+            intro: cfg.intro,
+            mode: cfg.mode,
+            series: cfg.series.map(function(x) { return { name: x.name, color: x.color }; }),
+            ticks: ticks,
+            months: months
+        };
+    }
+
+    var MONTHS = ["Apr 26", "May 26", "Jun 26", "Jul 26", "Aug 26"];
+
+    data.charts = [
+        buildChart({
+            key: 'dutyComposition',
+            tag: 'IMPORT',
+            title: 'Duty composition by month',
+            intro: 'BCD + Social Welfare Surcharge + AIDC + Anti-Dumping Duty. IGST excluded \u2014 creditable under Section 16, CGST Act 2017',
+            mode: 'stack',
+            labels: MONTHS,
+            series: [
+                { name: 'Basic Customs Duty',       color: '#2F6FD0', values: [4325486, 4655488, 6262166, 13253532, 6775825] },
+                { name: 'Social Welfare Surcharge', color: '#0B8F8A', values: [432549, 465549, 626217, 1325353, 677582] },
+                { name: 'AIDC',                     color: '#C77A15', values: [30557, 13054, 147972, 66816, 125721] },
+                { name: 'Anti-Dumping Duty',        color: '#C3413A', values: [0, 0, 0, 388975, 417490] }
+            ],
+            max: 20000000,
+            ticks: [0, 5000000, 10000000, 15000000, 20000000],
+            tickLabel: function(v) { return v ? '\u20B9' + Math.round(v / 100000) + 'L' : '\u20B90'; },
+            fmt: lakh
+        }),
+        buildChart({
+            key: 'tradeValue',
+            title: 'Trade value by month',
+            intro: 'Import assessable value (Section 14) against export FOB value \u2014 both \u20B9, one scale',
+            mode: 'group',
+            labels: MONTHS,
+            series: [
+                { name: 'Import assessable value', color: '#2F6FD0', values: [69762824, 58377103, 106594107, 170325314, 98691939] },
+                { name: 'Export FOB value',        color: '#0B8F8A', values: [42982966, 52001222, 102127717, 95735175, 67140036] }
+            ],
+            max: 200000000,
+            ticks: [0, 100000000, 200000000],
+            tickLabel: function(v) { return v ? '\u20B9' + (v / 10000000).toFixed(1) + 'Cr' : '\u20B90'; },
+            fmt: crore
+        })
+    ];
+
+    // ============================================================
+    // TOP SUPPLIERS | COUNTRY OF ORIGIN | DUTY PAID BY HS CHAPTER
+    // (design placeholders). amount = rupees; bars are relative to
+    // the largest amount in each card. tone = bar colour.
+    // ============================================================
+
+    function money(v) {
+        return v >= 10000000 ? crore(v) : lakh(v);
+    }
+
+    function barItems(list) {
+        var max = 0;
+        for (var i = 0; i < list.length; i++) {
+            max = Math.max(max, list[i][1]);
+        }
+        return list.map(function(x) {
+            return { label: x[0], amount: x[1], display: money(x[1]), percent: max ? Math.round(x[1] / max * 100) : 0 };
+        });
+    }
+
+    data.barCards = [
+        {
+            key: 'topSuppliers',
+            title: 'Top suppliers by assessable value',
+            intro: 'Import \u2014 Section 14, Customs Act 1962',
+            tone: 'blue',
+            items: barItems([
+                ['Ningbo Kaiyuan Components Ltd', 88800000],
+                ['Lindau Feinmechanik AG', 50100000],
+                ['Suzhou Weiming Electronics Co.', 46000000],
+                ['Dongguan Sanhe Metal Works', 41300000],
+                ['Kobayashi Seiki KK', 29900000],
+                ['Daeyang Electronics Co.', 27500000],
+                ['Tokai Bearing KK', 23300000],
+                ['Southern Cross Alloys Pty Ltd', 21700000],
+                ['Fratelli Meccanica S.p.A.', 21700000],
+                ['Weissmann Komponenten GmbH', 18300000]
+            ])
+        },
+        {
+            key: 'countryOfOrigin',
+            title: 'Country of origin by assessable value',
+            intro: 'Import',
+            tone: 'purple',
+            items: barItems([
+                ['China', 190300000],
+                ['Germany', 75600000],
+                ['Japan', 68900000],
+                ['Italy', 39600000],
+                ['Korea, Rep.', 39400000],
+                ['Singapore', 28200000],
+                ['Australia', 21700000],
+                ['United States', 15900000],
+                ['Vietnam', 9905000],
+                ['UAE', 8065000]
+            ])
+        },
+        {
+            key: 'dutyByChapter',
+            title: 'Duty paid by HS chapter',
+            intro: 'Import \u2014 First Schedule, Customs Tariff Act 1975',
+            tone: 'amber',
+            items: barItems([
+                ['85 \u00B7 Electrical machinery', 12000000],
+                ['84 \u00B7 Machinery', 8991000],
+                ['73 \u00B7 Articles of iron/steel', 5795000],
+                ['39 \u00B7 Plastics', 3992000],
+                ['87 \u00B7 Vehicles & parts', 3277000],
+                ['72 \u00B7 Iron & steel', 2471000],
+                ['76 \u00B7 Aluminium', 1788000],
+                ['90 \u00B7 Precision instruments', 1658000]
+            ])
+        }
+    ];
+
+    // ============================================================
+    // TOP DESTINATIONS BY FOB | EXPORT SCHEME MIX | INCENTIVE
+    // REALISATION (design placeholders)
+    // Donut: the server works out each segment's arc on a circle of
+    // radius 40 (SVG stroke-dasharray), leaving a small white gap.
+    // ============================================================
+
+    function donutSegments(list) {
+        var total = 0;
+        for (var i = 0; i < list.length; i++) {
+            total += list[i].count;
+        }
+        var circ = 2 * Math.PI * 40;
+        var gapLen = 2.2;
+        var start = 0;
+        return list.map(function(x) {
+            var len = total ? x.count / total * circ : 0;
+            var dash = Math.max(0, len - gapLen);
+            var seg = {
+                name: x.name,
+                count: x.count,
+                color: x.color,
+                dash: dash.toFixed(2),
+                gap: (circ - dash).toFixed(2),
+                offset: (-start).toFixed(2)
+            };
+            start += len;
+            return seg;
+        });
+    }
+
+    var schemes = [
+        { name: 'Drawback + RoDTEP',    count: 54, color: '#2F6FD0' },
+        { name: 'Advance Authorisation', count: 18, color: '#0B8F8A' },
+        { name: 'RoDTEP only',           count: 16, color: '#C77A15' },
+        { name: 'EPCG',                  count: 12, color: '#7256C8' },
+        { name: 'Free Shipping Bill',    count: 10, color: '#B93F70' }
+    ];
+
+    var realisation = barItems([
+        ['Credited', 3679000],
+        ['Sanctioned', 1728000],
+        ['Accrued', 791000]
+    ]);
+    realisation[0].meta = '135 lines'; realisation[0].tone = 'darkgreen';
+    realisation[1].meta = '48 lines';  realisation[1].tone = 'amber';
+    realisation[2].meta = '22 lines';  realisation[2].tone = 'brown';
+
+    data.exportCards = {
+        destinations: {
+            title: 'Top destinations by FOB',
+            intro: 'Export',
+            items: barItems([
+                ['United States', 63800000],
+                ['Germany', 48700000],
+                ['United Kingdom', 46700000],
+                ['Singapore', 36500000],
+                ['Netherlands', 28500000],
+                ['Australia', 26400000],
+                ['Brazil', 25200000],
+                ['South Africa', 22700000],
+                ['Mexico', 22000000],
+                ['Japan', 20700000]
+            ])
+        },
+        schemes: {
+            title: 'Export scheme mix',
+            intro: 'Distinct Shipping Bills',
+            total: schemes.reduce(function(a, x) { return a + x.count; }, 0),
+            unit: 'bills',
+            segments: donutSegments(schemes)
+        },
+        realisation: {
+            title: 'Incentive realisation',
+            intro: 'Accrued \u2192 sanctioned \u2192 credited. The gap is working capital sitting with the department.',
+            items: realisation
+        }
+    };
+
+    // ============================================================
+    // INCENTIVE ACCRUAL BY MONTH (design placeholders - monthly
+    // totals from the template's demo data)
+    // ============================================================
+
+    data.incentiveChart = buildChart({
+        key: 'incentiveAccrual',
+        title: 'Incentive accrual by month',
+        intro: 'Drawback at the All Industry Rate (Customs N.T. schedule) and RoDTEP (Appendix 4R, FTP 2023)',
+        mode: 'stack',
+        labels: MONTHS,
+        series: [
+            { name: 'Duty drawback', color: '#2F8F45', values: [535633, 363716, 994678, 555084, 934289] },
+            { name: 'RoDTEP',        color: '#0B8F8A', values: [377790, 420409, 820653, 553581, 643066] }
+        ],
+        max: 2000000,
+        ticks: [0, 1000000, 2000000],
+        tickLabel: function(v) { return v ? '\u20B9' + Math.round(v / 100000) + 'L' : '\u20B90'; },
+        fmt: lakh
+    });
+
+
+    // ============================================================
+    // MEASURE DEFINITIONS AND STATUTORY BASIS (text from the design)
+    // bold / textAfter: optional bold phrase inside a definition
+    // ============================================================
+
+    data.definitions = {
+        title: 'MEASURE DEFINITIONS AND STATUTORY BASIS',
+        items: [
+            { term: 'Assessable value', text: 'Transaction value under Section 14, Customs Act 1962, read with the Customs Valuation (Determination of Value of Imported Goods) Rules 2007. Freight and insurance added under Rule 10(2) where the term of delivery is FOB / FCA / EXW.', bold: '', textAfter: '' },
+            { term: 'Duty paid', text: 'BCD + Social Welfare Surcharge (Section 110, Finance Act 2018) + AIDC (Section 124, Finance Act 2021) + Anti-Dumping Duty. ', bold: 'IGST is excluded', textAfter: ' from duty spend \u2014 it is creditable under Section 16, CGST Act 2017. It is added back in the Landed Cost view because it is a cash outflow at the time of import.' },
+            { term: 'Landed cost', text: 'Assessable value + duty + IGST + terminal handling + inland transport + brokerage + demurrage. Cost per unit uses the declared quantity on the Bill of Entry line.', bold: '', textAfter: '' },
+            { term: 'Duty due date', text: 'Section 47(2) \u2014 the end of the day following the day of return of the Bill of Entry for payment. Deferred Payment of Import Duty Rules 2016 apply the fortnightly cycle for eligible importers.', bold: '', textAfter: '' },
+            { term: 'Turnaround', text: 'Import: documents received \u2192 Out of Charge (Section 47). Export: documents received \u2192 Let Export Order (Section 51). Median, excluding shipments still in the pipeline.', bold: '', textAfter: '' },
+            { term: 'Preferential duty forgone', text: 'MFN BCD grossed for SWS at 10% on FTA / CEPA-eligible lines cleared at MFN for want of a valid Certificate of Origin.', bold: '', textAfter: '' },
+            { term: 'Export incentives', text: 'All Industry Rate drawback under the Customs (N.T.) drawback schedule plus RoDTEP at the rate notified in Appendix 4R, FTP 2023. Tracked accrued \u2192 sanctioned \u2192 credited.', bold: '', textAfter: '' },
+            { term: 'Benchmark', text: 'Median turnaround across Cargomen\'s book at the same port and in the same direction, anonymised. Shown for context, not as a service commitment.', bold: '', textAfter: '' }
+        ],
+        noteLead: 'Demonstration dataset.',
+        note: 'Entity, supplier, buyer, container and shipment identifiers are fictional and generated for this prototype. Exemption and FTA notification references (50/2017-Cus, 69/2011-Cus, 152/2009-Cus, 46/2011-Cus, 22/2022-Cus, 62/2022-Cus, 45/2017-Cus) and the case and circular references above are genuine; anti-dumping rates, drawback rates, Product Specific Rules and brokerage charges shown are illustrative and must be re-validated against the live CBIC and DGFT corpus before any production use. Replace the DATA constant with a live ICEGATE / ERP extract to productionise \u2014 the column contract is documented in the accompanying design note.'
+    };
+
+    // ============================================================
+    // LIVE DATA - IMPORT SCORE CARDS
+    // Overwrites the design values of the four import cards
+    // (importAssessable, dutyPaid, effectiveRate, igstImports) with
+    // live totals. The two export cards are connected in the
+    // "LIVE DATA - EXPORT SCORE CARDS" block further down.
+    //
+    // DUTY_INCLUDES_IGST = true was confirmed by the background
+    // script: duty_payable_inr = BCD + SWS + IGST on sample lines.
+    //
+    // Table: x_satr_project_a_0_item_details (one row = one BoE line)
+    // Confirmed fields (same ones the Itemised Ledger widgets use):
+    //   assessable_value_inr, bcd_amount, social_welfare_surch_amount,
+    //   igst_amount, duty_payable_inr, transaction (-> parent BoE on
+    //   x_satr_project_a_0_transaction, dated by sys_created_on)
+    //
+    // Scope: same rule as the Itemised Ledger widgets - only the
+    // logged-in user's branches (sys_user.u_branches) and active
+    // transactions. No u_branches value -> zero rows, never unscoped.
+    //
+    // Period: last 30 days (today included) vs the 30 days before.
+    //
+    // DUTY_INCLUDES_IGST: duty_payable_inr is the BoE line's total
+    // duty. If it already includes IGST (true), IGST is taken off so
+    // "Customs duty paid" excludes it, per the measure definition.
+    // Set to false if the background script shows it does not.
+    // ============================================================
+
+    var DUTY_INCLUDES_IGST = true;
+
+    // ============================================================
+    // IMPORT EXPORT TRACKER FILTERS (same rules as the Shipments
+    // tab / Shipment overview widget)
+    //   first load : options.trackerFilters (set by the tracker)
+    //   on change  : input.trackerFilters (client re-asks with
+    //                action 'trackerFilter')
+    //   Importer      : import organization_name; export
+    //                   organization_name when that field exists
+    //   Location      : import x_satr_project_a_0_importer_name;
+    //                   export branch_code / branch_serial_number
+    //   Trx No        : number LIKE (both)
+    //   BE/SB No      : be_number LIKE / sb_number LIKE
+    //   BE / SB Type  : type_of_bill_of_entry / sb_type
+    //   Mode          : x_satr_project_a_0_mode_of_transport_air_sea
+    //                   / mode_of_transport
+    //   Custom House  : x_satr_project_a_0_ice_gate_location
+    //                   / custom_port_id
+    //   Import / Export Status : agent_state / agent_state
+    //   Trx Dt        : sys_created_on (Cycle Time ranges)
+    //   A pick that only has import values leaves no exports, and
+    //   the other way round.
+    // The conditions are kept with a '{P}' prefix marker so they
+    // work on the header tables ('') and on the line tables through
+    // their header ('transaction.' / 'export_transaction.'):
+    //   tfImp(prefix) / tfExp(prefix) -> '^cond^cond...' or ''
+    // ============================================================
+
+    // ------------------------------------------------------------
+    // CARD FILTERS from the Trade & Duty tab (sent by the tracker
+    // after a card click; one at a time). Returns the extra
+    // conditions for the import header (transaction) and the
+    // export header (export_annexure), without prefix:
+    //   supplier    : import jobs with an invoice from that consignor
+    //   country     : import country of origin ('__NOT_AVAILABLE__'
+    //                 = blank)
+    //   hsn         : import jobs with an item line of that HSN
+    //   destination : export port of destination ('__NOT_AVAILABLE__'
+    //                 = blank)
+    //   scheme      : export bills with a line of that scheme code
+    //                 ('__NOT_SPECIFIED__' = blank)
+    // An import-only pick leaves no exports, and the other way round.
+    // ------------------------------------------------------------
+    function cardFilterConds(tf) {
+        var out = { imp: [], exp: [] };
+        if (!tf) { return out; }
+        var NONE = 'sys_id=-1';
+        var idRe = /^[0-9a-f]{32}$/;
+        var clean = function(v) {
+            if (v && typeof v === 'object' && v.length !== undefined) { v = v[0]; }
+            return String(v || '').replace(/^\s+|\s+$/g, '').replace(/[\^,]/g, '');
+        };
+        var idsOf = function(table, field, query) {
+            var ids = {};
+            var list = [];
+            var gr = new GlideRecord(table);
+            gr.addEncodedQuery(query);
+            gr.addNotNullQuery(field);
+            gr.query();
+            while (gr.next()) {
+                var v = gr.getValue(field);
+                if (v && !ids[v]) { ids[v] = true; list.push(v); }
+            }
+            return list.length ? 'sys_idIN' + list.join(',') : NONE;
+        };
+
+        try {
+            var supplier = clean(tf.supplier);
+            if (idRe.test(supplier)) {
+                out.imp.push(idsOf('x_satr_project_a_0_invoice_details', 'transaction_number', 'consignor_name=' + supplier));
+                out.exp.push(NONE);
+            }
+
+            var country = clean(tf.country);
+            if (!new GlideRecord('x_satr_project_a_0_transaction').isValidField(
+                    'x_satr_project_a_0_country_of_origin_if_same_for_all_goods_of_consignment')) {
+                country = '';
+            }
+            var COUNTRY_FIELD = 'x_satr_project_a_0_country_of_origin_if_same_for_all_goods_of_consignment';
+            if (country === '__NOT_AVAILABLE__') {
+                out.imp.push(COUNTRY_FIELD + 'ISEMPTY');
+                out.exp.push(NONE);
+            } else if (country) {
+                out.imp.push(COUNTRY_FIELD + '=' + country);
+                out.exp.push(NONE);
+            }
+
+            var hsn = clean(tf.hsn);
+            if (hsn) {
+                out.imp.push(idsOf('x_satr_project_a_0_item_details', 'transaction', 'hsn=' + hsn));
+                out.exp.push(NONE);
+            }
+
+            var dest = clean(tf.destination);
+            if (!new GlideRecord('x_satr_project_a_0_export_annexure').isValidField('port_of_destinatio0')) {
+                dest = '';
+            }
+            if (dest === '__NOT_AVAILABLE__') {
+                out.exp.push('port_of_destinatio0ISEMPTY');
+                out.imp.push(NONE);
+            } else if (dest) {
+                out.exp.push('port_of_destinatio0=' + dest);
+                out.imp.push(NONE);
+            }
+
+            var scheme = clean(tf.scheme);
+            if (scheme) {
+                var EXI = 'x_satr_project_a_0_export_item_details';
+                var onLine = new GlideRecord(EXI).isValidField('scheme_code');
+                var blank = scheme === '__NOT_SPECIFIED__';
+                if (onLine) {
+                    out.exp.push(idsOf(EXI, 'export_transaction', blank ? 'scheme_codeISEMPTY' : 'scheme_code=' + scheme));
+                } else {
+                    out.exp.push(blank ? 'scheme_codeISEMPTY' : 'scheme_code=' + scheme);
+                }
+                out.imp.push(NONE);
+            }
+        } catch (cfErr) {
+            gs.error('Card filters: ' + cfErr);
+        }
+        return out;
+    }
+
+    var TF = (input && input.trackerFilters) || (options && options.trackerFilters) || null;
+    var TF_IMP_T = '';
+    var TF_EXP_T = '';
+
+    function tfFirst(v) {
+        if (v && typeof v === 'object' && v.length !== undefined) { v = v[0]; }
+        return String(v || '').replace(/^\s+|\s+$/g, '').replace(/\^/g, '');
+    }
+
+    function tfDateQuery(range, from, to) {
+        var day = /^\d{4}-\d{2}-\d{2}$/;
+        switch (range) {
+            case 'today': return '{P}sys_created_onONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()';
+            case 'yesterday': return '{P}sys_created_onONYesterday@javascript:gs.beginningOfYesterday()@javascript:gs.endOfYesterday()';
+            case 'this_week': return '{P}sys_created_onONThis week@javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()';
+            case 'last_week': return '{P}sys_created_onONLast week@javascript:gs.beginningOfLastWeek()@javascript:gs.endOfLastWeek()';
+            case 'this_month': return '{P}sys_created_onONThis month@javascript:gs.beginningOfThisMonth()@javascript:gs.endOfThisMonth()';
+            case 'last_month': return '{P}sys_created_onONLast month@javascript:gs.beginningOfLastMonth()@javascript:gs.endOfLastMonth()';
+            case 'last_3_months': return '{P}sys_created_onONLast 3 months@javascript:gs.beginningOfLast3Months()@javascript:gs.endOfLast3Months()';
+            case 'custom':
+                if (day.test(from) && day.test(to)) {
+                    return '{P}sys_created_onBETWEENjavascript:gs.dateGenerate("' + from + '","00:00:00")' +
+                        '@javascript:gs.dateGenerate("' + to + '","23:59:59")';
+                }
+                return '';
+            default: return '';
+        }
+    }
+
+    if (TF) {
+        try {
+            var tfImpProbe = new GlideRecord('x_satr_project_a_0_transaction');
+            var tfExpProbe = new GlideRecord('x_satr_project_a_0_export_annexure');
+            var tfImporter = tfFirst(TF.importer);
+            var tfLocation = tfFirst(TF.location);
+            var tfTrxNo = tfFirst(TF.trxNo);
+            var tfBeSb = tfFirst(TF.beSbNo);
+
+            if (/^[0-9a-f]{32}$/.test(tfImporter)) {
+                TF_IMP_T += '^{P}organization_name=' + tfImporter;
+                if (tfExpProbe.isValidField('organization_name')) { TF_EXP_T += '^{P}organization_name=' + tfImporter; }
+            }
+            if (/^[0-9a-f]{32}$/.test(tfLocation)) {
+                TF_IMP_T += '^{P}x_satr_project_a_0_importer_name=' + tfLocation;
+                TF_EXP_T += '^{P}branch_code=' + tfLocation + '^OR{P}branch_serial_number=' + tfLocation;
+            }
+            if (tfTrxNo) {
+                TF_IMP_T += '^{P}numberLIKE' + tfTrxNo;
+                TF_EXP_T += '^{P}numberLIKE' + tfTrxNo;
+            }
+            if (tfBeSb) {
+                TF_IMP_T += '^{P}be_numberLIKE' + tfBeSb;
+                TF_EXP_T += '^{P}sb_numberLIKE' + tfBeSb;
+            }
+
+            // pick lists: values 'i:<import values>|e:<export values>'
+            var TF_GROUPS = [
+                { keys: ['beType', 'sbType'], imp: 'type_of_bill_of_entry', exp: 'sb_type' },
+                { keys: ['mode'], imp: 'x_satr_project_a_0_mode_of_transport_air_sea', exp: 'mode_of_transport' },
+                { keys: ['customHouse'], imp: 'x_satr_project_a_0_ice_gate_location', exp: 'custom_port_id' },
+                { keys: ['importStatus', 'exportStatus'], imp: 'agent_state', exp: 'agent_state' }
+            ];
+            var tfClean = function(v) {
+                try { v = decodeURIComponent(v); } catch (dErr) { /* keep as is */ }
+                return String(v || '').replace(/[\^,]/g, '');
+            };
+            for (var tg = 0; tg < TF_GROUPS.length; tg++) {
+                var grp = TF_GROUPS[tg];
+                var picked = false;
+                var impVals = [];
+                var expVals = [];
+                for (var tk = 0; tk < grp.keys.length; tk++) {
+                    var sel = TF[grp.keys[tk]];
+                    if (!sel || !sel.length) { continue; }
+                    for (var ts = 0; ts < sel.length; ts++) {
+                        picked = true;
+                        var parts = String(sel[ts] || '').split('|');
+                        for (var tp = 0; tp < parts.length; tp++) {
+                            var side = parts[tp].slice(0, 2);
+                            var vals = parts[tp].slice(2) ? parts[tp].slice(2).split(',') : [];
+                            for (var tv = 0; tv < vals.length; tv++) {
+                                var cv = tfClean(vals[tv]);
+                                if (!cv) { continue; }
+                                if (side === 'i:') { impVals.push(cv); }
+                                if (side === 'e:') { expVals.push(cv); }
+                            }
+                        }
+                    }
+                }
+                if (!picked) { continue; }
+                if (!impVals.length) {
+                    TF_IMP_T += '^{P}sys_id=-1';
+                } else if (tfImpProbe.isValidField(grp.imp)) {
+                    TF_IMP_T += '^{P}' + grp.imp + 'IN' + impVals.join(',');
+                }
+                if (!expVals.length) {
+                    TF_EXP_T += '^{P}sys_id=-1';
+                } else if (tfExpProbe.isValidField(grp.exp)) {
+                    TF_EXP_T += '^{P}' + grp.exp + 'IN' + expVals.join(',');
+                }
+            }
+
+            // card clicks: a Shipments score card (job card, import
+            // jobs only - same queries as the Shipments cards) and the
+            // Trade & Duty cards (supplier, country, HSN, destination,
+            // scheme)
+            var TF_JOB_CARDS = {
+                activeJobs: 'customer_stateIN18,1,2,19',
+                pendingJobs: 'customer_stateNOT IN18,1,2,19,21',
+                completedJobs: 'customer_stateIN21',
+                reimportJobs: 'reimport=true'
+            };
+            if (TF.jobCard && TF_JOB_CARDS[TF.jobCard]) {
+                TF_IMP_T += '^{P}' + TF_JOB_CARDS[TF.jobCard];
+                TF_EXP_T += '^{P}sys_id=-1';
+            }
+            var tfCard = cardFilterConds(TF);
+            tfCard.imp.forEach(function(q) { TF_IMP_T += '^{P}' + q; });
+            tfCard.exp.forEach(function(q) { TF_EXP_T += '^{P}' + q; });
+
+            var tfDate = tfDateQuery(String(TF.trxDateRange || ''), String(TF.trxDateFrom || ''), String(TF.trxDateTo || ''));
+            if (tfDate) {
+                TF_IMP_T += '^' + tfDate;
+                TF_EXP_T += '^' + tfDate;
+            }
+        } catch (tfErr) {
+            gs.error('Trade & Duty widget - tracker filters: ' + tfErr);
+            TF_IMP_T = TF_EXP_T = '';
+        }
+    }
+
+    function tfImp(prefix) { return TF_IMP_T.split('{P}').join(prefix || ''); }
+    function tfExp(prefix) { return TF_EXP_T.split('{P}').join(prefix || ''); }
+
+    // add tracker conditions to a GlideRecord / GlideAggregate
+    function tfAdd(gr, cond) {
+        if (cond) { gr.addEncodedQuery(cond.replace(/^\^/, '')); }
+    }
+
+    var liveBranchIds = '';
+    var liveUserGr = new GlideRecord('sys_user');
+    if (liveUserGr.get(gs.getUserID())) {
+        liveBranchIds = liveUserGr.getValue('u_branches') || '';
+    }
+
+    var LIVE_SCOPE = 'transaction.x_satr_project_a_0_importer_nameIN' + liveBranchIds +
+        '^transaction.active=true';
+
+    // ACTIVE ONLY - every score card counts active records only.
+    // The import header (transaction) is filtered above. If the
+    // line / export tables carry their own 'active' field it is
+    // filtered too; isValidField guards against an unknown field,
+    // which ServiceNow would otherwise ignore silently.
+    function liveHasField(table, field) {
+        var probe = new GlideRecord(table);
+        return probe.isValidField(field);
+    }
+
+    if (liveHasField('x_satr_project_a_0_item_details', 'active')) {
+        LIVE_SCOPE += '^active=true';
+    }
+    LIVE_SCOPE += tfImp('transaction.');
+
+    function ymdDaysAgo(days) {
+        var gdt = new GlideDateTime();
+        gdt.addDaysLocalTime(-days);
+        return gdt.getLocalDate().getByFormat('yyyy-MM-dd');
+    }
+
+    function liveDateQuery(fromDaysAgo, toDaysAgo) {
+        return 'transaction.sys_created_onBETWEENjavascript:gs.dateGenerate("' +
+            ymdDaysAgo(fromDaysAgo) + '","00:00:00")@javascript:gs.dateGenerate("' +
+            ymdDaysAgo(toDaysAgo) + '","23:59:59")';
+    }
+
+    function liveImportTotals(dateQuery) {
+        var t = { lines: 0, boes: 0, assessable: 0, bcd: 0, sws: 0, igst: 0, duty: 0 };
+        if (!liveBranchIds) {
+            return t;
+        }
+
+        var ga = new GlideAggregate('x_satr_project_a_0_item_details');
+        ga.addEncodedQuery(LIVE_SCOPE);
+        ga.addEncodedQuery(dateQuery);
+        ga.addAggregate('COUNT');
+        ga.addAggregate('SUM', 'assessable_value_inr');
+        ga.addAggregate('SUM', 'bcd_amount');
+        ga.addAggregate('SUM', 'social_welfare_surch_amount');
+        ga.addAggregate('SUM', 'igst_amount');
+        ga.addAggregate('SUM', 'duty_payable_inr');
+        ga.setGroup(false);
+        ga.query();
+        if (ga.next()) {
+            t.lines = parseInt(ga.getAggregate('COUNT'), 10) || 0;
+            t.assessable = parseFloat(ga.getAggregate('SUM', 'assessable_value_inr')) || 0;
+            t.bcd = parseFloat(ga.getAggregate('SUM', 'bcd_amount')) || 0;
+            t.sws = parseFloat(ga.getAggregate('SUM', 'social_welfare_surch_amount')) || 0;
+            t.igst = parseFloat(ga.getAggregate('SUM', 'igst_amount')) || 0;
+            t.duty = parseFloat(ga.getAggregate('SUM', 'duty_payable_inr')) || 0;
+        }
+        if (DUTY_INCLUDES_IGST) {
+            t.duty = Math.max(0, t.duty - t.igst);
+        }
+
+        // Bills of Entry = distinct parent transactions in the window
+        var gb = new GlideAggregate('x_satr_project_a_0_item_details');
+        gb.addEncodedQuery(LIVE_SCOPE);
+        gb.addEncodedQuery(dateQuery);
+        gb.addAggregate('COUNT');
+        gb.groupBy('transaction');
+        gb.query();
+        while (gb.next()) {
+            t.boes++;
+        }
+
+        return t;
+    }
+
+    // trend vs prior period; upIsGood decides the colour
+    function liveTrend(now, prior, upIsGood) {
+        if (!prior) {
+            return null;
+        }
+        var pct = Math.round((now - prior) / prior * 100);
+        var up = pct >= 0;
+        return {
+            direction: up ? 'up' : 'down',
+            tone: (up === upIsGood) ? 'good' : 'bad',
+            value: Math.abs(pct) + '%',
+            text: 'vs prior 30 days'
+        };
+    }
+
+    var liveNow = liveImportTotals(liveDateQuery(29, 0));
+    var livePrior = liveImportTotals(liveDateQuery(59, 30));
+
+    for (var lc = 0; lc < data.cards.length; lc++) {
+        var card = data.cards[lc];
+
+        if (card.key === 'importAssessable') {
+            card.value = money(liveNow.assessable);
+            card.sub = liveNow.boes + ' Bills of Entry · ' + liveNow.lines + ' lines';
+            card.trend = liveTrend(liveNow.assessable, livePrior.assessable, true);
+
+        } else if (card.key === 'dutyPaid') {
+            card.value = money(liveNow.duty);
+            card.sub = 'BCD ' + money(liveNow.bcd) + ' · SWS ' + money(liveNow.sws);
+            card.trend = liveTrend(liveNow.duty, livePrior.duty, false);
+
+        } else if (card.key === 'effectiveRate') {
+            card.value = liveNow.assessable ? (liveNow.duty / liveNow.assessable * 100).toFixed(2) : '0.00';
+
+        } else if (card.key === 'igstImports') {
+            card.value = money(liveNow.igst);
+        }
+    }
+
+    // ============================================================
+    // LIVE DATA - FIRST 3 CARDS, SAME WORKING AS THE REFERENCE
+    // "Custom Duty DashBoard" widget (ad9f24632bba471035c0fedfce91bf81)
+    //
+    //   Table : x_satr_project_a_0_transaction (one row = one BoE)
+    //   Scope : active=true + x_satr_project_a_0_importer_name IN the
+    //           user's u_branches (no u_branches -> zero, never
+    //           unscoped) - the reference's buildTransactionGR
+    //   Period: all jobs in scope (the reference with no Trx Dt filter)
+    //
+    //   Import assessable value = SUM total_assessable_value
+    //       sub : N Bills of Entry (jobs in scope) . M lines
+    //             (x_satr_project_a_0_item_details of those jobs)
+    //   Customs duty paid       = SUM total_duty
+    //       sub : BCD SUM total_basic_duty . SWS SUM total_sws_duty
+    //   Effective duty rate     = duty paid / assessable value * 100
+    //   IGST on imports         = SUM total_igst
+    //
+    //   Trend arrows: same totals for jobs created in the last 30
+    //   days vs the 30 days before (sys_created_on).
+    //   Amounts are parsed like the reference (commas removed).
+    //   Overwrites only these 3 cards' values - IGST and the export
+    //   cards are left as they are.
+    // ============================================================
+    (function() {
+        var REF_TX = 'x_satr_project_a_0_transaction';
+        var refBranches = (liveBranchIds || '').split(',')
+            .map(function(v) { return v.replace(/^\s+|\s+$/g, ''); })
+            .filter(function(v) { return !!v; })
+            .join(',');
+
+        function refNum(v) {
+            return parseFloat(String(v || '0').replace(/,/g, '')) || 0;
+        }
+
+        function refTotals(dateQuery) {
+            var t = { jobs: 0, assessable: 0, duty: 0, bcd: 0, sws: 0, igst: 0, ids: [] };
+            if (!refBranches) {
+                return t;
+            }
+            var gr = new GlideRecord(REF_TX);
+            gr.addQuery('active', true);
+            gr.addQuery('x_satr_project_a_0_importer_name', 'IN', refBranches);
+            tfAdd(gr, tfImp(''));
+            if (dateQuery) {
+                gr.addEncodedQuery(dateQuery);
+            }
+            gr.query();
+            while (gr.next()) {
+                t.jobs++;
+                t.ids.push(gr.getUniqueValue());
+                t.assessable += refNum(gr.getValue('total_assessable_value'));
+                t.duty += refNum(gr.getValue('total_duty'));
+                t.bcd += refNum(gr.getValue('total_basic_duty'));
+                t.sws += refNum(gr.getValue('total_sws_duty'));
+                t.igst += refNum(gr.getValue('total_igst'));
+            }
+            return t;
+        }
+
+        function refDateQuery(fromDaysAgo, toDaysAgo) {
+            return 'sys_created_onBETWEENjavascript:gs.dateGenerate("' +
+                ymdDaysAgo(fromDaysAgo) + '","00:00:00")@javascript:gs.dateGenerate("' +
+                ymdDaysAgo(toDaysAgo) + '","23:59:59")';
+        }
+
+        try {
+            var all = refTotals('');
+            var now30 = refTotals(refDateQuery(29, 0));
+            var prior30 = refTotals(refDateQuery(59, 30));
+
+            // BoE lines of the jobs in scope
+            var lines = 0;
+            if (all.ids.length) {
+                var ln = new GlideAggregate('x_satr_project_a_0_item_details');
+                ln.addEncodedQuery('transaction.active=true^transaction.x_satr_project_a_0_importer_nameIN' + refBranches + tfImp('transaction.'));
+                ln.addAggregate('COUNT');
+                ln.setGroup(false);
+                ln.query();
+                if (ln.next()) {
+                    lines = parseInt(ln.getAggregate('COUNT'), 10) || 0;
+                }
+            }
+
+            for (var rc = 0; rc < data.cards.length; rc++) {
+                var rcard = data.cards[rc];
+                if (rcard.key === 'importAssessable') {
+                    rcard.value = money(all.assessable);
+                    rcard.sub = all.jobs + ' Bills of Entry · ' + lines + ' lines';
+                    rcard.trend = liveTrend(now30.assessable, prior30.assessable, true);
+                } else if (rcard.key === 'dutyPaid') {
+                    rcard.value = money(all.duty);
+                    rcard.sub = 'BCD ' + money(all.bcd) + ' · SWS ' + money(all.sws);
+                    rcard.trend = liveTrend(now30.duty, prior30.duty, false);
+                } else if (rcard.key === 'effectiveRate') {
+                    rcard.value = all.assessable ? (all.duty / all.assessable * 100).toFixed(2) : '0.00';
+                } else if (rcard.key === 'igstImports') {
+                    // IGST on imports = SUM total_igst (same jobs as above)
+                    rcard.value = money(all.igst);
+                }
+            }
+        } catch (refErr) {
+            gs.error('Trade & Duty widget | first 3 cards: ' + refErr);
+        }
+    })();
+
+    // ============================================================
+    // LIVE DATA - TOP SUPPLIERS | COUNTRY OF ORIGIN | DUTY PAID BY
+    // HS CHAPTER - same working as the reference "Custom Duty
+    // DashBoard" widget (ad9f24632bba471035c0fedfce91bf81)
+    //
+    //   Jobs  : x_satr_project_a_0_transaction, active=true +
+    //           x_satr_project_a_0_importer_name IN the user's
+    //           u_branches (no u_branches -> empty), all dates
+    //
+    //   Top suppliers by assessable value  (ref: "Duty Paid by
+    //   Consignor", assessable value only)
+    //     consignor = x_satr_project_a_0_invoice_details.consignor_name
+    //                 (first invoice per job, via transaction_number)
+    //     value     = SUM item_details.assessable_value_inr of the job
+    //
+    //   Country of origin by assessable value  (ref: "Duty Paid by
+    //   Country of Origin", assessable value only)
+    //     country   = transaction.x_satr_project_a_0_country_of_origin_
+    //                 if_same_for_all_goods_of_consignment
+    //                 (blank -> "Not Available")
+    //     value     = SUM transaction.total_assessable_value
+    //
+    //   Duty paid by HS chapter  (ref: "Duty Paid by HSN Code")
+    //     hsn       = item_details.hsn
+    //     value     = SUM item_details.duty_payable_inr (> 0 only)
+    //
+    //   Values under Rs 500 are left out (as in the reference),
+    //   largest first, top 10 per card. Amounts parsed with commas
+    //   removed. Bars, titles and styling are unchanged.
+    // ============================================================
+    (function() {
+        var TOP_N = 10;
+        var BR = (liveBranchIds || '').split(',')
+            .map(function(v) { return v.replace(/^\s+|\s+$/g, ''); })
+            .filter(function(v) { return !!v; })
+            .join(',');
+
+        function num(v) {
+            return parseFloat(String(v || '0').replace(/,/g, '')) || 0;
+        }
+
+        // top N rows; each row carries the reverse-filter key and the
+        // record it stands for (card click -> tracker filter)
+        function top(map, filterKey) {
+            var list = [];
+            for (var k in map) {
+                if (map[k].value >= 500) { list.push([map[k].name, map[k].value, k]); }
+            }
+            list.sort(function(a, b) { return b[1] - a[1]; });
+            var picked = list.slice(0, TOP_N);
+            var items = barItems(picked);
+            for (var ti = 0; ti < items.length; ti++) {
+                items[ti].filterKey = filterKey;
+                items[ti].filterValue = picked[ti][2];
+            }
+            return items;
+        }
+
+        function setItems(key, items) {
+            for (var i = 0; i < data.barCards.length; i++) {
+                if (data.barCards[i].key === key) { data.barCards[i].items = items; }
+            }
+        }
+
+        try {
+            // jobs in scope + country totals
+            var txIds = [];
+            var countryMap = {};
+            if (BR) {
+                var COUNTRY_FIELD = 'x_satr_project_a_0_country_of_origin_if_same_for_all_goods_of_consignment';
+                var tx = new GlideRecord('x_satr_project_a_0_transaction');
+                tx.addQuery('active', true);
+                tx.addQuery('x_satr_project_a_0_importer_name', 'IN', BR);
+                tfAdd(tx, tfImp(''));
+                tx.query();
+                while (tx.next()) {
+                    txIds.push(tx.getUniqueValue());
+                    var cId = tx.getValue(COUNTRY_FIELD);
+                    var cName = cId ? (tx.getDisplayValue(COUNTRY_FIELD) || cId) : 'Not Available';
+                    if (!cId) { cId = '__NOT_AVAILABLE__'; }
+                    if (!countryMap[cId]) { countryMap[cId] = { name: cName, value: 0 }; }
+                    countryMap[cId].value += num(tx.getValue('total_assessable_value'));
+                }
+            }
+            var idList = txIds.join(',');
+
+            // job -> consignor (first invoice with a consignor)
+            var supplierOfTx = {};
+            if (txIds.length) {
+                var inv = new GlideRecord('x_satr_project_a_0_invoice_details');
+                inv.addNotNullQuery('transaction_number');
+                inv.addNotNullQuery('consignor_name');
+                inv.addQuery('transaction_number', 'IN', idList);
+                inv.query();
+                while (inv.next()) {
+                    var invTx = inv.getValue('transaction_number');
+                    if (!invTx || supplierOfTx[invTx]) { continue; }
+                    var sName = String(inv.getDisplayValue('consignor_name') || '').replace(/^\s+|\s+$/g, '');
+                    if (!sName) { continue; }
+                    supplierOfTx[invTx] = { id: inv.getValue('consignor_name'), name: sName };
+                }
+            }
+
+            // item lines: supplier assessable value + HSN duty
+            var supplierMap = {};
+            var hsnMap = {};
+            if (txIds.length) {
+                var it = new GlideRecord('x_satr_project_a_0_item_details');
+                it.addNotNullQuery('transaction');
+                it.addQuery('transaction', 'IN', idList);
+                it.query();
+                while (it.next()) {
+                    var sup = supplierOfTx[it.getValue('transaction')];
+                    if (sup && it.getValue('assessable_value_inr')) {
+                        if (!supplierMap[sup.id]) { supplierMap[sup.id] = { name: sup.name, value: 0 }; }
+                        supplierMap[sup.id].value += num(it.getValue('assessable_value_inr'));
+                    }
+                    var hsnId = it.getValue('hsn');
+                    var hsnDuty = num(it.getValue('duty_payable_inr'));
+                    if (hsnId && hsnDuty > 0) {
+                        if (!hsnMap[hsnId]) { hsnMap[hsnId] = { name: it.getDisplayValue('hsn') || hsnId, value: 0 }; }
+                        hsnMap[hsnId].value += hsnDuty;
+                    }
+                }
+            }
+
+            setItems('topSuppliers', top(supplierMap, 'supplier'));
+            setItems('countryOfOrigin', top(countryMap, 'country'));
+            setItems('dutyByChapter', top(hsnMap, 'hsn'));
+        } catch (barErr) {
+            gs.error('Trade & Duty widget | supplier / country / HSN cards: ' + barErr);
+        }
+    })();
+
+    // ============================================================
+    // LIVE DATA - EXPORT SCORE CARDS (exportFob, exportIncentives)
+    // Field names confirmed by BackgroundScript_TradeDutyFieldCheck:
+    //
+    // Table: x_satr_project_a_0_export_item_details (one row = one
+    // Shipping Bill line, 819 records). Fields used:
+    //   fob_value          (label "FOB Value", INR)
+    //   drawback_amount    (label "Drawback Amount")
+    //   rodtep_amount_inr  (label "RODTEP Amount(INR)")
+    //   export_transaction (-> Shipping Bill header on
+    //                       x_satr_project_a_0_export_annexure)
+    // All three amounts are STRING fields in the dictionary, so
+    // GlideAggregate SUM can't be used - rows are read and parsed.
+    //
+    // Scope: header branch_code (or branch_serial_number), both
+    // reference x_satr_project_a_0_branches - the same sys_ids as
+    // sys_user.u_branches. No u_branches value -> zero rows.
+    // Period: same last-30-days / prior-30-days windows as the
+    // import cards, on the header's sys_created_on.
+    // ============================================================
+
+    function liveNum(v) {
+        return parseFloat(String(v || '').replace(/[^0-9.\-]/g, '')) || 0;
+    }
+
+    function liveExportDateQuery(fromDaysAgo, toDaysAgo) {
+        return 'export_transaction.sys_created_onBETWEENjavascript:gs.dateGenerate("' +
+            ymdDaysAgo(fromDaysAgo) + '","00:00:00")@javascript:gs.dateGenerate("' +
+            ymdDaysAgo(toDaysAgo) + '","23:59:59")';
+    }
+
+    // Scope: user's branches (header branch_code or
+    // branch_serial_number) + active only. The Shipping Bill header
+    // has no 'active' field of its own in the field check, so it is
+    // added only where the field exists; LIVE_EXPORT_ACTIVE tells
+    // which level (if any) carried it.
+    var LIVE_EXPORT_SCOPE = 'export_transaction.branch_codeIN' + liveBranchIds +
+        '^ORexport_transaction.branch_serial_numberIN' + liveBranchIds;
+    var LIVE_EXPORT_ACTIVE = [];
+
+    if (liveHasField('x_satr_project_a_0_export_annexure', 'active')) {
+        LIVE_EXPORT_SCOPE += '^export_transaction.active=true';
+        LIVE_EXPORT_ACTIVE.push('header');
+    }
+    if (liveHasField('x_satr_project_a_0_export_item_details', 'active')) {
+        LIVE_EXPORT_SCOPE += '^active=true';
+        LIVE_EXPORT_ACTIVE.push('line');
+    }
+    LIVE_EXPORT_SCOPE += tfExp('export_transaction.');
+    if (!LIVE_EXPORT_ACTIVE.length) {
+        gs.warn('Trade & Duty widget: no active field on export_annexure / export_item_details - export cards are branch-scoped only');
+    }
+
+    function liveExportTotals(dateQuery) {
+        var t = { lines: 0, bills: 0, fob: 0, drawback: 0, rodtep: 0 };
+        if (!liveBranchIds) {
+            return t;
+        }
+
+        var bills = {};
+        var ex = new GlideRecord('x_satr_project_a_0_export_item_details');
+        ex.addEncodedQuery(LIVE_EXPORT_SCOPE);
+        ex.addEncodedQuery(dateQuery);
+        ex.query();
+        while (ex.next()) {
+            t.lines++;
+            t.fob += liveNum(ex.getValue('fob_value'));
+            t.drawback += liveNum(ex.getValue('drawback_amount'));
+            t.rodtep += liveNum(ex.getValue('rodtep_amount_inr'));
+            var billId = ex.getValue('export_transaction');
+            if (billId && !bills[billId]) {
+                bills[billId] = true;
+                t.bills++;
+            }
+        }
+        return t;
+    }
+
+    var liveExNow = liveExportTotals(liveExportDateQuery(29, 0));
+    var liveExPrior = liveExportTotals(liveExportDateQuery(59, 30));
+
+    for (var le = 0; le < data.cards.length; le++) {
+        var exCard = data.cards[le];
+
+        if (exCard.key === 'exportFob') {
+            exCard.value = money(liveExNow.fob);
+            exCard.sub = liveExNow.bills + ' Shipping Bills · ' + liveExNow.lines + ' lines';
+            exCard.trend = liveTrend(liveExNow.fob, liveExPrior.fob, true);
+
+        } else if (exCard.key === 'exportIncentives') {
+            exCard.value = money(liveExNow.drawback + liveExNow.rodtep);
+            exCard.sub = 'Drawback ' + money(liveExNow.drawback) + ' · RoDTEP ' + money(liveExNow.rodtep);
+            exCard.trend = liveTrend(liveExNow.drawback + liveExNow.rodtep,
+                liveExPrior.drawback + liveExPrior.rodtep, true);
+        }
+    }
+
+
+    // ============================================================
+    // LIVE DATA - DUTY COMPOSITION BY MONTH | TRADE VALUE BY MONTH
+    // Replaces the design values of data.charts (same chart layout).
+    //
+    //   Months : the last 5 calendar months, current month last
+    //            (by the job's sys_created_on, user's time zone)
+    //   Jobs   : x_satr_project_a_0_transaction, active=true +
+    //            importer branch IN the user's u_branches
+    //
+    //   Duty composition (stacked)
+    //     Basic Customs Duty       SUM total_basic_duty
+    //     Social Welfare Surcharge SUM total_sws_duty
+    //     AIDC                     SUM of the first AIDC field found
+    //                              on the transaction (total_aidc /
+    //                              aidc / total_aidc_duty), else 0
+    //     Anti-Dumping Duty        SUM antidumping_duty
+    //   Trade value (grouped)
+    //     Import assessable value  SUM total_assessable_value
+    //     Export FOB value         SUM export_item_details.fob_value
+    //                              (same scope as the Export FOB card),
+    //                              month of the Shipping Bill header
+    //
+    //   Y axis: rounded up from the busiest month. Each month also
+    //   carries a total for the click pop-up.
+    // ============================================================
+    (function() {
+        var NMONTHS = 5;
+        var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        var BR = (liveBranchIds || '').split(',')
+            .map(function(v) { return v.replace(/^\s+|\s+$/g, ''); })
+            .filter(function(v) { return !!v; })
+            .join(',');
+
+        function num(v) {
+            return parseFloat(String(v || '0').replace(/,/g, '')) || 0;
+        }
+
+        // '₹43.25 L' / '₹1.20 Cr' / '₹30,557'
+        function popFmt(v) {
+            var a = Math.abs(v);
+            if (a >= 10000000) { return '₹' + (v / 10000000).toFixed(2) + ' Cr'; }
+            if (a >= 100000) { return '₹' + (v / 100000).toFixed(2) + ' L'; }
+            var n = String(Math.round(a));
+            var last3 = n.slice(-3);
+            var rest = n.slice(0, -3);
+            if (rest) { last3 = ',' + last3; }
+            return (v < 0 ? '-' : '') + '₹' + rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + last3;
+        }
+
+        // month keys 'yyyy-MM', oldest first
+        var now = new GlideDateTime();
+        var y = parseInt(now.getYearLocalTime(), 10);
+        var mth = parseInt(now.getMonthLocalTime(), 10);
+        var keys = [];
+        for (var i = 0; i < NMONTHS; i++) {
+            keys.unshift(y + '-' + (mth < 10 ? '0' : '') + mth);
+            mth--;
+            if (mth < 1) { mth = 12; y--; }
+        }
+        var labels = keys.map(function(k) {
+            return MON[parseInt(k.slice(5, 7), 10) - 1] + ' ' + k.slice(2, 4);
+        });
+        var fromYmd = keys[0] + '-01';
+        var since = 'sys_created_on>=javascript:gs.dateGenerate("' + fromYmd + '","00:00:00")';
+
+        function monthIdx(dt) {
+            if (!dt) { return -1; }
+            var g = new GlideDateTime(dt);
+            return keys.indexOf(g.getLocalDate().getByFormat('yyyy-MM'));
+        }
+
+        function zeros() {
+            var z = [];
+            for (var n = 0; n < NMONTHS; n++) { z.push(0); }
+            return z;
+        }
+
+        // y-axis top + 4 steps
+        function axis(maxVal) {
+            if (maxVal <= 0) { maxVal = 1; }
+            var raw = maxVal / 4;
+            var pow = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
+            var step = [1, 2, 2.5, 5, 10].map(function(f) { return f * pow; })
+                .filter(function(sv) { return sv >= raw; })[0];
+            var ticks = [];
+            for (var t = 0; t <= 4; t++) { ticks.push(step * t); }
+            return { max: step * 4, ticks: ticks };
+        }
+
+        function axisLabel(v) {
+            if (!v) { return '₹0'; }
+            if (v >= 10000000) { return '₹' + (v / 10000000).toFixed(1) + 'Cr'; }
+            if (v >= 100000) { return '₹' + Math.round(v / 100000) + 'L'; }
+            return '₹' + Math.round(v / 1000) + 'K';
+        }
+
+        function withTotals(chart) {
+            for (var mi = 0; mi < chart.months.length; mi++) {
+                var tot = 0;
+                for (var vi = 0; vi < chart.months[mi].values.length; vi++) {
+                    tot += chart.months[mi].values[vi].raw;
+                }
+                chart.months[mi].total = tot;
+                chart.months[mi].totalDisplay = popFmt(tot);
+            }
+            return chart;
+        }
+
+        try {
+            var TXT = 'x_satr_project_a_0_transaction';
+            var probe = new GlideRecord(TXT);
+            var aidcField = ['total_aidc', 'aidc', 'total_aidc_duty', 'aidc_amount'].filter(function(f) {
+                return probe.isValidField(f);
+            })[0] || '';
+
+            var bcd = zeros(), sws = zeros(), aidc = zeros(), add = zeros(), impVal = zeros(), expFob = zeros();
+
+            if (BR) {
+                var tx = new GlideRecord(TXT);
+                tx.addQuery('active', true);
+                tx.addQuery('x_satr_project_a_0_importer_name', 'IN', BR);
+                tx.addEncodedQuery(since);
+                tfAdd(tx, tfImp(''));
+                tx.query();
+                while (tx.next()) {
+                    var ix = monthIdx(tx.getValue('sys_created_on'));
+                    if (ix < 0) { continue; }
+                    bcd[ix] += num(tx.getValue('total_basic_duty'));
+                    sws[ix] += num(tx.getValue('total_sws_duty'));
+                    if (aidcField) { aidc[ix] += num(tx.getValue(aidcField)); }
+                    add[ix] += num(tx.getValue('antidumping_duty'));
+                    impVal[ix] += num(tx.getValue('total_assessable_value'));
+                }
+
+                var ex = new GlideRecord('x_satr_project_a_0_export_item_details');
+                ex.addEncodedQuery(LIVE_EXPORT_SCOPE);
+                ex.addEncodedQuery('export_transaction.' + since);
+                ex.query();
+                while (ex.next()) {
+                    var ex_ix = monthIdx(ex.getValue('export_transaction.sys_created_on'));
+                    if (ex_ix < 0) { continue; }
+                    expFob[ex_ix] += liveNum(ex.getValue('fob_value'));
+                }
+            }
+
+            var dutyTop = 0, tradeTop = 0;
+            for (var k = 0; k < NMONTHS; k++) {
+                dutyTop = Math.max(dutyTop, bcd[k] + sws[k] + aidc[k] + add[k]);
+                tradeTop = Math.max(tradeTop, impVal[k], expFob[k]);
+            }
+            var dAxis = axis(dutyTop);
+            var tAxis = axis(tradeTop);
+
+            data.charts = [
+                withTotals(buildChart({
+                    key: 'dutyComposition',
+                    tag: 'IMPORT',
+                    title: 'Duty composition by month',
+                    intro: 'BCD + Social Welfare Surcharge + AIDC + Anti-Dumping Duty. IGST excluded — creditable under Section 16, CGST Act 2017',
+                    mode: 'stack',
+                    labels: labels,
+                    series: [
+                        { name: 'Basic Customs Duty',       color: '#2F6FD0', values: bcd },
+                        { name: 'Social Welfare Surcharge', color: '#0B8F8A', values: sws },
+                        { name: 'AIDC',                     color: '#C77A15', values: aidc },
+                        { name: 'Anti-Dumping Duty',        color: '#C3413A', values: add }
+                    ],
+                    max: dAxis.max,
+                    ticks: dAxis.ticks,
+                    tickLabel: axisLabel,
+                    fmt: popFmt
+                })),
+                withTotals(buildChart({
+                    key: 'tradeValue',
+                    title: 'Trade value by month',
+                    intro: 'Import assessable value (Section 14) against export FOB value — both ₹, one scale',
+                    mode: 'group',
+                    labels: labels,
+                    series: [
+                        { name: 'Import assessable value', color: '#2F6FD0', values: impVal },
+                        { name: 'Export FOB value',        color: '#0B8F8A', values: expFob }
+                    ],
+                    max: tAxis.max,
+                    ticks: tAxis.ticks,
+                    tickLabel: axisLabel,
+                    fmt: popFmt
+                }))
+            ];
+            // trade card pop-up has no "Total" row (two separate measures)
+            data.charts[1].noTotal = true;
+        } catch (monthErr) {
+            gs.error('Trade & Duty widget | monthly charts: ' + monthErr);
+        }
+    })();
+
+
+    // ============================================================
+    // LIVE DATA - TRADE VALUE BY MONTH (its own block; replaces only
+    // data.charts[1], so the Duty composition chart is untouched)
+    //
+    //   Months : last 5 calendar months, current month last
+    //
+    //   Import assessable value
+    //     x_satr_project_a_0_transaction, active=true + importer
+    //     branch IN the user's u_branches
+    //     SUM total_assessable_value, month of the job's sys_created_on
+    //
+    //   Export FOB value
+    //     export transactions = x_satr_project_a_0_export_annexure,
+    //     branch_code / branch_serial_number IN the user's u_branches
+    //     (+ active where the field exists)
+    //     FOB of a transaction = SUM fob_value of ALL its export items
+    //     (x_satr_project_a_0_export_item_details.export_transaction)
+    //     month of the export transaction's sys_created_on
+    //
+    //   Hover card: month, Import assessable value, Export FOB value
+    //   (no Total row - two separate measures).
+    // ============================================================
+    (function() {
+        var NM = 5;
+        var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        var BR = (liveBranchIds || '').split(',')
+            .map(function(v) { return v.replace(/^\s+|\s+$/g, ''); })
+            .filter(function(v) { return !!v; })
+            .join(',');
+
+        function num(v) {
+            return parseFloat(String(v || '0').replace(/[^0-9.\-]/g, '')) || 0;
+        }
+
+        function cr(v) {
+            var a = Math.abs(v);
+            if (a >= 10000000) { return '₹' + (v / 10000000).toFixed(2) + ' Cr'; }
+            if (a >= 100000) { return '₹' + (v / 100000).toFixed(2) + ' L'; }
+            var n = String(Math.round(a)), l3 = n.slice(-3), rest = n.slice(0, -3);
+            if (rest) { l3 = ',' + l3; }
+            return '₹' + rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + l3;
+        }
+
+        try {
+            var now = new GlideDateTime();
+            var y = parseInt(now.getYearLocalTime(), 10);
+            var mth = parseInt(now.getMonthLocalTime(), 10);
+            var keys = [];
+            for (var i = 0; i < NM; i++) {
+                keys.unshift(y + '-' + (mth < 10 ? '0' : '') + mth);
+                mth--;
+                if (mth < 1) { mth = 12; y--; }
+            }
+            var labels = keys.map(function(k) {
+                return MON[parseInt(k.slice(5, 7), 10) - 1] + ' ' + k.slice(2, 4);
+            });
+            var since = 'sys_created_on>=javascript:gs.dateGenerate("' + keys[0] + '-01","00:00:00")';
+            var monthOf = function(dt) {
+                return dt ? keys.indexOf(new GlideDateTime(dt).getLocalDate().getByFormat('yyyy-MM')) : -1;
+            };
+
+            var imp = [], exp = [];
+            for (var z = 0; z < NM; z++) { imp.push(0); exp.push(0); }
+
+            if (BR) {
+                // import assessable value
+                var tx = new GlideRecord('x_satr_project_a_0_transaction');
+                tx.addQuery('active', true);
+                tx.addQuery('x_satr_project_a_0_importer_name', 'IN', BR);
+                tx.addEncodedQuery(since);
+                tfAdd(tx, tfImp(''));
+                tx.query();
+                while (tx.next()) {
+                    var ti = monthOf(tx.getValue('sys_created_on'));
+                    if (ti > -1) { imp[ti] += num(tx.getValue('total_assessable_value')); }
+                }
+
+                // export transactions in scope -> their month
+                var EXH = 'x_satr_project_a_0_export_annexure';
+                var monthOfExport = {};
+                var expIds = [];
+                var eh = new GlideRecord(EXH);
+                eh.addEncodedQuery('branch_codeIN' + BR + '^ORbranch_serial_numberIN' + BR);
+                if (eh.isValidField('active')) { eh.addQuery('active', true); }
+                eh.addEncodedQuery(since);
+                tfAdd(eh, tfExp(''));
+                eh.query();
+                while (eh.next()) {
+                    var ei = monthOf(eh.getValue('sys_created_on'));
+                    if (ei > -1) {
+                        monthOfExport[eh.getUniqueValue()] = ei;
+                        expIds.push(eh.getUniqueValue());
+                    }
+                }
+
+                // FOB of each export transaction = SUM of all its items' fob_value
+                if (expIds.length) {
+                    var it = new GlideRecord('x_satr_project_a_0_export_item_details');
+                    it.addQuery('export_transaction', 'IN', expIds.join(','));
+                    it.query();
+                    while (it.next()) {
+                        var em = monthOfExport[it.getValue('export_transaction')];
+                        if (em !== undefined) { exp[em] += num(it.getValue('fob_value')); }
+                    }
+                }
+            }
+
+            var top = 0;
+            for (var k = 0; k < NM; k++) { top = Math.max(top, imp[k], exp[k]); }
+            if (top <= 0) { top = 1; }
+            var raw = top / 4;
+            var pow = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
+            var step = [1, 2, 2.5, 5, 10].map(function(f) { return f * pow; })
+                .filter(function(sv) { return sv >= raw; })[0];
+            var ticks = [0, step, step * 2, step * 3, step * 4];
+
+            var trade = buildChart({
+                key: 'tradeValue',
+                title: 'Trade value by month',
+                intro: 'Import assessable value (Section 14) against export FOB value — both ₹, one scale',
+                mode: 'group',
+                labels: labels,
+                series: [
+                    { name: 'Import assessable value', color: '#2F6FD0', values: imp },
+                    { name: 'Export FOB value',        color: '#0B8F8A', values: exp }
+                ],
+                max: step * 4,
+                ticks: ticks,
+                tickLabel: function(v) { return v ? '₹' + (v / 10000000).toFixed(1) + 'Cr' : '₹0'; },
+                fmt: cr
+            });
+            trade.noTotal = true;
+
+            var placed = false;
+            for (var ci = 0; ci < data.charts.length; ci++) {
+                if (data.charts[ci].key === 'tradeValue') { data.charts[ci] = trade; placed = true; }
+            }
+            if (!placed) { data.charts.push(trade); }
+        } catch (tradeErr) {
+            gs.error('Trade & Duty widget | Trade value by month: ' + tradeErr);
+        }
+    })();
+
+    // ============================================================
+    // LIVE DATA - TOP DESTINATIONS BY FOB | EXPORT SCHEME MIX
+    // Replaces the design values of data.exportCards.destinations
+    // and data.exportCards.schemes (same card layout). Incentive
+    // realisation is left as it is.
+    //
+    //   Lines : x_satr_project_a_0_export_item_details, same scope as
+    //           the Export FOB card (LIVE_EXPORT_SCOPE: header branch
+    //           in the user's u_branches, active where the field
+    //           exists), all dates
+    //
+    //   Top destinations by FOB
+    //     destination = the line's Shipping Bill
+    //                   export_transaction.port_of_destinatio0
+    //                   (blank -> "Not Available")
+    //     value       = SUM export_item_details.fob_value per
+    //                   destination, top 10, largest first
+    //
+    //   Export scheme mix
+    //     segment = scheme_code (item line; header's when the line has
+    //               no such field), blank -> "Not specified"
+    //     count   = number of export item lines per scheme code
+    //     centre  = total export transactions (Shipping Bill headers)
+    //               in scope
+    //     top 6 schemes; the rest are grouped as "Others"
+    // ============================================================
+    (function() {
+        var EXI = 'x_satr_project_a_0_export_item_details';
+        var EXH = 'x_satr_project_a_0_export_annexure';
+        var COLORS = ['#2F6FD0', '#0B8F8A', '#C77A15', '#7256C8', '#B93F70', '#2F8F45', '#54687D'];
+
+        try {
+            if (!data.exportCards || !liveBranchIds) {
+                return;
+            }
+
+            var itemProbe = new GlideRecord(EXI);
+            var headProbe = new GlideRecord(EXH);
+            var schemeField = itemProbe.isValidField('scheme_code') ? 'scheme_code' :
+                (headProbe.isValidField('scheme_code') ? 'export_transaction.scheme_code' : '');
+            // final destination of the line's Shipping Bill
+            // (export_transaction.port_of_destinatio0)
+            var destFields = ['port_of_destinatio0'].filter(function(f) {
+                return headProbe.isValidField(f);
+            }).map(function(f) { return 'export_transaction.' + f; });
+
+            var destMap = {};
+            var schemeMap = {};
+            var ex = new GlideRecord(EXI);
+            ex.addEncodedQuery(LIVE_EXPORT_SCOPE);
+            ex.query();
+            while (ex.next()) {
+                // destination (kept by its stored value, so a card
+                // click can filter on it)
+                var dName = '';
+                var dVal = '';
+                for (var d = 0; d < destFields.length && !dName; d++) {
+                    dName = ex.getDisplayValue(destFields[d]) || '';
+                    dVal = ex.getValue(destFields[d]) || '';
+                }
+                dName = String(dName).replace(/^\s+|\s+$/g, '');
+                var dKey = dName ? (dVal || dName) : '__NOT_AVAILABLE__';
+                if (!destMap[dKey]) { destMap[dKey] = { name: dName || 'Not Available', value: 0 }; }
+                destMap[dKey].value += liveNum(ex.getValue('fob_value'));
+
+                // scheme (name for the chart, stored value for the filter)
+                var sName = schemeField ? String(ex.getDisplayValue(schemeField) || '').replace(/^\s+|\s+$/g, '') : '';
+                var sVal = schemeField ? String(ex.getValue(schemeField) || '') : '';
+                var sKey = sName ? (sVal || sName) : '__NOT_SPECIFIED__';
+                if (!schemeMap[sKey]) { schemeMap[sKey] = { name: sName || 'Not specified', count: 0 }; }
+                schemeMap[sKey].count++;
+            }
+
+            // top destinations
+            var destList = [];
+            for (var dn in destMap) {
+                if (destMap[dn].value > 0) { destList.push([destMap[dn].name, destMap[dn].value, dn]); }
+            }
+            destList.sort(function(a, b) { return b[1] - a[1]; });
+            destList = destList.slice(0, 10);
+            var destItems = barItems(destList);
+            for (var di = 0; di < destItems.length; di++) {
+                destItems[di].filterKey = 'destination';
+                destItems[di].filterValue = destList[di][2];
+            }
+            data.exportCards.destinations.items = destItems;
+
+            // scheme mix
+            var schemeList = [];
+            for (var sn in schemeMap) {
+                schemeList.push({ name: schemeMap[sn].name, count: schemeMap[sn].count, filterValue: sn });
+            }
+            schemeList.sort(function(a, b) { return b.count - a.count; });
+            if (schemeList.length > 7) {
+                var others = 0;
+                for (var o = 6; o < schemeList.length; o++) { others += schemeList[o].count; }
+                schemeList = schemeList.slice(0, 6);
+                schemeList.push({ name: 'Others', count: others });
+            }
+            for (var sc = 0; sc < schemeList.length; sc++) {
+                schemeList[sc].color = COLORS[sc % COLORS.length];
+            }
+
+            // total export transactions (Shipping Bill headers) in scope
+            var headScope = 'branch_codeIN' + liveBranchIds + '^ORbranch_serial_numberIN' + liveBranchIds;
+            if (headProbe.isValidField('active')) { headScope += '^active=true'; }
+            headScope += tfExp('');
+            var hc = new GlideAggregate(EXH);
+            hc.addEncodedQuery(headScope);
+            hc.addAggregate('COUNT');
+            hc.setGroup(false);
+            hc.query();
+            var txCount = hc.next() ? (parseInt(hc.getAggregate('COUNT'), 10) || 0) : 0;
+
+            data.exportCards.schemes.intro = 'Export item lines by scheme code';
+            data.exportCards.schemes.total = txCount;
+            data.exportCards.schemes.unit = 'transactions';
+            data.exportCards.schemes.segments = donutSegments(schemeList);
+            // "Others" groups several schemes - not clickable
+            for (var sg = 0; sg < schemeList.length; sg++) {
+                if (schemeList[sg].filterValue) {
+                    data.exportCards.schemes.segments[sg].filterKey = 'scheme';
+                    data.exportCards.schemes.segments[sg].filterValue = schemeList[sg].filterValue;
+                }
+            }
+        } catch (expCardErr) {
+            gs.error('Trade & Duty widget | destinations / scheme mix: ' + expCardErr);
+        }
+    })();
+
+
+    // ============================================================
+    // LIVE DATA - EXPORT FOB VALUE SCORE CARD (overwrites only the
+    // exportFob card; same FOB working as Trade value by month)
+    //
+    //   Export transactions = x_satr_project_a_0_export_annexure,
+    //     branch_code / branch_serial_number IN the user's u_branches
+    //     (+ active where the field exists), all dates
+    //   FOB of a transaction = SUM fob_value of ALL its export items
+    //     (x_satr_project_a_0_export_item_details.export_transaction)
+    //
+    //   value : total FOB of all export transactions in scope
+    //   sub   : N Shipping Bills (export transactions) . M Export lines
+    //           (export items)
+    //   trend : FOB of transactions created in the last 30 days vs
+    //           the 30 days before
+    // ============================================================
+    (function() {
+        var BR = (liveBranchIds || '').split(',')
+            .map(function(v) { return v.replace(/^\s+|\s+$/g, ''); })
+            .filter(function(v) { return !!v; })
+            .join(',');
+
+        function num(v) {
+            return parseFloat(String(v || '0').replace(/[^0-9.\-]/g, '')) || 0;
+        }
+
+        try {
+            var txCount = 0, itemCount = 0, fobAll = 0, fobNow = 0, fobPrior = 0;
+
+            if (BR) {
+                var nowStart = new GlideDateTime(); nowStart.addDaysLocalTime(-29);
+                var priorStart = new GlideDateTime(); priorStart.addDaysLocalTime(-59);
+                var nowFrom = nowStart.getLocalDate().getByFormat('yyyy-MM-dd');
+                var priorFrom = priorStart.getLocalDate().getByFormat('yyyy-MM-dd');
+
+                // export transactions in scope -> 'now' / 'prior' / ''
+                var periodOf = {};
+                var ids = [];
+                var eh = new GlideRecord('x_satr_project_a_0_export_annexure');
+                eh.addEncodedQuery('branch_codeIN' + BR + '^ORbranch_serial_numberIN' + BR);
+                if (eh.isValidField('active')) { eh.addQuery('active', true); }
+                tfAdd(eh, tfExp(''));
+                eh.query();
+                while (eh.next()) {
+                    txCount++;
+                    var id = eh.getUniqueValue();
+                    ids.push(id);
+                    var day = new GlideDateTime(eh.getValue('sys_created_on')).getLocalDate().getByFormat('yyyy-MM-dd');
+                    periodOf[id] = day >= nowFrom ? 'now' : (day >= priorFrom ? 'prior' : '');
+                }
+
+                // FOB = SUM fob_value of all export items of those transactions
+                if (ids.length) {
+                    var it = new GlideRecord('x_satr_project_a_0_export_item_details');
+                    it.addQuery('export_transaction', 'IN', ids.join(','));
+                    it.query();
+                    while (it.next()) {
+                        var period = periodOf[it.getValue('export_transaction')];
+                        if (period === undefined) { continue; }
+                        itemCount++;
+                        var fob = num(it.getValue('fob_value'));
+                        fobAll += fob;
+                        if (period === 'now') { fobNow += fob; }
+                        if (period === 'prior') { fobPrior += fob; }
+                    }
+                }
+            }
+
+            for (var i = 0; i < data.cards.length; i++) {
+                if (data.cards[i].key === 'exportFob') {
+                    data.cards[i].value = money(fobAll);
+                    data.cards[i].sub = txCount + ' Shipping Bills · ' + itemCount + ' Export lines';
+                    data.cards[i].trend = liveTrend(fobNow, fobPrior, true);
+                }
+            }
+        } catch (fobErr) {
+            gs.error('Trade & Duty widget | Export FOB card: ' + fobErr);
+        }
+    })();
+
+
+    // ============================================================
+    // WORK IN PROGRESS CARDS - data removed, the card shows a
+    // "Work in progress" watermark in its middle (label kept).
+    // ============================================================
+    var WIP_CARDS = { exportIncentives: true };
+    for (var wi = 0; wi < data.cards.length; wi++) {
+        if (WIP_CARDS[data.cards[wi].key]) {
+            data.cards[wi].wip = true;
+            data.cards[wi].value = '';
+            data.cards[wi].sub = '';
+            data.cards[wi].trend = null;
+            data.cards[wi].foot = '';
+        }
+    }
+    // Incentive realisation card - work in progress as well
+    if (data.exportCards && data.exportCards.realisation) {
+        data.exportCards.realisation.wip = true;
+        data.exportCards.realisation.items = [];
+    }
+    // Incentive accrual by month chart - work in progress as well
+    if (data.incentiveChart) {
+        data.incentiveChart.wip = true;
+        data.incentiveChart.months = [];
+        data.incentiveChart.ticks = [];
+    }
+
+    // ============================================================
+    // CARD CLICK - MONTH COLUMNS (Duty composition / Trade value)
+    // Each live month carries its first and last day, so a click
+    // filters the page by that month (Trx Dt = that month), the
+    // same way a week does on the Shipments tab.
+    // ============================================================
+    (function() {
+        try {
+            var NM = 5;
+            var now = new GlideDateTime();
+            var y = parseInt(now.getYearLocalTime(), 10);
+            var mth = parseInt(now.getMonthLocalTime(), 10);
+            var spans = [];
+            for (var i = 0; i < NM; i++) {
+                var last = new Date(y, mth, 0).getDate();
+                var mm = (mth < 10 ? '0' : '') + mth;
+                spans.unshift({ from: y + '-' + mm + '-01', to: y + '-' + mm + '-' + last });
+                mth--;
+                if (mth < 1) { mth = 12; y--; }
+            }
+            (data.charts || []).forEach(function(ch) {
+                if ((ch.key !== 'dutyComposition' && ch.key !== 'tradeValue') ||
+                    !ch.months || ch.months.length !== NM) {
+                    return;
+                }
+                for (var mi = 0; mi < NM; mi++) {
+                    ch.months[mi].from = spans[mi].from;
+                    ch.months[mi].to = spans[mi].to;
+                }
+            });
+        } catch (spanErr) {
+            gs.error('Trade & Duty widget | month click ranges: ' + spanErr);
+        }
+    })();
+
+})();
+  ]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-01 09:08:49</sys_created_on>
+        <sys_id>20567f132b238b1035c0fedfce91bfeb</sys_id>
+        <sys_mod_count>30</sys_mod_count>
+        <sys_name>Trade&amp;Duty</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_20567f132b238b1035c0fedfce91bfeb</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-26 18:02:04</sys_updated_on>
+        <template><![CDATA[<!-- Reference design font (Inter) -->
+<link rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@500;600&amp;display=swap">
+
+<!-- =====================================================
+     TRADE & DUTY - SCORE CARDS
+     Import assessable value | Customs duty paid | Effective duty rate |
+     Export FOB value | Export incentives accrued | IGST on imports
+     ===================================================== -->
+
+<div class="tdd-card-row">
+
+    <div class="tdd-card" ng-repeat="card in data.cards" ng-class="{ 'tdd-card-wip': card.wip }">
+
+        <div class="tdd-label">
+            <span class="tdd-dot tdd-dot-{{card.dot}}" ng-if="card.dot"></span>
+            {{card.label}}
+        </div>
+
+        <!-- card marked work in progress: data hidden, watermark in the middle -->
+        <div class="tdd-wip" ng-if="card.wip">Work in progress</div>
+
+        <div class="tdd-value tdd-tone-{{card.tone}}" ng-if="!card.wip">
+            {{card.value}}<span class="tdd-unit" ng-if="card.unit">{{card.unit}}</span>
+        </div>
+
+        <div class="tdd-sub" ng-if="!card.wip">{{card.sub}}</div>
+
+        <div class="tdd-trend" ng-if="card.trend && !card.wip">
+            <span class="tdd-trend-val tdd-trend-{{card.trend.tone}}">
+                {{card.trend.direction === 'up' ? '&#9650;' : '&#9660;'}} {{card.trend.value}}
+            </span>
+            <span class="tdd-trend-text">{{card.trend.text}}</span>
+        </div>
+
+        <div class="tdd-foot" ng-if="card.foot && !card.wip">{{card.foot}}</div>
+
+    </div>
+
+</div>
+
+
+<!-- =====================================================
+     DUTY COMPOSITION BY MONTH (stacked) | TRADE VALUE BY MONTH (grouped)
+     Pure HTML/CSS columns - no chart library needed.
+     ===================================================== -->
+
+<div class="tdd-chart-row" ng-if="data.charts">
+
+    <section class="tdd-chart-card" ng-repeat="ch in data.charts">
+
+        <div class="tdd-chart-titleline">
+            <span class="tdd-chart-tag" ng-if="ch.tag">{{ch.tag}}</span>
+            <span class="tdd-chart-title">{{ch.title}}</span>
+        </div>
+        <div class="tdd-chart-intro">{{ch.intro}}</div>
+
+        <div class="tdd-legend">
+            <span class="tdd-legend-item" ng-repeat="s in ch.series">
+                <span class="tdd-legend-swatch" ng-style="{ background: s.color }"></span>{{s.name}}
+            </span>
+        </div>
+
+        <div class="tdd-chart">
+            <div class="tdd-chart-y">
+                <span ng-repeat="t in ch.ticks" ng-style="{ bottom: t.pct + '%' }">{{t.label}}</span>
+            </div>
+
+            <div class="tdd-chart-plot">
+                <div class="tdd-chart-gridwrap">
+                    <div class="tdd-chart-grid" ng-repeat="t in ch.ticks" ng-style="{ bottom: t.pct + '%' }"></div>
+                </div>
+
+                <!-- each month carries its own pop-up; CSS shows it on
+                     hover only (no click) - no script needed -->
+                <div class="tdd-chart-slot tdd-chart-click" ng-repeat="m in ch.months"
+                     ng-class="{ 'tip-left': $index >= ch.months.length - 2, 'tdd-pick': m.from, 'selected': c.isMonthOn(m) }"
+                     ng-click="c.pickMonth(m)">
+
+                    <!-- stacked: one column, segments bottom-up -->
+                    <div class="tdd-chart-bars" ng-if="ch.mode === 'stack'">
+                        <div class="tdd-stack">
+                            <div class="tdd-stack-seg"
+                                 ng-repeat="v in m.values track by $index"
+                                 ng-if="v.pct > 0"
+                                 ng-style="{ height: v.pct + '%', background: ch.series[$index].color }"></div>
+                        </div>
+                    </div>
+
+                    <!-- grouped: one column per series, side by side -->
+                    <div class="tdd-chart-bars tdd-group" ng-if="ch.mode === 'group'">
+                        <div class="tdd-group-bar"
+                             ng-repeat="v in m.values track by $index"
+                             ng-style="{ height: v.pct + '%', background: ch.series[$index].color }"></div>
+                    </div>
+
+                    <div class="tdd-chart-x">{{m.label}}</div>
+
+                    <!-- MONTH POP-UP -->
+                    <div class="tdd-tip">
+                        <div class="tdd-tip-title">{{m.label}}</div>
+                        <div class="tdd-tip-row" ng-repeat="v in m.values track by $index">
+                            <span class="tdd-tip-swatch" ng-style="{ background: ch.series[$index].color }"></span>
+                            <span class="tdd-tip-name">{{ch.series[$index].name}}</span>
+                            <span class="tdd-tip-val">{{v.display}}</span>
+                        </div>
+                        <div class="tdd-tip-total" ng-if="!ch.noTotal">
+                            <span>Total</span>
+                            <span class="tdd-tip-val">{{m.totalDisplay}}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </section>
+
+</div>
+
+
+<!-- =====================================================
+     TOP SUPPLIERS | COUNTRY OF ORIGIN | DUTY PAID BY HS CHAPTER
+     (horizontal bar cards)
+     ===================================================== -->
+
+<div class="tdd-bar-row" ng-if="data.barCards">
+
+    <section class="tdd-bar-card" ng-repeat="card in data.barCards">
+
+        <div class="tdd-bar-title">{{card.title}}</div>
+        <div class="tdd-bar-intro">{{card.intro}}</div>
+
+        <div class="tdd-bar-list" ng-class="{ 'has-selection': c.hasPick(card.items) }">
+            <div class="tdd-bar-item" ng-repeat="it in card.items"
+                 ng-class="{ 'tdd-pick': it.filterKey, 'selected': c.isItemOn(it) }"
+                 ng-click="c.pickItem(it)"
+                 title="{{it.filterKey ? 'Filter the page by ' + it.label : ''}}">
+
+                <div class="tdd-bar-top">
+                    <span class="tdd-bar-label">{{it.label}}</span>
+                    <span class="tdd-bar-value">{{it.display}}</span>
+                </div>
+
+                <div class="tdd-bar-track">
+                    <div class="tdd-bar-fill tdd-fill-{{card.tone}}" ng-style="{ width: it.percent + '%' }"></div>
+                </div>
+
+            </div>
+        </div>
+
+    </section>
+
+</div>
+
+
+<!-- =====================================================
+     TOP DESTINATIONS BY FOB | EXPORT SCHEME MIX (donut) |
+     INCENTIVE REALISATION
+     ===================================================== -->
+
+<div class="tdd-bar-row" ng-if="data.exportCards">
+
+    <!-- TOP DESTINATIONS BY FOB -->
+    <section class="tdd-bar-card">
+        <div class="tdd-bar-title">{{data.exportCards.destinations.title}}</div>
+        <div class="tdd-bar-intro">{{data.exportCards.destinations.intro}}</div>
+        <div class="tdd-bar-list" ng-class="{ 'has-selection': c.hasPick(data.exportCards.destinations.items) }">
+            <div class="tdd-bar-item" ng-repeat="it in data.exportCards.destinations.items"
+                 ng-class="{ 'tdd-pick': it.filterKey, 'selected': c.isItemOn(it) }"
+                 ng-click="c.pickItem(it)"
+                 title="{{it.filterKey ? 'Filter the page by ' + it.label : ''}}">
+                <div class="tdd-bar-top">
+                    <span class="tdd-bar-label">{{it.label}}</span>
+                    <span class="tdd-bar-value">{{it.display}}</span>
+                </div>
+                <div class="tdd-bar-track">
+                    <div class="tdd-bar-fill tdd-fill-teal" ng-style="{ width: it.percent + '%' }"></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- EXPORT SCHEME MIX -->
+    <section class="tdd-bar-card">
+        <div class="tdd-bar-title">{{data.exportCards.schemes.title}}</div>
+        <div class="tdd-bar-intro">{{data.exportCards.schemes.intro}}</div>
+
+        <div class="tdd-donut-wrap">
+            <div class="tdd-donut">
+                <svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true">
+                    <circle cx="50" cy="50" r="40" fill="none" stroke="#EEF1F5" stroke-width="17"></circle>
+                    <circle ng-repeat="seg in data.exportCards.schemes.segments"
+                            cx="50" cy="50" r="40" fill="none" stroke-width="17"
+                            class="tdd-donut-seg"
+                            ng-class="{ 'tdd-pick': seg.filterKey, 'selected': c.isItemOn(seg), 'dim': c.hasPick(data.exportCards.schemes.segments) && !c.isItemOn(seg) }"
+                            ng-click="c.pickItem(seg, seg.name)"
+                            ng-attr-stroke="{{seg.color}}"
+                            ng-attr-stroke-dasharray="{{seg.dash}} {{seg.gap}}"
+                            ng-attr-stroke-dashoffset="{{seg.offset}}"
+                            transform="rotate(-90 50 50)">
+                        <title>{{seg.name}}: {{seg.count}}</title>
+                    </circle>
+                </svg>
+                <div class="tdd-donut-center">
+                    <div class="tdd-donut-total">{{data.exportCards.schemes.total}}</div>
+                    <div class="tdd-donut-unit">{{data.exportCards.schemes.unit}}</div>
+                </div>
+            </div>
+
+            <div class="tdd-donut-legend">
+                <div class="tdd-donut-row" ng-repeat="seg in data.exportCards.schemes.segments"
+                     ng-class="{ 'tdd-pick': seg.filterKey, 'selected': c.isItemOn(seg) }"
+                     ng-click="c.pickItem(seg, seg.name)"
+                     title="{{seg.filterKey ? 'Filter the page by ' + seg.name : ''}}">
+                    <span class="tdd-legend-swatch" ng-style="{ background: seg.color }"></span>
+                    <span class="tdd-donut-name">{{seg.name}}</span>
+                    <span class="tdd-donut-count">{{seg.count}}</span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- INCENTIVE REALISATION -->
+    <section class="tdd-bar-card" ng-class="{ 'tdd-card-wip': data.exportCards.realisation.wip }">
+        <div class="tdd-bar-title">{{data.exportCards.realisation.title}}</div>
+        <!-- work in progress: data hidden, watermark in the middle -->
+        <div class="tdd-wip" ng-if="data.exportCards.realisation.wip">Work in progress</div>
+        <div class="tdd-bar-intro" ng-if="!data.exportCards.realisation.wip">{{data.exportCards.realisation.intro}}</div>
+        <div class="tdd-bar-list" ng-if="!data.exportCards.realisation.wip">
+            <div class="tdd-bar-item" ng-repeat="it in data.exportCards.realisation.items">
+                <div class="tdd-bar-top">
+                    <span class="tdd-bar-label">{{it.label}}<span class="tdd-bar-meta" ng-if="it.meta"> &middot; {{it.meta}}</span></span>
+                    <span class="tdd-bar-value">{{it.display}}</span>
+                </div>
+                <div class="tdd-bar-track">
+                    <div class="tdd-bar-fill tdd-fill-{{it.tone}}" ng-style="{ width: it.percent + '%' }"></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+</div>
+
+
+<!-- =====================================================
+     INCENTIVE ACCRUAL BY MONTH (stacked, full width)
+     ===================================================== -->
+
+<div class="tdd-chart-row tdd-chart-full" ng-if="data.incentiveChart">
+
+    <section class="tdd-chart-card" ng-repeat="ch in [data.incentiveChart]" ng-class="{ 'tdd-card-wip': ch.wip }">
+
+        <div class="tdd-chart-titleline">
+            <span class="tdd-chart-tag" ng-if="ch.tag">{{ch.tag}}</span>
+            <span class="tdd-chart-title">{{ch.title}}</span>
+        </div>
+        <!-- chart marked work in progress: data hidden, watermark in the middle -->
+        <div class="tdd-wip" ng-if="ch.wip">Work in progress</div>
+        <div class="tdd-chart-intro" ng-if="!ch.wip">{{ch.intro}}</div>
+
+        <div class="tdd-legend" ng-if="!ch.wip">
+            <span class="tdd-legend-item" ng-repeat="s in ch.series">
+                <span class="tdd-legend-swatch" ng-style="{ background: s.color }"></span>{{s.name}}
+            </span>
+        </div>
+
+        <div class="tdd-chart" ng-if="!ch.wip">
+            <div class="tdd-chart-y">
+                <span ng-repeat="t in ch.ticks" ng-style="{ bottom: t.pct + '%' }">{{t.label}}</span>
+            </div>
+
+            <div class="tdd-chart-plot">
+                <div class="tdd-chart-gridwrap">
+                    <div class="tdd-chart-grid" ng-repeat="t in ch.ticks" ng-style="{ bottom: t.pct + '%' }"></div>
+                </div>
+
+                <div class="tdd-chart-slot" ng-repeat="m in ch.months">
+
+                    <!-- stacked: one column, segments bottom-up -->
+                    <div class="tdd-chart-bars" ng-if="ch.mode === 'stack'">
+                        <div class="tdd-stack">
+                            <div class="tdd-stack-seg"
+                                 ng-repeat="v in m.values track by $index"
+                                 ng-if="v.pct > 0"
+                                 ng-style="{ height: v.pct + '%', background: ch.series[$index].color }"
+                                 title="{{m.label}} &middot; {{ch.series[$index].name}}: {{v.display}}"></div>
+                        </div>
+                    </div>
+
+                    <!-- grouped: one column per series, side by side -->
+                    <div class="tdd-chart-bars tdd-group" ng-if="ch.mode === 'group'">
+                        <div class="tdd-group-bar"
+                             ng-repeat="v in m.values track by $index"
+                             ng-style="{ height: v.pct + '%', background: ch.series[$index].color }"
+                             title="{{m.label}} &middot; {{ch.series[$index].name}}: {{v.display}}"></div>
+                    </div>
+
+                    <div class="tdd-chart-x">{{m.label}}</div>
+                </div>
+            </div>
+        </div>
+
+    </section>
+
+</div>
+
+
+<!-- =====================================================
+     MEASURE DEFINITIONS AND STATUTORY BASIS
+     ===================================================== -->
+
+<section class="tdd-def-card" ng-if="data.definitions">
+
+    <div class="tdd-def-title">{{data.definitions.title}}</div>
+
+    <div class="tdd-def-list">
+        <div class="tdd-def-row" ng-repeat="d in data.definitions.items">
+            <div class="tdd-def-term">{{d.term}}</div>
+            <div class="tdd-def-text">{{d.text}}<strong ng-if="d.bold">{{d.bold}}</strong>{{d.textAfter}}</div>
+        </div>
+    </div>
+
+    <div class="tdd-def-note" ng-if="data.definitions.note">
+        <strong>{{data.definitions.noteLead}}</strong> {{data.definitions.note}}
+    </div>
+
+</section>
+]]></template>
+    </sp_widget>
+</record_update>

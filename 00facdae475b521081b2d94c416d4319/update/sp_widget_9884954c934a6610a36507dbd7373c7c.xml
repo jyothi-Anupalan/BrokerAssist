@@ -1,0 +1,283 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($scope) {
+  var c = this;
+
+  // Default selection
+  $scope.currentTab = 'import';
+
+  // Switch Import / Export
+  $scope.selectTab = function(tab) {
+    $scope.currentTab = tab;
+  };
+};
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* Job Summary Heading */
+h1 {
+  color: black;
+  text-align: left;
+  margin: 0 0 5px 0;
+  padding: 10px 0;
+  font-size: 24px;
+  font-weight: bold;
+}
+
+/* Cards Container */
+.cards-container {
+  margin: 0 -10px;
+}
+
+/* Report Card Styling */
+.report-card {
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  margin-bottom: 20px;
+  background: white;
+  transition: all 0.3s ease;
+  height: 50%;
+  display: flex;
+  flex-direction: column;
+}
+
+.report-card:hover {
+  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+  transform: translateY(-3px);
+}
+
+/* Card Header */
+.card-header {
+  //background-color: #2A5BBC;
+   background: #1a2332; /* W3C, IE 10+/ Edge, Firefox 16+, Chrome 26+, Opera 12+, Safari 7+ */
+  color: white;
+  padding: 7px 15px;
+  border-radius: 8px 8px 0 0;
+  font-weight: 500;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+}
+
+.card-header i {
+  margin-right: 8px;
+  font-size: 16px;
+}
+
+/* Card Body */
+.card-body {
+  padding: 15px;
+  flex-grow: 1;
+  overflow: hidden;
+}
+
+/* Responsive Adjustments */
+@media (max-width: 992px) {
+  .col-sm-3 {
+    flex: 0 0 50%;
+    max-width: 50%;
+  }
+}
+
+@media (max-width: 768px) {
+  .col-sm-3 {
+    flex: 0 0 100%;
+    max-width: 100%;
+  }
+  
+  h1 {
+    font-size: 20px;
+    color: #1a2332;
+  }
+  
+  .card-header {
+    font-size: 13px;
+    padding: 10px 12px;
+  }
+}
+/* Toggle Wrapper */
+.toggle-wrapper {
+    display: flex;
+    width: 20%;
+    background: #e8e8e8;
+    border-radius: 30px;
+    padding: 5px;
+    margin-bottom: 25px;
+    box-sizing: border-box;
+}
+
+/* Each Toggle Option (equal width buttons) */
+.toggle-option {
+    flex: 1;
+    text-align: center;
+    padding: 12px 0;
+    border-radius: 25px;
+    cursor: pointer;
+    font-weight: 600;
+    transition: 0.25s ease-in-out;
+    color: #555;
+    font-size: 15px;
+}
+
+/* Forcefully hide the 3-dash chart context/export menu */
+.report-card .highcharts-exporting-group,
+.report-card .highcharts-contextbutton,
+.report-card .report-widget-menu {
+    display: none !important;
+}
+
+/* Active Toggle (Highlighted One) */
+.active-toggle {
+    background: #1a2332;
+    color: #ffffff;
+    box-shadow: 0px 2px 8px rgba(0,0,0,0.18);
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>dashboard_reports</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Dashboard Reports</name>
+        <option_schema/>
+        <public>true</public>
+        <roles>snc_external,sn_customerservice.customer,public,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+  data.importReports = [];
+  data.exportReports = [];
+
+  // ---------- IMPORT REPORTS ----------
+  var importList = [
+    { title: "Import Mode Analysis", icon: "fa fa-bar-chart", sys_id: "eb7e78c8930a6610a36507dbd7373c1b" },
+    { title: "Import Bill Of Entry Analysis", icon: "fa fa-pie-chart", sys_id: "284ef0c8930a6610a36507dbd7373c41" },
+    { title: "Import Status Analysis", icon: "fa fa-line-chart", sys_id: "8a8a5980938a6610a36507dbd7373cd0" },
+    { title: "Import BE Filing Status Analysis", icon: "fa fa-area-chart", sys_id: "5d738ef293f04b10a36507dbd7373c69" }
+  ];
+
+  importList.forEach(function(r) {
+    var cfg = {
+      report_id: r.sys_id,
+      widget_parameters: '{"report_id":{"displayValue":"' + r.title + '" }}'
+    };
+    data.importReports.push({
+      title: r.title,
+      icon: r.icon,
+      widget: $sp.getWidget("report", cfg)
+    });
+  });
+
+  // ---------- EXPORT REPORTS (ADD YOUR REAL SYS IDs HERE) ----------
+  var exportList = [
+    { title: "Export Mode Analysis", icon: "fa fa-bar-chart", sys_id: "811c3e572bd97a1035c0fedfce91bf30" },
+    { title: "Export Shipping Bill Analysis", icon: "fa fa-pie-chart", sys_id: "0f9a97d32b5d7a1035c0fedfce91bf9a" },
+    { title: "Export Status Analysis", icon: "fa fa-line-chart", sys_id: "031b93172b5d7a1035c0fedfce91bfad" },
+    { title: "Export SLA Analysis", icon: "fa fa-area-chart", sys_id: "b3cb1f172b5d7a1035c0fedfce91bffe" }
+  ];
+
+  exportList.forEach(function(r) {
+    var cfg = {
+      report_id: r.sys_id,
+      widget_parameters: '{"report_id":{"displayValue":"' + r.title + '" }}'
+    };
+    data.exportReports.push({
+      title: r.title,
+      icon: r.icon,
+      widget: $sp.getWidget("report", cfg)
+    });
+  });
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-05 13:05:05</sys_created_on>
+        <sys_id>9884954c934a6610a36507dbd7373c7c</sys_id>
+        <sys_mod_count>54</sys_mod_count>
+        <sys_name>Dashboard Reports</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_9884954c934a6610a36507dbd7373c7c</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-08 08:33:48</sys_updated_on>
+        <template><![CDATA[<script type="text/javascript" src="https://www.gstatic.com/charts/loader.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/2.5.0/Chart.min.js"></script>
+
+<h1>Job Summary</h1>
+
+<!-- Toggle Buttons -->
+<!-- Toggle Buttons -->
+<div class="toggle-wrapper">
+
+    <div class="toggle-option"
+         ng-class="{'active-toggle': currentTab=='import'}"
+         ng-click="selectTab('import')">
+        Import
+    </div>
+
+    <div class="toggle-option"
+         ng-class="{'active-toggle': currentTab=='export'}"
+         ng-click="selectTab('export')">
+        Export
+    </div>
+
+</div>
+
+<div class="row cards-container">
+
+  <!-- IMPORT REPORT CARDS -->
+  <div ng-if="currentTab=='import'">
+
+    <div class="col-sm-3" ng-repeat="report in data.importReports">
+      <div class="report-card">
+        <div class="card-header">
+          <i class="{{report.icon}}"></i> {{report.title}}
+        </div>
+        <div class="card-body">
+          <sp-widget widget="report.widget"></sp-widget>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- EXPORT REPORT CARDS -->
+  <div ng-if="currentTab=='export'">
+
+    <div class="col-sm-3" ng-repeat="report in data.exportReports">
+      <div class="report-card">
+        <div class="card-header">
+          <i class="{{report.icon}}"></i> {{report.title}}
+        </div>
+        <div class="card-body">
+          <sp-widget widget="report.widget"></sp-widget>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+]]></template>
+    </sp_widget>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>9884954c934a6610a36507dbd7373c7c</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-05 13:05:05</sys_created_on>
+        <sys_id>7c94554c934a6610a36507dbd7373cd0</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-05 13:05:05</sys_updated_on>
+        <table>sp_widget</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>false</active>
+        <api_name>x_satr_project_a_0. LicenseReferenceQualifier</api_name>
+        <caller_access/>
+        <client_callable>true</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name> LicenseReferenceQualifier</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var _LicenseReferenceQualifier = Class.create();
+_LicenseReferenceQualifier.prototype = {
+    initialize: function() {},
+
+      getLicenseQuery: function (exportItemSysId) {
+
+        if (!exportItemSysId)
+            return 'sys_idISEMPTY';
+
+        // 1️⃣ Export Item
+        var itemGR = new GlideRecord('x_satr_project_a_0_export_item_details');
+        if (!itemGR.get(exportItemSysId))
+            return 'sys_idISEMPTY';
+
+        // 2️⃣ Export Transaction
+        var txnGR = itemGR.export_transaction.getRefRecord();
+        if (!txnGR.isValidRecord())
+            return 'sys_idISEMPTY';
+
+        // 3️⃣ Exporter (Organization)
+        var exporterOrg = txnGR.getValue('exporter_name');
+        if (!exporterOrg)
+            return 'sys_idISEMPTY';
+
+        // 4️⃣ Scheme keyword from item
+        var schemeKeyword = '';
+        if (itemGR.scheme_code) {
+            var itemSchemeGR = itemGR.scheme_code.getRefRecord();
+            if (itemSchemeGR.isValidRecord()) {
+                schemeKeyword = (itemSchemeGR.getValue('u_scheme_code') || '')
+                    .toLowerCase();
+            }
+        }
+
+        // 5️⃣ Fetch matching licenses
+        var matchedIds = [];
+        var licGR = new GlideRecord('x_satr_project_a_0_license');
+        licGR.addQuery('organization_name', exporterOrg);
+        licGR.query();
+
+        while (licGR.next()) {
+
+            if (!licGR.exim_scheme)
+                continue;
+
+            var licSchemeGR = licGR.exim_scheme.getRefRecord();
+            if (!licSchemeGR.isValidRecord())
+                continue;
+
+            var licSchemeText =
+                ((licSchemeGR.getValue('u_scheme_code') || '') + ' ' +
+                 (licSchemeGR.getValue('u_scheme_type') || ''))
+                .toLowerCase();
+
+            // 6️⃣ CONTAINS logic (advance / epcg)
+            if (!schemeKeyword || licSchemeText.includes(schemeKeyword)) {
+                matchedIds.push(licGR.getUniqueValue());
+            }
+        }
+
+        if (matchedIds.length === 0)
+            return 'sys_idISEMPTY';
+
+        return 'sys_idIN' + matchedIds.join(',');
+    },
+    type: '_LicenseReferenceQualifier'
+};]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-01-22 05:02:15</sys_created_on>
+        <sys_id>4e0d01da2b2a321035c0fedfce91bf4c</sys_id>
+        <sys_mod_count>19</sys_mod_count>
+        <sys_name> LicenseReferenceQualifier</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_4e0d01da2b2a321035c0fedfce91bf4c</sys_update_name>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2026-01-22 06:29:52</sys_updated_on>
+    </sys_script_include>
+</record_update>

@@ -1,0 +1,717 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_item_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_item_details">item_valueVALCHANGES^ORtotal_saleVALCHANGES^ORunit_price_saleVALCHANGES^EQ<item endquery="false" field="item_value" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item endquery="false" field="total_sale" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="unit_price_sale" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Assessable Value Calculation for Item</name>
+        <order>200</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[// =====================================================================
+// Business Rule: Assessable Value Calculation for Item
+//   Table: Item Details   When: before   Insert + Update   Order: 50
+//   Filter: (none)   Advanced condition:
+//     current.item_value.changes() || current.unit_price_sale.changes() ||
+//     current.quantity_sale.changes() || current.total_sale.changes() ||
+//     current.unit_price_as_per_ce.changes() || current.quantit0.changes() ||
+//     current.exbond_quantity.changes()
+//
+// Not ex-bond: assessable value = calculated AV (calcAV) - as before.
+//
+// EXCHANGE RATES of freight / insurance / misc in calcAV (chargeRate):
+//   Ex-bond: Import Exchange Rate of the ex-bond transaction for that
+//            currency (record of this invoice first), then the in-bond
+//            transaction's, then the currency master (u_rate_import)
+//   Other BEs: currency master u_rate_import, as before
+//
+// Ex-bond (type of BE = X) - sheet "Exbond Sale Computation":
+//   ORIGINAL AV (field original_assessable_value) = AV of the in-bond item
+//     for the ex-bond quantity:                                 rows 40, 41
+//       in-bond item AV / in-bond quantity x ex-bond quantity
+//     in-bond item = Transaction > Into Bond, inbond_inv_sl_no,
+//     inbond_item_sl_no; ex-bond quantity = the quantity field changed
+//     in this save (exbond_quantity / quantity_sale / quantit0), else
+//     exbond_quantity, else quantity_sale, else quantit0.
+//     Sale ticked: quantity_sale is the quantity sold and is skipped while
+//     exbond_quantity has a value.
+//     Recalculated on EVERY save, so a quantity change changes the
+//     original AV and the assessable value together.
+//     In-bond item not found: the saved original AV, re-scaled to the new
+//     quantity when the quantity changed (saved / old qty x new qty),
+//     else the calculated AV (calcAV).
+//   Not a sale: assessable value = original AV.
+//   Sale ("sale" ticked on the transaction):
+//     sale value  = TOTAL SALE (total_sale, INR)                  row 49
+//                   total_sale is (re)calculated = sale unit price x
+//                   quantity sold when the unit price / quantity changed
+//                   (or total_sale is empty); a total_sale entered by
+//                   hand is used as it is.
+//                   (quantity sold: quantity_sale, else exbond_quantity,
+//                    else quantit0)
+//     difference  = total_sale - original AV   (sale_difference)
+//     Method: System Property x_satr_project_a_0.exbond.hss_method
+//     METHOD 1 "transaction" (default) - sheet "Exbond Sale", Method 1:
+//       A = sum of original AVs, S = sum of total sale, D = S - A
+//       assessable value of EVERY item = original AV x S / A
+//         (= original AV x (1 + D / A); the AVs add up to S)
+//       HSS sale rate % = difference / total_sale x 100 (high_sea_rate)
+//       Transaction: high_sea = D / S x 100 (sheet "HSS Sale Rate" total,
+//                    CDF "Exb HSS Chrg") - AVG_FIELD is 'high_sea'
+//       All items of the transaction are re-calculated (saved WITH rules).
+//       An item without a sale value counts with sale value = original AV.
+//     ENHANCED UNIT PRICE (enhance_unit_price), sale only, both methods:
+//       = assessable value / ex-bond quantity, set on every item whose
+//       assessable value is set (this item and, in method 1, the others).
+//       Not a sale: emptied.
+//     "item" - item-wise (sheet "Exbond Sale Computation"):
+//       assessable value = original AV + difference (= its total_sale)
+//       high sea %  = difference / original AV x 100 (high_sea_rate)
+//       Only THIS item changes.
+//       Transaction: average_high_sea = AVERAGE of the items' high sea %
+//                    high_sea         = overall % (S - A) / A
+//     No sale value: difference 0, AV = original AV (x the factor in method 1).
+//     high_sea / average_high_sea empty when not a sale / no sale value.
+//   The new fields are optional: a field that does not exist is skipped
+//   (names in ORIG_FIELD / DIFF_FIELD / ITEM_RATE_FIELD / AVG_FIELD).
+//   -> The transaction rule that multiplies the item AVs by high_sea
+//      ("If Exbond Sale") must stay INACTIVE.
+// =====================================================================
+(function executeRule(current, previous /*null when async*/ ) {
+
+    // Same as the Advanced condition: protects against running again
+    // when only the assessable value of an item is updated
+    if (!current.isNewRecord() && !(current.item_value.changes() || current.unit_price_sale.changes() ||
+            current.quantity_sale.changes() || current.total_sale.changes() ||
+            current.unit_price_as_per_ce.changes() || current.quantit0.changes() ||
+            current.exbond_quantity.changes())) {
+        return;
+    }
+
+    var P = 'x_satr_project_a_0_';
+
+    function isTrue(value) {
+        value = value + '';
+        return value == 'true' || value == '1';
+    }
+
+    // Item value in the invoice currency (unit price as per CE wins)
+    function baseItemValue(it) {
+        if (!it.unit_price_as_per_ce) {
+            return parseFloat(it.item_value + '') || 0;
+        }
+        return (parseFloat(it.quantit0 + '') || 0) * (parseFloat(it.unit_price_as_per_ce + '') || 0);
+    }
+
+    // Field names of the new fields (create them, or change the names here)
+    var ORIG_FIELD = 'original_assessable_value'; // Item Details: "Original Assessable Value (INR)"
+    var DIFF_FIELD = 'sale_difference';           // Item Details: "Sale Difference (INR)"
+    var ITEM_RATE_FIELD = 'high_sea_rate';        // Item Details: "High Sea %"
+    var AVG_FIELD = 'high_sea';                   // Transaction: "High Sea" (D / S)
+    var ENH_FIELD = 'enhance_unit_price';         // Item Details: "Enhanced Unit Price (INR)"
+
+    // Sale method - System Property x_satr_project_a_0.exbond.hss_method
+    //   transaction (default) = Method 1: every item AV = original AV x S / A
+    //   item                  = item-wise: item AV = its own total sale
+    var HSS_METHOD = (gs.getProperty('x_satr_project_a_0.exbond.hss_method', 'transaction') + '')
+        .toLowerCase() === 'item' ? 'item' : 'transaction';
+
+    function num(value) {
+        return parseFloat(value) || 0;
+    }
+
+    // Set a field of "current" when it exists ('' = empty)
+    function setIfField(field, value) {
+        if (current.isValidField(field)) {
+            current.setValue(field, value);
+        }
+    }
+
+    // Enhanced unit price = assessable value / ex-bond quantity, 2 decimals
+    //   ('' when the item has no ex-bond quantity or it is not a sale)
+    function enhancedUnitPrice(av, it) {
+        if (!isTrue(it.transaction.sale)) {
+            return '';
+        }
+        var qty = num(it.getValue('exbond_quantity')) || num(it.getValue('quantit0'));
+        return qty ? (num(av) / qty).toFixed(2) : '';
+    }
+
+    // Ex-bond quantity of a line: { qty, field }
+    //   The item being saved: the quantity field changed in this save wins.
+    //   Otherwise exbond_quantity, else quantity_sale, else quantit0.
+    var QTY_FIELDS = ['exbond_quantity', 'quantity_sale', 'quantit0'];
+
+    function exbondQtyInfo(it) {
+        var f;
+        // Sale ticked: quantity_sale is the quantity SOLD (it can be less than
+        // the ex-bond quantity) - it never decides the original AV while
+        // exbond_quantity has a value.
+        var saleQtySeparate = isTrue(it.transaction.sale) && num(it.getValue('exbond_quantity'));
+        if (it === current && !current.isNewRecord()) {
+            for (f = 0; f < QTY_FIELDS.length; f++) {
+                if (saleQtySeparate && QTY_FIELDS[f] === 'quantity_sale') {
+                    continue;
+                }
+                if (current.isValidField(QTY_FIELDS[f]) && current[QTY_FIELDS[f]].changes() &&
+                    num(current.getValue(QTY_FIELDS[f]))) {
+                    return { qty: num(current.getValue(QTY_FIELDS[f])), field: QTY_FIELDS[f] };
+                }
+            }
+        }
+        for (f = 0; f < QTY_FIELDS.length; f++) {
+            if (num(it.getValue(QTY_FIELDS[f]))) {
+                return { qty: num(it.getValue(QTY_FIELDS[f])), field: QTY_FIELDS[f] };
+            }
+        }
+        return { qty: 0, field: '' };
+    }
+
+    function exbondQty(it) {
+        return exbondQtyInfo(it).qty;
+    }
+
+    // The in-bond item an ex-bond line was taken from (or null)
+    function inbondItem(it) {
+        var intoBond = it.transaction.into_bond + '';
+        var invSl = it.getValue('inbond_inv_sl_no');
+        var itemSl = it.getValue('inbond_item_sl_no');
+        if (!intoBond || !invSl || !itemSl) {
+            return null;
+        }
+        var src = new GlideRecord(P + 'item_details');
+        src.addQuery('invoice_item.transaction_number', intoBond);
+        src.addQuery('invoice_item.invoice_si_no', invSl);
+        src.addQuery('item_serial_no', itemSl);
+        src.setLimit(1);
+        src.query();
+        return src.next() ? src : null;
+    }
+
+    // Quantity sold: quantity_sale, else exbond_quantity, else quantit0
+    function saleQty(it) {
+        return num(it.getValue('quantity_sale')) || num(it.getValue('exbond_quantity')) ||
+            num(it.getValue('quantit0'));
+    }
+
+    // Sale value in INR = TOTAL SALE (total_sale). 0 when there is no sale value.
+    //   Item being saved: total_sale = sale unit price x quantity sold when the
+    //   unit price / quantity changed in this save (and total_sale was not
+    //   typed in this save), or when total_sale is empty - written back to
+    //   total_sale. A total_sale entered by hand is used as it is.
+    //   Other items: their total_sale, else unit price x quantity.
+    function saleValueINR(it) {
+        var total = num(it.getValue('total_sale'));
+        var unit = num(it.getValue('unit_price_sale'));
+        if (!unit) {
+            return total;
+        }
+        if (it === current) {
+            var isNew = current.isNewRecord();
+            var totalTyped = !isNew && current.total_sale.changes();
+            var qtySaleEmpty = !num(current.getValue('quantity_sale'));
+            var priceOrQtyChanged = isNew ? !total :
+                (current.unit_price_sale.changes() || current.quantity_sale.changes() ||
+                    (qtySaleEmpty && (current.exbond_quantity.changes() || current.quantit0.changes())));
+            if (!total || (priceOrQtyChanged && !totalTyped)) {
+                total = parseFloat((unit * saleQty(current)).toFixed(2));
+                current.setValue('total_sale', total.toFixed(2));
+            }
+            return total;
+        }
+        return total || unit * saleQty(it);
+    }
+
+    // >>> NEW ---------------------------------------------------------
+    // INR rate of a charge currency (freight / insurance / misc) of item "it"
+    //   Ex-bond: Import Exchange Rate of the ex-bond transaction for that
+    //            currency (record of this invoice first), then the in-bond
+    //            transaction's, then the currency master
+    //   Other BEs: currency master u_rate_import, as before
+    var chargeRateCache = {};
+    function chargeRate(it, currencyId) {
+        currencyId = currencyId ? String(currencyId) : '';
+        if (!currencyId) {
+            return 0;
+        }
+        var trxIdOfItem = it.getValue('transaction') || '';
+        var cacheKey = trxIdOfItem + '|' + it.getValue('invoice_item') + '|' + currencyId;
+        if (chargeRateCache[cacheKey] !== undefined) {
+            return chargeRateCache[cacheKey];
+        }
+        var rate = 0;
+        if (it.transaction.type_of_bill_of_entry + '' == 'X') {
+            var trxIds = [trxIdOfItem, it.transaction.into_bond + ''];
+            for (var t = 0; t < trxIds.length && !rate; t++) {
+                if (!trxIds[t]) {
+                    continue;
+                }
+                var anyRate = 0;
+                var er = new GlideRecord(P + 'import_exchange_rate');
+                er.addQuery('transaction', trxIds[t]);
+                er.addQuery('currency', currencyId);
+                er.orderByDesc('sys_updated_on');
+                er.query();
+                while (er.next()) {
+                    var r = parseFloat(er.getValue('exchange_rate')) || 0;
+                    if (!r) {
+                        continue;
+                    }
+                    if (er.getValue('invoice') == it.getValue('invoice_item')) {
+                        rate = r; // record of this invoice
+                        break;
+                    }
+                    if (!anyRate) {
+                        anyRate = r;
+                    }
+                }
+                if (!rate) {
+                    rate = anyRate;
+                }
+            }
+            if (!rate) {
+                gs.warn('Item AV: no Import Exchange Rate for currency ' + currencyId + ' on ex-bond ' +
+                    it.transaction.getDisplayValue() + ' - currency master used');
+            }
+        }
+        if (!rate) {
+            var cur = new GlideRecord('fx_currency');
+            if (cur.get(currencyId)) {
+                rate = parseFloat(cur.getValue('u_rate_import')) || 0;
+            }
+        }
+        chargeRateCache[cacheKey] = rate;
+        return rate;
+    }
+    // <<< NEW ---------------------------------------------------------
+
+    // Assessable value (INR) of item "it" with item_value in the invoice currency
+    function calcAV(it, item_value) {
+        var inv = it.invoice_item;
+        var invoice = inv.invoice_value + '';
+        var freight = inv.freight_amoun0 + '';
+        var insurance = inv.insurance_amoun0 + '';
+
+        var load_applicable = false;
+        var load_on = inv.load_on;
+        var load_on_rate = inv.load_on_rate;
+        if (load_on_rate) {
+            load_applicable = true;
+        }
+        var load_rate = parseFloat(load_on_rate);
+
+        var examined_earlier = inv.whether_relationship_examined_earlier;
+
+        var cif = parseFloat(item_value) * inv.exchange_rate;
+
+        var invoice_value = parseFloat(invoice) * inv.exchange_rate;
+        // >>> NEW: ex-bond = Import Exchange Rate (chargeRate), other BEs = currency master
+        var freight_value = inv.freight_amoun0 ? parseFloat(freight) * chargeRate(it, inv.freight_currency) : 0.00;
+        var insurance_value = inv.insurance_amoun0 ? parseFloat(insurance) * chargeRate(it, inv.insurance_currency) : 0.00;
+        var misc = parseFloat((inv.miscellaneous_charges_amount || 0) * (chargeRate(it, inv.miscellaneous_charges_currenc0) || 0));
+        // <<< NEW
+
+        var freight_amount = (freight_value / invoice_value) * cif;
+
+        // ---- 20% Freight cap (rate-mode only), mirrors the invoice-level check ----
+        var misc_amount = (misc / invoice_value) * cif;
+        if (parseFloat(inv.freight_rate || 0) > 0) {
+            var total = cif + misc_amount;
+            var freight_20 = total * 0.20;
+
+            if (freight_amount > freight_20) {
+                freight_amount = freight_20;
+            } else {
+                var total_f = cif * 0.20;
+                if (freight_amount > total_f) {
+                    freight_amount = total_f;
+                }
+            }
+        }
+
+        var insurance_amount = (insurance_value / invoice_value) * cif;
+        var assessable_value = 0.00;
+        if (examined_earlier == false) {
+            assessable_value = cif + freight_amount + insurance_amount + misc_amount;
+        } else {
+            if (load_on == 'D') {
+                assessable_value = cif + freight_amount + insurance_amount + misc_amount;
+            }
+            if (load_on == 'A') {
+                if (!load_applicable) {
+                    assessable_value = cif + freight_amount + insurance_amount + misc_amount;
+                } else if (load_applicable) {
+                    assessable_value = cif + freight_amount + insurance_amount + misc_amount + ((load_rate / 100) * (cif + misc_amount));
+                }
+            } else if (load_on == 'B') {
+                if (!load_applicable) {
+                    assessable_value = cif + freight_amount + insurance_amount + misc_amount;
+                } else if (load_applicable) {
+                    assessable_value = cif + freight_amount + insurance_amount + misc_amount + ((load_rate / 100) * (cif + misc_amount));
+                }
+            }
+        }
+
+        if (it.transaction.x_satr_project_a_0_high_sea_sale_details) {
+            var invoiceValueINR_amount = parseFloat(inv.invoice_value);
+            var hss_load_amount = inv.hss_amount_inr;
+            var hss_item_value = it.item_value;
+            var value = (hss_load_amount / invoiceValueINR_amount) * hss_item_value;
+            assessable_value += value;
+        }
+
+        return assessable_value;
+    }
+
+    // ORIGINAL AV of an ex-bond line = in-bond item AV / in-bond qty x ex-bond qty
+    //   returns { value, how }
+    function originalAV(it) {
+        var qtyInfo = exbondQtyInfo(it);
+        var exQty = qtyInfo.qty;
+        var src = inbondItem(it);
+        if (src) {
+            var inAV = num(src.getValue('assessable_value_inr'));
+            var inQty = num(src.getValue('quantit0'));
+            if (inAV && inQty && exQty) {
+                return {
+                    value: inAV / inQty * exQty,
+                    how: 'in-bond item ' + it.getValue('inbond_inv_sl_no') + '/' + it.getValue('inbond_item_sl_no') +
+                        ' AV ' + inAV.toFixed(2) + ' / qty ' + inQty + ' x ex-bond qty ' + exQty +
+                        ' (' + qtyInfo.field + ')'
+                };
+            }
+        }
+        if (it.isValidField(ORIG_FIELD) && num(it.getValue(ORIG_FIELD))) {
+            var saved = num(it.getValue(ORIG_FIELD));
+            // Quantity changed in this save: saved original AV / old qty x new qty
+            if (it === current && previous && qtyInfo.field) {
+                var oldQty = num(previous.getValue(qtyInfo.field));
+                if (oldQty && exQty && oldQty !== exQty) {
+                    return {
+                        value: saved / oldQty * exQty,
+                        how: 'saved original AV ' + saved.toFixed(2) + ' / old qty ' + oldQty +
+                            ' x new qty ' + exQty + ' (' + qtyInfo.field + ', in-bond item not found)'
+                    };
+                }
+            }
+            return {
+                value: saved,
+                how: 'saved original AV (in-bond item not found / no AV or quantity)'
+            };
+        }
+        return {
+            value: calcAV(it, baseItemValue(it)),
+            how: 'calculated AV (in-bond item not found / no AV or quantity)'
+        };
+    }
+
+    // ---------------------------------------------------------------
+    // Unit price as per CE: difference goes to the invoice loading amount
+    // ---------------------------------------------------------------
+    if (current.unit_price_as_per_ce) {
+        var diff = baseItemValue(current) - current.item_value;
+        current.invoice_item.loading_amount = diff;
+        var gr1 = new GlideRecord(P + 'invoice_details');
+        gr1.addQuery('sys_id', current.invoice_item);
+        gr1.query();
+        while (gr1.next()) {
+            gr1.loading_amount = diff;
+            gr1.setWorkflow(false);
+            gr1.update();
+        }
+    }
+
+    // High sea % of one item: difference / original AV x 100, 2 decimals
+    //   null when the item has no sale value
+    function itemRate(origAV, saleValue) {
+        if (!saleValue || !origAV) {
+            return null;
+        }
+        return parseFloat(((saleValue - origAV) / origAV * 100).toFixed(2));
+    }
+
+    // Transaction: high_sea and average_high_sea - numbers, or '' = empty.
+    // Saved without rules, so no transaction rule increases the AVs again.
+    function saveTransaction(trxId, values, logText) {
+        var trx = new GlideRecord(P + 'transaction');
+        if (!trx.get(trxId)) {
+            return;
+        }
+        gs.info('High sea: ' + trx.getDisplayValue() + ' | ' + logText);
+        var changed = false;
+        for (var field in values) {
+            if (!trx.isValidField(field)) {
+                continue;   // optional field not created
+            }
+            var now = trx.getValue(field) || '';
+            var value = values[field];
+            var same = (value === '') ? now === '' : (now !== '' && parseFloat(now) === parseFloat(value));
+            if (!same) {
+                trx.setValue(field, value);
+                changed = true;
+            }
+        }
+        if (changed) {
+            trx.setWorkflow(false);
+            trx.update();
+        }
+    }
+
+    current.currency = current.invoice_item.invoice_currency;
+
+    var trxId = current.getValue('transaction');
+    var isExbond = current.transaction.type_of_bill_of_entry == 'X';
+
+    // ---------------------------------------------------------------
+    // Not ex-bond: calculated AV, as before
+    // ---------------------------------------------------------------
+    if (!isExbond) {
+        current.assessable_value_inr = calcAV(current, baseItemValue(current)).toFixed(2);
+        return;
+    }
+
+    // ---------------------------------------------------------------
+    // Ex-bond: original AV (in-bond AV for the ex-bond quantity)
+    // ---------------------------------------------------------------
+    var orig = originalAV(current);
+    var thisOrig = orig.value;
+    setIfField(ORIG_FIELD, thisOrig.toFixed(2));
+
+    var isSale = isTrue(current.transaction.sale);
+    if (!isSale || !trxId) {
+        current.assessable_value_inr = thisOrig.toFixed(2);
+        setIfField(DIFF_FIELD, '');
+        setIfField(ITEM_RATE_FIELD, '');
+        setIfField(ENH_FIELD, '');
+        gs.info('Ex-bond AV: item ' + current.getValue('item_serial_no') + ' | not a sale | original AV ' +
+            thisOrig.toFixed(2) + ' (' + orig.how + ')');
+        if (trxId) {
+            var empty = {
+                high_sea: ''
+            };
+            empty[AVG_FIELD] = '';
+            saveTransaction(trxId, empty, 'not a sale - high sea % emptied');
+        }
+        return;
+    }
+
+    var thisSale = saleValueINR(current);
+    var thisDiff = thisSale ? thisSale - thisOrig : 0;
+
+    // ---------------------------------------------------------------
+    // METHOD 1 - transaction-wise (sheet "Exbond Sale", Method 1)
+    //    A = sum of original AVs, S = sum of total sale values, D = S - A
+    //    every item: AV = original AV x S / A  (= original AV x (1 + D / A))
+    //    item:        difference = total_sale - original AV
+    //                 HSS sale rate % = difference / total_sale x 100
+    //    transaction: high_sea         = D / A x 100  (uplift on the AV, CDF "Exb HSS Chrg")
+    //                 average_high_sea = D / S x 100  (sheet "HSS Sale Rate" total)
+    //    ALL items of the transaction get their AV again (saved without
+    //    rules); an item without a sale value counts with sale = original AV.
+    // ---------------------------------------------------------------
+    if (HSS_METHOD === 'transaction') {
+        var sumA = thisOrig;
+        var sumS = thisSale || thisOrig;
+        var withSale = thisSale ? 1 : 0;
+        var missing = thisSale ? [] : [current.getValue('item_serial_no')];
+        var otherLines = [];
+        var oth = new GlideRecord(P + 'item_details');
+        oth.addQuery('transaction', trxId);
+        oth.addQuery('sys_id', '!=', current.getUniqueValue());
+        oth.query();
+        while (oth.next()) {
+            var oOrig = originalAV(oth).value;
+            var oSale = saleValueINR(oth);
+            otherLines.push({ id: oth.getUniqueValue(), orig: oOrig });
+            sumA += oOrig;
+            sumS += oSale || oOrig;
+            if (oSale) {
+                withSale++;
+            } else {
+                missing.push(oth.getValue('item_serial_no'));
+            }
+        }
+        var factor = (withSale && sumA) ? sumS / sumA : 1;
+
+        // This item
+        current.assessable_value_inr = (thisOrig * factor).toFixed(2);
+        setIfField(ENH_FIELD, enhancedUnitPrice(current.getValue('assessable_value_inr'), current));
+        setIfField(DIFF_FIELD, thisSale ? thisDiff.toFixed(2) : '');
+        setIfField(ITEM_RATE_FIELD, thisSale ? (thisDiff / thisSale * 100).toFixed(2) : '');
+
+        // The other items: same factor on their original AV
+        var changedItems = 0;
+        for (var k = 0; k < otherLines.length; k++) {
+            var line = otherLines[k];
+            var upd = new GlideRecord(P + 'item_details');
+            if (!upd.get(line.id)) {
+                continue;
+            }
+            var newAV = (line.orig * factor).toFixed(2);
+            var avSame = num(upd.getValue('assessable_value_inr')).toFixed(2) === newAV;
+            var origSame = !upd.isValidField(ORIG_FIELD) ||
+                num(upd.getValue(ORIG_FIELD)).toFixed(2) === line.orig.toFixed(2);
+            var newEnh = enhancedUnitPrice(newAV, upd);
+            var enhNow = upd.isValidField(ENH_FIELD) ? (upd.getValue(ENH_FIELD) || '') : '';
+            var enhSame = !upd.isValidField(ENH_FIELD) ||
+                (newEnh === '' ? enhNow === '' : (enhNow !== '' && num(enhNow).toFixed(2) === newEnh));
+            if (avSame && origSame && enhSame) {
+                continue;
+            }
+            upd.setValue('assessable_value_inr', newAV);
+            if (upd.isValidField(ORIG_FIELD)) {
+                upd.setValue(ORIG_FIELD, line.orig.toFixed(2));
+            }
+            if (upd.isValidField(ENH_FIELD)) {
+                upd.setValue(ENH_FIELD, newEnh);
+            }
+        //    upd.setWorkflow(false);   // no rules: this rule must not run again for it
+            upd.update();
+            changedItems++;
+        }
+        if (missing.length) {
+            gs.warn('High sea (method 1): no sale unit price / total sale on item(s) ' + missing.join(', ') +
+                ' - counted with sale value = original AV');
+        }
+
+        var m1 = {};
+        m1.high_sea = withSale && sumA ? ((sumS - sumA) / sumA * 100).toFixed(4) : '';
+        m1[AVG_FIELD] = withSale && sumS ? ((sumS - sumA) /sumA  * 100).toFixed(2) : '';
+        saveTransaction(trxId, m1, 'METHOD 1 (transaction-wise) | item ' + current.getValue('item_serial_no') +
+            ' | original AV ' + thisOrig.toFixed(2) + ' (' + orig.how + ')' +
+            ' | total sale ' + thisSale.toFixed(2) + ' | difference ' + thisDiff.toFixed(2) +
+            ' | AV ' + current.assessable_value_inr +
+            ' || A ' + sumA.toFixed(2) + ' | S ' + sumS.toFixed(2) + ' | D ' + (sumS - sumA).toFixed(2) +
+            ' | factor ' + factor.toFixed(6) + ' | high_sea (D/A) ' + (m1.high_sea || '(empty)') +
+            ' | average_high_sea (D/S) ' + (m1[AVG_FIELD] || '(empty)') +
+            ' | other items re-calculated ' + changedItems + ' of ' + otherLines.length);
+        return;
+    }
+
+    // ---------------------------------------------------------------
+    // ITEM-WISE (property x_satr_project_a_0.exbond.hss_method = item)
+    // Sale (sheet "Exbond Sale Computation")
+    //    difference  = total_sale - original AV
+    //    AV          = original AV + difference
+    //    high sea %  = difference / original AV x 100
+    //    Other items are NOT changed.
+    // ---------------------------------------------------------------
+    var thisRate = itemRate(thisOrig, thisSale);
+    current.assessable_value_inr = (thisOrig + thisDiff).toFixed(2);
+    setIfField(ENH_FIELD, enhancedUnitPrice(current.getValue('assessable_value_inr'), current));
+    setIfField(DIFF_FIELD, thisSale ? thisDiff.toFixed(2) : '');
+    setIfField(ITEM_RATE_FIELD, thisRate === null ? '' : thisRate.toFixed(2));
+
+    // Transaction: average of the items' high sea % and overall %
+    // (other items are only read)
+    var rates = [];                         // high sea % of items with a sale value
+    var noSaleValue = [];
+    var itemCount = 1;
+    var sumOrig = thisOrig;                 // A
+    var sumSale = thisSale || thisOrig;     // S
+    if (thisRate !== null) {
+        rates.push(thisRate);
+    } else {
+        noSaleValue.push(current.getValue('item_serial_no'));
+    }
+
+    var others = new GlideRecord(P + 'item_details');
+    others.addQuery('transaction', trxId);
+    others.addQuery('sys_id', '!=', current.getUniqueValue());
+    others.query();
+    while (others.next()) {
+        var otherOrig = originalAV(others).value;
+        var otherSale = saleValueINR(others);
+        var otherRate = itemRate(otherOrig, otherSale);
+        if (otherRate !== null) {
+            rates.push(otherRate);
+        } else {
+            noSaleValue.push(others.getValue('item_serial_no'));
+        }
+        sumOrig += otherOrig;
+        sumSale += otherSale || otherOrig;
+        itemCount++;
+    }
+    if (noSaleValue.length) {
+        gs.warn('High sea: no sale unit price / total sale on item(s) ' + noSaleValue.join(', ') +
+            ' - no high sea %, AV = original AV');
+    }
+
+    var trxValues = {};
+    var avgText = '';
+    var overallText = '';
+    if (rates.length && sumOrig) {
+        var rateSum = 0;
+        for (var r = 0; r < rates.length; r++) {
+            rateSum += rates[r];
+        }
+        avgText = (rateSum / rates.length).toFixed(2);
+        overallText = ((sumSale - sumOrig) / sumOrig * 100).toFixed(2);
+    }
+    trxValues.high_sea = overallText;
+    trxValues[AVG_FIELD] = avgText;
+
+    saveTransaction(trxId, trxValues, 'item ' + current.getValue('item_serial_no') +
+        ' | original AV ' + thisOrig.toFixed(2) + ' (' + orig.how + ')' +
+        ' | total sale ' + thisSale.toFixed(2) + ' | difference ' + thisDiff.toFixed(2) +
+        ' | AV ' + current.assessable_value_inr +
+        ' | high sea ' + (thisRate === null ? '(no sale value)' : thisRate.toFixed(2) + ' %') +
+        ' || items ' + itemCount + ', with sale value ' + rates.length +
+        ' | average high sea ' + (avgText ? avgText + ' %' : '(empty)') +
+        ' | overall ' + (overallText ? overallText + ' %' : '(empty)') + ' (other items not changed)');
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-22 12:43:46</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>9879cdab2b65e61035c0fedfce91bfb1</sys_id>
+        <sys_mod_count>194</sys_mod_count>
+        <sys_name>Assessable Value Calculation for Item</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_9879cdab2b65e61035c0fedfce91bfb1</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-08 07:08:36</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=9879cdab2b65e61035c0fedfce91bfb1"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>9879cdab2b65e61035c0fedfce91bfb1</id>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-22 12:45:11</sys_created_on>
+        <sys_id>b8c9c1eb2b65e61035c0fedfce91bfe6</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>nithin.s@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-22 12:45:11</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

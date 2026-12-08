@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>false</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_transaction</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_transaction">into_bondISNOTEMPTY^EQ<item endquery="false" field="into_bond" goto="false" newquery="false" operator="ISNOTEMPTY" or="false" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name> For Creation of the Exbound Records</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous) {
+
+    // Run only when invoice changes
+    if (!current.invoice_exbnd.changes()) {
+        return;
+    }
+
+    var gru = new global.GlideRecordUtil();
+
+    // Handle multiple invoices (comma-separated sys_ids)
+    var invoiceIds = current.invoice_exbnd.toString().split(',');
+
+    for (var i = 0; i < invoiceIds.length; i++) {
+
+        var invoiceId = invoiceIds[i];
+
+        // -----------------------------
+        // Copy Invoice Record
+        // -----------------------------
+
+        var source = new GlideRecord('x_satr_project_a_0_invoice_details');
+        source.addQuery('sys_id', invoiceId);
+        source.query();
+
+        if (source.next()) {
+
+            var target = new GlideRecord('x_satr_project_a_0_invoice_details');
+            target.initialize();
+
+            target.setWorkflow(false);
+            target.autoSysFields(false);
+
+            var data = {};
+
+            // Copy all fields
+            gru.populateFromGR(data, source);
+
+            // Prevent duplicate sys_id
+            delete data.sys_id;
+
+            // Merge data into new record
+            gru.mergeToGR(data, target);
+
+            // Link to transaction
+            target.transaction_number = current.sys_id;
+
+            var newInvoiceId = target.insert();
+
+            // -----------------------------
+            // Copy Item Records
+            // -----------------------------
+
+            var sourceItem = new GlideRecord('x_satr_project_a_0_item_details');
+            sourceItem.addQuery('invoice_item', invoiceId);
+            sourceItem.query();
+
+            while (sourceItem.next()) {
+
+                var targetItem = new GlideRecord('x_satr_project_a_0_item_details');
+                targetItem.initialize();
+
+                targetItem.setWorkflow(false);
+                targetItem.autoSysFields(false);
+
+                var dataItem = {};
+
+                // Copy item fields
+                gru.populateFromGR(dataItem, sourceItem);
+
+                // Prevent duplicate sys_id
+                delete dataItem.sys_id;
+
+                // Merge data
+                gru.mergeToGR(dataItem, targetItem);
+
+                // Set new references
+                targetItem.transaction = current.sys_id;
+                targetItem.invoice_item = newInvoiceId;
+
+                targetItem.insert();
+            }
+        }
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-03-31 06:42:05</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>4e03afc02b8c479035c0fedfce91bf03</sys_id>
+        <sys_mod_count>38</sys_mod_count>
+        <sys_name> For Creation of the Exbound Records</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_4e03afc02b8c479035c0fedfce91bf03</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-04-07 04:02:43</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=4e03afc02b8c479035c0fedfce91bf03"/>
+</record_update>

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description>Calculate the FOB amount when Currency is changed  according to the FOB currency</description>
+        <field>fob_currency</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>FOB amount on change of Currency(ET)</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+    if (isLoading || newValue === '') return;
+
+    // Skip if this currency was auto-set from invoice
+    if (g_form.getValue('fob_currency_auto_set') === 'true') {
+        g_form.setValue('fob_currency_auto_set', ''); // reset the flag
+        return; // skip calculation for auto-populated change
+    }
+
+    // Show Export Rate message
+    g_form.getReference('fob_currency', function(response) {
+        var exchange_rate = parseFloat(response.u_rate_export || 0);
+        g_form.showFieldMsg('fob_currency', 'Export Rate: ' + exchange_rate, 'info');
+        setTimeout(function() {
+            g_form.hideFieldMsg('fob_currency', true);
+        }, 10000);
+    });
+
+    var invoiceValue = parseFloat(g_form.getValue('product_value') || 0);
+    var invoiceCurrency = g_form.getValue('invoice_currency');
+    var fobRate = parseFloat(g_form.getValue('discount_on_fob_rate') || 0);
+
+    
+    if (!fobRate || fobRate <= 0) {
+        return;
+    }
+
+    var fobCurrency = g_form.getValue('fob_currency');
+    var transaction = g_form.getValue('export_transaction');
+
+    var gaFOB = new GlideAjax('LoadDetails');
+    gaFOB.addParam('sysparm_name', 'calculateF_I_Export');
+    gaFOB.addParam('sysparm_invoice', invoiceValue);
+    gaFOB.addParam('sysparm_invoiceCurrency', invoiceCurrency);
+    gaFOB.addParam('sysparm_currency', fobCurrency);
+    gaFOB.addParam('sysparm_rate', fobRate);
+    gaFOB.addParam('sysparm_transaction', transaction);
+
+    gaFOB.getXMLAnswer(function(response) {
+        if (response) {
+            g_form.setValue('discount_on_fob_rate_amount', response);
+        }
+    });
+}
+]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-12 07:14:12</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>2c5f0ef19357a210a36507dbd7373cfa</sys_id>
+        <sys_mod_count>7</sys_mod_count>
+        <sys_name>FOB amount on change of Currency(ET)</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_2c5f0ef19357a210a36507dbd7373cfa</sys_update_name>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-09-21 16:14:26</sys_updated_on>
+        <table>x_satr_project_a_0_export_invoice</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

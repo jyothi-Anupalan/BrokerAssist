@@ -1,0 +1,869 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_invoice_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_invoice_details">applicable_for_the_invoices=true^ORmiscellaneous_applicable_for_the_invoices=true^ORinsurance_applicable_for_the_invoices=true^freight_amoun0VALCHANGES^ORmiscellaneous_charges_amountVALCHANGES^ORfreight_currencyVALCHANGES^ORmiscellaneous_charges_currenc0VALCHANGES^ORinsurance_amoun0VALCHANGES^ORinsurance_currencyVALCHANGES^ORfreight_rateVALCHANGES^ORinsurance_rateVALCHANGES^ORmiscellaneous_chargesVALCHANGES^ORexchange_rateVALCHANGES^ORinvoice_valueVALCHANGES^EQ<item endquery="false" field="applicable_for_the_invoices" goto="false" newquery="false" operator="=" or="false" value="true"/>
+            <item endquery="false" field="miscellaneous_applicable_for_the_invoices" goto="false" newquery="false" operator="=" or="true" value="true"/>
+            <item endquery="false" field="insurance_applicable_for_the_invoices" goto="false" newquery="false" operator="=" or="true" value="true"/>
+            <item endquery="false" field="freight_amoun0" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item endquery="false" field="miscellaneous_charges_amount" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="freight_currency" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="miscellaneous_charges_currenc0" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="insurance_amoun0" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="insurance_currency" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="freight_rate" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="insurance_rate" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="miscellaneous_charges" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="exchange_rate" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="invoice_value" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Unified Invoice Split (Optimized)</name>
+        <order>1</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[// (function executeRule(current, previous /*null when async*/) {
+
+//     var P = 'x_satr_project_a_0_';
+
+//     // Checkbox ticked? getValue() gives "true"/"1"; "!!current.<checkbox>"
+//     // is a GlideElement object and counts as true even when unticked.
+//     function isTicked(rec, field) {
+//         var v = rec.getValue(field);
+//         return v == 'true' || v == '1';
+//     }
+
+//     // =========================================================
+//     // 1. CONFIGURATION
+//     // =========================================================
+//     var isExbond = (current.transaction_number.type_of_bill_of_entry == 'X');
+//     var saleFlag = current.transaction_number.sale + '';
+//     var isExbondSale = isExbond && (saleFlag == 'true' || saleFlag == '1');
+//     var txn = current.transaction_number + '';
+
+//     // The boxes of the TRANSACTION are the ones on invoice 01. The other
+//     // invoices can keep old ticks ("Applicable for all invoices mapping"
+//     // copies them only while the Freight box is unticked), so their own
+//     // boxes are never used.
+//     var isFirstInvoice = (current.getValue('invoice_si_no') == '01');
+//     var flagRec = current;
+//     if (!isFirstInvoice) {
+//         var first = new GlideRecord(P + 'invoice_details');
+//         first.addQuery('transaction_number', current.getValue('transaction_number'));
+//         first.addQuery('invoice_si_no', '01');
+//         first.setLimit(1);
+//         first.query();
+//         if (first.next()) {
+//             flagRec = first;
+//         }
+//     }
+
+//     var freightApplicable = isTicked(flagRec, 'applicable_for_the_invoices');
+//     var insuranceApplicable = isTicked(flagRec, 'insurance_applicable_for_the_invoices');
+//     var miscApplicable = isTicked(flagRec, 'miscellaneous_applicable_for_the_invoices');
+
+//     // Box unticked on this save of invoice 01 (true -> false)
+//     var insuranceDisabledNow = isFirstInvoice && !!previous && isTicked(previous, 'insurance_applicable_for_the_invoices') && !insuranceApplicable;
+//     var miscDisabledNow = isFirstInvoice && !!previous && isTicked(previous, 'miscellaneous_applicable_for_the_invoices') && !miscApplicable;
+
+//     if (!isExbond && !freightApplicable && !insuranceApplicable && !miscApplicable &&
+//         !insuranceDisabledNow && !miscDisabledNow) {
+//         return;
+//     }
+
+//     // =========================================================
+//     // 2. CHANGE DETECTION AND TRIGGERS
+//     // =========================================================
+//     var freightChanged = current.freight_amoun0.changes() || current.freight_rate.changes();
+//     var insuranceChanged = current.insurance_amoun0.changes() || current.insurance_rate.changes();
+//     var miscChanged = current.miscellaneous_charges_amount.changes();
+//     var valueChanged = current.invoice_value.changes();
+
+//     var applicableNowTrue = isFirstInvoice && !!previous && freightApplicable && !isTicked(previous, 'applicable_for_the_invoices');
+//     var insuranceEnabledNow = isFirstInvoice && !!previous && insuranceApplicable && !isTicked(previous, 'insurance_applicable_for_the_invoices');
+//     var miscEnabledNow = isFirstInvoice && !!previous && miscApplicable && !isTicked(previous, 'miscellaneous_applicable_for_the_invoices');
+
+//     // A split only starts from invoice 01 (the totals are taken from it)
+//     var freightTrigger = !isExbond && isFirstInvoice && freightApplicable && (freightChanged || applicableNowTrue);
+//     var insuranceTrigger = !isExbond && isFirstInvoice && insuranceApplicable && (insuranceChanged || insuranceEnabledNow);
+//     var miscTrigger = !isExbond && isFirstInvoice && miscApplicable && (miscChanged || miscEnabledNow);
+
+//     gs.info('Unified Split: ' + txn + ' | invoice ' + current.getValue('invoice_si_no') + ' | Exbond=' + isExbond +
+//         ' | Applicable F/I/M=' + freightApplicable + '/' + insuranceApplicable + '/' + miscApplicable +
+//         ' | Unticked I/M=' + insuranceDisabledNow + '/' + miscDisabledNow +
+//         ' | Changed F/I/M/Value=' + freightChanged + '/' + insuranceChanged + '/' + miscChanged + '/' + valueChanged +
+//         ' | Triggers F/I/M=' + freightTrigger + '/' + insuranceTrigger + '/' + miscTrigger);
+
+//     // Other charges: [rate field, amount field, currency field]
+//     var OTHER = [
+//         ['cost_of_containers', 'cost_of_containers_amount', 'cost_of_containers_currency'],
+//         ['brokerage_and_commissions', 'brokerage_and_commissions_amount', 'brokerage_and_commissions_currency'],
+//         ['handling_charges_rate_i', 'handling_charges_amount', 'handling_charges_currency'],
+//         ['cost_of_packing', 'cost_of_packing_amount', 'cost_of_packing_currency'],
+//         ['documentation', 'documentation_amount', 'documentation_currency'],
+//         ['cost_of_goods_and_services_rate', 'cost_of_goods_and_services_amount', 'cost_of_goods_and_services_currency'],
+//         ['royalties_and_licence_fees_rate', 'royalties_and_licence_fees', 'royalties_and_licence_fees_currency'],
+//         ['value_of_proceeds_which_accrue_rate_in', 'value_of_proceeds_which_accrue_amount', 'value_of_proceeds_which_accrue_currency'],
+//         ['cost_of_warranty_services_rate_in', 'cost_of_warranty_services_amount', 'cost_of_warranty_services_currency'],
+//         ['other_cost_or_payment_rate', 'other_cost_or_payment_amount', 'other_cost_or_payment_currency'],
+//         ['other_charges_rate', 'other_charges_amount', 'other_charges_and_payments_currency'],
+//         ['other_charges_related_to_the_carriage_of_goods', 'other_charges_related_to_the_carriage_of_goods_amount', 'other_charges_related_to_the_carriage_of_goods_currency']
+//     ];
+
+//     // =========================================================
+//     // 3. CLEAR SPLIT VALUES ON THE OTHER INVOICES (invoice 01 only)
+//     //    Not because the invoice value changed - only the charge
+//     //    being split, or whose box was just unticked.
+//     // =========================================================
+//     if (isFirstInvoice && !isExbond &&
+//         (freightTrigger || insuranceTrigger || miscTrigger || insuranceDisabledNow || miscDisabledNow)) {
+
+//         var clearGr = new GlideRecord(P + 'invoice_details');
+//         clearGr.addQuery('transaction_number', txn);
+//         clearGr.addQuery('invoice_si_no', '!=', '01');
+//         clearGr.query();
+//         while (clearGr.next()) {
+
+//             // Freight and the other charges (Freight box)
+//             if (freightTrigger && !current.freight_rate) {
+//                 clearGr.freight_rate = '';
+//                 clearGr.freight_amoun0 = '';
+//                 for (var c = 0; c < OTHER.length; c++) {
+//                     clearGr.setValue(OTHER[c][0], '');
+//                     clearGr.setValue(OTHER[c][1], '');
+//                 }
+//             }
+
+//             // Insurance
+//             if (insuranceTrigger) {
+//                 clearGr.insurance_rate = current.insurance_rate ? current.getValue('insurance_rate') : '';
+//                 clearGr.insurance_amoun0 = '';
+//             } else if (insuranceDisabledNow) {
+//                 clearGr.insurance_rate = '';
+//                 clearGr.insurance_amoun0 = '';
+//             }
+
+//             // Miscellaneous: box unticked -> split amounts no longer apply
+//             if (miscDisabledNow) {
+//                 clearGr.miscellaneous_charges = '';
+//                 clearGr.miscellaneous_charges_amount = '';
+//             }
+
+//             clearGr.setWorkflow(false);
+//             clearGr.update();
+//         }
+//     }
+
+//     // =========================================================
+//     // 4. PHASE 1 - TOTALS (not for ex-bond)
+//     //    Only ticked charges are split; freight / insurance / misc
+//     //    totals come from invoice 01.
+//     // =========================================================
+//     var invTotal = 0, freightTotal = 0, insuranceTotal = 0, miscTotal = 0;
+//     var otherTotal = [];
+//     for (var o = 0; o < OTHER.length; o++) {
+//         otherTotal.push(0);
+//     }
+
+//     if (!isExbond) {
+//         var gr = new GlideRecord(P + 'invoice_details');
+//         gr.addQuery('transaction_number', txn);
+//         gr.query();
+//         while (gr.next()) {
+//             invTotal += parseFloat(gr.invoice_value || 0) * parseFloat(gr.exchange_rate || 1);
+
+//             var isFirst = (gr.invoice_si_no == '01');
+//             if (freightApplicable && !gr.freight_rate && isFirst) {
+//                 freightTotal += parseFloat(gr.freight_amoun0 || 0) * parseFloat(gr.freight_currency.u_rate_import || 1);
+//             }
+//             if (insuranceApplicable && !gr.insurance_rate && isFirst) {
+//                 insuranceTotal += parseFloat(gr.insurance_amoun0 || 0) * parseFloat(gr.insurance_currency.u_rate_import || 1);
+//             }
+//             if (miscApplicable && !gr.miscellaneous_charges && isFirst) {
+//                 miscTotal += parseFloat(gr.miscellaneous_charges_amount || 0) * parseFloat(gr.miscellaneous_charges_currenc0.u_rate_import || 1);
+//             }
+//             if (freightApplicable) {
+//                 for (var t = 0; t < OTHER.length; t++) {
+//                     if (!parseFloat(gr.getValue(OTHER[t][0]))) {
+//                         otherTotal[t] += (parseFloat(gr.getValue(OTHER[t][1])) || 0) * parseFloat(gr[OTHER[t][2]].u_rate_import || 1);
+//                     }
+//                 }
+//             }
+//         }
+//     }
+
+//     // =========================================================
+//     // 5. PHASE 2 - EVERY INVOICE (ex-bond: this invoice only)
+//     // =========================================================
+//     var splitGr = new GlideRecord(P + 'invoice_details');
+//     splitGr.addQuery('transaction_number', txn);
+//     if (isExbond) {
+//         splitGr.addQuery('sys_id', current.getUniqueValue());
+//     }
+//     splitGr.query();
+
+//     while (splitGr.next()) {
+
+//         var isCurrentRow = (splitGr.getUniqueValue() == current.getUniqueValue());
+//         var invCurrency = splitGr.getValue('invoice_currency');
+//         var invExRate = parseFloat(splitGr.getValue('exchange_rate')) || 1;
+
+//         // INR per unit of a currency field (empty / invoice currency: exchange rate)
+//         var inrRateOf = function(field) {
+//             var cur = splitGr.getValue(field);
+//             if (!cur || cur == invCurrency) {
+//                 return invExRate;
+//             }
+//             return parseFloat(splitGr[field].u_rate_import) || 1;
+//         };
+
+//         // New amount of a split charge, or its amount converted after a
+//         // currency change on this invoice
+//         var splitCharge = function(applicable, rateField, amountField, currencyField, total, trigger, digits) {
+//             if (!applicable || parseFloat(splitGr.getValue(rateField))) {
+//                 return;
+//             }
+//             var curRate = parseFloat(splitGr[currencyField].u_rate_import || 1);
+//             if (trigger) {
+//                 gs.info('Unified Split: ' + amountField + ' of invoice ' + splitGr.getValue('invoice_si_no') + ' ' +
+//                     splitGr.getValue(amountField) + ' -> share of invoice 01 total (box on invoice 01 ticked)');
+//                 splitGr.setValue(amountField, (ratio * total / curRate).toFixed(digits));
+//             } else if (current[currencyField].changes() && isCurrentRow) {
+//                 var oldRate = previous ? (parseFloat(previous[currencyField].u_rate_import) || 1) : curRate;
+//                 var existing = parseFloat(splitGr.getValue(amountField)) || 0;
+//                 splitGr.setValue(amountField, (existing * oldRate / curRate).toFixed(amountField == 'freight_amoun0' ? 4 : 2));
+//             }
+//         };
+
+//         // -----------------------------------------------------
+//         // 5A. CHARGE SPLITTING (not for ex-bond)
+//         // -----------------------------------------------------
+//         if (!isExbond) {
+//             if (invTotal <= 0) {
+//                 continue;
+//             }
+//             var ratio = (parseFloat(splitGr.invoice_value || 0) * parseFloat(splitGr.exchange_rate || 1)) / invTotal;
+
+//             splitCharge(freightApplicable, 'freight_rate', 'freight_amoun0', 'freight_currency', freightTotal, freightTrigger, 2);
+//             splitCharge(insuranceApplicable, 'insurance_rate', 'insurance_amoun0', 'insurance_currency', insuranceTotal, insuranceTrigger, 2);
+//             splitCharge(miscApplicable, 'miscellaneous_charges', 'miscellaneous_charges_amount', 'miscellaneous_charges_currenc0', miscTotal, miscTrigger, 4);
+
+//             // Other charges (Freight box)
+//             if (freightApplicable) {
+//                 for (var k = 0; k < OTHER.length; k++) {
+//                     if (!parseFloat(splitGr.getValue(OTHER[k][0]))) {
+//                         var otherRate = parseFloat(splitGr[OTHER[k][2]].u_rate_import || 1);
+//                         splitGr.setValue(OTHER[k][1], (ratio * otherTotal[k] / otherRate).toFixed(2));
+//                     }
+//                 }
+//             }
+
+//             // -------------------------------------------------
+//             // 5B. RATE-BASED FREIGHT / INSURANCE (whenever a rate is
+//             //     present): (invoice INR + misc + other charges
+//             //     entered as amounts, INR) x rate %
+//             // -------------------------------------------------
+//             if (splitGr.freight_rate || splitGr.insurance_rate) {
+//                 var amountINR = function(rateField, amountField, currencyField) {
+//                     if (parseFloat(splitGr.getValue(rateField))) {
+//                         return 0;
+//                     }
+//                     return (parseFloat(splitGr.getValue(amountField)) || 0) * inrRateOf(currencyField);
+//                 };
+//                 var sum = (parseFloat(splitGr.getValue('invoice_value')) || 0) * invExRate +
+//                     amountINR('miscellaneous_charges', 'miscellaneous_charges_amount', 'miscellaneous_charges_currenc0');
+//                 for (var s = 0; s < OTHER.length; s++) {
+//                     sum += amountINR(OTHER[s][0], OTHER[s][1], OTHER[s][2]);
+//                 }
+
+//                 if (splitGr.freight_rate) {
+//                     if (!splitGr.freight_currency) {
+//                         splitGr.freight_currency = invCurrency;
+//                     }
+//                     splitGr.freight_amoun0 = (sum * parseFloat(splitGr.getValue('freight_rate')) / 100 / inrRateOf('freight_currency')).toFixed(2);
+//                 }
+//                 if (splitGr.insurance_rate) {
+//                     if (!splitGr.insurance_currency) {
+//                         splitGr.insurance_currency = invCurrency;
+//                     }
+//                     splitGr.insurance_amoun0 = (sum * parseFloat(splitGr.getValue('insurance_rate')) / 100 / inrRateOf('insurance_currency')).toFixed(2);
+//                 }
+//             }
+//         }
+
+//         // -----------------------------------------------------
+//         // 6. ASSESSABLE VALUE OF THE INVOICE
+//         //    Freight, insurance and misc always count - the boxes
+//         //    only decide whether a charge is split.
+//         // -----------------------------------------------------
+//         var invoiceValue = parseFloat(splitGr.invoice_value || 0);
+//         var total_invoice = invoiceValue * parseFloat(splitGr.exchange_rate || 1);
+//         var freight = (parseFloat(splitGr.getValue('freight_amoun0')) || 0) * inrRateOf('freight_currency');
+//         var insurance = (parseFloat(splitGr.getValue('insurance_amoun0')) || 0) * inrRateOf('insurance_currency');
+//         var miss_charges = (parseFloat(splitGr.getValue('miscellaneous_charges_amount')) || 0) * inrRateOf('miscellaneous_charges_currenc0');
+
+//         var examined = splitGr.whether_relationship_examined_earlier;   // as in your rule
+//         var load = parseFloat(splitGr.load_on_rate || 0);
+//         var load_on = splitGr.load_on;
+
+//         // 20 % air freight cap (of invoice + misc)
+//         if (current.transaction_number.x_satr_project_a_0_mode_of_transport_air_sea == 'AIR') {
+//             var freight_20 = (total_invoice + miss_charges) * 0.20;
+//             if (freight > freight_20) {
+//                 freight = freight_20;
+//             }
+//         }
+
+//         var assessable_value = total_invoice + freight + insurance + miss_charges;
+//         if (examined && (load_on == 'A' || load_on == 'B')) {
+//             assessable_value += (load / 100) * (total_invoice + miss_charges);
+//         }
+
+//         // -----------------------------------------------------
+//         // 7. HSS AUTO-CORRECTION (unchanged)
+//         // -----------------------------------------------------
+//         if (splitGr.transaction_number.x_satr_project_a_0_high_sea_sale_details) {
+//             if (isCurrentRow && (!previous || splitGr.hss_invoice_value != previous.hss_invoice_value)) {
+//                 splitGr.hss_amount_inr = '';
+//                 splitGr.hss_rate = '';
+
+//                 var invoiceValueINR = parseFloat(assessable_value.toFixed(2));
+//                 var hssRate = parseFloat(splitGr.hss_rate || 0);
+//                 var hssInvoiceValue = parseFloat(splitGr.hss_invoice_value || 0);
+//                 var minHSS = invoiceValueINR * 0.02;
+//                 var hssDifference = hssInvoiceValue - invoiceValueINR;
+
+//                 if (!hssRate || hssRate === 0) {
+//                     if (parseFloat(hssDifference.toFixed(2)) <= parseFloat(minHSS.toFixed(2))) {
+//                         splitGr.hss_rate = '2';
+//                         splitGr.hss_amount_inr = minHSS;
+//                         assessable_value += parseFloat(minHSS);
+//                     } else if (hssInvoiceValue && parseFloat(hssDifference.toFixed(2)) > parseFloat(minHSS.toFixed(2))) {
+//                         var difference = parseFloat(hssDifference.toFixed(2));
+//                         splitGr.hss_amount_inr = difference;
+//                         assessable_value += difference;
+//                     }
+//                 }
+//             } else {
+//                 // Other invoices keep their existing HSS amount
+//                 assessable_value += parseFloat(splitGr.hss_amount_inr || 0);
+//             }
+//         }
+
+//         // -----------------------------------------------------
+//         // 8. ASSESSABLE VALUE TO THE ITEMS
+//         //    Not for an ex-bond SALE: the item rule sets the item
+//         //    AVs with the high sea rate.
+//         // -----------------------------------------------------
+//         if (!isExbondSale) {
+//             var item = new GlideRecord(P + 'item_details');
+//             item.addQuery('transaction', splitGr.transaction_number);
+//             item.addQuery('invoice_item', splitGr.sys_id);
+//             item.query();
+//             while (item.next()) {
+//                 var item_value = parseFloat(item.item_value || 0);
+//                 var item_ass = invoiceValue ? (assessable_value / invoiceValue) * item_value : 0;
+//                 item.assessable_value_inr = Math.round(item_ass * 100) / 100;
+//                 item.update();
+//             }
+//         }
+
+//         // -----------------------------------------------------
+//         // 9. SAVE THE INVOICE, keep current in sync
+//         // -----------------------------------------------------
+//         splitGr.setWorkflow(false);
+//         splitGr.update();
+
+//         if (isCurrentRow) {
+//             current.freight_amoun0 = splitGr.freight_amoun0;
+//             current.insurance_amoun0 = splitGr.insurance_amoun0;
+//             current.miscellaneous_charges_amount = splitGr.miscellaneous_charges_amount;
+//             current.hss_amount_inr = splitGr.hss_amount_inr;
+//             current.hss_rate = splitGr.hss_rate;
+//         }
+//     }
+
+// })(current, previous);
+(function executeRule(current, previous /*null when async*/) {
+
+    var P = 'x_satr_project_a_0_';
+
+    // Checkbox ticked? getValue() gives "true"/"1"; "!!current.<checkbox>"
+    // is a GlideElement object and counts as true even when unticked.
+    function isTicked(rec, field) {
+        var v = rec.getValue(field);
+        return v == 'true' || v == '1';
+    }
+
+    // =========================================================
+    // 1. CONFIGURATION
+    // =========================================================
+    var isExbond = (current.transaction_number.type_of_bill_of_entry == 'X');
+    var saleFlag = current.transaction_number.sale + '';
+    var isExbondSale = isExbond && (saleFlag == 'true' || saleFlag == '1');
+    var txn = current.transaction_number + '';
+
+    // The boxes of the TRANSACTION are the ones on invoice 01. The other
+    // invoices can keep old ticks ("Applicable for all invoices mapping"
+    // copies them only while the Freight box is unticked), so their own
+    // boxes are never used.
+    var isFirstInvoice = (current.getValue('invoice_si_no') == '01');
+    var flagRec = current;
+    if (!isFirstInvoice) {
+        var first = new GlideRecord(P + 'invoice_details');
+        first.addQuery('transaction_number', current.getValue('transaction_number'));
+        first.addQuery('invoice_si_no', '01');
+        first.setLimit(1);
+        first.query();
+        if (first.next()) {
+            flagRec = first;
+        }
+    }
+
+    var freightApplicable = isTicked(flagRec, 'applicable_for_the_invoices');
+    var insuranceApplicable = isTicked(flagRec, 'insurance_applicable_for_the_invoices');
+    var miscApplicable = isTicked(flagRec, 'miscellaneous_applicable_for_the_invoices');
+
+    // Box unticked on this save of invoice 01 (true -> false)
+    var insuranceDisabledNow = isFirstInvoice && !!previous && isTicked(previous, 'insurance_applicable_for_the_invoices') && !insuranceApplicable;
+    var miscDisabledNow = isFirstInvoice && !!previous && isTicked(previous, 'miscellaneous_applicable_for_the_invoices') && !miscApplicable;
+
+    if (!isExbond && !freightApplicable && !insuranceApplicable && !miscApplicable &&
+        !insuranceDisabledNow && !miscDisabledNow) {
+        return;
+    }
+
+    // =========================================================
+    // >>> NEW: EX-BOND EXCHANGE RATES
+    //     INR rate of a currency for an ex-bond invoice, from the
+    //     Import Exchange Rate table:
+    //       1. ex-bond transaction, record of this invoice
+    //       2. ex-bond transaction, any record of that currency
+    //       3. in-bond transaction (into_bond), record of that currency
+    //     Returns 0 when nothing is found (caller falls back).
+    // =========================================================
+    var exRateCache = {};
+    var inBondTxn = isExbond ? (current.transaction_number.into_bond + '') : '';
+
+    function exbondRate(invoiceId, currencyId) {
+        if (!isExbond || !currencyId) {
+            return 0;
+        }
+        var key = invoiceId + '|' + currencyId;
+        if (exRateCache[key] !== undefined) {
+            return exRateCache[key];
+        }
+        var rate = 0;
+        var trxIds = [txn, inBondTxn];
+        for (var x = 0; x < trxIds.length && !rate; x++) {
+            if (!trxIds[x]) {
+                continue;
+            }
+            var anyRate = 0;
+            var er = new GlideRecord(P + 'import_exchange_rate');
+            er.addQuery('transaction', trxIds[x]);
+            er.addQuery('currency', currencyId);
+            er.orderByDesc('sys_updated_on');
+            er.query();
+            while (er.next()) {
+                var r = parseFloat(er.getValue('exchange_rate')) || 0;
+                if (!r) {
+                    continue;
+                }
+                if (er.getValue('invoice') == invoiceId) {
+                    rate = r; // record of this invoice
+                    break;
+                }
+                if (!anyRate) {
+                    anyRate = r;
+                }
+            }
+            if (!rate) {
+                rate = anyRate;
+            }
+        }
+        exRateCache[key] = rate;
+        return rate;
+    }
+    // <<< NEW
+
+    // =========================================================
+    // 2. CHANGE DETECTION AND TRIGGERS
+    // =========================================================
+    var freightChanged = current.freight_amoun0.changes() || current.freight_rate.changes();
+    var insuranceChanged = current.insurance_amoun0.changes() || current.insurance_rate.changes();
+    var miscChanged = current.miscellaneous_charges_amount.changes();
+    var valueChanged = current.invoice_value.changes();
+
+    var applicableNowTrue = isFirstInvoice && !!previous && freightApplicable && !isTicked(previous, 'applicable_for_the_invoices');
+    var insuranceEnabledNow = isFirstInvoice && !!previous && insuranceApplicable && !isTicked(previous, 'insurance_applicable_for_the_invoices');
+    var miscEnabledNow = isFirstInvoice && !!previous && miscApplicable && !isTicked(previous, 'miscellaneous_applicable_for_the_invoices');
+
+    // A split only starts from invoice 01 (the totals are taken from it)
+    var freightTrigger = !isExbond && isFirstInvoice && freightApplicable && (freightChanged || applicableNowTrue);
+    var insuranceTrigger = !isExbond && isFirstInvoice && insuranceApplicable && (insuranceChanged || insuranceEnabledNow);
+    var miscTrigger = !isExbond && isFirstInvoice && miscApplicable && (miscChanged || miscEnabledNow);
+
+    gs.info('Unified Split: ' + txn + ' | invoice ' + current.getValue('invoice_si_no') + ' | Exbond=' + isExbond +
+        ' | Applicable F/I/M=' + freightApplicable + '/' + insuranceApplicable + '/' + miscApplicable +
+        ' | Unticked I/M=' + insuranceDisabledNow + '/' + miscDisabledNow +
+        ' | Changed F/I/M/Value=' + freightChanged + '/' + insuranceChanged + '/' + miscChanged + '/' + valueChanged +
+        ' | Triggers F/I/M=' + freightTrigger + '/' + insuranceTrigger + '/' + miscTrigger);
+
+    // Other charges: [rate field, amount field, currency field]
+    var OTHER = [
+        ['cost_of_containers', 'cost_of_containers_amount', 'cost_of_containers_currency'],
+        ['brokerage_and_commissions', 'brokerage_and_commissions_amount', 'brokerage_and_commissions_currency'],
+        ['handling_charges_rate_i', 'handling_charges_amount', 'handling_charges_currency'],
+        ['cost_of_packing', 'cost_of_packing_amount', 'cost_of_packing_currency'],
+        ['documentation', 'documentation_amount', 'documentation_currency'],
+        ['cost_of_goods_and_services_rate', 'cost_of_goods_and_services_amount', 'cost_of_goods_and_services_currency'],
+        ['royalties_and_licence_fees_rate', 'royalties_and_licence_fees', 'royalties_and_licence_fees_currency'],
+        ['value_of_proceeds_which_accrue_rate_in', 'value_of_proceeds_which_accrue_amount', 'value_of_proceeds_which_accrue_currency'],
+        ['cost_of_warranty_services_rate_in', 'cost_of_warranty_services_amount', 'cost_of_warranty_services_currency'],
+        ['other_cost_or_payment_rate', 'other_cost_or_payment_amount', 'other_cost_or_payment_currency'],
+        ['other_charges_rate', 'other_charges_amount', 'other_charges_and_payments_currency'],
+        ['other_charges_related_to_the_carriage_of_goods', 'other_charges_related_to_the_carriage_of_goods_amount', 'other_charges_related_to_the_carriage_of_goods_currency']
+    ];
+
+    // =========================================================
+    // 3. CLEAR SPLIT VALUES ON THE OTHER INVOICES (invoice 01 only)
+    //    Not because the invoice value changed - only the charge
+    //    being split, or whose box was just unticked.
+    // =========================================================
+    if (isFirstInvoice && !isExbond &&
+        (freightTrigger || insuranceTrigger || miscTrigger || insuranceDisabledNow || miscDisabledNow)) {
+
+        var clearGr = new GlideRecord(P + 'invoice_details');
+        clearGr.addQuery('transaction_number', txn);
+        clearGr.addQuery('invoice_si_no', '!=', '01');
+        clearGr.query();
+        while (clearGr.next()) {
+
+            // Freight and the other charges (Freight box)
+            if (freightTrigger && !current.freight_rate) {
+                clearGr.freight_rate = '';
+                clearGr.freight_amoun0 = '';
+                for (var c = 0; c < OTHER.length; c++) {
+                    clearGr.setValue(OTHER[c][0], '');
+                    clearGr.setValue(OTHER[c][1], '');
+                }
+            }
+
+            // Insurance
+            if (insuranceTrigger) {
+                clearGr.insurance_rate = current.insurance_rate ? current.getValue('insurance_rate') : '';
+                clearGr.insurance_amoun0 = '';
+            } else if (insuranceDisabledNow) {
+                clearGr.insurance_rate = '';
+                clearGr.insurance_amoun0 = '';
+            }
+
+            // Miscellaneous: box unticked -> split amounts no longer apply
+            if (miscDisabledNow) {
+                clearGr.miscellaneous_charges = '';
+                clearGr.miscellaneous_charges_amount = '';
+            }
+
+            clearGr.setWorkflow(false);
+            clearGr.update();
+        }
+    }
+
+    // =========================================================
+    // 4. PHASE 1 - TOTALS (not for ex-bond)
+    //    Only ticked charges are split; freight / insurance / misc
+    //    totals come from invoice 01.
+    // =========================================================
+    var invTotal = 0, freightTotal = 0, insuranceTotal = 0, miscTotal = 0;
+    var otherTotal = [];
+    for (var o = 0; o < OTHER.length; o++) {
+        otherTotal.push(0);
+    }
+
+    if (!isExbond) {
+        var gr = new GlideRecord(P + 'invoice_details');
+        gr.addQuery('transaction_number', txn);
+        gr.query();
+        while (gr.next()) {
+            invTotal += parseFloat(gr.invoice_value || 0) * parseFloat(gr.exchange_rate || 1);
+
+            var isFirst = (gr.invoice_si_no == '01');
+            if (freightApplicable && !gr.freight_rate && isFirst) {
+                freightTotal += parseFloat(gr.freight_amoun0 || 0) * parseFloat(gr.freight_currency.u_rate_import || 1);
+            }
+            if (insuranceApplicable && !gr.insurance_rate && isFirst) {
+                insuranceTotal += parseFloat(gr.insurance_amoun0 || 0) * parseFloat(gr.insurance_currency.u_rate_import || 1);
+            }
+            if (miscApplicable && !gr.miscellaneous_charges && isFirst) {
+                miscTotal += parseFloat(gr.miscellaneous_charges_amount || 0) * parseFloat(gr.miscellaneous_charges_currenc0.u_rate_import || 1);
+            }
+            if (freightApplicable) {
+                for (var t = 0; t < OTHER.length; t++) {
+                    if (!parseFloat(gr.getValue(OTHER[t][0]))) {
+                        otherTotal[t] += (parseFloat(gr.getValue(OTHER[t][1])) || 0) * parseFloat(gr[OTHER[t][2]].u_rate_import || 1);
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================
+    // 5. PHASE 2 - EVERY INVOICE (ex-bond: this invoice only)
+    // =========================================================
+    var splitGr = new GlideRecord(P + 'invoice_details');
+    splitGr.addQuery('transaction_number', txn);
+    if (isExbond) {
+        splitGr.addQuery('sys_id', current.getUniqueValue());
+    }
+    splitGr.query();
+
+    while (splitGr.next()) {
+
+        var isCurrentRow = (splitGr.getUniqueValue() == current.getUniqueValue());
+        var invCurrency = splitGr.getValue('invoice_currency');
+        var invExRate = parseFloat(splitGr.getValue('exchange_rate')) || 0;
+
+        // >>> NEW: ex-bond invoice without an exchange rate -> Import
+        //     Exchange Rate of the invoice currency
+        if (!invExRate && isExbond) {
+            invExRate = exbondRate(splitGr.getUniqueValue(), invCurrency);
+        }
+        invExRate = invExRate || 1;
+        // <<< NEW
+
+        // INR per unit of a currency field
+        //   Ex-bond: Import Exchange Rate of that currency (NEW)
+        //   Otherwise / not found: empty or invoice currency -> invoice
+        //   exchange rate, other currency -> currency master
+        var inrRateOf = function(field) {
+            var cur = splitGr.getValue(field);
+
+            // >>> NEW
+            if (isExbond && cur) {
+                var exr = exbondRate(splitGr.getUniqueValue(), cur);
+                if (exr) {
+                    return exr;
+                }
+                if (cur != invCurrency) {
+                    gs.warn('Unified Split: no Import Exchange Rate for ' + field + ' (' + splitGr[field].getDisplayValue() +
+                        ') on ex-bond ' + current.transaction_number.getDisplayValue() + ' - currency master used');
+                }
+            }
+            // <<< NEW
+
+            if (!cur || cur == invCurrency) {
+                return invExRate;
+            }
+            return parseFloat(splitGr[field].u_rate_import) || 1;
+        };
+
+        // New amount of a split charge, or its amount converted after a
+        // currency change on this invoice
+        var splitCharge = function(applicable, rateField, amountField, currencyField, total, trigger, digits) {
+            if (!applicable || parseFloat(splitGr.getValue(rateField))) {
+                return;
+            }
+            var curRate = parseFloat(splitGr[currencyField].u_rate_import || 1);
+            if (trigger) {
+                gs.info('Unified Split: ' + amountField + ' of invoice ' + splitGr.getValue('invoice_si_no') + ' ' +
+                    splitGr.getValue(amountField) + ' -> share of invoice 01 total (box on invoice 01 ticked)');
+                splitGr.setValue(amountField, (ratio * total / curRate).toFixed(digits));
+            } else if (current[currencyField].changes() && isCurrentRow) {
+                var oldRate = previous ? (parseFloat(previous[currencyField].u_rate_import) || 1) : curRate;
+                var existing = parseFloat(splitGr.getValue(amountField)) || 0;
+                splitGr.setValue(amountField, (existing * oldRate / curRate).toFixed(amountField == 'freight_amoun0' ? 4 : 2));
+            }
+        };
+
+        // -----------------------------------------------------
+        // 5A. CHARGE SPLITTING (not for ex-bond)
+        // -----------------------------------------------------
+        if (!isExbond) {
+            if (invTotal <= 0) {
+                continue;
+            }
+            var ratio = (parseFloat(splitGr.invoice_value || 0) * parseFloat(splitGr.exchange_rate || 1)) / invTotal;
+
+            splitCharge(freightApplicable, 'freight_rate', 'freight_amoun0', 'freight_currency', freightTotal, freightTrigger, 2);
+            splitCharge(insuranceApplicable, 'insurance_rate', 'insurance_amoun0', 'insurance_currency', insuranceTotal, insuranceTrigger, 2);
+            splitCharge(miscApplicable, 'miscellaneous_charges', 'miscellaneous_charges_amount', 'miscellaneous_charges_currenc0', miscTotal, miscTrigger, 4);
+
+            // Other charges (Freight box)
+            if (freightApplicable) {
+                for (var k = 0; k < OTHER.length; k++) {
+                    if (!parseFloat(splitGr.getValue(OTHER[k][0]))) {
+                        var otherRate = parseFloat(splitGr[OTHER[k][2]].u_rate_import || 1);
+                        splitGr.setValue(OTHER[k][1], (ratio * otherTotal[k] / otherRate).toFixed(2));
+                    }
+                }
+            }
+
+            // -------------------------------------------------
+            // 5B. RATE-BASED FREIGHT / INSURANCE (whenever a rate is
+            //     present): (invoice INR + misc + other charges
+            //     entered as amounts, INR) x rate %
+            // -------------------------------------------------
+            if (splitGr.freight_rate || splitGr.insurance_rate) {
+                var amountINR = function(rateField, amountField, currencyField) {
+                    if (parseFloat(splitGr.getValue(rateField))) {
+                        return 0;
+                    }
+                    return (parseFloat(splitGr.getValue(amountField)) || 0) * inrRateOf(currencyField);
+                };
+                var sum = (parseFloat(splitGr.getValue('invoice_value')) || 0) * invExRate +
+                    amountINR('miscellaneous_charges', 'miscellaneous_charges_amount', 'miscellaneous_charges_currenc0');
+                for (var s = 0; s < OTHER.length; s++) {
+                    sum += amountINR(OTHER[s][0], OTHER[s][1], OTHER[s][2]);
+                }
+
+                if (splitGr.freight_rate) {
+                    if (!splitGr.freight_currency) {
+                        splitGr.freight_currency = invCurrency;
+                    }
+                    splitGr.freight_amoun0 = (sum * parseFloat(splitGr.getValue('freight_rate')) / 100 / inrRateOf('freight_currency')).toFixed(2);
+                }
+                if (splitGr.insurance_rate) {
+                    if (!splitGr.insurance_currency) {
+                        splitGr.insurance_currency = invCurrency;
+                    }
+                    splitGr.insurance_amoun0 = (sum * parseFloat(splitGr.getValue('insurance_rate')) / 100 / inrRateOf('insurance_currency')).toFixed(2);
+                }
+            }
+        }
+
+        // -----------------------------------------------------
+        // 6. ASSESSABLE VALUE OF THE INVOICE
+        //    Freight, insurance and misc always count - the boxes
+        //    only decide whether a charge is split.
+        //    Ex-bond: inrRateOf() takes the Import Exchange Rate of
+        //    each charge's currency (NEW).
+        // -----------------------------------------------------
+        var invoiceValue = parseFloat(splitGr.invoice_value || 0);
+        var total_invoice = invoiceValue * (isExbond ? invExRate : parseFloat(splitGr.exchange_rate || 1));
+        var freight = (parseFloat(splitGr.getValue('freight_amoun0')) || 0) * inrRateOf('freight_currency');
+        var insurance = (parseFloat(splitGr.getValue('insurance_amoun0')) || 0) * inrRateOf('insurance_currency');
+        var miss_charges = (parseFloat(splitGr.getValue('miscellaneous_charges_amount')) || 0) * inrRateOf('miscellaneous_charges_currenc0');
+
+        var examined = splitGr.whether_relationship_examined_earlier;   // as in your rule
+        var load = parseFloat(splitGr.load_on_rate || 0);
+        var load_on = splitGr.load_on;
+
+        // 20 % air freight cap (of invoice + misc)
+        if (current.transaction_number.x_satr_project_a_0_mode_of_transport_air_sea == 'AIR') {
+            var freight_20 = (total_invoice + miss_charges) * 0.20;
+            if (freight > freight_20) {
+                freight = freight_20;
+            }
+        }
+
+        var assessable_value = total_invoice + freight + insurance + miss_charges;
+        if (examined && (load_on == 'A' || load_on == 'B')) {
+            assessable_value += (load / 100) * (total_invoice + miss_charges);
+        }
+
+        // -----------------------------------------------------
+        // 7. HSS AUTO-CORRECTION (unchanged)
+        // -----------------------------------------------------
+        if (splitGr.transaction_number.x_satr_project_a_0_high_sea_sale_details) {
+            if (isCurrentRow && (!previous || splitGr.hss_invoice_value != previous.hss_invoice_value)) {
+                splitGr.hss_amount_inr = '';
+                splitGr.hss_rate = '';
+
+                var invoiceValueINR = parseFloat(assessable_value.toFixed(2));
+                var hssRate = parseFloat(splitGr.hss_rate || 0);
+                var hssInvoiceValue = parseFloat(splitGr.hss_invoice_value || 0);
+                var minHSS = invoiceValueINR * 0.02;
+                var hssDifference = hssInvoiceValue - invoiceValueINR;
+
+                if (!hssRate || hssRate === 0) {
+                    if (parseFloat(hssDifference.toFixed(2)) <= parseFloat(minHSS.toFixed(2))) {
+                        splitGr.hss_rate = '2';
+                        splitGr.hss_amount_inr = minHSS;
+                        assessable_value += parseFloat(minHSS);
+                    } else if (hssInvoiceValue && parseFloat(hssDifference.toFixed(2)) > parseFloat(minHSS.toFixed(2))) {
+                        var difference = parseFloat(hssDifference.toFixed(2));
+                        splitGr.hss_amount_inr = difference;
+                        assessable_value += difference;
+                    }
+                }
+            } else {
+                // Other invoices keep their existing HSS amount
+                assessable_value += parseFloat(splitGr.hss_amount_inr || 0);
+            }
+        }
+
+        // -----------------------------------------------------
+        // 8. ASSESSABLE VALUE TO THE ITEMS
+        //    Not for an ex-bond SALE: the item rule sets the item
+        //    AVs with the high sea rate.
+        // -----------------------------------------------------
+        if (!isExbondSale) {
+            var item = new GlideRecord(P + 'item_details');
+            item.addQuery('transaction', splitGr.transaction_number);
+            item.addQuery('invoice_item', splitGr.sys_id);
+            item.query();
+            while (item.next()) {
+                var item_value = parseFloat(item.item_value || 0);
+                var item_ass = invoiceValue ? (assessable_value / invoiceValue) * item_value : 0;
+                item.assessable_value_inr = Math.round(item_ass * 100) / 100;
+                item.update();
+            }
+        }
+
+        // -----------------------------------------------------
+        // 9. SAVE THE INVOICE, keep current in sync
+        // -----------------------------------------------------
+        splitGr.setWorkflow(false);
+        splitGr.update();
+
+        if (isCurrentRow) {
+            current.freight_amoun0 = splitGr.freight_amoun0;
+            current.insurance_amoun0 = splitGr.insurance_amoun0;
+            current.miscellaneous_charges_amount = splitGr.miscellaneous_charges_amount;
+            current.hss_amount_inr = splitGr.hss_amount_inr;
+            current.hss_rate = splitGr.hss_rate;
+        }
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-05-12 05:25:17</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>a111b76593788310a36507dbd7373c62</sys_id>
+        <sys_mod_count>103</sys_mod_count>
+        <sys_name>Unified Invoice Split (Optimized)</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_a111b76593788310a36507dbd7373c62</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-08 07:02:45</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=a111b76593788310a36507dbd7373c62"/>
+</record_update>

@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.SPEntryPage</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>SPEntryPage</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[/** 
+ *
+ *  Service Portal sample script include to indicate 
+ *  1. which login page should be used
+ *  2. the starting page after the user is authenticated 
+ * 
+ *  Script is configured using system properties
+ 
+ *  PROPERTY                        VALUE
+ *  glide.entry.page.script         new SPEntryPage().getLoginURL(); 
+ *  glide.entry.first.page.script   new SPEntryPage().getFirstPageURL();
+ * hii
+ * functions can return a path or null if no overrides are necessary
+ * 
+ **/
+var SPEntryPage = Class.create();
+
+SPEntryPage.prototype = {
+
+    initialize: function() {
+		gs.info("into_script-1");
+        this.logVariables = false; // for debugging 
+if (gs.getUser().isMemberOf('0d59b9774757561081b2d94c416d43d0')){
+		//	if(gs.getUserID()==="38b482334797561081b2d94c416d4317"){
+
+					gs.info("user logged in  "+gs.getUserID());
+			this.portal="/user_verification?id=secondary_login";
+			gs.addInfoMessage("Welcome to Secondary Login");
+
+		}
+       // this.portal = this.getDefaultPortal(); // The URL suffix for default portal
+	 //  this.portal="/esc";
+    },
+
+    /***
+     *
+     * Fetch the default portal suffix
+     *
+     **/
+    getDefaultPortal: function() {
+        var gr = new GlideRecord("sp_portal");
+        gr.addQuery("default", true);
+        gr.query();
+        if (gr.next())
+            return "/" + gr.getValue("url_suffix") + "/";
+
+        return "/user_verification/";
+    },
+    /***
+     *
+     * Referred to by property: glide.entry.page.script
+     * 
+     **/
+    getLoginURL: function() {
+        // When requesting a page directly (eg: /problem_list.do)
+        // The platform session_timeout.do sets the login page to welcome.do
+        // Since we are handling the login, clear that value
+        var session = gs.getSession();
+        var nt = session.getProperty("nav_to");
+        var sPage = session.getProperty("starting_page");
+        if (nt == "welcome.do")
+            session.clearProperty("nav_to");
+
+        if (!sPage && !nt)
+            session.putProperty("starting_page", gs.getProperty("glide.login.home"));
+
+        // Send the user to the portal's login page
+        var portalGR = new GlideRecord("sp_portal");
+        portalGR.addQuery("url_suffix", this.portal.replace(/\//g, ""));
+        portalGR.addNotNullQuery("login_page");
+        portalGR.query();
+        if (portalGR.next())
+            return this.portal + "?id=" + portalGR.login_page.id;
+
+        // Send to the a default login page
+        return this.portal + "?id=login";
+    },
+
+    /***
+     *
+     * Referred to by property: glide.entry.first.page.script
+     * 
+     **/
+    getFirstPageURL: function() {
+        var session = gs.getSession();
+        this.logProperties('before', session);
+
+        var returnUrl = this.portal;
+
+        // if (gs.getUser().hasRole('admin')) {
+        //     return ;
+        // }
+        //else{
+            return returnUrl;
+       // }
+
+
+
+    },
+
+    logProperties: function(beforeOrAfter, session) {
+        if (!this.logVariables)
+            return;
+
+        gs.log('SPEntryPage: Redirect ------------------------------- ' + beforeOrAfter);
+        gs.log('session.starting_page: ' + session.getProperty("starting_page"));
+        gs.log('session.nav_to: ' + session.getProperty("nav_to"));
+        gs.log('session.login_redirect: ' + session.getProperty("login_redirect"));
+        gs.log('gs.fURI: ' + session.getURI());
+    },
+
+    type: 'SPEntryPage'
+};
+
+]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>Vijay.A@lmteq.com</sys_created_by>
+        <sys_created_on>2025-02-02 13:38:23</sys_created_on>
+        <sys_id>8e90442887af1210c6dda7d70cbb35ee</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>SPEntryPage</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_8e90442887af1210c6dda7d70cbb35ee</sys_update_name>
+        <sys_updated_by>Vijay.A@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-02-02 13:38:23</sys_updated_on>
+    </sys_script_include>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>8e90442887af1210c6dda7d70cbb35ee</id>
+        <sys_created_by>Vijay.A@lmteq.com</sys_created_by>
+        <sys_created_on>2025-02-02 13:38:22</sys_created_on>
+        <sys_id>99a0842887af1210c6dda7d70cbb35c5</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>Vijay.A@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-02-02 13:38:22</sys_updated_on>
+        <table>sys_script_include</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

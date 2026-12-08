@@ -1,0 +1,1115 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_product_master</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Esanchit Record Creation</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[// (function executeRule(current, previous) {
+
+//     var TARGET_TABLE = 'x_satr_project_a_0_e_sanchit_master';
+
+//     // --------------------------------------------------
+//     // HELPER 1: Get Document Type reference sys_id
+//     // --------------------------------------------------
+
+//     function getDocumentTypeSysId(documentCode) {
+
+//         // Find the reference table configured for document_type
+//         var dictionaryGR = new GlideRecord('sys_dictionary');
+//         dictionaryGR.addQuery('name', TARGET_TABLE);
+//         dictionaryGR.addQuery('element', 'document_type');
+//         dictionaryGR.query();
+
+//         if (!dictionaryGR.next()) {
+//             gs.error('Document Type dictionary entry not found.');
+//             return '';
+//         }
+
+//         var referenceTable = dictionaryGR.getValue('reference');
+
+//         if (gs.nil(referenceTable)) {
+//             gs.error('document_type is not configured as a reference field.');
+//             return '';
+//         }
+
+//         // Find the Document Type record using mapping code
+//         var documentTypeGR = new GlideRecord(referenceTable);
+
+//         if (!documentTypeGR.isValid()) {
+//             gs.error('Invalid Document Type reference table: ' + referenceTable);
+//             return '';
+//         }
+
+//         documentTypeGR.addQuery('u_code', documentCode);
+//         documentTypeGR.query();
+
+//         if (documentTypeGR.next()) {
+//             return documentTypeGR.getUniqueValue();
+//         }
+
+//         gs.error(
+//             'Document Type not found for code: ' + documentCode +
+//             ' in table: ' + referenceTable
+//         );
+
+//         return '';
+//     }
+
+
+//     // --------------------------------------------------
+//     // HELPER 2: Copy exactly ONE attachment
+//     // --------------------------------------------------
+
+//     function copySingleAttachment(
+//         sourceAttachmentSysId,
+//         targetTableName,
+//         targetRecordSysId
+//     ) {
+
+//         var attachmentGR = new GlideRecord('sys_attachment');
+
+//         if (!attachmentGR.get(sourceAttachmentSysId)) {
+//             gs.error(
+//                 'Attachment not found: ' + sourceAttachmentSysId
+//             );
+//             return;
+//         }
+
+//         var targetGR = new GlideRecord(targetTableName);
+
+//         if (!targetGR.get(targetRecordSysId)) {
+//             gs.error(
+//                 'Target record not found: ' +
+//                 targetTableName + ':' + targetRecordSysId
+//             );
+//             return;
+//         }
+
+//         var gsa = new GlideSysAttachment();
+
+//         var inputStream = gsa.getContentStream(sourceAttachmentSysId);
+
+//         var newAttachmentSysId = gsa.write(
+//             targetGR,
+//             attachmentGR.getValue('file_name'),
+//             attachmentGR.getValue('content_type'),
+//             inputStream
+//         );
+
+//         gs.info(
+//             'Attachment copied successfully. New attachment: ' +
+//             newAttachmentSysId
+//         );
+//     }
+
+
+//     // --------------------------------------------------
+//     // DOCUMENT MAPPINGS
+//     // --------------------------------------------------
+
+//     var mappings = [
+
+//         {
+//             code: '101BIS',
+//             name: 'BIS',
+//             attachment: 'bis_document',
+//             documentNumber: 'document_no_bis',
+//             existing: 'existing_document_bis',
+//             start: 'start_date_bis',
+//             end: 'end_date_bis'
+//         },
+
+//         // Code 101000 maps to four document types
+
+//         {
+//             code: '101000',
+//             name: 'NFMIMS',
+//             attachment: 'nfmims_document',
+//             documentNumber: 'document_no_nfmims',
+//             existing: 'existing_document_nfmims',
+//             start: 'start_date_nfmims',
+//             end: 'end_date_nfmims'
+//         },
+//         {
+//             code: '101000',
+//             name: 'SIMS',
+//             attachment: 'sims_document',
+//             documentNumber: 'document_no_sims',
+//             existing: 'existing_document_sims',
+//             start: 'start_date_sims',
+//             end: 'end_date_sims'
+//         },
+//         {
+//             code: '101000',
+//             name: 'PIMS',
+//             attachment: 'pims_document',
+//             documentNumber: 'document_no_pims',
+//             existing: 'existing_document_pims',
+//             start: 'start_date_pims',
+//             end: 'end_date_pims'
+//         },
+//         {
+//             code: '101000',
+//             name: 'CPCB',
+//             attachment: 'cpcb_document',
+//             documentNumber: 'document_no_cpcb',
+//             existing: 'existing_document_cpcb',
+//             start: 'start_date_cpcb',
+//             end: 'end_date_cpcb'
+//         },
+
+//         {
+//             code: '101004',
+//             name: 'PESO',
+//             attachment: 'peso_document',
+//             documentNumber: 'document_no_peso',
+//             existing: 'existing_document_peso',
+//             start: 'start_date_peso',
+//             end: 'end_date_peso'
+//         },
+//         {
+//             code: '101000',
+//             name: 'EPR',
+//             attachment: 'epr_document',
+//             documentNumber: 'document_no_epr',
+//             existing: 'existing_document_epr',
+//             start: 'start_date_epr',
+//             end: 'end_date_epr'
+//         },
+//         {
+//             code: '101LM1',
+//             name: 'LMPC',
+//             attachment: 'lmpc_document',
+//             documentNumber: 'document_no_lmpc',
+//             existing: 'existing_document_lmpc',
+//             start: 'start_date_lmpc',
+//             end: 'end_date_lmpc'
+//         },
+//         {
+//             code: '890000',
+//             name: 'DGCA',
+//             attachment: 'dgca_document',
+//             documentNumber: 'document_no_dgca',
+//             existing: 'existing_document_dgca',
+//             start: 'start_date_dgca',
+//             end: 'end_date_dgca'
+//         },
+//         {
+//             code: 'FS015',
+//             name: 'FSSAI',
+//             attachment: 'fssai_document',
+//             documentNumber: 'document_no_fssai',
+//             existing: 'existing_document_fssai',
+//             start: 'start_date_fssai',
+//             end: 'end_date_fssai'
+//         },
+//         {
+//             code: '1010DC',
+//             name: 'COUNCIL OF LEATHER EXPORTS',
+//             attachment: 'council_of_leather_exports_document',
+//             documentNumber: 'document_no_council_of_leather_exports',
+//             existing: 'existing_document_council_of_leather_exports',
+//             start: 'start_date_council_of_leather_exports',
+//             end: 'end_date_council_of_leather_exports'
+//         },
+//         {
+//             code: '19111DC',
+//             name: 'DRUG LICENSE',
+//             attachment: 'drug_license_document',
+//             documentNumber: 'document_no_drug_license',
+//             existing: 'existing_document_drug_license',
+//             start: 'start_date_drug_license',
+//             end: 'end_date_drug_license'
+//         },
+//         {
+//             code: '002TE1',
+//             name: 'TEC',
+//             attachment: 'te0',
+//             documentNumber: 'document_no_tec',
+//             existing: 'existing_document_tec',
+//             start: 'start_date_tec',
+//             end: 'end_date_tec'
+//         },
+//         {
+//             code: 'CDSC01',
+//             name: 'CDSCO LICENSE',
+//             attachment: 'cdsco_license_document',
+//             documentNumber: 'document_no_cdsco_license',
+//             existing: 'existing_document_cdsco_license',
+//             start: 'start_date_cdsco_license',
+//             end: 'end_date_cdsco_license'
+//         },
+//         {
+//             code: '911TB1',
+//             name: 'TEA BOARD',
+//             attachment: 'tea_board_document',
+//             documentNumber: 'document_no_tea_board',
+//             existing: 'existing_document_tea_board',
+//             start: 'start_date_tea_board',
+//             end: 'end_date_tea_board'
+//         },
+//         {
+//             code: '101DC6',
+//             name: 'MD-15',
+//             attachment: 'md_15_document',
+//             documentNumber: 'document_no_md_15',
+//             existing: 'existing_document_md_15',
+//             start: 'start_date_md_15',
+//             end: 'end_date_md_15'
+//         },
+//         {
+//             code: '002T01',
+//             name: 'TOBACCO BOARD',
+//             attachment: 'tobacco_board_document',
+//             documentNumber: 'document_no_tobacco_board',
+//             existing: 'existing_document_tobacco_board',
+//             start: 'start_date_tobacco_board',
+//             end: 'end_date_tobacco_board'
+//         },
+//         {
+//             code: '9111CD',
+//             name: 'RESTRICTED LICENSE',
+//             attachment: 'restrictied_license_document',
+//             documentNumber: 'document_no_restricted_license',
+//             existing: 'existing_document_restrictied_license',
+//             start: 'start_date_restrictied_license',
+//             end: 'end_date_restrictied_license'
+//         },
+//         {
+//             code: '911RB1',
+//             name: 'RUBBER BOARD',
+//             attachment: 'rubber_board_document',
+//             documentNumber: 'document_no_rubber_board',
+//             existing: 'existing_document_rubber_board',
+//             start: 'start_date_rubber_board',
+//             end: 'end_date_rubber_board'
+//         }
+
+//     ];
+
+
+//     // --------------------------------------------------
+//     // PROCESS EACH DOCUMENT
+//     // --------------------------------------------------
+
+//     for (var i = 0; i < mappings.length; i++) {
+
+//         var map = mappings[i];
+
+//         // Skip if all fields are empty
+//         if (
+//             gs.nil(current.getValue(map.attachment)) &&
+//             gs.nil(current.getValue(map.documentNumber)) &&
+//             gs.nil(current.getValue(map.start)) &&
+//             gs.nil(current.getValue(map.end)) &&
+//             gs.nil(current.getValue(map.existing))
+//         ) {
+//             continue;
+//         }
+
+//         // Get Document Type reference sys_id using mapping code
+//         var documentTypeSysId = getDocumentTypeSysId(map.code);
+
+//         if (gs.nil(documentTypeSysId)) {
+//             gs.error(
+//                 'Skipping ' + map.name +
+//                 ' because Document Type mapping failed.'
+//             );
+//             continue;
+//         }
+
+//         var esanchitSysId = '';
+
+//         //=========================================================
+//         // CREATE
+//         //=========================================================
+
+//         if (gs.nil(current.getValue(map.existing))) {
+
+//             var esanchit = new GlideRecord(TARGET_TABLE);
+
+//             esanchit.initialize();
+
+//             // Document details
+//             esanchit.setValue('flag', true);
+//             esanchit.setValue(
+//                 'document_number',
+//                 current.getValue(map.documentNumber)
+//             );
+//             esanchit.setValue('document_name', map.name);
+
+//             // Reference field mapping
+//             esanchit.setValue(
+//                 'document_type',
+//                 documentTypeSysId
+//             );
+
+//             // Product details
+//             esanchit.setValue(
+//                 'item_code',
+//                 current.getValue('item_code')
+//             );
+
+//             // Date details
+//             esanchit.setValue(
+//                 'issue_date',
+//                 current.getValue(map.start)
+//             );
+//             esanchit.setValue(
+//                 'expiry_date',
+//                 current.getValue(map.end)
+//             );
+
+//             // Organization
+//             esanchit.setValue(
+//                 'organization_name',
+//                 current.getValue('organization')
+//             );
+
+//             esanchitSysId = esanchit.insert();
+
+//             if (esanchitSysId) {
+
+//                 current.setValue(map.existing, esanchitSysId);
+
+//                 gs.info(
+//                     'E-Sanchit record created for: ' + map.name +
+//                     ' | Document Type Code: ' + map.code +
+//                     ' | Reference Sys ID: ' + documentTypeSysId
+//                 );
+
+//                 // Copy selected attachment
+//                 var sourceAttachment =
+//                     current.getValue(map.attachment);
+
+//                 if (!gs.nil(sourceAttachment)) {
+
+//                     copySingleAttachment(
+//                         sourceAttachment,
+//                         TARGET_TABLE,
+//                         esanchitSysId
+//                     );
+//                 }
+//             }
+//         }
+
+//         //=========================================================
+//         // UPDATE
+//         //=========================================================
+
+//         else {
+
+//             var existing = new GlideRecord(TARGET_TABLE);
+
+//             if (existing.get(current.getValue(map.existing))) {
+
+//                 // Update document details
+//                 existing.setValue(
+//                     'document_number',
+//                     current.getValue(map.documentNumber)
+//                 );
+
+//                 existing.setValue('document_name', map.name);
+
+//                 // Reference field mapping
+//                 existing.setValue(
+//                     'document_type',
+//                     documentTypeSysId
+//                 );
+
+//                 // Update product details
+//                 existing.setValue(
+//                     'item_code',
+//                     current.getValue('item_code')
+//                 );
+
+//                 // Update dates
+//                 existing.setValue(
+//                     'issue_date',
+//                     current.getValue(map.start)
+//                 );
+
+//                 existing.setValue(
+//                     'expiry_date',
+//                     current.getValue(map.end)
+//                 );
+
+//                 // Update organization
+//                 existing.setValue(
+//                     'organization_name',
+//                     current.getValue('organization')
+//                 );
+
+//                 existing.update();
+
+//                 gs.info(
+//                     'E-Sanchit record updated for: ' + map.name +
+//                     ' | Document Type Code: ' + map.code +
+//                     ' | Reference Sys ID: ' + documentTypeSysId
+//                 );
+
+
+//                 // --------------------------------------------------
+//                 // UPDATE ATTACHMENT ONLY IF CHANGED
+//                 // --------------------------------------------------
+
+//                 var attachmentElement = current.getElement(map.attachment);
+
+//                 if (
+//                     attachmentElement &&
+//                     attachmentElement.changes() &&
+//                     !gs.nil(current.getValue(map.attachment))
+//                 ) {
+
+//                     // Delete old attachments on this E-Sanchit record
+//                     var oldAttachment = new GlideRecord('sys_attachment');
+
+//                     oldAttachment.addQuery(
+//                         'table_name',
+//                         TARGET_TABLE
+//                     );
+
+//                     oldAttachment.addQuery(
+//                         'table_sys_id',
+//                         existing.getUniqueValue()
+//                     );
+
+//                     oldAttachment.query();
+
+//                     while (oldAttachment.next()) {
+//                         oldAttachment.deleteRecord();
+//                     }
+
+//                     // Copy new attachment
+//                     copySingleAttachment(
+//                         current.getValue(map.attachment),
+//                         TARGET_TABLE,
+//                         existing.getUniqueValue()
+//                     );
+//                 }
+//             } else {
+//                 gs.error(
+//                     'Existing E-Sanchit record not found for: ' +
+//                     map.name + ' | Sys ID: ' +
+//                     current.getValue(map.existing)
+//                 );
+//             }
+//         }
+//     }
+
+// })(current, previous);
+
+(function executeRule(current, previous) {
+
+    var TARGET_TABLE = 'x_satr_project_a_0_e_sanchit_master';
+
+    // --------------------------------------------------
+    // HELPER 1: Get Document Type reference sys_id
+    // --------------------------------------------------
+
+    function getDocumentTypeSysId(documentCode) {
+
+        var dictionaryGR = new GlideRecord('sys_dictionary');
+        dictionaryGR.addQuery('name', TARGET_TABLE);
+        dictionaryGR.addQuery('element', 'document_type');
+        dictionaryGR.query();
+
+        if (!dictionaryGR.next()) {
+            gs.error('Document Type dictionary entry not found.');
+            return '';
+        }
+
+        var referenceTable = dictionaryGR.getValue('reference');
+
+        if (gs.nil(referenceTable)) {
+            gs.error('document_type is not configured as a reference field.');
+            return '';
+        }
+
+        var documentTypeGR = new GlideRecord(referenceTable);
+
+        if (!documentTypeGR.isValid()) {
+            gs.error('Invalid Document Type reference table: ' + referenceTable);
+            return '';
+        }
+
+        documentTypeGR.addQuery('u_code', documentCode);
+        documentTypeGR.query();
+
+        if (documentTypeGR.next()) {
+            return documentTypeGR.getUniqueValue();
+        }
+
+        gs.error(
+            'Document Type not found for code: ' + documentCode +
+            ' in table: ' + referenceTable
+        );
+
+        return '';
+    }
+
+
+    // --------------------------------------------------
+    // HELPER 2: Copy exactly ONE attachment
+    // --------------------------------------------------
+
+    function copySingleAttachment(
+        sourceAttachmentSysId,
+        targetTableName,
+        targetRecordSysId
+    ) {
+
+        gs.info('========== ATTACHMENT COPY START ==========');
+
+        gs.info('Source attachment ID: ' + sourceAttachmentSysId);
+
+        // Get source attachment record
+        var attachmentGR = new GlideRecord('sys_attachment');
+
+        if (!attachmentGR.get(sourceAttachmentSysId)) {
+            gs.error('SOURCE ATTACHMENT NOT FOUND: ' + sourceAttachmentSysId);
+            return;
+        }
+
+        var fileName = attachmentGR.getValue('file_name');
+        var contentType = attachmentGR.getValue('content_type');
+        var originalSize = attachmentGR.getValue('size_bytes');
+
+        gs.info('File Name: ' + fileName);
+        gs.info('Content Type: ' + contentType);
+        gs.info('Original Size: ' + originalSize);
+
+        // Get target E-Sanchit record
+        var targetGR = new GlideRecord(targetTableName);
+
+        if (!targetGR.get(targetRecordSysId)) {
+            gs.error(
+                'TARGET RECORD NOT FOUND: ' +
+                targetTableName + ':' + targetRecordSysId
+            );
+            return;
+        }
+
+        try {
+
+            var gsa = new GlideSysAttachment();
+
+            // Retrieve actual attachment binary stream
+            var inputStream = gsa.getContentStream(
+                sourceAttachmentSysId
+            );
+
+            if (!inputStream) {
+                gs.error('Unable to retrieve attachment stream.');
+                return;
+            }
+
+            gs.info('Attachment stream retrieved successfully.');
+
+            // IMPORTANT: Write binary stream, NOT using write()
+            var newAttachmentSysId = gsa.writeContentStream(
+                targetGR,
+                fileName,
+                contentType,
+                inputStream
+            );
+
+            if (!newAttachmentSysId) {
+                gs.error('WRITE CONTENT STREAM FAILED.');
+                return;
+            }
+
+            gs.info(
+                'New attachment created: ' + newAttachmentSysId
+            );
+
+            // Verify copied attachment
+            var copiedGR = new GlideRecord('sys_attachment');
+
+            if (copiedGR.get(newAttachmentSysId)) {
+
+                var copiedSize = copiedGR.getValue('size_bytes');
+
+                gs.info('Copied File Name: ' +
+                    copiedGR.getValue('file_name'));
+
+                gs.info('Copied File Size: ' + copiedSize);
+
+                if (String(originalSize) == String(copiedSize)) {
+
+                    gs.info('ATTACHMENT SIZE MATCHED SUCCESSFULLY.');
+
+                } else {
+
+                    gs.error(
+                        'ATTACHMENT SIZE MISMATCH. Original: ' +
+                        originalSize + ' | Copied: ' + copiedSize
+                    );
+                }
+
+            } else {
+
+                gs.error('COPIED ATTACHMENT RECORD NOT FOUND.');
+            }
+
+        } catch (ex) {
+
+            gs.error(
+                'ATTACHMENT COPY ERROR: ' + ex.message
+            );
+        }
+
+        gs.info('========== ATTACHMENT COPY END ==========');
+    }
+
+
+    // --------------------------------------------------
+    // DOCUMENT MAPPINGS
+    // --------------------------------------------------
+
+    var mappings = [
+
+        {
+            code: '101BIS',
+            name: 'BIS',
+            attachment: 'bis_document',
+            documentNumber: 'document_no_bis',
+            existing: 'existing_document_bis',
+            start: 'start_date_bis',
+            end: 'end_date_bis'
+        },
+
+        {
+            code: '101000',
+            name: 'NFMIMS',
+            attachment: 'nfmims_document',
+            documentNumber: 'document_no_nfmims',
+            existing: 'existing_document_nfmims',
+            start: 'start_date_nfmims',
+            end: 'end_date_nfmims'
+        },
+        {
+            code: '101000',
+            name: 'SIMS',
+            attachment: 'sims_document',
+            documentNumber: 'document_no_sims',
+            existing: 'existing_document_sims',
+            start: 'start_date_sims',
+            end: 'end_date_sims'
+        },
+        {
+            code: '101000',
+            name: 'PIMS',
+            attachment: 'pims_document',
+            documentNumber: 'document_no_pims',
+            existing: 'existing_document_pims',
+            start: 'start_date_pims',
+            end: 'end_date_pims'
+        },
+        {
+            code: '101000',
+            name: 'CPCB',
+            attachment: 'cpcb_document',
+            documentNumber: 'document_no_cpcb',
+            existing: 'existing_document_cpcb',
+            start: 'start_date_cpcb',
+            end: 'end_date_cpcb'
+        },
+
+        {
+            code: '101004',
+            name: 'PESO',
+            attachment: 'peso_document',
+            documentNumber: 'document_no_peso',
+            existing: 'existing_document_peso',
+            start: 'start_date_peso',
+            end: 'end_date_peso'
+        },
+        {
+            code: '101000',
+            name: 'EPR',
+            attachment: 'epr_document',
+            documentNumber: 'document_no_epr',
+            existing: 'existing_document_epr',
+            start: 'start_date_epr',
+            end: 'end_date_epr'
+        },
+        {
+            code: '101LM1',
+            name: 'LMPC',
+            attachment: 'lmpc_document',
+            documentNumber: 'document_no_lmpc',
+            existing: 'existing_document_lmpc',
+            start: 'start_date_lmpc',
+            end: 'end_date_lmpc'
+        },
+        {
+            code: '890000',
+            name: 'DGCA',
+            attachment: 'dgca_document',
+            documentNumber: 'document_no_dgca',
+            existing: 'existing_document_dgca',
+            start: 'start_date_dgca',
+            end: 'end_date_dgca'
+        },
+        {
+            code: 'FS015',
+            name: 'FSSAI',
+            attachment: 'fssai_document',
+            documentNumber: 'document_no_fssai',
+            existing: 'existing_document_fssai',
+            start: 'start_date_fssai',
+            end: 'end_date_fssai'
+        },
+        {
+            code: '1010DC',
+            name: 'COUNCIL OF LEATHER EXPORTS',
+            attachment: 'council_of_leather_exports_document',
+            documentNumber: 'document_no_council_of_leather_exports',
+            existing: 'existing_document_council_of_leather_exports',
+            start: 'start_date_council_of_leather_exports',
+            end: 'end_date_council_of_leather_exports'
+        },
+        {
+            code: '19111DC',
+            name: 'DRUG LICENSE',
+            attachment: 'drug_license_document',
+            documentNumber: 'document_no_drug_license',
+            existing: 'existing_document_drug_license',
+            start: 'start_date_drug_license',
+            end: 'end_date_drug_license'
+        },
+        {
+            code: '002TE1',
+            name: 'TEC',
+            attachment: 'te0',
+            documentNumber: 'document_no_tec',
+            existing: 'existing_document_tec',
+            start: 'start_date_tec',
+            end: 'end_date_tec'
+        },
+        {
+            code: 'CDSC01',
+            name: 'CDSCO LICENSE',
+            attachment: 'cdsco_license_document',
+            documentNumber: 'document_no_cdsco_license',
+            existing: 'existing_document_cdsco_license',
+            start: 'start_date_cdsco_license',
+            end: 'end_date_cdsco_license'
+        },
+        {
+            code: '911TB1',
+            name: 'TEA BOARD',
+            attachment: 'tea_board_document',
+            documentNumber: 'document_no_tea_board',
+            existing: 'existing_document_tea_board',
+            start: 'start_date_tea_board',
+            end: 'end_date_tea_board'
+        },
+        {
+            code: '101DC6',
+            name: 'MD-15',
+            attachment: 'md_15_document',
+            documentNumber: 'document_no_md_15',
+            existing: 'existing_document_md_15',
+            start: 'start_date_md_15',
+            end: 'end_date_md_15'
+        },
+        {
+            code: '002T01',
+            name: 'TOBACCO BOARD',
+            attachment: 'tobacco_board_document',
+            documentNumber: 'document_no_tobacco_board',
+            existing: 'existing_document_tobacco_board',
+            start: 'start_date_tobacco_board',
+            end: 'end_date_tobacco_board'
+        },
+        {
+            code: '9111CD',
+            name: 'RESTRICTED LICENSE',
+            attachment: 'restrictied_license_document',
+            documentNumber: 'document_no_restricted_license',
+            existing: 'existing_document_restrictied_license',
+            start: 'start_date_restrictied_license',
+            end: 'end_date_restrictied_license'
+        },
+        {
+            code: '911RB1',
+            name: 'RUBBER BOARD',
+            attachment: 'rubber_board_document',
+            documentNumber: 'document_no_rubber_board',
+            existing: 'existing_document_rubber_board',
+            start: 'start_date_rubber_board',
+            end: 'end_date_rubber_board'
+        }
+
+    ];
+
+
+    // --------------------------------------------------
+    // PROCESS EACH DOCUMENT
+    // --------------------------------------------------
+
+    for (var i = 0; i < mappings.length; i++) {
+
+        var map = mappings[i];
+
+        // Skip if all fields are empty
+        if (
+            gs.nil(current.getValue(map.attachment)) &&
+            gs.nil(current.getValue(map.documentNumber)) &&
+            gs.nil(current.getValue(map.start)) &&
+            gs.nil(current.getValue(map.end)) &&
+            gs.nil(current.getValue(map.existing))
+        ) {
+            continue;
+        }
+
+        // Get Document Type reference sys_id
+        var documentTypeSysId = getDocumentTypeSysId(map.code);
+
+        if (gs.nil(documentTypeSysId)) {
+            gs.error(
+                'Skipping ' + map.name +
+                ' because Document Type mapping failed.'
+            );
+            continue;
+        }
+
+        var esanchitSysId = '';
+
+
+        //=========================================================
+        // CREATE
+        //=========================================================
+
+        if (gs.nil(current.getValue(map.existing))) {
+
+            var esanchit = new GlideRecord(TARGET_TABLE);
+
+            esanchit.initialize();
+
+            // Document details
+            esanchit.setValue('flag', true);
+
+            esanchit.setValue(
+                'document_number',
+                current.getValue(map.documentNumber)
+            );
+
+            esanchit.setValue('document_name', map.name);
+
+            // Reference field mapping
+            esanchit.setValue(
+                'document_type',
+                documentTypeSysId
+            );
+
+            // Product details
+            esanchit.setValue(
+                'item_code',
+                current.getValue('item_code')
+            );
+
+            // Date details
+            esanchit.setValue(
+                'issue_date',
+                current.getValue(map.start)
+            );
+
+            esanchit.setValue(
+                'expiry_date',
+                current.getValue(map.end)
+            );
+
+            // Organization
+            esanchit.setValue(
+                'organization_name',
+                current.getValue('organization')
+            );
+
+            esanchitSysId = esanchit.insert();
+
+            if (esanchitSysId) {
+
+                current.setValue(map.existing, esanchitSysId);
+
+                gs.info(
+                    'E-Sanchit record created for: ' + map.name +
+                    ' | Document Type Code: ' + map.code +
+                    ' | Reference Sys ID: ' + documentTypeSysId
+                );
+
+                // Copy selected attachment
+                var sourceAttachment =
+                    current.getValue(map.attachment);
+
+                if (!gs.nil(sourceAttachment)) {
+
+                    copySingleAttachment(
+                        sourceAttachment,
+                        TARGET_TABLE,
+                        esanchitSysId
+                    );
+                }
+
+            } else {
+
+                gs.error(
+                    'Failed to create E-Sanchit record for: ' + map.name
+                );
+            }
+        }
+
+
+        //=========================================================
+        // UPDATE
+        //=========================================================
+
+        else {
+
+            var existing = new GlideRecord(TARGET_TABLE);
+
+            if (existing.get(current.getValue(map.existing))) {
+
+                // Update document details
+                existing.setValue(
+                    'document_number',
+                    current.getValue(map.documentNumber)
+                );
+
+                existing.setValue('document_name', map.name);
+
+                // Reference field mapping
+                existing.setValue(
+                    'document_type',
+                    documentTypeSysId
+                );
+
+                // Update product details
+                existing.setValue(
+                    'item_code',
+                    current.getValue('item_code')
+                );
+
+                // Update dates
+                existing.setValue(
+                    'issue_date',
+                    current.getValue(map.start)
+                );
+
+                existing.setValue(
+                    'expiry_date',
+                    current.getValue(map.end)
+                );
+
+                // Update organization
+                existing.setValue(
+                    'organization_name',
+                    current.getValue('organization')
+                );
+
+                existing.update();
+
+                gs.info(
+                    'E-Sanchit record updated for: ' + map.name +
+                    ' | Document Type Code: ' + map.code +
+                    ' | Reference Sys ID: ' + documentTypeSysId
+                );
+
+
+                // --------------------------------------------------
+                // UPDATE ATTACHMENT ONLY IF CHANGED
+                // --------------------------------------------------
+
+                var attachmentElement = current.getElement(map.attachment);
+
+                if (
+                    attachmentElement &&
+                    attachmentElement.changes() &&
+                    !gs.nil(current.getValue(map.attachment))
+                ) {
+
+                    // Delete old attachments on this E-Sanchit record
+                    var oldAttachment = new GlideRecord('sys_attachment');
+
+                    oldAttachment.addQuery(
+                        'table_name',
+                        TARGET_TABLE
+                    );
+
+                    oldAttachment.addQuery(
+                        'table_sys_id',
+                        existing.getUniqueValue()
+                    );
+
+                    oldAttachment.query();
+
+                    while (oldAttachment.next()) {
+                        oldAttachment.deleteRecord();
+                    }
+
+                    // Copy new attachment
+                    copySingleAttachment(
+                        current.getValue(map.attachment),
+                        TARGET_TABLE,
+                        existing.getUniqueValue()
+                    );
+                }
+
+            } else {
+
+                gs.error(
+                    'Existing E-Sanchit record not found for: ' +
+                    map.name + ' | Sys ID: ' +
+                    current.getValue(map.existing)
+                );
+            }
+        }
+    }
+
+})(current, previous);
+]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-24 06:06:42</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>83b3b7852b5e0b9035c0fedfce91bf00</sys_id>
+        <sys_mod_count>25</sys_mod_count>
+        <sys_name>Esanchit Record Creation</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_83b3b7852b5e0b9035c0fedfce91bf00</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-17 08:16:50</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=83b3b7852b5e0b9035c0fedfce91bf00"/>
+</record_update>

@@ -1,0 +1,2326 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.InwardDateProcessor</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>InwardDateProcessor</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var InwardDateProcessor = Class.create();
+
+InwardDateProcessor.prototype = {
+
+    // ==========================================================
+    // CONSTANTS
+    // ==========================================================
+
+    IGM_TABLE: 'x_satr_project_a_0_igm_detail',
+    TRANSACTION_TABLE: 'x_satr_project_a_0_transaction',
+    APPROVAL_TABLE: 'sysapproval_approver',
+    GROUP_MEMBER_TABLE: 'sys_user_grmember',
+    BRANCH_TABLE: 'x_satr_project_a_0_branches',
+
+    AGENT_GROUP_SYS_ID: 'cc3829bc2bba625035c0fedfce91bf50',
+
+    EVENT_NAME: 'x_satr_project_a_0.igm.inward.processed',
+
+
+    // ==========================================================
+    // NORMALIZE TRANSACTION SYS ID
+    // ==========================================================
+
+    normalizeTransactionSysId: function(transactionSysId) {
+
+        if (
+            transactionSysId &&
+            typeof transactionSysId == 'object'
+        ) {
+
+            /*
+             * If a sysapproval_approver GlideRecord is passed,
+             * get the actual transaction from sysapproval.
+             */
+            if (
+                typeof transactionSysId.getTableName == 'function' &&
+                transactionSysId.getTableName() == this.APPROVAL_TABLE
+            ) {
+
+                transactionSysId =
+                    transactionSysId.getValue('sysapproval');
+
+            } else if (
+                typeof transactionSysId.getUniqueValue == 'function'
+            ) {
+
+                /*
+                 * Normal transaction GlideRecord.
+                 */
+                transactionSysId =
+                    transactionSysId.getUniqueValue();
+            }
+        }
+
+        return transactionSysId;
+    },
+
+
+    // ==========================================================
+    // PROCESS IGM INWARD DATE CHANGE
+    // ==========================================================
+
+    processIgmInwardDateChange: function(igmSysId) {
+
+        var igmGr = new GlideRecord(this.IGM_TABLE);
+
+        gs.info(
+            '[InwardDateProcessor] START | IGM: ' +
+            igmSysId
+        );
+
+        if (!igmGr.get(igmSysId)) {
+
+            gs.error(
+                '[InwardDateProcessor] IGM not found | IGM: ' +
+                igmSysId
+            );
+
+            return;
+        }
+
+        var inwardDate = igmGr.getValue('inward_date');
+        gs.info(
+            '[InwardDateProcessor] | Inward Date' +
+            inwardDate
+        );
+
+        if (!inwardDate) {
+
+            gs.info(
+                '[InwardDateProcessor] STOP | Inward Date is empty | IGM: ' +
+                igmSysId
+            );
+
+            return;
+        }
+
+        var transactionSysId = igmGr.getValue('igm');
+
+        if (!transactionSysId) {
+
+            gs.error(
+                '[InwardDateProcessor] STOP | Transaction reference is empty | IGM: ' +
+                igmSysId
+            );
+
+            return;
+        }
+
+        /*
+         * ONE TRANSACTION = ONE PDF
+         *
+         * If any linked IGM has already been claimed,
+         * BOE generation must not happen again.
+         */
+        if (this.isBoeAlreadyGenerated(transactionSysId)) {
+
+            gs.info(
+                '[InwardDateProcessor] STOP | BOE already generated | ' +
+                'Transaction: ' + transactionSysId
+            );
+
+            return;
+        }
+
+        var transactionGr =
+            new GlideRecord(this.TRANSACTION_TABLE);
+
+        if (!transactionGr.get(transactionSysId)) {
+
+            gs.error(
+                '[InwardDateProcessor] Transaction not found | Transaction: ' +
+                transactionSysId
+            );
+
+            return;
+        }
+
+        /*
+         * Filing status must be Prior B/E.
+         */
+        gs.info(
+            '[InwardDateProcessor] | boe sate'
+        );
+        if (
+            transactionGr.getValue('bill_of_entry_filing_status') != 'Prior B/E'
+        ) {
+
+            gs.info(
+                '[InwardDateProcessor] STOP | Filing Status is not Prior B/E | ' +
+                'Transaction: ' + transactionSysId
+            );
+
+            return;
+        }
+        gs.info(
+            '[InwardDateProcessor] | created Date'
+        );
+        var transactionCreatedDate =
+            transactionGr.getValue('sys_created_on');
+
+        var inwardGlideDateTime =
+            new GlideDateTime(inwardDate);
+
+        var transactionGlideDateTime =
+            new GlideDateTime(transactionCreatedDate);
+
+        gs.info(
+            '[InwardDateProcessor] | condition'
+        );
+
+        /*
+         * Inward Date <= Transaction Created Date
+         */
+        if (
+            inwardGlideDateTime.compareTo(
+                transactionGlideDateTime
+            ) <= 0
+        ) {
+
+            this.applyUseCase1(
+                transactionGr,
+                inwardDate,
+                transactionCreatedDate
+            );
+
+        } else {
+
+            /*
+             * Inward Date > Transaction Created Date
+             */
+            this.applyUseCase2(
+                transactionGr
+            );
+        }
+    },
+
+
+    // ==========================================================
+    // CHECK WHETHER BOE PDF IS ALREADY GENERATED
+    // ==========================================================
+
+    isBoeAlreadyGenerated: function(transactionSysId) {
+
+        transactionSysId =
+            this.normalizeTransactionSysId(transactionSysId);
+
+        if (!transactionSysId) {
+            return false;
+        }
+
+        var igmGr = new GlideRecord(this.IGM_TABLE);
+
+        igmGr.addQuery(
+            'igm',
+            transactionSysId
+        );
+
+        igmGr.addQuery(
+            'ulip_email_check',
+            true
+        );
+
+        igmGr.setLimit(1);
+        igmGr.query();
+
+        if (igmGr.next()) {
+
+            gs.info(
+                '[InwardDateProcessor] BOE already generated | ' +
+                'Transaction: ' + transactionSysId +
+                ' | IGM: ' + igmGr.getUniqueValue()
+            );
+
+            return true;
+        }
+
+        return false;
+    },
+
+
+    // ==========================================================
+    // GENERATE BOE PDF
+    //
+    // ONE TRANSACTION = ONE PDF
+    //
+    // Agent Approval OR Customer Approval can generate the PDF.
+    // Once one approval claims the transaction:
+    //
+    // ALL linked IGMs:
+    //     ulip_email_check = true
+    //
+    // Any later approval:
+    //     NO SECOND PDF
+    // ==========================================================
+
+    generateBoePdf: function(transactionSysId, source) {
+
+        transactionSysId =
+            this.normalizeTransactionSysId(transactionSysId);
+
+        gs.info(
+            '[InwardDateProcessor] PDF GENERATION START | ' +
+            'Transaction: ' + transactionSysId +
+            ' | Source: ' + source
+        );
+
+        if (!transactionSysId) {
+
+            gs.error(
+                '[InwardDateProcessor] PDF GENERATION STOP | ' +
+                'Transaction Sys ID is empty'
+            );
+
+            return false;
+        }
+
+        var transactionGr =
+            new GlideRecord(this.TRANSACTION_TABLE);
+
+        if (!transactionGr.get(transactionSysId)) {
+
+            gs.error(
+                '[InwardDateProcessor] PDF GENERATION STOP | ' +
+                'Transaction not found: ' + transactionSysId
+            );
+
+            return false;
+        }
+
+        /*
+         * Only these three paths are allowed to generate
+         * the BOE PDF.
+         */
+        if (
+            source != 'EXACT' &&
+            source != 'AGENT_APPROVED' &&
+            source != 'CUSTOMER_APPROVED'
+        ) {
+
+            gs.error(
+                '[InwardDateProcessor] PDF GENERATION STOP | ' +
+                'Invalid source: ' + source
+            );
+
+            return false;
+        }
+
+        /*
+         * ------------------------------------------------------
+         * FIRST CHECK
+         * ------------------------------------------------------
+         *
+         * If any linked IGM already has
+         * ulip_email_check = true,
+         * the PDF has already been generated.
+         */
+        if (
+            this.isBoeAlreadyGenerated(
+                transactionSysId
+            )
+        ) {
+
+            gs.info(
+                '[InwardDateProcessor] PDF GENERATION STOP | ' +
+                'BOE already generated | ' +
+                'Transaction: ' + transactionSysId +
+                ' | Source: ' + source
+            );
+
+            return false;
+        }
+
+        /*
+         * ------------------------------------------------------
+         * DUPLICATE-PDF GUARD 1 (pre-claim)
+         * ------------------------------------------------------
+         *
+         * Filename is deterministic (control_number + year).
+         * Flow double-invoke for one approval must return the
+         * existing attachment, not create a second file.
+         */
+        var preExistingAttachment =
+            this.getExistingBeAttachment(transactionSysId);
+
+        if (preExistingAttachment) {
+
+            gs.info(
+                '[InwardDateProcessor] PDF GENERATION STOP | ' +
+                'Attachment already exists | ' +
+                'Transaction: ' + transactionSysId +
+                ' | Attachment: ' + preExistingAttachment +
+                ' | Source: ' + source
+            );
+
+            /*
+             * Heal the flag so ulip_email_check reflects
+             * reality (true) even on the dedupe path.
+             */
+            this.markUlipEmailTrue(transactionSysId);
+
+            return preExistingAttachment;
+        }
+
+        /*
+         * ------------------------------------------------------
+         * ATOMIC CLAIM
+         * ------------------------------------------------------
+         *
+         * IMPORTANT:
+         *
+         * Update ALL IGM records linked to this transaction.
+         *
+         * false -> true
+         *
+         * First Agent/Customer approval:
+         *     Updates all linked IGMs
+         *     Generates ONE PDF
+         *
+         * Second Agent/Customer approval:
+         *     No false records remain
+         *     Generates NO PDF
+         */
+        /*
+         * GlideRecord two-pass claim (false + NULL).
+         *
+         * Replaces GlideQuery updateMultiple, whose '!= true'
+         * filter excludes NULL rows in SQL (NULL != TRUE is
+         * UNKNOWN), leaving ulip_email_check stuck at NULL
+         * and the flag never visibly true.
+         */
+        var claimedCount =
+            this.markUlipEmailTrue(transactionSysId);
+
+        gs.info(
+            '[InwardDateProcessor] PDF CLAIM RESULT | ' +
+            'Transaction: ' + transactionSysId +
+            ' | Claimed IGM Count: ' + claimedCount +
+            ' | Source: ' + source
+        );
+
+        /*
+         * ------------------------------------------------------
+         * DUPLICATE / SECOND EXECUTION
+         * ------------------------------------------------------
+         *
+         * No IGM was changed from false -> true.
+         *
+         * Therefore the transaction has already generated
+         * its BOE PDF.
+         */
+        if (
+            !claimedCount ||
+            claimedCount <= 0
+        ) {
+
+            gs.info(
+                '[InwardDateProcessor] PDF GENERATION STOP | ' +
+                'Transaction already claimed | ' +
+                'NO SECOND PDF | ' +
+                'Transaction: ' + transactionSysId +
+                ' | Source: ' + source
+            );
+
+            return false;
+        }
+
+        /*
+         * ------------------------------------------------------
+         * ONLY FIRST APPROVAL REACHES THIS POINT
+         * ------------------------------------------------------
+         *
+         * ALL linked IGMs are now:
+         *
+         *     ulip_email_check = true
+         *
+         * Only this execution can generate the PDF.
+         */
+        gs.info(
+            '[InwardDateProcessor] PDF CLAIM SUCCESS | ' +
+            'ALL LINKED IGMs MARKED TRUE | ' +
+            'IGM Count: ' + claimedCount +
+            ' | Generating ONE BOE PDF | ' +
+            'Transaction: ' + transactionSysId +
+            ' | Source: ' + source
+        );
+
+        /*
+         * ------------------------------------------------------
+         * DUPLICATE-PDF GUARD 2 (post-claim re-check)
+         * ------------------------------------------------------
+         *
+         * Two Flow executions can both pass Guard 1 together.
+         * Loser must abort here once winner's attachment exists.
+         * Do NOT reset the claim here; leave IGMs true so any
+         * further call also stops.
+         */
+        var lateAttachment =
+            this.getExistingBeAttachment(transactionSysId);
+
+        if (lateAttachment) {
+
+            gs.info(
+                '[InwardDateProcessor] PDF GENERATION STOP | ' +
+                'Attachment appeared after claim | ' +
+                'Transaction: ' + transactionSysId +
+                ' | Attachment: ' + lateAttachment +
+                ' | Source: ' + source
+            );
+
+            return lateAttachment;
+        }
+
+        try {
+
+            var pdfResult =
+                new Template_BE().PBEIGMBEAmend(
+                    transactionSysId
+                );
+
+            gs.info(
+                '[InwardDateProcessor] BOE PDF GENERATION RESULT | ' +
+                'Transaction: ' + transactionSysId +
+                ' | Source: ' + source +
+                ' | Result: ' + pdfResult
+            );
+
+            /*
+             * DO NOT RESET ulip_email_check.
+             *
+             * All linked IGMs must remain true.
+             */
+            return pdfResult;
+
+        } catch (ex) {
+
+            gs.error(
+                '[InwardDateProcessor] BOE PDF GENERATION ERROR | ' +
+                'Transaction: ' + transactionSysId +
+                ' | Source: ' + source +
+                ' | Error: ' + ex.message
+            );
+
+            /*
+             * DO NOT RESET ulip_email_check.
+             *
+             * This prevents another Agent/Customer approval
+             * from generating another PDF.
+             */
+            return false;
+        }
+    },
+
+
+    // ==========================================================
+    // PACKAGE / WEIGHT VALIDATION
+    // ==========================================================
+
+    validateIgmPackageWeight: function(transactionGr) {
+
+        var result = {
+            status: '',
+            valid: false,
+            transactionPackages: 0,
+            transactionWeight: 0,
+            ulipPackages: 0,
+            ulipWeight: 0,
+            weightDifference: 0
+        };
+
+        var transactionPackagesValue =
+            transactionGr.getValue(
+                'airwaybill_packages'
+            );
+
+        var transactionWeightValue =
+            transactionGr.getValue(
+                'totalairwaybill_weights'
+            );
+
+        var transactionPackages =
+            parseFloat(transactionPackagesValue);
+
+        var transactionWeight =
+            parseFloat(transactionWeightValue);
+
+        if (isNaN(transactionPackages)) {
+            transactionPackages = 0;
+        }
+
+        if (isNaN(transactionWeight)) {
+            transactionWeight = 0;
+        }
+
+        result.transactionPackages =
+            transactionPackages;
+
+        result.transactionWeight =
+            transactionWeight;
+
+        var ulipPackageTotal = 0;
+        var ulipWeightTotal = 0;
+
+        var igmGr =
+            new GlideRecord(this.IGM_TABLE);
+
+        igmGr.addQuery(
+            'igm',
+            transactionGr.getUniqueValue()
+        );
+
+        igmGr.addNotNullQuery(
+            'inward_date'
+        );
+
+        igmGr.query();
+
+        while (igmGr.next()) {
+
+            var extractionPackages =
+                parseFloat(
+                    igmGr.getValue(
+                        'total_number_of_packages'
+                    )
+                );
+
+            var extractionWeight =
+                parseFloat(
+                    igmGr.getValue(
+                        'gross_weight'
+                    )
+                );
+
+            var ulipPackages =
+                parseFloat(
+                    igmGr.getValue(
+                        'arrival_pkgs'
+                    )
+                );
+
+            var ulipWeight =
+                parseFloat(
+                    igmGr.getValue(
+                        'arrival_wt'
+                    )
+                );
+
+            if (isNaN(extractionPackages)) {
+                extractionPackages = 0;
+            }
+
+            if (isNaN(extractionWeight)) {
+                extractionWeight = 0;
+            }
+
+            if (isNaN(ulipPackages)) {
+                ulipPackages = 0;
+            }
+
+            if (isNaN(ulipWeight)) {
+                ulipWeight = 0;
+            }
+
+            ulipPackageTotal += ulipPackages;
+            ulipWeightTotal += ulipWeight;
+
+            gs.info(
+                '[InwardDateProcessor] IGM VALIDATION | ' +
+                'IGM: ' + igmGr.getValue('number') +
+                ' | Extraction Packages: ' + extractionPackages +
+                ' | Extraction Weight: ' + extractionWeight +
+                ' | ULIP Packages: ' + ulipPackages +
+                ' | ULIP Weight: ' + ulipWeight
+            );
+        }
+
+        result.ulipPackages =
+            ulipPackageTotal;
+
+        result.ulipWeight =
+            ulipWeightTotal;
+
+        /*
+         * ------------------------------------------------------
+         * PACKAGE VALIDATION FIRST
+         * ------------------------------------------------------
+         */
+
+        if (
+            ulipPackageTotal <
+            transactionPackages
+        ) {
+
+            result.status = 'PARTIAL';
+            result.valid = true;
+
+            gs.info(
+                '[InwardDateProcessor] PACKAGE VALIDATION | ' +
+                'PARTIAL | ULIP Packages: ' +
+                ulipPackageTotal +
+                ' | Transaction Packages: ' +
+                transactionPackages
+            );
+
+            return result;
+        }
+
+        if (
+            ulipPackageTotal >
+            transactionPackages
+        ) {
+
+            result.status = 'INVALID';
+            result.valid = false;
+
+            gs.info(
+                '[InwardDateProcessor] PACKAGE VALIDATION | ' +
+                'INVALID | ULIP Packages: ' +
+                ulipPackageTotal +
+                ' | Transaction Packages: ' +
+                transactionPackages
+            );
+
+            return result;
+        }
+
+        /*
+         * ------------------------------------------------------
+         * PACKAGE COUNT EQUAL
+         * NOW VALIDATE WEIGHT
+         * ------------------------------------------------------
+         */
+
+        var weightDifference =
+            ulipWeightTotal -
+            transactionWeight;
+
+        weightDifference =
+            Math.round(
+                weightDifference * 100
+            ) / 100;
+
+        result.weightDifference =
+            weightDifference;
+
+        if (weightDifference == 0) {
+
+            result.status = 'EXACT';
+            result.valid = true;
+
+            gs.info(
+                '[InwardDateProcessor] WEIGHT VALIDATION | ' +
+                'EXACT | Difference: 0 KG'
+            );
+
+            return result;
+        }
+
+        /*
+         * Difference between -5 and +5 KG
+         * excluding zero.
+         */
+        if (
+            weightDifference >= -5 &&
+            weightDifference <= 5
+        ) {
+
+            result.status =
+                'WEIGHT_DIFFERENCE';
+
+            result.valid = true;
+
+            gs.info(
+                '[InwardDateProcessor] WEIGHT VALIDATION | ' +
+                'WEIGHT DIFFERENCE | Difference: ' +
+                weightDifference +
+                ' KG'
+            );
+
+            return result;
+        }
+
+        /*
+         * Outside allowed tolerance.
+         */
+        result.status =
+            'WEIGHT_OVER_LIMIT';
+
+        result.valid = false;
+
+        gs.info(
+            '[InwardDateProcessor] WEIGHT VALIDATION | ' +
+            'WEIGHT OVER LIMIT | Difference: ' +
+            weightDifference +
+            ' KG'
+        );
+
+        return result;
+    },
+
+
+    // ==========================================================
+    // CREATE AGENT APPROVALS
+    // ==========================================================
+
+    createAgentApprovals: function(
+        transactionGr,
+        validationResult
+    ) {
+
+        var memberGr =
+            new GlideRecord(
+                this.GROUP_MEMBER_TABLE
+            );
+
+        memberGr.addQuery(
+            'group',
+            this.AGENT_GROUP_SYS_ID
+        );
+
+        memberGr.addQuery(
+            'user.active',
+            true
+        );
+
+        memberGr.query();
+
+        var approvalCount = 0;
+
+        while (memberGr.next()) {
+
+            var approver =
+                memberGr.getValue('user');
+
+            var approvalGr =
+                new GlideRecord(
+                    this.APPROVAL_TABLE
+                );
+
+            approvalGr.initialize();
+
+            approvalGr.setValue(
+                'sysapproval',
+                transactionGr.getUniqueValue()
+            );
+
+            approvalGr.setValue(
+                'document_id',
+                transactionGr.getUniqueValue()
+            );
+
+            approvalGr.setValue(
+                'source_table',
+                this.TRANSACTION_TABLE
+            );
+
+            approvalGr.setValue(
+                'approver',
+                approver
+            );
+
+            approvalGr.setValue(
+                'state',
+                'requested'
+            );
+
+            approvalGr.setValue(
+                'approval_reason',
+                'Agent Approval - IGM Package/Weight Validation\n' +
+                'Weight Difference: ' +
+                validationResult.weightDifference +
+                ' KG'
+            );
+
+            approvalGr.insert();
+
+            approvalCount++;
+        }
+
+        gs.info(
+            '[InwardDateProcessor] Agent Approvals Created | ' +
+            'Transaction: ' +
+            transactionGr.getUniqueValue() +
+            ' | Count: ' +
+            approvalCount
+        );
+    },
+
+
+    // ==========================================================
+    // AGENT APPROVAL APPROVED
+    // ==========================================================
+
+    agentApprovalApproved: function(
+        transactionSysId
+    ) {
+
+        transactionSysId =
+            this.normalizeTransactionSysId(
+                transactionSysId
+            );
+
+        gs.info(
+            '[InwardDateProcessor] AGENT APPROVED START | ' +
+            'Transaction: ' +
+            transactionSysId
+        );
+
+        if (!transactionSysId) {
+
+            gs.error(
+                '[InwardDateProcessor] AGENT APPROVED STOP | ' +
+                'Transaction Sys ID is empty'
+            );
+
+            return false;
+        }
+
+        var transactionGr =
+            new GlideRecord(
+                this.TRANSACTION_TABLE
+            );
+
+        if (!transactionGr.get(transactionSysId)) {
+
+            gs.error(
+                '[InwardDateProcessor] AGENT APPROVED STOP | ' +
+                'Transaction not found: ' +
+                transactionSysId
+            );
+
+            return false;
+        }
+
+        /*
+         * Fast duplicate check.
+         */
+        if (
+            this.isBoeAlreadyGenerated(
+                transactionSysId
+            )
+        ) {
+
+            gs.info(
+                '[InwardDateProcessor] AGENT APPROVED STOP | ' +
+                'BOE already generated | Transaction: ' +
+                transactionSysId
+            );
+
+            return false;
+        }
+
+        var approvalGr =
+            new GlideRecord(
+                this.APPROVAL_TABLE
+            );
+
+        approvalGr.addQuery(
+            'sysapproval',
+            transactionSysId
+        );
+
+        approvalGr.addQuery(
+            'state',
+            'approved'
+        );
+
+        approvalGr.addQuery(
+            'approval_reason',
+            'STARTSWITH',
+            'Agent Approval - IGM Package/Weight Validation'
+        );
+
+        approvalGr.orderByDesc(
+            'sys_updated_on'
+        );
+
+        approvalGr.setLimit(1);
+        approvalGr.query();
+
+        if (!approvalGr.next()) {
+
+            gs.error(
+                '[InwardDateProcessor] AGENT APPROVED STOP | ' +
+                'Approved Agent Approval not found | Transaction: ' +
+                transactionSysId
+            );
+
+            return false;
+        }
+
+        var approvalSysId =
+            approvalGr.getUniqueValue();
+
+        var comment =
+            this.getApprovalComment(
+                approvalSysId
+            );
+
+        var weightDifference =
+            this.getWeightDifferenceFromReason(
+                approvalGr.getValue(
+                    'approval_reason'
+                )
+            );
+
+        var remark =
+            'System Administrator: Agent Approval - IGM Package/Weight Validation\n' +
+            'Weight Difference: ' +
+            weightDifference +
+            ' KG\n' +
+            'Agent Approval Remarks: ' +
+            comment;
+        gs.info('remarks up' + remark);
+        this.appendRemark(
+            transactionGr,
+            remark
+        );
+        gs.info('remarks down' + remark);
+        transactionGr.update();
+        gs.info('remarks  update down' + remark);
+
+        /*
+         * No direct PDF generation.
+         * generateBoePdf() is the ONLY PDF gate.
+         */
+        var pdfResult =
+            this.generateBoePdf(
+                transactionSysId,
+                'AGENT_APPROVED'
+            );
+
+        gs.info(
+            '[InwardDateProcessor] AGENT APPROVED PDF RESULT | ' +
+            'Transaction: ' +
+            transactionSysId +
+            ' | Result: ' +
+            pdfResult
+        );
+
+        return pdfResult;
+    },
+
+
+    // ==========================================================
+    // AGENT APPROVAL REJECTED
+    // ==========================================================
+
+    agentApprovalRejected: function(
+        transactionSysId,
+        agentApprovalSysId
+    ) {
+
+        transactionSysId =
+            this.normalizeTransactionSysId(
+                transactionSysId
+            );
+
+        if (
+            agentApprovalSysId &&
+            typeof agentApprovalSysId == 'object' &&
+            typeof agentApprovalSysId.getUniqueValue == 'function'
+        ) {
+
+            agentApprovalSysId =
+                agentApprovalSysId.getUniqueValue();
+        }
+
+        var transactionGr =
+            new GlideRecord(
+                this.TRANSACTION_TABLE
+            );
+
+        if (!transactionGr.get(transactionSysId)) {
+
+            gs.error(
+                '[InwardDateProcessor] AGENT REJECTED | ' +
+                'Transaction not found: ' +
+                transactionSysId
+            );
+
+            return;
+        }
+
+        var approvalGr =
+            new GlideRecord(
+                this.APPROVAL_TABLE
+            );
+
+        if (!approvalGr.get(agentApprovalSysId)) {
+
+            gs.error(
+                '[InwardDateProcessor] AGENT REJECTED | ' +
+                'Approval not found: ' +
+                agentApprovalSysId
+            );
+
+            return;
+        }
+
+        var comment =
+            this.getApprovalComment(
+                agentApprovalSysId
+            );
+
+        var weightDifference =
+            this.getWeightDifferenceFromReason(
+                approvalGr.getValue(
+                    'approval_reason'
+                )
+            );
+
+        var customerApprover =
+            this.getCustomerApprover(
+                transactionGr
+            );
+
+        if (customerApprover) {
+
+            var customerApprovalGr =
+                new GlideRecord(
+                    this.APPROVAL_TABLE
+                );
+
+            customerApprovalGr.initialize();
+
+            customerApprovalGr.setValue(
+                'sysapproval',
+                transactionSysId
+            );
+
+            customerApprovalGr.setValue(
+                'document_id',
+                transactionSysId
+            );
+
+            customerApprovalGr.setValue(
+                'source_table',
+                this.TRANSACTION_TABLE
+            );
+
+            customerApprovalGr.setValue(
+                'approver',
+                customerApprover
+            );
+
+            customerApprovalGr.setValue(
+                'state',
+                'requested'
+            );
+
+            customerApprovalGr.setValue(
+                'approval_reason',
+                'Customer Approval - IGM Package/Weight Validation\n' +
+                'Weight Difference: ' +
+                weightDifference +
+                ' KG'
+            );
+
+            customerApprovalGr.insert();
+        }
+
+        var remark =
+            'System Administrator: Agent Approval - IGM Package/Weight Validation\n' +
+            'Weight Difference: ' +
+            weightDifference +
+            ' KG\n' +
+            'Agent Approval Rejection Remarks: ' +
+            comment;
+
+        this.appendRemark(
+            transactionGr,
+            remark
+        );
+
+        transactionGr.update();
+
+        /*
+         * No PDF generation on Agent Rejection.
+         */
+    },
+
+
+    // ==========================================================
+    // GET CUSTOMER APPROVER
+    // ==========================================================
+
+    getCustomerApprover: function(
+        transactionGr
+    ) {
+
+        var organization =
+            transactionGr.getValue(
+                'organization_name'
+            );
+
+        var branch =
+            transactionGr.getDisplayValue(
+                'x_satr_project_a_0_importer_name'
+            );
+
+        if (!organization || !branch) {
+            return '';
+        }
+
+        var branchGr =
+            new GlideRecord(
+                this.BRANCH_TABLE
+            );
+
+        branchGr.addQuery(
+            'organization_name',
+            organization
+        );
+
+        branchGr.addQuery(
+            'branch_serial_code',
+            branch
+        );
+
+        branchGr.setLimit(1);
+        branchGr.query();
+
+        if (branchGr.next()) {
+
+            return branchGr.getValue(
+                'primary_contact'
+            );
+        }
+
+        return '';
+    },
+
+
+    // ==========================================================
+    // CUSTOMER APPROVAL APPROVED
+    // ==========================================================
+
+    customerApprovalApproved: function(
+        transactionSysId
+    ) {
+
+        transactionSysId =
+            this.normalizeTransactionSysId(
+                transactionSysId
+            );
+
+        gs.info(
+            '[InwardDateProcessor] CUSTOMER APPROVED START | ' +
+            'Transaction: ' +
+            transactionSysId
+        );
+
+        if (!transactionSysId) {
+
+            gs.error(
+                '[InwardDateProcessor] CUSTOMER APPROVED STOP | ' +
+                'Transaction Sys ID is empty'
+            );
+
+            return false;
+        }
+
+        var transactionGr =
+            new GlideRecord(
+                this.TRANSACTION_TABLE
+            );
+
+        if (!transactionGr.get(transactionSysId)) {
+
+            gs.error(
+                '[InwardDateProcessor] CUSTOMER APPROVED STOP | ' +
+                'Transaction not found: ' +
+                transactionSysId
+            );
+
+            return false;
+        }
+
+        /*
+         * Fast duplicate check.
+         *
+         * If Agent Approval already generated the PDF,
+         * Customer Approval stops here.
+         */
+        if (
+            this.isBoeAlreadyGenerated(
+                transactionSysId
+            )
+        ) {
+
+            gs.info(
+                '[InwardDateProcessor] CUSTOMER APPROVED STOP | ' +
+                'BOE already generated by previous approval | ' +
+                'Transaction: ' +
+                transactionSysId
+            );
+
+            return false;
+        }
+
+        var approvalGr =
+            new GlideRecord(
+                this.APPROVAL_TABLE
+            );
+
+        approvalGr.addQuery(
+            'sysapproval',
+            transactionSysId
+        );
+
+        approvalGr.addQuery(
+            'state',
+            'approved'
+        );
+
+        approvalGr.addQuery(
+            'approval_reason',
+            'STARTSWITH',
+            'Customer Approval - IGM Package/Weight Validation'
+        );
+
+        approvalGr.orderByDesc(
+            'sys_updated_on'
+        );
+
+        approvalGr.setLimit(1);
+        approvalGr.query();
+
+        if (!approvalGr.next()) {
+
+            gs.error(
+                '[InwardDateProcessor] CUSTOMER APPROVED STOP | ' +
+                'Approved Customer Approval not found | Transaction: ' +
+                transactionSysId
+            );
+
+            return false;
+        }
+
+        var approvalSysId =
+            approvalGr.getUniqueValue();
+
+        var comment =
+            this.getApprovalComment(
+                approvalSysId
+            );
+
+        var weightDifference =
+            this.getWeightDifferenceFromReason(
+                approvalGr.getValue(
+                    'approval_reason'
+                )
+            );
+
+        var remark =
+            'System Administrator: Customer Approval - IGM Package/Weight Validation\n' +
+            'Weight Difference: ' +
+            weightDifference +
+            ' KG\n' +
+            'Customer Approval Remarks: ' +
+            comment;
+
+        this.appendRemark(
+            transactionGr,
+            remark
+        );
+
+        transactionGr.update();
+
+        /*
+         * Same ONE-PDF gate as Agent Approval.
+         *
+         * No direct PBEIGMBEAmend().
+         * No direct ulip_email_check update.
+         */
+        var pdfResult =
+            this.generateBoePdf(
+                transactionSysId,
+                'CUSTOMER_APPROVED'
+            );
+
+        gs.info(
+            '[InwardDateProcessor] CUSTOMER APPROVED PDF RESULT | ' +
+            'Transaction: ' +
+            transactionSysId +
+            ' | Result: ' +
+            pdfResult
+        );
+
+        return pdfResult;
+    },
+
+
+    // ==========================================================
+    // PROCESS APPROVED TRANSACTION BY SYS ID
+    // ==========================================================
+
+    processApprovedTransactionBySysId: function(
+        transactionSysId
+    ) {
+
+        transactionSysId =
+            this.normalizeTransactionSysId(
+                transactionSysId
+            );
+
+        var transactionGr =
+            new GlideRecord(
+                this.TRANSACTION_TABLE
+            );
+
+        if (!transactionGr.get(transactionSysId)) {
+
+            gs.error(
+                '[InwardDateProcessor] APPROVED TRANSACTION NOT FOUND | ' +
+                transactionSysId
+            );
+
+            return;
+        }
+
+        var igmGr =
+            new GlideRecord(
+                this.IGM_TABLE
+            );
+
+        igmGr.addQuery(
+            'igm',
+            transactionSysId
+        );
+
+        igmGr.addNotNullQuery(
+            'inward_date'
+        );
+
+        igmGr.orderByDesc(
+            'sys_updated_on'
+        );
+
+        igmGr.setLimit(1);
+        igmGr.query();
+
+        if (!igmGr.next()) {
+
+            gs.info(
+                '[InwardDateProcessor] NO IGM WITH INWARD DATE | ' +
+                'Transaction: ' +
+                transactionSysId
+            );
+
+            return;
+        }
+
+        this.processApprovedTransaction(
+            transactionGr,
+            igmGr.getValue('inward_date'),
+            transactionGr.getValue('sys_created_on')
+        );
+    },
+
+
+    // ==========================================================
+    // PROCESS APPROVED TRANSACTION
+    // ==========================================================
+
+    processApprovedTransaction: function(
+        transactionGr,
+        inwardDate,
+        transactionCreatedDate
+    ) {
+
+        var inwardGlideDateTime =
+            new GlideDateTime(
+                inwardDate
+            );
+
+        var transactionGlideDateTime =
+            new GlideDateTime(
+                transactionCreatedDate
+            );
+
+        if (
+            inwardGlideDateTime.compareTo(
+                transactionGlideDateTime
+            ) <= 0
+        ) {
+
+            this.applyUseCase1(
+                transactionGr,
+                inwardDate,
+                transactionCreatedDate
+            );
+
+        } else {
+
+            this.applyUseCase2(
+                transactionGr
+            );
+        }
+    },
+
+
+    // ==========================================================
+    // USE CASE 1
+    // INWARD DATE <= TRANSACTION CREATED DATE
+    // ==========================================================
+
+    applyUseCase1: function(
+        transactionGr,
+        inwardDate,
+        transactionCreatedDate
+    ) {
+        gs.info(
+            '[InwardDateProcessor] usecase1'
+        );
+
+        // Get the original BOE Filing Status before changing it
+        var originalStatus =
+            transactionGr.getDisplayValue(
+                'bill_of_entry_filing_status'
+            );
+
+        transactionGr.setValue(
+            'bill_of_entry_filing_status',
+            'Normal B/E'
+        );
+
+        gs.info(
+            '[InwardDateProcessor] usecase1.1'
+        );
+
+        /*
+         * FIX: inwardDate / transactionCreatedDate arrive here as
+         * plain strings (GlideRecord.getValue() always returns a
+         * string, never a GlideDateTime object). Calling
+         * .getDisplayValue() directly on a string threw
+         * "getDisplayValue is not a function", which aborted this
+         * function before appendRemark()/update() ever ran. Wrap
+         * them in GlideDateTime first.
+         */
+        var inwardDateDisplay =
+            new GlideDateTime(inwardDate).getDisplayValue();
+
+        var transactionCreatedDateDisplay =
+            new GlideDateTime(transactionCreatedDate).getDisplayValue();
+
+        var remark =
+            'System Administrator: IGM Inward Date (' +
+            inwardDateDisplay +
+            ') is less than or equal to Transaction Date (' +
+            transactionCreatedDateDisplay +
+            '). ' +
+            'Therefore, BOE Filing Status was changed from ' +
+            originalStatus +
+            ' to Normal B/E. ' +
+            'Late Filing Fee is applicable to this shipment.';
+
+        gs.info(
+            'Remark usecase up 1: ' +
+            remark
+        );
+
+        this.appendRemark(
+            transactionGr,
+            remark
+        );
+        gs.info(
+            'Remark usecase 1 down: ' +
+            remark
+        );
+
+        gs.info(
+            '[InwardDateProcessor] usecase2'
+        );
+
+        var penalty =
+            this.calculatePenalty(
+                transactionGr,
+                inwardDate,
+                transactionCreatedDate
+            );
+        gs.info('penality' + penalty);
+        if (
+            penalty === null ||
+            penalty === undefined
+        ) {
+            gs.info(
+                '[InwardDateProcessor] usecase4'
+            );
+
+            transactionGr.update();
+
+            return;
+        }
+
+        var totalDuty =
+            parseFloat(
+                transactionGr.getValue(
+                    'total_duty'
+                )
+            );
+
+        if (isNaN(totalDuty)) {
+            totalDuty = 0;
+        }
+
+        /*
+         * Save the remark and BOE Filing Status
+         * before checking the penalty restriction.
+         */
+        if (penalty > totalDuty) {
+
+            gs.info(
+                '[InwardDateProcessor] PENALTY EXCEEDS TOTAL DUTY | ' +
+                'Penalty: ' + penalty +
+                ' | Total Duty: ' + totalDuty +
+                ' | Transaction: ' +
+                transactionGr.getUniqueValue()
+            );
+
+            transactionGr.update();
+
+            return;
+        }
+
+        gs.info(
+            '[InwardDateProcessor] PENALTY inside | '
+        );
+
+        transactionGr.update();
+
+        gs.info(
+            '[InwardDateProcessor] PENALTY outside | '
+        );
+
+        this.sendNotification(
+            transactionGr,
+            penalty
+        );
+
+        gs.info(
+            '[InwardDateProcessor] notification | '
+        );
+    },
+
+
+    // ==========================================================
+    // USE CASE 2
+    // INWARD DATE > TRANSACTION CREATED DATE
+    // ==========================================================
+
+    applyUseCase2: function(
+        transactionGr
+    ) {
+
+        var validationResult =
+            this.validateIgmPackageWeight(
+                transactionGr
+            );
+
+        /*
+         * ------------------------------------------------------
+         * PART SHIPMENT
+         * ------------------------------------------------------
+         */
+        if (
+            validationResult.status ==
+            'PARTIAL'
+        ) {
+
+            this.appendRemark(
+                transactionGr,
+                'System Administrator: PART SHIPMENT - Waiting for another part shipment'
+            );
+
+            transactionGr.update();
+
+            gs.info(
+                '[InwardDateProcessor] PART SHIPMENT | ' +
+                'Transaction: ' +
+                transactionGr.getUniqueValue()
+            );
+
+            return;
+        }
+
+        /*
+         * ------------------------------------------------------
+         * WEIGHT OVER LIMIT
+         * ------------------------------------------------------
+         *
+         * FIX: previously only logged via gs.info() and never
+         * called appendRemark()/update() - nothing was ever
+         * persisted to the Transaction record.
+         */
+        if (
+            validationResult.status ==
+            'WEIGHT_OVER_LIMIT'
+        ) {
+
+            this.appendRemark(
+                transactionGr,
+                'System Administrator: WEIGHT OVER LIMIT - Weight Difference: ' +
+                validationResult.weightDifference +
+                ' KG exceeds the allowed tolerance.'
+            );
+
+            transactionGr.update();
+
+            gs.info(
+                '[InwardDateProcessor] WEIGHT OVER LIMIT | ' +
+                'Transaction: ' +
+                transactionGr.getUniqueValue() +
+                ' | Difference: ' +
+                validationResult.weightDifference +
+                ' KG'
+            );
+
+            return;
+        }
+
+        /*
+         * ------------------------------------------------------
+         * INVALID PACKAGE COUNT
+         * ------------------------------------------------------
+         *
+         * FIX: same gap as above - no remark/update was ever
+         * persisted for this branch.
+         */
+        if (!validationResult.valid) {
+
+            this.appendRemark(
+                transactionGr,
+                'System Administrator: INVALID PACKAGE/WEIGHT VALIDATION - ULIP Packages: ' +
+                validationResult.ulipPackages +
+                ' vs Transaction Packages: ' +
+                validationResult.transactionPackages
+            );
+
+            transactionGr.update();
+
+            gs.info(
+                '[InwardDateProcessor] INVALID PACKAGE/WEIGHT VALIDATION | ' +
+                'Transaction: ' +
+                transactionGr.getUniqueValue()
+            );
+
+            return;
+        }
+
+        /*
+         * ------------------------------------------------------
+         * EXACT
+         * ------------------------------------------------------
+         *
+         * EXACT also uses the same ONE-PDF gate.
+         *
+         * FIX: no remark/update was ever persisted for this
+         * branch before handing off to generateBoePdf().
+         */
+        if (
+            validationResult.status ==
+            'EXACT'
+        ) {
+
+            this.appendRemark(
+                transactionGr,
+                'System Administrator: EXACT PACKAGE/WEIGHT MATCH - Proceeding to BOE PDF generation.'
+            );
+
+            transactionGr.update();
+
+            gs.info(
+                '[InwardDateProcessor] EXACT VALIDATION | ' +
+                'Starting BOE PDF generation | Transaction: ' +
+                transactionGr.getUniqueValue()
+            );
+
+            this.generateBoePdf(
+                transactionGr.getUniqueValue(),
+                'EXACT'
+            );
+
+            return;
+        }
+
+        /*
+         * ------------------------------------------------------
+         * WEIGHT DIFFERENCE
+         * ------------------------------------------------------
+         *
+         * Agent approval is required.
+         *
+         * FIX: no remark/update was ever persisted for this
+         * branch at the point approvals are created.
+         */
+        if (
+            validationResult.status ==
+            'WEIGHT_DIFFERENCE'
+        ) {
+
+            this.appendRemark(
+                transactionGr,
+                'System Administrator: WEIGHT DIFFERENCE - ' +
+                validationResult.weightDifference +
+                ' KG - Agent Approvals created for review.'
+            );
+
+            transactionGr.update();
+
+            gs.info(
+                '[InwardDateProcessor] WEIGHT DIFFERENCE | ' +
+                'Creating Agent Approvals | ' +
+                'Transaction: ' +
+                transactionGr.getUniqueValue() +
+                ' | Difference: ' +
+                validationResult.weightDifference +
+                ' KG'
+            );
+
+            this.createAgentApprovals(
+                transactionGr,
+                validationResult
+            );
+
+            return;
+        }
+    },
+
+
+    // ==========================================================
+    // CUSTOMER APPROVAL REJECTED
+    // ==========================================================
+
+    customerApprovalRejected: function(
+        transactionSysId
+    ) {
+
+        transactionSysId =
+            this.normalizeTransactionSysId(
+                transactionSysId
+            );
+
+        var transactionGr =
+            new GlideRecord(
+                this.TRANSACTION_TABLE
+            );
+
+        if (!transactionGr.get(transactionSysId)) {
+
+            gs.error(
+                '[InwardDateProcessor] CUSTOMER REJECTED | ' +
+                'Transaction not found: ' +
+                transactionSysId
+            );
+
+            return;
+        }
+
+        var approvalGr =
+            new GlideRecord(
+                this.APPROVAL_TABLE
+            );
+
+        approvalGr.addQuery(
+            'sysapproval',
+            transactionSysId
+        );
+
+        approvalGr.addQuery(
+            'state',
+            'rejected'
+        );
+
+        approvalGr.addQuery(
+            'approval_reason',
+            'STARTSWITH',
+            'Customer Approval - IGM Package/Weight Validation'
+        );
+
+        approvalGr.orderByDesc(
+            'sys_updated_on'
+        );
+
+        approvalGr.setLimit(1);
+        approvalGr.query();
+
+        if (!approvalGr.next()) {
+
+            gs.error(
+                '[InwardDateProcessor] CUSTOMER REJECTED | ' +
+                'Rejected Customer Approval not found | Transaction: ' +
+                transactionSysId
+            );
+
+            return;
+        }
+
+        var comment =
+            this.getApprovalComment(
+                approvalGr.getUniqueValue()
+            );
+
+        var remark =
+            'System Administrator: Customer Approval - IGM Package/Weight Validation\n' +
+            'Customer Approval Rejection Remarks: ' +
+            comment;
+
+        this.appendRemark(
+            transactionGr,
+            remark
+        );
+
+        transactionGr.update();
+
+        /*
+         * No PDF generation on Customer Rejection.
+         */
+    },
+
+
+    // ==========================================================
+    // GET APPROVAL COMMENT
+    // ==========================================================
+
+    getApprovalComment: function(
+        approvalSysId
+    ) {
+
+        var journalGr =
+            new GlideRecord(
+                'sys_journal_field'
+            );
+
+        journalGr.addQuery(
+            'element_id',
+            approvalSysId
+        );
+
+        journalGr.addQuery(
+            'name',
+            this.APPROVAL_TABLE
+        );
+
+        journalGr.addQuery(
+            'element',
+            'comments'
+        );
+
+        journalGr.orderByDesc(
+            'sys_created_on'
+        );
+
+        journalGr.setLimit(1);
+        journalGr.query();
+
+        if (journalGr.next()) {
+
+            return journalGr.getValue(
+                'value'
+            );
+        }
+
+        return '';
+    },
+
+
+    // ==========================================================
+    // GET WEIGHT DIFFERENCE FROM APPROVAL REASON
+    // ==========================================================
+
+    getWeightDifferenceFromReason: function(
+        approvalReason
+    ) {
+
+        if (!approvalReason) {
+            return '0';
+        }
+
+        var regex =
+            /Weight Difference:\s*([-+]?[0-9.]+)\s*KG/i;
+
+        var match =
+            approvalReason.match(regex);
+
+        if (match && match[1]) {
+
+            return match[1];
+        }
+
+        return '0';
+    },
+
+
+    // ==========================================================
+    // APPEND REMARK
+    // ==========================================================
+
+    appendRemark: function(
+        transactionGr,
+        remark
+    ) {
+
+        transactionGr.remarks = remark;
+    },
+
+
+    // ==========================================================
+    // CALCULATE PENALTY
+    // ==========================================================
+
+    calculatePenalty: function(
+        transactionGr,
+        inwardDate,
+        transactionCreatedDate
+    ) {
+        gs.info('[InwardDateProcessor] penality');
+        var totalDuty =
+            parseFloat(
+                transactionGr.getValue(
+                    'total_duty'
+                )
+            );
+
+        if (isNaN(totalDuty)) {
+            totalDuty = 0;
+        }
+
+        var inwardGlideDateTime =
+            new GlideDateTime(
+                inwardDate
+            );
+
+        var createdGlideDateTime =
+            new GlideDateTime(
+                transactionCreatedDate
+            );
+
+        var difference =
+            createdGlideDateTime.getNumericValue() -
+            inwardGlideDateTime.getNumericValue();
+
+        var days =
+            Math.floor(
+                difference /
+                (1000 * 60 * 60 * 24)
+            );
+
+        if (days <= 0) {
+            return 0;
+        }
+
+        var penalty = 0;
+
+        /*
+         * Day 1 to Day 3 = ₹5,000/day
+         */
+        if (days <= 3) {
+
+            penalty =
+                days * 5000;
+
+        } else {
+
+            /*
+             * First 3 days = ₹5,000/day
+             * Day 4 onward = ₹10,000/day
+             */
+            penalty =
+                (3 * 5000) +
+                ((days - 3) * 10000);
+        }
+
+        /*
+         * Do not exceed total duty.
+         */
+        if (penalty > totalDuty) {
+            penalty = totalDuty;
+        }
+
+        return penalty;
+    },
+
+
+    // ==========================================================
+    // SEND NOTIFICATION
+    // ==========================================================
+
+    sendNotification: function(
+        transactionGr,
+        penalty
+    ) {
+
+        var recipient =
+            this.getBranchContactEmail(
+                transactionGr
+            );
+
+        if (!recipient) {
+
+            gs.info(
+                '[InwardDateProcessor] Notification skipped | ' +
+                'Branch contact email not found | Transaction: ' +
+                transactionGr.getUniqueValue()
+            );
+
+            return;
+        }
+
+        gs.eventQueue(
+            this.EVENT_NAME,
+            transactionGr,
+            penalty.toString(),
+            recipient.toString()
+        );
+    },
+
+
+    // ==========================================================
+    // GET BRANCH CONTACT EMAIL
+    // ==========================================================
+
+    getBranchContactEmail: function(
+        transactionGr
+    ) {
+
+        var organization =
+            transactionGr.getValue(
+                'organization_name'
+            );
+
+        var branch =
+            transactionGr.getDisplayValue(
+                'x_satr_project_a_0_importer_name'
+            );
+
+        if (!organization || !branch) {
+            return '';
+        }
+
+        var branchGr =
+            new GlideRecord(
+                this.BRANCH_TABLE
+            );
+
+        branchGr.addQuery(
+            'organization_name',
+            organization
+        );
+
+        branchGr.addQuery(
+            'branch_serial_code',
+            branch
+        );
+
+        branchGr.setLimit(1);
+        branchGr.query();
+
+        if (!branchGr.next()) {
+            return '';
+        }
+
+        var primaryContact =
+            branchGr.getValue(
+                'primary_contact'
+            );
+
+        if (!primaryContact) {
+            return '';
+        }
+
+        var contactGr =
+            new GlideRecord(
+                'sys_user'
+            );
+
+        if (!contactGr.get(primaryContact)) {
+            return '';
+        }
+
+        return contactGr.getValue(
+            'email'
+        );
+    },
+
+
+    // ==========================================================
+    // MARK ALL LINKED IGMs ulip_email_check = true
+    // Two passes: == false plus IS NULL. Returns rows updated.
+    // Used as the atomic claim and as flag-heal on dedupe path.
+    // ==========================================================
+
+    markUlipEmailTrue: function(transactionSysId) {
+
+        var updated = 0;
+
+        var falseGr = new GlideRecord(this.IGM_TABLE);
+
+        falseGr.addQuery(
+            'igm',
+            transactionSysId
+        );
+
+        falseGr.addQuery(
+            'ulip_email_check',
+            false
+        );
+
+        falseGr.query();
+
+        while (falseGr.next()) {
+
+            falseGr.setValue(
+                'ulip_email_check',
+                true
+            );
+
+            falseGr.update();
+            updated++;
+        }
+
+        var nullGr = new GlideRecord(this.IGM_TABLE);
+
+        nullGr.addQuery(
+            'igm',
+            transactionSysId
+        );
+
+        nullGr.addNullQuery('ulip_email_check');
+
+        nullGr.query();
+
+        while (nullGr.next()) {
+
+            nullGr.setValue(
+                'ulip_email_check',
+                true
+            );
+
+            nullGr.update();
+            updated++;
+        }
+
+        return updated;
+    },
+
+
+    // ==========================================================
+    // CHECK EXISTING BE ATTACHMENT (duplicate-PDF guard only)
+    // Matches by control_number prefix so cross-year retries
+    // still find the first file.
+    // ==========================================================
+
+    getExistingBeAttachment: function(transactionSysId) {
+
+        try {
+
+            if (typeof transactionSysId == 'object') {
+                transactionSysId =
+                    this.normalizeTransactionSysId(
+                        transactionSysId
+                    );
+            }
+
+            if (!transactionSysId) {
+                return '';
+            }
+
+            var transactionGr =
+                new GlideRecord(this.TRANSACTION_TABLE);
+
+            if (!transactionGr.get(transactionSysId)) {
+                return '';
+            }
+
+            var annexure =
+                transactionGr.getValue('annexure');
+
+            if (!annexure) {
+                return '';
+            }
+
+            var number =
+                transactionGr.getValue('number') || '';
+
+            if (
+                !number ||
+                number.length < 4
+            ) {
+                return '';
+            }
+
+            var control_number =
+                number.slice(3, 10);
+
+            var attGr = new GlideRecord('sys_attachment');
+
+            attGr.addQuery(
+                'table_name',
+                'x_satr_project_a_0_annexure'
+            );
+
+            attGr.addQuery(
+                'table_sys_id',
+                annexure
+            );
+
+            attGr.addQuery(
+                'file_name',
+                'STARTSWITH',
+                control_number
+            );
+
+            attGr.addQuery(
+                'file_name',
+                'ENDSWITH',
+                '.beamd'
+            );
+
+            attGr.setLimit(1);
+            attGr.query();
+
+            if (attGr.next()) {
+                return attGr.getUniqueValue();
+            }
+
+        } catch (ex) {
+
+            gs.error(
+                '[InwardDateProcessor] Attachment check error: ' +
+                ex.message
+            );
+        }
+
+        return '';
+    },
+
+
+    type: 'InwardDateProcessor'
+};]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-14 07:43:04</sys_created_on>
+        <sys_id>e1b5588893b68b10a36507dbd7373c9d</sys_id>
+        <sys_mod_count>99</sys_mod_count>
+        <sys_name>InwardDateProcessor</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_e1b5588893b68b10a36507dbd7373c9d</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-24 12:30:02</sys_updated_on>
+    </sys_script_include>
+</record_update>

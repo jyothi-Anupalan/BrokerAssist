@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>false</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_item_details</collection>
+        <condition>current.operation() == 'delete' || current.exbond_quantity.changes() || current.item_value.changes()</condition>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_item_details">transaction.type_of_bill_of_entry=X^EQ<item display_value="Ex-Bond" endquery="false" field="transaction.type_of_bill_of_entry" goto="false" newquery="false" operator="=" or="false" value="X"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>All in exbond</name>
+        <order>200</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+    var P = 'x_satr_project_a_0_';
+
+    function step(text) {
+        gs.info('InvRecalc ' + text);
+    }
+
+    var invoiceId = current.getValue('invoice_item');
+    var beType = current.transaction.type_of_bill_of_entry + '';
+    step('1. item ' + current.getDisplayValue() + ' deleted | invoice sys_id: ' + (invoiceId || 'EMPTY') +
+        ' | BE type: ' + beType + ' | ex-bond qty: ' + current.getValue('exbond_quantity'));
+
+    // ---------------------------------------------------------------
+    // 1. Ex-bond line: give its quantity back to the in-bond item
+    // ---------------------------------------------------------------
+    var intoBond = current.transaction.into_bond + '';
+    var invSl = current.getValue('inbond_inv_sl_no');
+    var itemSl = current.getValue('inbond_item_sl_no');
+    if (beType == 'X' && intoBond && invSl && itemSl) {
+        var src = new GlideRecord(P + 'item_details');
+        src.addQuery('invoice_item.transaction_number', intoBond);
+        src.addQuery('invoice_item.invoice_si_no', invSl);
+        src.addQuery('item_serial_no', itemSl);
+        src.setLimit(1);
+        src.query();
+        if (!src.next()) {
+            step('2a. in-bond item ' + invSl + '/' + itemSl + ' not found on the Into Bond - nothing given back');
+        } else {
+            // Ex-bond quantity of the ex-bond lines that are left
+            // (the deleted line is already gone in an after-delete rule)
+            var used = 0;
+            var agg = new GlideAggregate(P + 'item_details');
+            agg.addQuery('transaction.into_bond', intoBond);
+            agg.addQuery('inbond_inv_sl_no', invSl);
+            agg.addQuery('inbond_item_sl_no', itemSl);
+            agg.addAggregate('SUM', 'exbond_quantity');
+            agg.setGroup(false);
+            agg.query();
+            if (agg.next()) {
+                used = parseFloat(agg.getAggregate('SUM', 'exbond_quantity')) || 0;
+            }
+            var inbondQty = parseFloat(src.getValue('quantit0')) || 0;
+            var balance = Math.max(0, inbondQty - used);
+            var oldBalance = src.getValue('exbond_balance_quantity');
+
+            src.setValue('exbond_balance_quantity', balance);
+            src.setWorkflow(false);
+            src.update();
+
+            // The other ex-bond lines of this in-bond item
+            var ex = new GlideRecord(P + 'item_details');
+            ex.addQuery('transaction.into_bond', intoBond);
+            ex.addQuery('inbond_inv_sl_no', invSl);
+            ex.addQuery('inbond_item_sl_no', itemSl);
+            ex.query();
+            while (ex.next()) {
+                ex.setValue('balance_quantity', balance);
+                ex.setValue('exbond_balance_quantity', balance);
+                ex.setWorkflow(false);
+                ex.update();
+            }
+
+            // The in-bond invoice has something to ex-bond again
+            var inbondInvoice = new GlideRecord(P + 'invoice_details');
+            if (balance > 0 && inbondInvoice.get(src.getValue('invoice_item')) &&
+                inbondInvoice.getValue('ex_bond_balance') != '1') {
+                inbondInvoice.setValue('ex_bond_balance', true);
+                inbondInvoice.setWorkflow(false);
+                inbondInvoice.update();
+            }
+
+            step('2a. given back to in-bond item ' + invSl + '/' + itemSl + ' | in-bond qty ' + inbondQty +
+                ' | still taken by other ex-bonds ' + used + ' | balance ' + oldBalance + ' -> ' + balance);
+        }
+    } else if (beType == 'X') {
+        step('2a. ex-bond line has no in-bond invoice / item Sl No - nothing given back');
+    }
+
+    if (!invoiceId) {
+        step('stop: the deleted item has no invoice');
+        return;
+    }
+
+    // ---------------------------------------------------------------
+    // 2. Invoice value = sum of the items that are left
+    // ---------------------------------------------------------------
+    var lines = 0, total = 0;
+    var sum = new GlideAggregate(P + 'item_details');
+    sum.addQuery('invoice_item', invoiceId);
+    sum.addAggregate('COUNT');
+    sum.addAggregate('SUM', 'item_value');
+    sum.setGroup(false);
+    sum.query();
+    if (sum.next()) {
+        lines = parseInt(sum.getAggregate('COUNT'), 10) || 0;
+        total = parseFloat(sum.getAggregate('SUM', 'item_value')) || 0;
+    }
+    step('2. items left on the invoice: ' + lines + ' | sum of their Item Value: ' + total +
+        (lines ? '' : ' (no items left: value 0)'));
+
+    var inv = new GlideRecord(P + 'invoice_details');
+    if (!inv.get(invoiceId)) {
+        step('stop: invoice ' + invoiceId + ' not found');
+        return;
+    }
+    var oldValue = inv.getValue('invoice_value');
+    step('3. invoice ' + inv.getValue('invoice_number') + ' | value now: ' + oldValue + ' | new value: ' + total.toFixed(4));
+    if (parseFloat(oldValue) === parseFloat(total.toFixed(4))) {
+        step('stop: the value is already correct');
+        return;
+    }
+
+    inv.setValue('invoice_value', total.toFixed(4));
+    var saved = inv.update();
+    if (!saved) {
+        step('5. NOT saved: an invoice rule cancelled the update');
+        return;
+    }
+
+    var check = new GlideRecord(P + 'invoice_details');
+    check.get(invoiceId);
+    step('5. saved | invoice value: ' + check.getValue('invoice_value') + ' | freight: ' + check.getValue('freight_amoun0') +
+        ' | insurance: ' + check.getValue('insurance_amoun0') + ' | misc: ' + check.getValue('miscellaneous_charges_amount'));
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-26 07:51:55</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>89445c632bc0935035c0fedfce91bfe2</sys_id>
+        <sys_mod_count>4</sys_mod_count>
+        <sys_name>All in exbond</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_89445c632bc0935035c0fedfce91bfe2</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-26 09:53:38</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=89445c632bc0935035c0fedfce91bfe2"/>
+</record_update>

@@ -1,0 +1,2045 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>standard</category>
+        <client_script><![CDATA[api.controller=function ($scope, $location, $window, spUtil, amb, $http, spAriaUtil, $timeout, spNavStateManager, i18n) {
+	var c = this;
+	$scope.options.show_new = true;
+	/*
+	 * options:
+	 * hide_footer (bool) = true to remove the data table footer contents
+	 * hide_header (bool) = true to remove the data table header contents
+	 * show_new (bool) = true to show the "New" record button
+	 * show_keywords (bool) = true to show the keyword search field
+	 * table (string) = the table name to query
+	 * 
+	 (string) = the encoded query
+	 * o (string) = the order by column
+	 * d (string) = The order by direction: asc or desc
+	 * p (int) = the page to jump to
+	 * fields (string) = comma separated list of fields that become the list columns
+	 * view (string) = the default view to load for columns, overrides fields
+	*/
+	$scope.accessibilityModeEnabled = spAriaUtil.isAccessibilityEnabled();
+	$scope.exportTypes = [{label:'PDF', value: 'PDF'}, {label:'Excel', value:'EXCEL'}, {label:'CSV', value:'CSV'}];
+	$scope.guID = spUtil.generateUniqueID();
+	var keys = ['table', 'filter', 'p', 'o', 'd'];
+	
+	var i18nMsgs = {
+		filteredResults: i18n.getMessage('Filtered {0} list showing {1} to {2} of {3} records'),
+		unFilteredResults: i18n.getMessage('Unfiltered {0} list showing {1} to {2} of {3} records'),
+		filteredNoResults: i18n.getMessage('Filtered {0} list showing 0 records'),
+		unFilteredNoResults: i18n.getMessage('Unfiltered {0} list showing 0 records')
+	};
+
+	var eventNames = {
+		click: 'data_table.click',
+		setFilter: 'data_table.setFilter',
+		setKeywords: 'data_table.setKeywords'
+	};
+
+	$scope.go = function(table, item) {	
+		if ($window.getSelection().toString().length > 0)
+			return;
+		spNavStateManager.onRecordChange(table).then(function() {
+			
+	/*	var parms = {};
+		parms.table = table;
+		parms.sys_id = item.sys_id;
+		parms.record = item;  */
+			
+		$location.search({
+		id: 'form',
+		table: table,
+		sys_id: item.sys_id,
+		view: 'mobile'  // <-- your custom view here
+	});
+		$scope.ignoreLocationChange = true;
+		for (var x in c.data.list) {
+			c.data.list[x].selected = false;
+		}
+		item.selected = true;
+		$scope.$emit(eventNames.click, parms);
+		}, function() {
+			// do nothing in case of closing the modal by clicking on x
+		});	
+	}; 
+	
+	
+
+
+	$scope.checkAndSetTinyUrl = function() {
+	    var url = $scope.data.table + '_list.do?' + 'sysparm_query=' + $scope.data.exportQueryEncoded + '&sysparm_view=' + $scope.data.view + '&sysparm_fields=' + $scope.data.fields;
+	    $scope.tinyUrlEnabled = c.data.useTinyUrl && url.length >= c.data.tinyUrlMinLength;
+	    if ($scope.tinyUrlEnabled)
+	        $scope.getTinyUrl(url);
+	};
+
+	$scope.getTinyUrl = function(url) {
+	    $http.post('/api/now/tinyurl', {
+	        url: url
+	    }).then(function(response) {
+	        $scope.tinyUrl = new URL($window.location.origin + '/' + response.data.result).searchParams.get('sysparm_tiny');
+	    });
+	};
+
+	c.exportFile = function(tableName, fileType) {
+
+    var currentFilter = c.data.exportQueryEncoded || '';
+    var portalColumns = c.data.fields || '';
+
+    var exportUrl = '/' + tableName + '_list.do?sysparm_query=' +
+        currentFilter +
+        '&sysparm_fields=' +
+        portalColumns +
+        '&' + fileType;
+
+    // Report Name
+    var reportPrefix = 'DSR Report';
+
+    if (tableName === 'x_satr_project_a_0_transaction') {
+        reportPrefix = 'DSR Imports Report';
+
+    } else if (tableName === 'x_satr_project_a_0_export_annexure') {
+        reportPrefix = 'DSR Exports Report';
+
+    } else if (tableName === 'x_satr_project_a_0_product_master') {
+        reportPrefix = 'Product Master';
+
+    } else if (tableName === 'x_satr_project_a_0_item_details') {
+        reportPrefix = 'Import ITEM Report';
+
+    } else if (tableName === 'x_satr_project_a_0_export_item_details') {
+        reportPrefix = 'Export ITEM Report';
+    }
+
+    // Download message
+    var fileNameType = fileType === 'XLSX' ? 'Excel' : 'CSV';
+
+    c.downloadMessage =
+        'Exporting ' + reportPrefix +
+        ' as ' + fileNameType +
+        ', please wait...';
+
+    c.isDownloading = true;
+
+    // Download selected file
+    $http.get(exportUrl, {
+        responseType: 'arraybuffer'
+    }).then(function(response) {
+
+        var mimeType;
+
+        if (fileType === 'XLSX') {
+            mimeType =
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+        } else {
+            mimeType = 'text/csv';
+        }
+
+
+        var blob = new Blob([response.data], {
+            type: mimeType
+        });
+
+        var downloadUrl =
+            $window.URL.createObjectURL(blob);
+
+        var a = document.createElement('a');
+
+        a.style.display = 'none';
+        a.href = downloadUrl;
+
+        // Date & Time
+        var today = new Date();
+
+        var dd = String(today.getDate()).padStart(2, '0');
+        var mm = String(today.getMonth() + 1).padStart(2, '0');
+        var yyyy = today.getFullYear();
+
+        var hh = String(today.getHours()).padStart(2, '0');
+        var min = String(today.getMinutes()).padStart(2, '0');
+        var ss = String(today.getSeconds()).padStart(2, '0');
+
+        var dateTimeString =
+            '(' +
+            dd + '-' +
+            mm + '-' +
+            yyyy + '_' +
+            hh + '_' +
+            min + '_' +
+            ss +
+            ')';
+
+        // File extension
+        var extension =
+            fileType === 'XLSX' ? '.xlsx' : '.csv';
+
+        // File name
+        a.download =
+            reportPrefix +
+            '_' +
+            dateTimeString +
+            extension;
+
+
+        // Start download
+        document.body.appendChild(a);
+
+        a.click();
+
+
+        // Hide Excel / CSV options
+        c.showExportOptions = false;
+
+
+        $timeout(function() {
+
+            c.isDownloading = false;
+
+            document.body.removeChild(a);
+
+            $window.URL.revokeObjectURL(downloadUrl);
+
+        }, 100);
+
+
+    }, function(error) {
+
+        c.isDownloading = false;
+
+        console.error('Export failed:', error);
+
+    });
+};
+	
+	
+	$scope.newRecord = function(){
+		var parms = {
+			id: 'form',
+			table: $scope.data.table,
+			//view: $scope.data.view,
+			view: 'mobile',
+			sys_id: '-1'
+		};
+		if ($scope.data.exportQuery != '')
+			parms.query = $scope.data.exportQuery;
+
+		$location.search(parms);
+	};
+
+	function recoverStateFromUrl() {
+		$scope.data.fields = [];
+		var s = $location.search();
+		for (var x in keys) {
+			if (s[keys[x]]) {
+				$scope.data[keys[x]] = s[keys[x]];
+			}
+		}
+		$scope.server.update().then(function(data) {
+			if (s.sys_id) {
+				for (var x in data.list) {
+					if (data.list[x].sys_id == s.sys_id) {
+						$scope.go(s.table, data.list[x]);
+					}
+				}
+			}
+		});
+	}
+
+	if ($scope.options.fromUrl) {
+		var origSearch = $location.search();
+		$scope.$on('$locationChangeSuccess', function(e) {
+			var s = $location.search();
+			if (origSearch.id !== s.id)
+				return;
+
+			if ($scope.ignoreLocationChange){
+				$scope.ignoreLocationChange = false;
+				return;
+			}
+
+			// Helps to recover state when using the browser's back button
+			recoverStateFromUrl();
+		});
+	}
+
+
+	$scope.getNumber = function(num) {
+		return new Array(num);
+	}
+
+	$scope.mathMin = function(v1,v2) {
+		return Math.min(v1,v2);
+	}
+
+	function getData(updateUrl) {
+		//alert("clickkk")
+		var f = $scope.data;
+		spUtil.update($scope).then(function(data) {
+			
+			
+			f.view = data.view;
+			if ($scope.options.fromUrl && updateUrl)
+				setPermalink(f.table, f.filter, f.o, f.d, f.p);
+
+			if ($scope.options.show_breadcrumbs && data.filterBreadcrumbs)
+				$scope.$broadcast('widget-filter-breadcrumbs.setBreadcrumbs', data.filterBreadcrumbs.data, data.filter);
+			
+			invokeResultsLiveMessage();
+			initRecordWatcher(f.table, f.filter);
+			$scope.checkAndSetTinyUrl();
+		});
+	}
+	
+	
+	function invokeResultsLiveMessage(){
+		var data = $scope.data;
+		var totalRowCount = data.row_count;
+		var startIndex = data.window_start+1;
+		var endIndex = Math.min(data.window_end, totalRowCount);
+
+		if (totalRowCount > 0)
+			spAriaUtil.sendLiveMessage( (data.filter ? i18nMsgs.filteredResults : i18nMsgs.unFilteredResults).withValues([data.table_plural, startIndex, endIndex, totalRowCount]));	
+		else
+			spAriaUtil.sendLiveMessage( (data.filter ? i18nMsgs.filteredNoResults : i18nMsgs.unFilteredNoResults).withValues([data.table_plural]));
+	}
+
+	function setPermalink(table, filter, orderBy, orderDirection, page){
+		$scope.ignoreLocationChange = true;
+		var search = $location.search();
+		angular.extend(search, {
+			spa: 1,
+			table: table,
+			filter: filter,
+			p: page,
+			o: orderBy,
+			d: orderDirection
+		});
+		$location.search(search);
+	}
+
+	var watcher;
+	function initRecordWatcher(table, filter){
+		if (watcher)
+			watcher.unsubscribe();
+
+		if (table && filter) {
+			var watcherChannel = amb.getChannelRW(table, filter);
+			amb.connect();
+			watcher = watcherChannel.subscribe(function(message) {
+				if (!message.data)
+					return;
+				switch(message.data.action) {
+					case "change":
+						updateRowFromRW(message);
+						break;
+					case "exit":
+						// A record was removed
+					case "enter":
+						// A record was added
+					default:
+						spUtil.update($scope);
+						break;
+				}
+			});
+		}
+	}
+
+	function updateRowFromRW(message) {
+		if (message.data && message.data.sys_id && $scope.data.list) {
+			var row, field;
+			for(var i=0;i<$scope.data.list.length; i++) {
+				row = $scope.data.list[i];
+				if (row.sys_id == message.data.sys_id) {
+					var fields = Object.getOwnPropertyNames(message.data.record);
+					for(var f in fields) {
+						field = fields[f];
+						if(typeof row[field] !== 'undefined') {
+						    row[field].display_value = message.data.record[field].display_value;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	$scope.$on('$destroy', function() {
+		if (watcher)
+			watcher.unsubscribe();
+	});
+
+	$scope.setPageNum = function(num) {
+		$scope.data.p = num;
+		getData(true);
+		$timeout(function() {
+			$scope.focusOnTableHeader();
+		});
+	}
+
+	$scope.setOrderBy = function(field) {
+		var d = "asc";
+		// descending default sort for date/time columns for UI consistency
+		var fieldType = $scope.data.column_types[field];
+		if (fieldType == "glide_date_time" || fieldType == "glide_date")
+			d = "desc";
+		if ($scope.data.o == field) {
+			if ($scope.data.d == "asc")
+				d = "desc";
+			else
+				d = "asc";
+		}
+
+		if (d === "asc") {
+			spAriaUtil.sendLiveMessage($scope.data.msg.sortingByAsc);
+		} else if (d === "desc") {
+			spAriaUtil.sendLiveMessage($scope.data.msg.sortingByDesc);
+		}
+
+		$scope.data.o = field;
+		$scope.data.d = d;
+		$scope.data.setOrderUserPreferences = true;
+		$scope.setSearch(true);
+	}
+
+	$scope.setSearch = function(updateUrl) {
+		$scope.data.p = 1;
+		if ($scope.data.keywords) {
+			var previousSearchTerm = $scope.previousSearchTerm;
+			if (previousSearchTerm) {
+			previousSearchTerm = '123TEXTQUERY321=' + previousSearchTerm;
+			var previousSearchTermStartIndex = $scope.data.filter.indexOf(previousSearchTerm);
+			var previousSearchTermEndIndex = previousSearchTermStartIndex + previousSearchTerm.length;
+			if (previousSearchTermStartIndex >= 0)
+				$scope.data.filter = $scope.data.filter.substr(0, previousSearchTermStartIndex) + $scope.data.filter.substr(previousSearchTermEndIndex + 1, $scope.data.filter.length);
+			}
+			$scope.previousSearchTerm = $scope.data.keywords;
+		}
+		getData(updateUrl);
+	}
+
+	$scope.$on(eventNames.setFilter, function(e, newFilter){
+		$scope.data.filter = newFilter;
+		$scope.setSearch(false);
+	});
+
+	$scope.$on(eventNames.setKeywords, function(e, keywords){
+		$scope.data.keywords = keywords;
+		$scope.setSearch(false);
+	});
+
+	$scope.$on('widget-filter-breadcrumbs.queryModified', function(e, newFilter){
+		$scope.data.filter = newFilter;
+		$scope.setSearch(true);
+	});
+
+	$scope.rowsWerePruned = function() {
+		if (!$scope.data.list)
+			return;
+
+		$scope.rowsPruned = $scope.mathMin($scope.data.window_end,$scope.data.row_count) - $scope.data.window_start - $scope.data.list.length;
+		return $scope.rowsPruned > 0;
+	}
+
+	$scope.showFilter = function() {
+		return !$scope.data.list.length && !$scope.data.num_pages && !$scope.data.invalid_table && !$scope.loadingData;
+	}
+
+	c.appendQuery = function(query){
+		if ($scope.data.filter.length > 1)
+			$scope.data.filter += '^';
+		$scope.data.filter += query;
+			$scope.setSearch();
+
+	}
+
+	// Makes Widget Async
+/*	$scope.data = $scope.options;
+	$scope.data.page_id = $location.search().id;
+	$scope.loadingData = true;
+	$scope.server.update().then(function() {
+		if ($scope.data.newButtonUnsupported)
+			console.log("Service Portal: New button not supported for sys_attachment list");
+		$scope.loadingData = false;
+		initRecordWatcher($scope.data.table, $scope.data.filter);
+		$scope.checkAndSetTinyUrl();
+	*/
+	// Makes Widget Async
+	$scope.data = $scope.options;
+	$scope.data.page_id = $location.search().id;
+	$scope.loadingData = true;
+	$scope.server.update().then(function() {
+		// 1. Correct the spelling check and force custom export flag
+		
+		if ($scope.data.newButtonUnsupported)
+			console.log("Service Portal: New button not supported for sys_attachment list");
+		
+		$scope.loadingData = false;
+		initRecordWatcher($scope.data.table, $scope.data.filter);
+		$scope.checkAndSetTinyUrl();
+
+		// 2. Force AngularJS to refresh the UI immediately
+		$timeout(function() {
+			$scope.$apply();
+		});
+	});
+	function parseQuery(table, queryString){
+		return $http.post('/api/now/sp/parsequery/' + table, queryString).then(function(response){
+				return response.data.result;
+		});
+	}
+
+	c.createQueryTerm = function(table, field, sys_id, operator){
+		return $http.get('/api/now/sp/getInOutQueryTerm', {
+			params: {
+				table: table,
+				sys_id: sys_id,
+				field: field,
+				operator: operator
+			}
+		}).then(function(response){
+			if (response && response.data && response.data.result)
+				return response.data.result.parts;
+		});
+	}
+
+	c.isMultiPart = function(terms) {
+		for (var i = 0; i < terms.length; i++) {
+			var term = terms[i];
+			while (term.left)
+				term = term.left;
+			if (term.NQ)
+				return true;
+		}
+		return false;
+	}
+	
+	c.showMatching = function(field, newTerm) {
+		var queryString = $scope.data.filter;
+		var eq = "";
+		parseQuery($scope.data.table, queryString).then(function(oldTerms) {
+			var isMultiPart = c.isMultiPart(oldTerms);
+			for (var i = 0; i < oldTerms.length; i++) {
+				var term = oldTerms[i];
+				if (!isMultiPart && isSameField(newTerm, term))
+					continue;
+
+				if (eq.length)
+					eq += '^';
+
+				// term may be separated into nested "left" and "right" bits,
+				// follow the lefts to the bottom where "NQ" might be specified
+				var termNQCheck = oldTerms[i];
+				while (termNQCheck.left)
+					termNQCheck = termNQCheck.left;
+				if (termNQCheck.NQ) {
+					// query is multipart so apply new term to each part
+					eq += getEncodedTerm(newTerm);
+					eq += "^NQ";
+				}
+				eq += getEncodedTerm(term);
+			}
+			if (eq.length)
+				eq += '^';
+			eq += getEncodedTerm(newTerm);
+
+			$scope.data.filter = eq;
+			$scope.setSearch();
+			$location.search(angular.extend($location.$$search, {spa: 1, filter: eq, p: $scope.data.p}));
+		});
+	};
+
+	c.filterOut = function(field, newTerm) {
+		var eq = "";
+		if ($scope.data.filter.indexOf("^NQ") == -1) {
+			// don't need server roundtrip to parse query,
+			// can just append the new term
+			eq = $scope.data.filter;
+			if (eq.length)
+				eq += '^';
+			eq += getEncodedTerm(newTerm);
+			$scope.data.filter = eq;
+			$scope.setSearch();
+			$location.search(angular.extend($location.$$search, {spa: 1, filter: eq, p: $scope.data.p}));
+			return;
+		}
+		
+		// query may be multipart so must apply new term to each part
+		var queryString = $scope.data.filter;
+		parseQuery($scope.data.table, queryString).then(function(oldTerms) {
+			for (var i = 0; i < oldTerms.length; i++) {
+				var term = oldTerms[i];
+				if (eq.length)
+					eq += '^';
+
+				// term may be separated into nested "left" and "right" bits,
+				// follow the lefts to the bottom where "NQ" might be specified
+				var termNQCheck = oldTerms[i];
+				while (termNQCheck.left)
+					termNQCheck = termNQCheck.left;
+				if (termNQCheck.NQ) {
+					// query is multipart so apply new term to end of each part
+					eq += getEncodedTerm(newTerm);
+					eq += "^NQ";
+				}
+				eq += getEncodedTerm(term);
+			}
+			if (eq.length)
+				eq += '^';
+			eq += getEncodedTerm(newTerm);
+
+			$scope.data.filter = eq;
+			$scope.setSearch();
+			$location.search(angular.extend($location.$$search, {spa: 1, filter: eq,}));
+		});
+	};
+
+	function isSameField(t1, t2) {
+		if ('left' in t1 && 'left' in t2)
+			return t1.left.query_term_field === t2.left.query_term_field;
+		else if ('left' in t1)
+			return t1.left.query_term_field === t2.query_term_field;
+		else if ('left' in t2)
+			return t1.query_term_field === t2.left.query_term_field;
+		return t1.query_term_field === t2.query_term_field;
+	}
+
+	function getEncodedTerm(term) {
+		var eq;
+		if (term.left) {
+			eq = getEncodedTerm(term.left);
+			eq += '^OR';
+			eq += getEncodedTerm(term.right);
+		} else {
+			eq = term.query_term_field;
+			eq += term.operator;
+			eq += term.value;
+		}
+		return eq;
+	}
+}]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.panel-heading {
+  padding-left: 8px;
+  background:#F0F4FF;
+}
+
+.panel {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif;
+  font-size: 12px;
+  color: 6C7A8E;
+}
+
+thead {
+  border-bottom: 1px solid #ddd;
+}
+
+table {
+  margin-bottom: 0;
+  border-collapse: separate;
+}
+
+
+.table a {
+  color: #2A5BBC !important; /* Use your desired color */
+  text-decoration: none;     /* Optional: remove underline */
+}
+
+.table &gt; thead &gt; tr &gt; th {
+  border-right: 1px solid #ddd;
+  border-bottom: none;
+  cursor: pointer;
+  vertical-align: middle;
+  
+  position: sticky;
+    top: 0; 
+    z-index: 10; 
+    background-color: #ffffff;
+
+  &amp;:nth-child(2) {
+    border-left: none;
+  }
+
+ 
+
+
+  &amp;:last-child {
+    border-right: none;
+  }
+}
+
+th i {
+  display: inline-block;
+  margin-left: 5px;
+  color: #A0A0A0;
+}
+
+div.data-table-high-contrast th i {
+ color: $gray; 
+}
+
+th .disabled{
+  color:#ddd;
+}
+
+.th-title {
+  display: inline-block;
+  color: $primary;
+}
+
+.panel-body {
+    max-height: 500px; /* Or whatever height fits your portal best, e.g., 60vh */
+    overflow-y: auto;
+    padding: 0px;
+}
+
+.btn-primary{
+	background: #2d3e5f !important;
+  border-color: #1c9f92 !important;
+}
+
+.selected {
+  color: #fff;
+  background-color: $data-table-selected;
+  border-color: 1px solid #fff;
+}
+
+.table-striped td.selected a:not(.text-muted):not(.btn) {
+  color: $sp-tagline-color;
+}
+
+tbody tr:last-child {
+  border-bottom: none;
+}
+
+.pruned-msg {
+  padding-bottom: 10px;
+  padding-left: 4px;
+  text-align: center;
+}
+
+.pruned-msg-filter-pad {
+  padding-top:8px;
+}
+
+.filter-breadcrumbs {
+  padding-top: 3px;
+}
+
+.filter-breadcrumbs ~ .table {
+  border-top: 1px solid #ddd;
+}
+
+.dropdown-toggle {
+  background: none;
+  padding: 0 0 4px 0;
+}
+
+.custom-download-alert {
+    background-color: #333333; /* Dark gray background */
+    color: #ffffff; /* White text */
+    border: 2px solid #000000;
+    font-weight: bold;
+    font-size: 16px;
+}
+
+.sp-list-cell {
+  white-space: pre-wrap;
+}
+.user_image {
+	max-width:100px;
+	max-height:100px;
+}
+.btn-primary{
+   color: #ffffff;
+    background: linear-gradient(134deg, #2563eb 46%, #4f46e5 100%);
+    border-color: #1077e4;
+} 
+
+.btn-primary:hover {
+  background:#20335A;
+  color: white
+ // box-shadow: 0 6px 16px rgba(18, 44, 200, 0.3);
+  //transform: translateY(-1px);
+}
+
+/* Export dropdown options */
+.export-option {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    box-sizing: border-box;
+    line-height: 20px;
+    padding: 6px 14px;
+    color: #333 !important;
+    background: #fff !important;
+    text-decoration: none !important;
+    cursor: pointer;
+    font-size: 16px;
+}
+
+/* Entire option becomes same blue as EXPORT */
+.export-option:hover,
+.export-option:focus,
+.export-option:active {
+    color: #fff !important;
+    background-color: #2d3e5f !important;
+    text-decoration: none !important;
+}
+
+/* Keep icon and text together */
+.export-option i {
+    margin-right: 8px;
+}</css>
+        <data_table>sp_instance_table</data_table>
+        <demo_data>{"data":
+	{
+		"table": "incident",
+		"view": "default",
+		"o": "opened_at",
+		"d": "desc",
+		"filter": "activeEQtrue",
+		"p": 1,
+		"fields": "number,short_description"
+	}
+}</demo_data>
+        <description/>
+        <docs/>
+        <field_list>table,filter,field_list,maximum_entries,order,order_by,order_direction,title,color,glyph,sp_page</field_list>
+        <has_preview>true</has_preview>
+        <id>copy_of_data_table_transaction</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, ctrl){
+	var $ul, $contextMenu;
+
+	scope.focusOnTableHeader = function() {
+		element.find(".data-table-title").attr("tabindex", "-1").focus();
+	}
+
+	element.on('contextmenu', function(e){
+		if (e.ctrlKey)
+			return; // ctrlKey is for the debug menu, not this menu
+
+		var rowScope = angular.element(e.target).scope();
+		var field, item, fieldVal;
+
+		// Context Menu for tbody
+		if (angular.isDefined(rowScope.field) && angular.isDefined(rowScope.item)){
+			e.preventDefault();
+			field = rowScope.field;
+			item = rowScope.item;
+			if(item[field].isFieldReadable === false) return;
+			fieldVal = item[field].value;
+
+			var items = [
+				['${Show Matching}', function(){
+					ctrl.createQueryTerm(scope.data.table, field, item.sys_id, '=').then(function(term){
+						ctrl.showMatching(field, term);
+					});
+				}],
+				['${Filter Out}', function(){
+					ctrl.createQueryTerm(scope.data.table, field, item.sys_id, '!=').then(function(term){
+						ctrl.filterOut(field, term);
+					});
+				}]
+			];
+
+			renderContextMenu(items);
+			setContextMenuPosition(e);
+		}
+	});
+
+	function renderContextMenu(items){
+		var scrollHeight = $('body').get(0).scrollHeight;
+		$contextMenu = angular.element('<div>', {'class': 'dropdown clearfix context-dropdown open'});
+
+		$contextMenu.on('click', function (e) {
+			if ($(e.target).hasClass('dropdown')) {
+				_clearContextMenus(event);
+			}
+		});
+		$contextMenu.on('contextmenu', function (event) {
+			event.preventDefault();
+			_clearContextMenus(event);
+		});
+
+		$contextMenu.css({
+			position: 'absolute',
+			top: 0,
+			height: scrollHeight,
+			left: 0,
+			right: 0,
+			zIndex: 9999
+		});
+
+		$('body').append($contextMenu);
+
+		$ul = angular.element('<ul>', {
+			'class': 'dropdown-menu',
+			'role': 'menu'
+		});
+		renderItems();
+		$contextMenu.append($ul);
+
+		function renderItems(){
+			angular.forEach(items, function (item) {
+				var $li = angular.element('<li>');
+
+				if (item === null) {
+					$li.addClass('divider');
+				} else {
+					var $a = angular.element('<a>');
+					$a.attr({tabindex: '-1', href:'#'});
+					$a.text(item[0]);
+					$li.append($a);
+					$li.on('click', function (e) {
+						e.preventDefault();
+						scope.$apply(function () {
+							_clearContextMenus(e);
+							item[1].call(item, item);
+						});
+					});
+				}
+
+				$ul.append($li);
+			});
+		}
+	}
+
+	function _clearContextMenus(event){
+		if (!event){
+			return;
+		}
+
+		angular.element(event.currentTarget).removeClass('context');
+
+		var els = angular.element(".context-dropdown");
+		angular.forEach(els, function(el){
+			angular.element(el).remove();
+		});
+	}
+
+	var contextMenuItemHeight = 0;
+	function setContextMenuPosition(event){
+		if (contextMenuItemHeight === 0)
+			contextMenuItemHeight = $ul.children(0).height();
+
+		// Why not just call .width() and .height() on the container? Because those calculations cause browsers to reflow
+		// that can cause IE10 to take 200ms to render a context menu.
+		var cmWidth = 150;
+		var cmHeight = contextMenuItemHeight * $ul.children().length;
+		var startX = event.pageX + cmWidth >= window.innerWidth ? event.pageX - cmWidth : event.pageX;
+		var startY = event.pageY + cmHeight >= window.innerHeight ? event.pageY - cmHeight : event.pageY;
+
+		$ul.css({
+			display: 'block',
+			position: 'absolute',
+			left: startX,
+			top: startY,
+			'min-width': cmWidth
+		});
+	}
+}]]></link>
+        <name>Copy of Data Table Transaction</name>
+        <option_schema>[&#13;
+  {"name":"show_export","label":"Show Export","type":"boolean"},&#13;
+  {"name":"show_breadcrumbs","label":"Show Breadcrumbs","type":"boolean"}&#13;
+]</option_schema>
+        <public>false</public>
+        <roles>snc_external,snc_internal</roles>
+        <script><![CDATA[(function() {
+	if (!input) // asynch load list
+		return;
+
+	data.msg = {};
+	data.msg.sortingByAsc = gs.getMessage("Sorting by ascending");
+	data.msg.sortingByDesc = gs.getMessage("Sorting by descending");
+	data.searchMsg = gs.getMessage("Search");
+
+	/*
+	 * data.table = the table
+	 * data.p = the current page starting at 1
+	 * data.o = the order by column
+	 * data.d = the order by direction
+	 * data.keywords = the keyword search term
+	 * data.list = the table data as an array
+	 * data.invalid_table = true if table is invalid or if data was not succesfully fetched
+	 * data.table_label = the table's display name. e.g. Incident
+	 * data.table_plural = the table's plural display name. e.g. Incidents
+	 * data.fields = a comma delimited list of field names to show in the data table
+	 * data.column_labels = a map of field name -> display name
+	 * data.window_size = the number of rows to show
+	 * data.filter = the encoded query
+	 */
+	// copy to data[name] from input[name] || option[name]
+	optCopy(['table', 'p', 'o', 'd', 'filter', 'fixed_query', 'filterACLs', 'fields', 'keywords', 'view']);
+	optCopy(['relationship_id', 'apply_to', 'apply_to_sys_id', 'window_size']);
+	if (!data.table) {
+		data.invalid_table = true;
+		data.table_label = "";
+		return;
+	}
+
+	if (!data.fields) {
+		if (data.view)
+			data.fields = $sp.getListColumns(data.table, data.view);
+		else
+			data.fields = $sp.getListColumns(data.table);
+	}
+
+	data.view = data.view || 'mobile';
+	data.table = data.table || $sp.getValue('table');
+	data.filter = data.filter || $sp.getValue('filter');
+	data.keywords = data.keywords || $sp.getValue('keywords');
+	data.p = data.p || $sp.getValue('p') || 1;
+	data.p = parseInt(data.p);
+	data.o = data.o || $sp.getValue('o') || $sp.getValue('order_by');
+	data.d = data.d || $sp.getValue('d') || $sp.getValue('order_direction') || 'asc';
+	data.useTinyUrl = gs.getProperty('glide.use_tiny_urls') === 'true';
+	data.tinyUrlMinLength = gs.getProperty('glide.tiny_url_min_length');
+
+	var grForMetaData = new GlideRecord(data.table);
+// Force the export panel attachment if rendering the item details table schema
+if (options.table === 'x_satr_project_a_0_item_details' || data.table === 'x_satr_project_a_0_item_details') {
+    options.show_export = true;
+    data.show_export = true;
+    options.show_breadcrumbs = true;
+}
+	if (input.setOrderUserPreferences) {
+		// update User Preferences on a manual sort for UI consistency
+		gs.getUser().savePreference(data.table + ".db.order", data.o);
+		gs.getUser().savePreference(data.table + ".db.order.direction", data.d == "asc" ? "" : "DESC");
+		data.setOrderUserPreferences = false;
+	}
+	// if no sort specified, find a default column for UI consistency
+	if (!data.o)
+		getOrderColumn();
+	
+	data.page_index = data.p - 1;
+	data.show_new = data.show_new || options.show_new;
+	var windowSize = data.window_size || $sp.getValue('maximum_entries') || 20;
+	windowSize = parseInt(windowSize);
+	if (isNaN(windowSize) || windowSize < 1)
+		windowSize = 20;
+	data.window_size = windowSize;
+
+	var gr;
+	// FilteredGlideRecord is not supported in scoped apps, so GlideRecordSecure will always be used in an application scope
+	if (typeof FilteredGlideRecord != "undefined" && (gs.getProperty("glide.security.ui.filter") == "true" || grForMetaData.getAttribute("glide.security.ui.filter") != null)) {
+		gr = new FilteredGlideRecord(data.table);
+		gr.applyRowSecurity();
+	} else
+		gr = new GlideRecordSecure(data.table);
+	if (!gr.isValid()) {
+		data.invalid_table = true;
+		data.table_label = data.table;
+		return;
+	}
+	
+// Restrict Branches and Organizations based on logged-in user
+var userGR = new GlideRecord('sys_user');
+if (userGR.get(gs.getUserID())) {
+	
+	// Product Master branch restriction
+	if (data.table == 'x_satr_project_a_0_product_master') {
+			var userBranchesPM = userGR.getValue('u_branches');
+			if (userBranchesPM) {
+					var productBranchFilter = "branch_serial_numberIN" + userBranchesPM;
+					if (data.filter) {
+							data.filter = data.filter + "^" + productBranchFilter;
+					} else {
+							data.filter = productBranchFilter;
+					}
+			} else {
+					data.filter = "sys_id=NULL";
+			}
+	}
+	
+	// Branch restriction
+	if (data.table == 'x_satr_project_a_0_branches') {
+		var userBranches = userGR.getValue('u_branches');
+		if (userBranches) {
+			var branchFilter = "sys_idIN" + userBranches + "^status=approved";
+			if (data.filter)
+				data.filter = data.filter + "^" + branchFilter;
+			else
+				data.filter = branchFilter;
+		}
+	}
+
+	// Organization restriction
+	if (data.table == 'x_satr_project_a_0_organization_directory') {
+		var userOrgs = userGR.getValue('u_organization');
+		if (userOrgs) {
+			var orgFilter = "sys_idIN" + userOrgs + "^status=approved";
+			if (data.filter)
+				data.filter = data.filter + "^" + orgFilter;
+			else
+				data.filter = orgFilter;
+		}
+	}
+	
+	// Relationship table restriction (based on importer)
+	if (data.table == 'x_satr_project_a_0_relationship_master') {
+		var userOrgs1 = userGR.getValue('u_organization');
+		if (userOrgs1) {
+			var relFilter = "importerIN" + userOrgs1;
+			if (data.filter)
+				data.filter = data.filter + "^" + relFilter;
+			else
+				data.filter = relFilter;
+		}
+	}
+	
+	data.show_export_button = true;
+	// Transaction table restriction based on user's branches
+	//if (data.table == 'x_satr_project_a_0_transaction') {
+	//		var userBranches_1 = userGR.getValue('u_branches'); // Assuming u_branches is a list/comma-separated field
+	//		if (userBranches_1) {
+	//				var transFilter = "x_satr_project_a_0_importer_nameIN" + userBranches_1; 
+	//				if (data.filter)
+	//						data.filter = data.filter + "^" + transFilter;
+	//				else
+	//						data.filter = transFilter;
+	//		} else {
+	//				// Optional: If user has no branches assigned, hide all records for security
+	//				data.filter = "sys_id=NULL"; 
+	//		}
+	//}
+	
+}
+	
+	data.canCreate = gr.canCreate();
+	data.newButtonUnsupported = data.table == "sys_attachment";
+	
+	data.page_id = (input && input.page_id) || options.page_id || $sp.getParameter('id') || '';
+    var allowedPagesForAdd = [
+        'import_product_master',
+				'relation_master',
+				'licence_master',
+				'bond_master',
+				'esanchit_repository',
+				'branches',
+				'kyc_details',
+        'import_transaction',
+        'export_transaction'
+    ];
+  data.showCustomAdd = (allowedPagesForAdd.indexOf(data.page_id) > -1);
+	
+	var allowedPagesForExport = [
+        'item_register',
+        'daily_status_report',
+        'import_product_master'
+        // Add any other specific report page IDs here
+    ];
+  var forceExport = (options && (options.showcustomexport == true || options.showcustomexport == 'true')) || (input && (input.showcustomexport == true || input.showcustomexport == 'true'));
+data.showCustomExport = forceExport || (allowedPagesForExport.indexOf(data.page_id) > -1);
+	if (data.table == 'x_satr_project_a_0_product_master' || data.table == 'x_satr_project_a_0_item_details') {
+        if (!gs.hasRole('x_satr_project_a_0.tenant_admin')) {
+            data.showCustomExport = false;
+        }
+   }
+	
+	data.table_label = gr.getLabel();
+	data.table_plural = gr.getPlural();
+	data.title = input.useInstanceTitle && input.headerTitle ? gs.getMessage(input.headerTitle) : data.table_plural;
+	data.hasTextIndex = $sp.hasTextIndex(data.table);
+	if (data.table == 'x_satr_project_a_0_transaction') {
+    if (data.filter) {
+        // Append the active condition to the existing filter string
+        data.filter += '^active=true';
+    } else {
+        // If there's no filter yet, initialize it with active=true
+        data.filter = 'active=true';
+    }
+}
+	data.hasTextIndex = $sp.hasTextIndex(data.table);
+	// Item Details restriction (Active Transactions + User Branch Filter)
+if (data.table == 'x_satr_project_a_0_item_details') {
+    // 1. Enforce active transaction condition
+    if (data.filter) {
+        data.filter += '^transaction.active=true';
+    } else {
+        data.filter = 'transaction.active=true';
+    }
+
+    // 2. Restrict to user's branches
+    var userBranchesID = userGR.getValue('u_branches');
+    if (userBranchesID) {
+        // Dot-walk to the transaction branch field if the branch is linked via the transaction table
+        var itemBranchFilter = "transaction.x_satr_project_a_0_importer_nameIN" + userBranchesID; 
+        data.filter = data.filter + "^" + itemBranchFilter;
+    } else {
+        // Secure fallback: If the user has no branches assigned, return no records
+        data.filter = "sys_id=NULL";
+    }
+}
+//	gs.addErrorMessage(data.filter);
+	if (data.filter) {
+		if (data.filterACLs)
+			gr = $sp.addQueryString(gr, data.filter);
+		else
+			gr.addEncodedQuery(data.filter);
+	}
+	/*if (data.keywords) {
+		gr.addQuery('123TEXTQUERY321', data.keywords);
+		data.keywords = null;
+	} */
+	
+// Helper: get choice values whose labels contain the keyword
+    function getMatchingChoiceValues(tableName, fieldName, keyword) {
+        var matchingValues = [];
+        var choiceGR = new GlideRecord('sys_choice');
+        choiceGR.addQuery('name', tableName);
+        choiceGR.addQuery('element', fieldName);
+        choiceGR.addQuery('label', 'CONTAINS', keyword);
+        choiceGR.addQuery('language', 'en');
+        choiceGR.query();
+        while (choiceGR.next()) {
+            matchingValues.push(choiceGR.getValue('value'));
+        }
+        return matchingValues;
+    }
+	
+// Helper: Converts DD-MM-YYYY or DD/MM/YYYY to YYYY-MM-DD for backend queries
+		function formatDateKeyword(inputStr) {
+				if (!inputStr) return inputStr;
+
+				var dateRegex = /^(\d{2})[-/](\d{2})[-/](\d{4})$/;
+				var match = inputStr.match(dateRegex);
+
+				if (match) {
+						// match[1] = DD, match[2] = MM, match[3] = YYYY
+						return match[3] + '-' + match[2] + '-' + match[1];
+				}
+
+				// If it is not a date string, just return the original text
+				return inputStr;
+		}
+	
+if (data.keywords) {
+    var keyword = data.keywords.trim();
+
+    var tableName = 'x_satr_project_a_0_transaction'; // ← replace with your actual table name
+		var dateKeyword = formatDateKeyword(keyword); // Pass the keyword through our new function to get a safe date variable
+	
+    // Resolve choice labels → backend values for each choice field
+    var beTypeValues = getMatchingChoiceValues(tableName, 'type_of_bill_of_entry', keyword);
+    var modeValues   = getMatchingChoiceValues(tableName, 'x_satr_project_a_0_mode_of_transport_air_sea', keyword);
+    var statusValues = getMatchingChoiceValues(tableName, 'customer_state', keyword);
+	  var paymentValues = getMatchingChoiceValues(tableName, 'payment_method_code', keyword);
+
+    // Start a direct CONTAINS query against the number field
+    var qc = gr.addQuery('number', 'CONTAINS', keyword);
+		
+		// 1. STRING FIELD: 
+    qc.addOrCondition('be_number', 'CONTAINS', keyword); // BE No.
+    qc.addOrCondition('igm_details.mawb_mbl_no', 'CONTAINS', keyword); 
+    qc.addOrCondition('igm_details.hawb_hbl_no', 'CONTAINS', keyword); 
+    
+    // 2. REFERENCE FIELD: 
+    qc.addOrCondition('organization_name.organization_name', 'CONTAINS', keyword); // Organization Name
+		qc.addOrCondition('x_satr_project_a_0_ice_gate_location.u_custom_port_name', 'CONTAINS', keyword); // Custom House
+
+    for (var i = 0; i < beTypeValues.length; i++) {
+        qc.addOrCondition('type_of_bill_of_entry', beTypeValues[i]);
+    }
+    for (var j = 0; j < modeValues.length; j++) {
+        qc.addOrCondition('x_satr_project_a_0_mode_of_transport_air_sea', modeValues[j]);
+    }
+    for (var k = 0; k < statusValues.length; k++) {
+        qc.addOrCondition('customer_state', statusValues[k]);
+    }
+	  for (var l = 0; l < paymentValues.length; l++) {
+			qc.addOrCondition('payment_method_code', paymentValues[l]);
+		}
+	
+		// 3. DATE FIELD:
+		qc.addOrCondition('sys_created_on', 'CONTAINS', dateKeyword);
+		qc.addOrCondition('igm_details.mawb_mbl_dt', 'CONTAINS', dateKeyword); 
+    qc.addOrCondition('igm_details.hawb_hbl_dt', 'CONTAINS', dateKeyword); 
+    
+    data.keywords = null;
+}
+
+
+	data.filter = gr.getEncodedQuery();
+
+	if(!gs.nil(data.fixed_query)){
+		gr = $sp.addQueryString(gr, data.fixed_query);
+	}
+
+	if (data.relationship_id) {
+		var rel = GlideRelationship.get(data.relationship_id);
+		var target = new GlideRecord(data.table);
+		var applyTo = new GlideRecord(data.apply_to);
+		applyTo.get("sys_id", data.apply_to_sys_id);
+		rel.queryWith(applyTo, target); // put the relationship query into target
+		data.exportQuery = target.getEncodedQuery();
+		gr = $sp.addQueryString(gr, data.exportQuery); // get the query the relationship made for us
+	}
+	if (data.exportQuery)
+		data.exportQuery += '^' + data.filter;
+	else
+		data.exportQuery = data.filter;
+	data.exportQueryEncoded = encodeURIComponent(data.exportQuery + (!gs.nil(data.fixed_query) ? ('^' + data.fixed_query) : ''));
+	if (data.o){
+		if (data.d == "asc")
+			gr.orderBy(data.o);
+		else
+			gr.orderByDesc(data.o);
+		if (gs.getProperty("glide.secondary.query.sysid") == "true")
+			gr.orderBy("sys_id");
+	}
+
+	data.window_start = data.page_index * data.window_size;
+	data.window_end = (data.page_index + 1) * data.window_size;
+	gr.chooseWindow(data.window_start, data.window_end);
+	gr.setCategory("service_portal_list");
+	gr._query();
+
+	data.row_count = gr.getRowCount();
+	data.num_pages = Math.ceil(data.row_count / data.window_size);
+	data.column_labels = {};
+	data.column_types = {};
+	data.fields_array = data.fields.split(',');
+
+	// use GlideRecord to get field labels vs. GlideRecordSecure
+	for (var i in data.fields_array) {
+		var field = data.fields_array[i];
+		var ge = grForMetaData.getElement(field);
+		if (ge == null)
+			continue;
+
+		/**
+		 * Check if the given fiels is a dot walked field.
+		 * If it is a dot walked field, we should use the getDisplayLabel() of
+		 * the CompositeElement which will internally check for the "long_label"
+		 * or "short_label" dictionary attribute and returns the label value accordingly.
+		 */
+		
+		
+		/*var compositeElement = new GlideCompositeElement(field, data.table);
+		if(!compositeElement.isSimple()) {
+			data.column_labels[field] = compositeElement.getDisplayLabel();
+		} else {
+			data.column_labels[field] = ge.getLabel();
+		} */
+
+	// Trx No. & Trx Dt.
+	if (data.table == 'x_satr_project_a_0_transaction' && field === 'number') {
+		data.column_labels[field] = 'Trx No';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'sys_created_on'){
+			data.column_labels[field] = 'Trx Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_export_annexure' && field === 'number') {
+		data.column_labels[field] = 'Trx No';
+	}
+	else if (data.table == 'x_satr_project_a_0_export_annexure' && field === 'sys_created_on'){
+			data.column_labels[field] = 'Trx Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.igm_no'){
+    	data.column_labels[field] = 'IGM No';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.airline'){
+    	data.column_labels[field] = 'Airline';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.shipping_line'){
+    	data.column_labels[field] = 'Shipping Line';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.mawb_mbl_no'){
+			data.column_labels[field] = 'AWB/BL No';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.mawb_mbl_dt'){
+			data.column_labels[field] = 'AWB/BL Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.hawb_hbl_no'){
+			data.column_labels[field] = 'HAWB/HBL No';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.hawb_hbl_dt'){
+			data.column_labels[field] = 'HAWB/HBL Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.inward_date'){
+			data.column_labels[field] = 'Inward Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'invoice_details.hss_seller'){
+			data.column_labels[field] = 'HSS Supplier Name';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'invoice_details.hss_ad_code'){
+			data.column_labels[field] = 'HSS AD Code';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'invoice_details.hss_rate'){
+			data.column_labels[field] = 'HSS Load Rate(%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'invoice_details.hss_amount_inr'){
+			data.column_labels[field] = 'HSS Load Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'invoice_details.invoice_number'){
+			data.column_labels[field] = 'Invoice No';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'invoice_details.additional_invoice_no'){
+			data.column_labels[field] = 'Additional Invoice No';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'invoice_details.invoice_date'){
+			data.column_labels[field] = 'Invoice Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'invoice_details.invoice_value'){
+			data.column_labels[field] = 'Invoice Value(FC)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'invoice_details.freight_amount_inr'){
+			data.column_labels[field] = 'Freight Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'invoice_details.insurance_amount_inr'){
+			data.column_labels[field] = 'Insurance Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'invoice_details.misc_charges_amount_inr'){
+			data.column_labels[field] = 'MISC Charges Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'invoice_details.miscellaneous_charges_currenc0'){
+			data.column_labels[field] = 'MISC Charges Currency';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'invoice_details.handling_charges_amount_inr'){
+			data.column_labels[field] = 'Handling Charges Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'invoice_details.royalties_and_licence_fees_amount_inr'){
+			data.column_labels[field] = 'Royalties and licence fees Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'invoice_details.other_charges_amount_inr'){
+			data.column_labels[field] = 'Other charges Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.total_number_of_packages'){
+			data.column_labels[field] = 'No. of Pkgs';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.packages_unit'){
+			data.column_labels[field] = 'Pkg UOM';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.gross_weight'){
+			data.column_labels[field] = 'Gross Wt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.chargeable_wt'){
+			data.column_labels[field] = 'Chargeable Wt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.flight_number'){
+			data.column_labels[field] = 'Flight No';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.flight_dt'){
+			data.column_labels[field] = 'Flight Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.expected_time_of_arrival'){
+			data.column_labels[field] = 'ETA';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.ata'){
+			data.column_labels[field] = 'ATA';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'IGM No.'){
+			data.column_labels[field] = 'IGM No';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.igm_date'){
+			data.column_labels[field] = 'IGM Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.arrival_wt'){
+			data.column_labels[field] = 'Arrival Wt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.do_issued_airline_dt'){
+			data.column_labels[field] = 'DO Issued (Airline) Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'igm_details.do_issued_fwd_dt'){
+			data.column_labels[field] = 'DO Issued (FWD) Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'total_assessable_value'){
+			data.column_labels[field] = 'Total Assessable Value(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.bcd_rate'){
+			data.column_labels[field] = 'BCD Rate (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.bcd_amount'){
+			data.column_labels[field] = 'BCD Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.aidc_rate'){
+			data.column_labels[field] = 'AIDC Rate (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.aidc_amount'){
+			data.column_labels[field] = 'AIDC Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.health_cess_rate'){
+			data.column_labels[field] = 'Health CESS Rate (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.health_cess_amount'){
+			data.column_labels[field] = 'Health CESS Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.social_welfare_surch_rate'){
+			data.column_labels[field] = 'SWS Rate (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.social_welfare_surch_amount'){
+			data.column_labels[field] = 'SWS Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.sapta_notn_rate'){
+			data.column_labels[field] = 'PTA Rate (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.sapta_amount'){
+			data.column_labels[field] = 'PTA Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.cvd_duty'){
+			data.column_labels[field] = 'CVD Rate (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.cvd_amount'){
+			data.column_labels[field] = 'CVD Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.add_duty'){
+			data.column_labels[field] = 'ADD Rate (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.anti_dumping_amount'){
+			data.column_labels[field] = 'ADD Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.safeguard_duty_rate'){
+			data.column_labels[field] = 'Safeguard Duty Rate (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.safeguard_duty_amount'){
+			data.column_labels[field] = 'Safeguard Duty Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.tariff_amount'){
+			data.column_labels[field] = 'Tariff Value Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.road_infra_cess_rate'){
+			data.column_labels[field] = 'Road & Infra CESS Rate (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.road_infra_cess_amount'){
+			data.column_labels[field] = 'Road & Infra CESS Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.education_cess_rate'){
+			data.column_labels[field] = 'Education CESS Rate (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.education_cess_amount'){
+			data.column_labels[field] = 'Education CESS Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.sec_higher_ed_cess_rate'){
+			data.column_labels[field] = 'Sec&Higher ED CESS Rate (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.sec_higher_ed_cess_amount'){
+			data.column_labels[field] = 'Sec&Higher ED CESS Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.ncd_rate'){
+			data.column_labels[field] = 'NCD Rate (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.ncd_amount'){
+			data.column_labels[field] = 'NCD Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.aggregate_duty_rate'){
+			data.column_labels[field] = 'Aggregate Duty Rate (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.aggregate_duty_amount'){
+			data.column_labels[field] = 'Aggregate Duty Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.igst_duty'){
+			data.column_labels[field] = 'IGST Rate  (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'item_details.igst_amount'){
+			data.column_labels[field] = 'IGST Amount(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'total_duty'){
+			data.column_labels[field] = 'Total Duty Payable(INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'total_basic_duty'){
+			data.column_labels[field] = 'Total BCD Duty';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'total_sws_duty'){
+			data.column_labels[field] = 'Total SWS Duty';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'total_igst'){
+			data.column_labels[field] = 'Total IGST Duty';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'tracking.b_e_out_of_charge'){
+			data.column_labels[field] = 'BoE OOC Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'tracking.b_e_processed'){
+			data.column_labels[field] = 'BoE Processed Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'tracking.b_e_examination_order'){
+			data.column_labels[field] = 'BoE Examination Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'tracking.b_e_gate_pass'){
+			data.column_labels[field] = 'BoE GatePass Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'tracking.dispatch'){
+			data.column_labels[field] = 'Dispatch Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'tracking.delivered'){
+			data.column_labels[field] = 'Delivered Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'customer_state'){
+			data.column_labels[field] = 'Status';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'agent_reamrks'){
+			data.column_labels[field] = 'Pending Remarks';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'x_satr_project_a_0_importer_name.branch_name'){
+			data.column_labels[field] = 'Branch';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'x_satr_project_a_0_port_of_origin'){
+			data.column_labels[field] = 'Origin';
+	}
+	else if (data.table == 'x_satr_project_a_0_transaction' && field === 'nature_of_transaction'){
+			data.column_labels[field] = 'Nature';
+	}
+		else if (data.table == 'x_satr_project_a_0_transaction' && field === 'terms_of_invoice'){
+			data.column_labels[field] = 'INCO';
+	}
+	
+	// Itemized Register
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'transaction.number'){
+			data.column_labels[field] = 'Trx No';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'transaction.organization_name'){
+			data.column_labels[field] = 'Importer Name';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'transaction.be_number'){
+			data.column_labels[field] = 'BoE No';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'transaction.be_date'){
+			data.column_labels[field] = 'BoE Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'invoice_item.invoice_date'){
+			data.column_labels[field] = 'Invoice Dt';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'item_code'){
+			data.column_labels[field] = 'ITEM code';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'item_description'){
+			data.column_labels[field] = 'ITEM Description';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'quantit0'){
+			data.column_labels[field] = 'Qty';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'item_value'){
+			data.column_labels[field] = 'ITEM Value';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'invoice_item.freight_rate'){
+			data.column_labels[field] = 'Freight Rate (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'invoice_item.freight_amount_inr'){
+			data.column_labels[field] = 'Freight Amt (INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'invoice_item.insurance_rate'){
+			data.column_labels[field] = 'Insurance Rate (%)';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'invoice_item.insurance_amount_inr'){
+			data.column_labels[field] = 'Insurance Amt (INR)';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'end_use_of_the_item'){
+			data.column_labels[field] = 'END USE';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'sec_higher_ed_cess'){
+			data.column_labels[field] = 'Sec & Higher ED CESS Notfn';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'sec_higher_ed_cess_rate'){
+			data.column_labels[field] = 'Sec & Higher ED CESS Rate';
+	}
+	else if (data.table == 'x_satr_project_a_0_item_details' && field === 'sec_higher_ed_cess_amount'){
+			data.column_labels[field] = 'Sec & Higher ED CESS Amt';
+	}
+		
+		else if (field.indexOf('.') > -1) {
+		//gs.addInfoMessage(field);  
+    // Custom mapping: Importer Name → Branch Serial Number
+    if (field === 'transaction.x_satr_project_a_0_importer_name') {
+        data.column_labels[field] = 'Branch Sl No';
+    }else if(field === 'invoice_item.freight_amoun0') {
+			 data.column_labels[field] = 'Freight Amount';
+		}else if(field === 'transaction.x_satr_project_a_0_address_ip') {
+			 data.column_labels[field] = 'Importer Address';
+		}
+		else {
+        data.column_labels[field] = field
+            .replace(/^[^.]+\.(x_satr_project_a_0_)?/, '')
+            .replace(/_/g, ' ')
+            .replace(/\b\w/g, function (c) {
+                return c.toUpperCase();
+            });
+    }
+
+} else {
+    data.column_labels[field] = ge.getLabel();
+}
+
+		
+		
+		data.column_types[field] = ge.getED().getInternalType();
+	}
+
+	data.list = [];
+	while (gr._next()) {
+		var record = {};
+		$sp.getRecordElements(record, gr, data.fields);
+		if (typeof FilteredGlideRecord != "undefined" && gr instanceof FilteredGlideRecord) {
+			// FilteredGlideRecord doesn't do field-level
+			// security, so take care of that here
+			for (var f in data.fields_array) {
+				var fld = data.fields_array[f];
+				if (!gr.isValidField(fld))
+					continue;
+
+				if (!gr[fld].canRead()) {
+					record[fld].value = null;
+					record[fld].display_value = null;
+				}
+			}
+		}
+		
+// -----------------------------------------------------------------------------------------------
+		// --- Custom Merge Logic for Airline and Shipping Line ---
+		/** if (data.table == 'x_satr_project_a_0_transaction' && record['igm_details.airline']) {
+
+				// 1. Grab both values straight from the database
+				var airlineVal = gr.getElement('igm_details.airline').getDisplayValue();
+				var shippingLineVal = gr.getElement('igm_details.shipping_line').getDisplayValue();
+
+				// 2. Explicitly handle every vice versa scenario
+				if (airlineVal && !shippingLineVal) {
+						// Airline has a value, Shipping Line is empty
+						record['igm_details.airline'].display_value = airlineVal;
+
+				} else if (!airlineVal && shippingLineVal) {
+						// Shipping Line has a value, Airline is empty
+						record['igm_details.airline'].display_value = shippingLineVal;
+
+				} else if (airlineVal && shippingLineVal) {
+						// Somehow BOTH have a value 
+						record['igm_details.airline'].display_value = airlineVal + ' / ' + shippingLineVal;
+
+				} else {
+						// Neither have a value
+						record['igm_details.airline'].display_value = '';
+				}
+		}
+		// --- Custom Merge Logic for HAWB and HBL ---
+		if (data.table == 'x_satr_project_a_0_transaction' && record['igm_details.house_airway_bill_no']) {
+				// 1. Grab both values straight from the database
+				var hawbVal = gr.getElement('igm_details.house_airway_bill_no').getDisplayValue();
+				var hblVal = gr.getElement('igm_details.house_bill_of_lading_no').getDisplayValue();
+
+				// 2. Explicitly handle every vice versa scenario
+				if (hawbVal && !hblVal) {
+						// Scenario A: HAWB has a value, HBL is empty
+						record['igm_details.house_airway_bill_no'].display_value = hawbVal;
+
+				} else if (!hawbVal && hblVal) {
+						// Scenario B: HBL has a value, HAWB is empty
+						record['igm_details.house_airway_bill_no'].display_value = hblVal;
+
+				} else if (hawbVal && hblVal) {
+						// Scenario C: Somehow BOTH have a value (Just in case!)
+						// This combines them with a slash so no data is hidden from the user
+						record['igm_details.house_airway_bill_no'].display_value = hawbVal + ' / ' + hblVal;
+
+				} else {
+						// Scenario D: Neither have a value
+						record['igm_details.house_airway_bill_no'].display_value = '';
+				}
+		}
+		// --- Custom Merge Logic for MAWB and MBL ---
+		if (data.table == 'x_satr_project_a_0_transaction' && record['igm_details.master_airway_bill_no']) {
+
+				// 1. Grab both Master values straight from the database
+				var mawbVal = gr.getElement('igm_details.master_airway_bill_no').getDisplayValue();
+				var mblVal = gr.getElement('igm_details.master_bill_of_lading_no').getDisplayValue();
+
+				// 2. Explicitly handle every vice versa scenario
+				if (mawbVal && !mblVal) {
+						// MAWB has a value, MBL is empty
+						record['igm_details.master_airway_bill_no'].display_value = mawbVal;
+
+				} else if (!mawbVal && mblVal) {
+						// MBL has a value, MAWB is empty
+						record['igm_details.master_airway_bill_no'].display_value = mblVal;
+
+				} else if (mawbVal && mblVal) {
+						// Somehow BOTH have a value
+						record['igm_details.master_airway_bill_no'].display_value = mawbVal + ' / ' + mblVal;
+
+				} else {
+						// Neither have a value
+						record['igm_details.master_airway_bill_no'].display_value = '';
+				}
+		}
+		// --- Custom Merge Logic for HAWB and HBL Dates ---
+		if (data.table == 'x_satr_project_a_0_transaction' && record['igm_details.house_airway_bill_date']) {
+
+				// 1. Grab both Date values straight from the database
+				// Note: Using 'n0' to match the database dictionary spelling
+				var hawbDateVal = gr.getElement('igm_details.house_airway_bill_date').getDisplayValue();
+				var hblDateVal = gr.getElement('igm_details.house_bill_of_lading_n0').getDisplayValue();
+
+				// 2. Explicitly handle every vice versa scenario
+				if (hawbDateVal && !hblDateVal) {
+						// HAWB Date has a value, HBL Date is empty
+						record['igm_details.house_airway_bill_date'].display_value = hawbDateVal;
+
+				} else if (!hawbDateVal && hblDateVal) {
+						// HBL Date has a value, HAWB Date is empty
+						record['igm_details.house_airway_bill_date'].display_value = hblDateVal;
+
+				}	else if (hawbDateVal && hblDateVal) {
+						// Somehow BOTH have a value 
+						record['igm_details.house_airway_bill_date'].display_value = '';
+
+				}else {
+						// Neither have a value
+						record['igm_details.house_airway_bill_date'].display_value = '';
+				}
+		}
+		// --- Custom Merge Logic for MAWB and MBL Dates ---
+		if (data.table == 'x_satr_project_a_0_transaction' && record['igm_details.master_airway_bill_date']) {
+
+				// 1. Grab both Master Date values straight from the database
+				var mawbDateVal = gr.getElement('igm_details.master_airway_bill_date').getDisplayValue();
+				var mblDateVal = gr.getElement('igm_details.master_bill_of_lading_date').getDisplayValue();
+
+				// 2. Explicitly handle every vice versa scenario
+				if (mawbDateVal && !mblDateVal) {
+						// MAWB Date has a value, MBL Date is empty
+						record['igm_details.master_airway_bill_date'].display_value = mawbDateVal;
+
+				} else if (!mawbDateVal && mblDateVal) {
+						// MBL Date has a value, MAWB Date is empty
+						record['igm_details.master_airway_bill_date'].display_value = mblDateVal;
+
+				} else if (mawbDateVal && mblDateVal) {
+						// Somehow BOTH have a value 
+						record['igm_details.master_airway_bill_date'].display_value = '';
+
+				} else {
+						// Neither have a value
+						record['igm_details.master_airway_bill_date'].display_value = '';
+				}
+		} **/
+// -----------------------------------------------------------------------------------------------
+		record.sys_id = gr.getValue('sys_id');
+		record.targetTable = gr.getRecordClassName();
+		data.list.push(record);
+	}
+
+	data.enable_filter = (input.enable_filter == true || input.enable_filter == "true" ||
+		options.enable_filter == true || options.enable_filter == "true");
+	var breadcrumbWidgetParams = {
+		table: data.table,
+		query: data.filter,
+		enable_filter: data.enable_filter
+	};
+	data.filterBreadcrumbs = $sp.getWidget('widget-filter-breadcrumbs', breadcrumbWidgetParams);
+
+	// copy to data from input or options
+	function optCopy(names) {
+		names.forEach(function(name) {
+			data[name] = input[name] || options[name];
+		})
+	}
+
+	// getOrderColumn logic mirrors that of Desktop UI when no sort column is specified
+	function getOrderColumn() {
+		// First check for user preference
+		var pref = gs.getUser().getPreference(data.table + ".db.order");
+		
+
+		// If no user pref, check for table default using same logic as Desktop UI:
+		// 1) if task, use number
+		// 2) if any field has isOrder attribute, use that
+		// 3) use order, number, name column if exists (in that priority)
+		if (grForMetaData.isValidField("sys_id") && grForMetaData.getElement("sys_id").getED().getFirstTableName() == "task") {
+			data.o = "number";
+			return;
+		}
+		
+		// Next check for isOrder attribute on any column
+		var elements = grForMetaData.getElements();
+		// Global and scoped GlideRecord.getElements return two different things,
+		// so convert to Array if needed before looping through
+		if (typeof elements.size != "undefined") {
+			var elementArr = [];
+			for (var i = 0; i < elements.size(); i++)
+				elementArr.push(elements.get(i));
+			elements = elementArr;
+		}
+		// Now we can loop through
+		for (var j = 0; elements.length > j; j++) {
+			var element = elements[j];
+			if (element.getAttribute("isOrder") == "true") {
+				data.o = element.getName();
+				return;
+			}
+		}
+		// As last resort, sort on Order, Number, or Name column
+		if (grForMetaData.isValidField("order"))
+			data.o = "order";
+		else if (grForMetaData.isValidField("number"))
+			data.o = "number";
+		else if (grForMetaData.isValidField("name"))
+			data.o = "name";
+	}
+	
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-14 07:17:20</sys_created_on>
+        <sys_id>47fa30682bfa225035c0fedfce91bf49</sys_id>
+        <sys_mod_count>298</sys_mod_count>
+        <sys_name>Copy of Data Table Transaction</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_47fa30682bfa225035c0fedfce91bf49</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-23 13:26:29</sys_updated_on>
+        <template><![CDATA[  <div class="panel panel-{{options.color}} b" ng-class="{'data-table-high-contrast': accessibilityModeEnabled}">
+    <div class="panel-heading form-inline" ng-hide="options.hide_header">
+      <span class="dropdown m-r-xs">
+       <!-- <button aria-label="{{data.title || data.table_plural}} ${Context Menu}" class="btn dropdown-toggle glyphicon glyphicon-menu-hamburger" style="line-height: 1.4em" id="optionsMenu-{{::guID}}" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"></button>
+        <ul class="dropdown-menu" aria-labelledby="optionsMenu-{{::guID}}">
+          <li ng-repeat="t in ::exportTyp
+es">
+            <a ng-if="!tinyUrlEnabled" ng-href="/{{data.table}}_list.do?{{::t.value}}&sysparm_query={{data.exportQueryEncoded}}&sysparm_view={{data.view}}&sysparm_fields={{data.fields}}" target="_new" tabindex="-1">${Export as} {{::t.label}}</a>
+            <a ng-if="tinyUrlEnabled" ng-href="/{{data.table}}_list.do?{{::t.value}}&sysparm_tiny={{tinyUrl}}" target="_new" tabindex="-1">${Export as} {{::t.label}}</a>
+          </li>
+        </ul>-->
+      </span>
+      <h2 class="panel-title" style="display:inline"><i ng-if="options.glyph" class="fa fa-{{options.glyph}} m-r"></i>{{data.title || data.table_plural}}<span class="sr-only">${table} - ${page} {{data.p}}</span></h2>
+     
+     <div class="pull-right" ng-if="options.show_keywords || data.showCustomExport || options.showcustomexport" style="display: flex; gap: 10px; align-items: center;">
+ 		<!-- 1. Downloading Message (FIRST) -->
+        <span ng-if="c.isDownloading" class="text-primary" style="font-weight: bold; white-space: nowrap;">
+          <i class="fa fa-spinner fa-spin m-r-xs"></i> {{c.downloadMessage}}
+        </span>
+
+        <!-- EXPORT -->
+       <div class="export-wrapper"
+     ng-if="data.showCustomExport || options.showcustomexport == true || options.showcustomexport == 'true'"
+     style="position: relative; display: inline-block;">
+
+    <!-- EXPORT BUTTON - KEEP SAME -->
+    <button class="btn btn-primary"
+            ng-click="c.showExportOptions = !c.showExportOptions">
+        <i class="fa fa-file-excel-o"></i> EXPORT
+    </button>
+
+    <!-- DROPDOWN OPTIONS -->
+    <div ng-if="c.showExportOptions"
+         style="
+            position: absolute;
+            top: 100%;
+            left: 0;
+            margin-top: 2px;
+            width: 100%;
+            min-width: 80px;
+            z-index: 99999;
+            background: #fff;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+            overflow: hidden;
+         ">
+
+        <!-- EXCEL -->
+        <a href="javascript:void(0)"
+           class="export-option"
+           ng-click="c.exportFile(data.table, 'XLSX')">
+            <i class="fa fa-file-excel-o"></i>
+            <span>Excel</span>
+        </a>
+
+        <!-- CSV -->
+        <a href="javascript:void(0)"
+           class="export-option"
+           ng-click="c.exportFile(data.table, 'CSV')">
+            <i class="fa fa-file-text-o"></i>
+            <span>CSV</span>
+        </a>
+
+    </div>
+
+</div>
+         
+        <!-- 3. Search Form -->
+        <form ng-if="options.show_keywords && data.hasTextIndex" ng-submit="setSearch(true)" style="margin-bottom: 0;">
+          <div class="input-group" role="presentation">
+            <input type="text" name="datatable-search" ng-model="data.keywords" ng-model-options="{debounce:250}" class="form-control" placeholder="${Keyword Search}" aria-label="${Keyword Search}">
+            <span class="input-group-btn">
+              <button name="search" class="btn btn-default" type="submit" aria-label="${Search}" data-original-title="{{::c.data.searchMsg}}" data-toggle="tooltip" data-placement="bottom">
+                <span class="glyphicon glyphicon-search"></span>
+              </button>
+            </span>
+          </div>
+        </form>
+
+        <!-- 4. Add Button (LAST) -->
+        <button name="new" role="button" class="btn btn-primary" ng-click="newRecord()" ng-if="options.show_new && data.canCreate && !data.newButtonUnsupported && data.showCustomAdd" aria-label="${Create new record}">
+          <span class="glyphicon glyphicon-plus m-r-xs"></span> Add
+        </button>
+      </div>
+      <div class="clearfix"></div>
+    </div>
+    <!-- body -->
+    <div class="panel-body">
+      <!-- <div ng-if="options.show_breadcrumbs && (data.filter || data.enable_filter)" class="filter-breadcrumbs">
+	    		<sp-widget widget="data.filterBreadcrumbs"></sp-widget>
+      </div>  -->
+      <div class="clearfix"></div>
+      <div class="alert alert-info" ng-if="!data.list.length && !data.num_pages && !data.invalid_table && !loadingData">
+        ${No records in {{data.table_label}} <span ng-if="data.filter">using that filter</span>}
+      </div>
+      <div class="alert alert-info" ng-if="loadingData">
+          <fa name="spinner" spin="true"></fa> ${Loading data}...
+       </div>
+      <table class="table table-striped table-responsive" ng-if="data.list.length">
+        <caption class="sr-only">{{data.title || data.table_plural}}</caption>
+        <thead>
+          <tr>
+            <th ng-repeat="field in data.fields_array track by $index" class="text-nowrap" ng-click="setOrderBy(field)"
+             scope="col" role="columnheader" aria-sort="{{field == data.o ? (data.d == 'asc'? 'ascending': 'descending') : 'none'}}">
+              <div class="th-title" title="${Sort by} {{field == data.o ? (data.d == 'asc' ?  '${Descending}': '${Ascending}') : '${Ascending}'}}" role="button" tabindex="0" aria-label="{{data.column_labels[field]}}">{{data.column_labels[field]}}</div>
+              <i class="fa" ng-if="field == data.o" ng-class="{'asc': 'fa-chevron-up', 'desc': 'fa-chevron-down'}[data.d]"></i>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr ng-repeat="item in data.list track by item.sys_id">
+            <td role="{{$first ? 'rowheader' : 'cell'}}" class="pointer sp-list-cell" ng-class="{selected: item.selected}" ng-click="go(item.targetTable, item)" ng-repeat="field in ::data.fields_array" data-field="{{::field}}" data-th="{{::data.column_labels[field]}}"><a href="javascript:void(0)" ng-if="$first" aria-label="${Open record}: {{::item[field].display_value}}"><span ng-if="item[field].type === 'user_image'"><img class="user_image" src="{{item[field].display_value}}"/></span><span ng-if="item[field].type !== 'user_image'">{{::item[field].display_value | limitTo : item[field].limit}}{{::item[field].display_value.length > item[field].limit ? '...' : ''}}</span></a><span ng-if="!$first"><span ng-if="item[field].type === 'user_image'"><img class="user_image" src="{{item[field].display_value}}"/></span><span ng-if="item[field].type !== 'user_image'">{{::item[field].display_value | limitTo : item[field].limit}}{{::item[field].display_value.length > item[field].limit ? '...' : ''}}</span></span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <div ng-class="{'pruned-msg-filter-pad': (!options.show_breadcrumbs || !data.filter) && !data.list.length}" class="pruned-msg" ng-if="rowsWerePruned()">
+        <span ng-if="rowsPruned == 1">${{{rowsPruned}} row removed by security constraints}</span>
+        <span ng-if="rowsPruned > 1">${{{rowsPruned}} rows removed by security constraints}</span>
+      </div>
+    </div>
+    <!-- footer -->
+    <nav class="panel-footer" ng-hide="options.hide_footer" ng-if="data.row_count" role="navigation" aria-label="${Pagination}">
+      <div class="btn-toolbar m-r pull-left">
+        <div class="btn-group">
+          <a href="javascript:void(0)" ng-click="setPageNum(data.p - 1)" ng-class="{'disabled': data.p == 1}" class="btn btn-default" aria-label="${Previous page} {{data.p == 1 ? '${disabled}' : ''}}" data-original-title="${Previous page}" data-toggle="tooltip" data-placement="left" data-container="body" tabindex="{{(data.p == 1) ? -1 : 0}}"><i class="fa fa-chevron-left flip-icon-rtl"></i></a>
+        </div>
+        <div ng-if="data.num_pages > 1 && data.num_pages < 20" class="btn-group">
+          <a ng-repeat="i in getNumber(data.num_pages) track by $index" ng-click="setPageNum($index + 1)" href="javascript:void(0)" ng-class="{active: ($index + 1) == data.p}" type="button" class="btn btn-default" aria-label="${Page} {{$index + 1}}" ng-attr-aria-current="{{($index + 1) == data.p ? 'page' : undefined}}">{{$index + 1}}</a>
+        </div>
+        <div class="btn-group">
+          <a href="javascript:void(0)" ng-click="setPageNum(data.p + 1)" ng-class="{'disabled': data.p == data.num_pages}" class="btn btn-default" aria-label="${Next page} {{data.p == data.num_pages ? '${disabled}' : ''}}" data-original-title="${Next page}" data-toggle="tooltip" data-placement="right" data-container="body" tabindex="{{(data.p == data.num_pages) ? -1 : 0}}"><i class="fa fa-chevron-right flip-icon-rtl"></i></a>
+        </div>
+      </div>
+      <div class="m-t-xs panel-title">${Rows {{data.window_start + 1}} - {{ mathMin(data.window_end,data.row_count) }} of {{data.row_count}}}</div>
+
+      <span class="clearfix"></span>
+    </nav>
+  </div>]]></template>
+    </sp_widget>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>47fa30682bfa225035c0fedfce91bf49</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-14 07:17:47</sys_created_on>
+        <sys_id>611b70682bfa225035c0fedfce91bfc9</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-07-14 07:17:47</sys_updated_on>
+        <table>sp_widget</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

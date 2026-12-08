@@ -1,0 +1,336 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller=function() {
+  /* widget controller */
+  var c = this;
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.widget-header {
+  background-color: #2d3e5f;
+  color: #ffffff;
+  padding: 10px 15px;
+  /* Pulls the header out to the edges to overcome the 20px top and 10px side wrapper padding */
+  margin: -20px -10px 25px -10px; 
+  /* Matches the inner curve of your 8px card border */
+  border-top-left-radius: 7px; 
+  border-top-right-radius: 7px;
+}
+
+.widget-wrapper {
+  background: #ffffff;
+  border: 1px solid #e5e7eb; /* (Or use the box-shadow if you swapped to that!) */
+  border-radius: 8px;
+  padding: 20px 10px; /* 20px on top/bottom for height, 10px on sides for the graph */
+  box-sizing: border-box;
+  width: 100%;
+  height: 340px;
+  transition: transform 0.2s ease;
+}
+
+.widget-wrapper:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+}
+
+.widget-wrapper * {
+  box-sizing: border-box;
+}
+
+.title {
+  font-size: 20px;
+  font-weight: 600;
+  margin-bottom: 24px;
+  color: #1a2332;
+  display: flex;         /* Puts the icon and text on the same flex row */
+  align-items: center;   /* Perfectly centers them vertically */
+}
+
+.graph-container {
+  padding: 8px 15px 15px 2px;
+}
+
+.chart-main-row {
+  display: flex;
+  align-items: flex-start; /* Anchors the columns to the top instead of the bottom */
+}
+
+.y-axis-labels {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  height: 180px;
+  margin-top: 40px; /* Perfectly matches the 40px margin-top of your .chart */
+  padding-right: 10px;
+  font-size: 12px;
+  color: #888;
+  font-weight: 500;
+  width: 45px;
+  line-height: 1;
+  transform: translateY(6px);
+}
+
+/* Grouping container takes up the remaining width next to the Y-axis */
+.chart-and-x-axis {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.chart {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  height: 180px; /* Matches the exact 180px height of your labels and bars */
+  margin-top: 17px; /* Gives your hover tooltips room to pop up above the chart */
+  border-left: 2px solid #888; 
+  border-bottom: 2px solid #888;
+  width: 100%; 
+}
+
+.x-axis-labels {
+  display: flex;
+  justify-content: space-around;
+  margin-top: 8px; 
+  font-weight: 500;
+  color: #555;
+  width: 100%;
+  /* The old margin-left has been deleted! */
+}
+
+/* Forces the text labels to match the column width for perfect centering */
+.month {
+  width: 45px;
+  text-align: center;
+}
+
+.column {
+  width: 45px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer; /* Changes cursor to pointer on hover */
+}
+
+.bar-wrapper {
+  height: 180px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+}
+
+.bar {
+    width: 30px;
+    background: #1a2332;
+    border-radius: 6px 6px 0 0;
+    transition: height 0.3s ease, background 0.2s ease;
+    
+    /* --- NEW ALIGNMENT --- */
+    position: relative; 
+    display: flex;
+    justify-content: center;
+}
+
+/* --- Hover Effect Logic --- */
+
+.value {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  font-weight: bold;
+  
+  /* Box Styles */
+  background: rgba(255, 255, 255, 0.95);
+  color: #1a2332;
+  font-size: 11px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+  
+  /* --- NEW CENTERED POSITIONING --- */
+  position: absolute;
+  /* Pushes it completely above the bar */
+  top: -28px; 
+  /* Centers it perfectly over the column */
+  left: 50%; 
+  transform: translateX(-50%); 
+  /* Removes the old side gap */
+  margin-left: 0; 
+  
+  /* Keeps "count: 100" on a single line */
+  white-space: nowrap;
+  
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* When hovering over the column, show the value */
+.column:hover .value {
+    opacity: 1;
+}
+
+/* Optional: Lighten the bar slightly when hovered */
+.column:hover .bar {
+    background: #2b3b56;
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>items_registered_in_last_six_months</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>ITEMS Registered in last 6 months</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+    var userGR = new GlideRecord('sys_user');
+    var userBranches = "";
+
+    if (userGR.get(gs.getUserID()))
+        userBranches = userGR.getValue('u_branches');
+
+    function applyBranchFilter(gr) {
+        if (userBranches) {
+            gr.addEncodedQuery(
+                'transaction.x_satr_project_a_0_importer_nameIN' +
+                userBranches +
+                '^transaction.active=true'
+            );
+        } else {
+            gr.addQuery('sys_id', '-1');
+        }
+    }
+
+    data.months = [];
+
+    var monthNames = [
+        "Jan","Feb","Mar","Apr","May","Jun",
+        "Jul","Aug","Sep","Oct","Nov","Dec"
+    ];
+
+    var today = new GlideDateTime();
+
+    for (var i = 5; i >= 0; i--) {
+
+        var start = new GlideDateTime(today);
+        start.addMonthsUTC(-i);
+
+        var startYear = start.getYearUTC();
+				var startMonth = start.getMonthUTC(); // Returns 1-12
+
+				// Pad the month with a leading zero if it's less than 10
+				var formattedMonth = startMonth < 10 ? '0' + startMonth : startMonth;
+
+				// Set to the first day of the month at midnight (UTC)
+				start.setValue(startYear + '-' + formattedMonth + '-01 00:00:00');
+
+        var end = new GlideDateTime(start);
+        end.addMonthsUTC(1);
+        end.addSeconds(-1);
+
+        var agg = new GlideAggregate('x_satr_project_a_0_item_details');
+
+        applyBranchFilter(agg);
+
+        agg.addQuery('sys_created_on', '>=', start);
+        agg.addQuery('sys_created_on', '<=', end);
+
+        agg.addAggregate('COUNT');
+        agg.query();
+
+        var count = 0;
+
+        if (agg.next())
+            count = parseInt(agg.getAggregate('COUNT'), 10);
+
+        data.months.push({
+            month: monthNames[start.getMonthUTC() - 1],
+            count: count
+        });
+    }
+
+    // Calculate the maximum count
+		var max = 1;
+		data.months.forEach(function(m) {
+				if (m.count > max) max = m.count;
+		});
+
+		// Round up to a clean number for the Y-axis top value
+		var roundTo = max > 1000 ? 500 : (max > 100 ? 100 : 20);
+		var yMax = Math.ceil(max / roundTo) * roundTo;
+
+		// Generate the 5 Y-axis scale markers (100%, 75%, 50%, 25%, 0%)
+		data.yAxis = [
+				yMax,
+				Math.round(yMax * 0.75),
+				Math.round(yMax * 0.5),
+				Math.round(yMax * 0.25),
+				0
+		];
+
+		// Calculate percentages relative to yMax so the bars fit the new scale
+		data.months.forEach(function(m) {
+				var calcPercent = Math.round((m.count / yMax) * 100);
+
+				// If a count exists but math rounds it to 0%, force a 2% height so the bar is visible
+				m.percent = (m.count > 0 && calcPercent === 0) ? 2 : calcPercent;
+		});
+
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-01 19:27:09</sys_created_on>
+        <sys_id>cc711c0693f10350a36507dbd7373ca1</sys_id>
+        <sys_mod_count>46</sys_mod_count>
+        <sys_name>ITEMS Registered in last 6 months</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_cc711c0693f10350a36507dbd7373ca1</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-06 10:21:27</sys_updated_on>
+        <template><![CDATA[<div class="widget-wrapper">
+  
+  <div class="widget-header">
+  <h2 class="panel-title">
+    <i class="fa fa-bar-chart m-r-sm"></i> New ITEMS Added
+  </h2>
+</div>
+
+  <div class="graph-container">
+    
+    <div class="chart-main-row">
+    <div class="y-axis-labels">
+      <div ng-repeat="val in data.yAxis track by $index">{{val}}</div>
+    </div>
+
+    <div class="chart-and-x-axis">
+      
+      <div class="chart">
+            <div class="column" ng-repeat="m in data.months">
+                <div class="bar-wrapper">
+                    <div class="bar" ng-style="{'height': m.percent + '%'}">
+                        <div class="value">Count: {{m.count}}</div> 
+                    </div>
+                </div>
+            </div>
+        </div> <div class="x-axis-labels">
+            <div class="month" ng-repeat="m in data.months">{{m.month}}</div>
+        </div>
+
+    </div>
+
+  </div>
+</div>]]></template>
+    </sp_widget>
+</record_update>

@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ui_macro">
+    <sys_ui_macro action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <category>general</category>
+        <description>Shows the live status of the Document Intelligence fetch on the form, based on the doc_intel_status field.&#13;
+&#13;
+- While doc_intel_status = not_yet_fetched, shows a spinner with "Processing... Please wait" and polls the record every 5 seconds through the Table API.&#13;
+- When the status changes from not_yet_fetched to fetched, hides the spinner, shows "Fetching completed successfully" for 5 seconds, and stops polling.&#13;
+- The last seen status of each record is kept in sessionStorage, so the completed message also shows after a form reload if the status changed, and never shows when an update leaves the status unchanged.&#13;
+- Does nothing on new (unsaved) records or when the status is empty.</description>
+        <media_type/>
+        <name>extract_duration_processing</name>
+        <scoped_name>x_satr_project_a_0_extract_duration_processing</scoped_name>
+        <sys_class_name>sys_ui_macro</sys_class_name>
+        <sys_created_by>tharun@cargomen.com</sys_created_by>
+        <sys_created_on>2026-11-25 10:03:19</sys_created_on>
+        <sys_id>517f8f0d93341b10a36507dbd7373cba</sys_id>
+        <sys_mod_count>13</sys_mod_count>
+        <sys_name>extract_duration_processing</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_macro_517f8f0d93341b10a36507dbd7373cba</sys_update_name>
+        <sys_updated_by>tharun@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-12-03 07:52:18</sys_updated_on>
+        <xml><![CDATA[<?xml version="1.0" encoding="utf-8" ?>
+<j:jelly trim="false" xmlns:j="jelly:core" xmlns:g="glide">
+
+    <div id="extract_duration_processing" style="display:none; align-items:center; gap:10px; padding:10px;">
+        <span class="duration_processing"></span>
+        <span style="font-size:14px; color:#2276b9;">Processing... Please wait</span>
+    </div>
+
+    <div id="extract_duration_success" style="display:none; align-items:center; gap:10px; padding:10px;">
+        <span style="font-size:18px; color:#2e844a;">&#10004;</span>
+        <span style="font-size:14px; color:#2e844a;">Fetching completed successfully</span>
+    </div>
+
+    <style>
+        .duration_processing {
+            width: 22px;
+            height: 22px;
+            border: 3px solid #dddddd;
+            border-top: 3px solid #2276b9;
+            border-radius: 50%;
+            display: inline-block;
+            animation: durationSpin 0.8s linear infinite;
+        }
+
+        @keyframes durationSpin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+    </style>
+
+    <script>
+        (function() {
+            var tries = 0;
+            var hideTimer = null;
+            var lastStatus = null;   // null = not known yet
+            var timer = null;
+            var storeKey = null;
+
+            // remember last seen status per record (survives form reload in same tab)
+            function loadLast() {
+                try {
+                    var v = window.sessionStorage.getItem(storeKey);
+                    if (v) return v;
+                    return null;
+                } catch (e) {
+                    return null;
+                }
+            }
+
+            function saveLast(s) {
+                try {
+                    window.sessionStorage.setItem(storeKey, s);
+                } catch (e) {}
+            }
+
+            function render(status) {
+                var processing = document.getElementById('extract_duration_processing');
+                var success = document.getElementById('extract_duration_success');
+                if (!processing) return;
+                if (!success) return;
+                console.log('[doc_intel] status = ' + status + ' (prev = ' + lastStatus + ')');
+
+                // empty/undefined status = unknown: change nothing
+                if (!status) return;
+
+                processing.style.display = (status == 'not_yet_fetched') ? 'flex' : 'none';
+
+                // show success ONLY on a real transition not_yet_fetched -> fetched
+                if (status == 'fetched') {
+                    if (lastStatus == 'not_yet_fetched') {
+                        success.style.display = 'flex';
+                        clearTimeout(hideTimer);
+                        hideTimer = setTimeout(function() {
+                            success.style.display = 'none';
+                        }, 5000);
+                    }
+                } else {
+                    clearTimeout(hideTimer);
+                    success.style.display = 'none';
+                }
+
+                lastStatus = status;
+                saveLast(status);
+            }
+
+            function poll() {
+                var url = '/api/now/table/' + g_form.getTableName() + '/' +
+                    g_form.getUniqueValue() + '?sysparm_fields=doc_intel_status';
+                fetch(url, {
+                        headers: {
+                            'Accept': 'application/json',
+                            'X-UserToken': window.g_ck
+                        }
+                    })
+                    .then(function(r) {
+                        return r.json();
+                    })
+                    .then(function(d) {
+                        if (!d) return;
+                        if (!d.result) return;
+                        var s = d.result.doc_intel_status;
+                        render(s);
+                        if (s == 'fetched') clearInterval(timer);
+                    })
+                    .catch(function(e) {
+                        console.log('[doc_intel] poll error ' + e);
+                    });
+            }
+
+            function isReady() {
+                if (!document.getElementById('extract_duration_processing')) return false;
+                if (typeof g_form === 'undefined') return false;
+                if (!g_form) return false;
+                return true;
+            }
+
+            function init() {
+                if (!isReady()) {
+                    if (tries == 40) {
+                        console.log('[doc_intel] gave up waiting for g_form');
+                        return;
+                    }
+                    tries = tries + 1;
+                    setTimeout(init, 250);
+                    return;
+                }
+
+                // skip polling on new (unsaved) records
+                if (typeof g_form.isNewRecord == 'function') {
+                    if (g_form.isNewRecord()) return;
+                }
+
+                storeKey = 'doc_intel_' + g_form.getUniqueValue();
+                lastStatus = loadLast();            // status seen before the reload
+
+                var initial = g_form.getValue('doc_intel_status');
+                render(initial);                    // shows message only if it changed to fetched
+                if (initial == 'fetched') return;   // done: no polling
+
+                timer = setInterval(poll, 5000);
+                poll();
+            }
+
+            init();
+        })();
+    </script>
+</j:jelly>]]></xml>
+    </sys_ui_macro>
+</record_update>

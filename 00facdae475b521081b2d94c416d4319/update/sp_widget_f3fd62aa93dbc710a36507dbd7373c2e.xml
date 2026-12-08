@@ -1,0 +1,2788 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[
+function($scope, $timeout, $rootScope) {
+
+    var c = this;
+
+    /* =====================================================
+       FILTER FIELD DEFINITIONS
+       ===================================================== */
+
+    var FILTER_KEYS = [
+        'importer',
+        'location',
+        'status',
+        'hsn',
+        'itemCode',
+        'description',
+        'materialGroup'
+    ];
+
+    /* Every list field uses the same dropdown as the Itemised
+       Ledger's Importer field. Status and Material Group are
+       pick-only (no typing); the rest can be typed to narrow. */
+    var COMBO_KEYS = [
+        'importer',
+        'location',
+        'status',
+        'hsn',
+        'itemCode',
+        'materialGroup'
+    ];
+
+    var NO_TYPING_KEYS = [
+        'status',
+        'materialGroup'
+    ];
+
+    var VALID_TABS = [
+        'overview',
+        'product_master',
+        'pga_certifications',
+        'classification_disputes',
+        'fta_exemptions',
+        'duty_exposure'
+    ];
+
+    if (!c.data.filters) {
+        c.data.filters = {};
+    }
+
+    FILTER_KEYS.forEach(function(key) {
+
+        if (c.data.filters[key] === undefined) {
+            c.data.filters[key] = '';
+        }
+
+        if (c.data[key + 'Choices'] === undefined) {
+            c.data[key + 'Choices'] = [];
+        }
+
+    });
+
+    /* Preserve the server's initial tab. */
+    if (VALID_TABS.indexOf(c.data.activeTab) === -1) {
+        c.data.activeTab = 'overview';
+    }
+
+    /* =====================================================
+       LIST FIELDS - ONE FIELD: DROPDOWN (+ TYPING)
+       Same behaviour as the Itemised Ledger: click / focus
+       opens the full list, typing narrows it (contains, any
+       case), picking an entry (click, or arrow keys + Enter)
+       applies it. Enter with exactly one match picks it.
+       Text that matches no entry does not filter - leaving
+       the field puts the selected name back. Emptying the
+       field removes the filter.
+       ===================================================== */
+
+    function comboLabel(key, value) {
+
+        var list = c.data[key + 'Choices'] || [];
+
+        for (var i = 0; i < list.length; i++) {
+
+            if (list[i].value === value) {
+                return list[i].label;
+            }
+
+        }
+
+        return '';
+
+    }
+
+    c.combo = {};
+
+    COMBO_KEYS.forEach(function(key) {
+
+        c.combo[key] = {
+            text: comboLabel(key, c.data.filters[key]),
+            open: false,
+            filtering: false,
+            active: -1
+        };
+
+        /* Label arrives with the choice list after the first
+           server response - refresh it while the field is
+           not being edited. */
+        $scope.$watch(
+            function() {
+                return (
+                    (c.data.filters[key] || '') +
+                    '|' +
+                    ((c.data[key + 'Choices'] || []).length)
+                );
+            },
+            function() {
+                if (!c.combo[key].open) {
+                    c.combo[key].text =
+                        comboLabel(key, c.data.filters[key]);
+                }
+            }
+        );
+
+    });
+
+    c.isNoTyping = function(key) {
+        return NO_TYPING_KEYS.indexOf(key) !== -1;
+    };
+
+    c.comboOptions = function(key) {
+
+        var list = c.data[key + 'Choices'] || [];
+
+        /* Pick-only fields: always the full list. */
+        if (c.isNoTyping(key)) {
+            return list;
+        }
+
+        var state = c.combo[key];
+
+        var t = String(state.text || '').trim().toLowerCase();
+
+        if (!state.filtering || !t) {
+            return list;
+        }
+
+        return list.filter(function(x) {
+            return String(x.label).toLowerCase().indexOf(t) !== -1;
+        });
+
+    };
+
+    c.comboOpen = function(key) {
+
+        var state = c.combo[key];
+
+        if (!state.open) {
+            state.open = true;
+            state.filtering = false;
+            state.active = -1;
+        }
+
+    };
+
+    c.comboToggle = function(key) {
+
+        if (c.combo[key].open) {
+            c.combo[key].open = false;
+        } else {
+            c.comboOpen(key);
+        }
+
+    };
+
+    c.comboClose = function(key) {
+
+        var state = c.combo[key];
+
+        state.open = false;
+        state.filtering = false;
+
+        /* left without picking: show the selected entry again */
+        state.text = comboLabel(key, c.data.filters[key]);
+
+    };
+
+    c.comboPick = function(key, x) {
+
+        var state = c.combo[key];
+
+        state.text = x.value ? x.label : '';
+        state.open = false;
+        state.filtering = false;
+
+        if (c.data.filters[key] !== x.value) {
+            c.data.filters[key] = x.value;
+            c.applyFilters();
+        }
+
+    };
+
+    c.comboInput = function(key) {
+
+        var state = c.combo[key];
+
+        state.open = true;
+        state.filtering = true;
+        state.active = -1;
+
+        if (!String(state.text || '').trim() && c.data.filters[key]) {
+            c.data.filters[key] = '';
+            c.applyFilters();
+        }
+
+    };
+
+    c.comboKey = function(key, e) {
+
+        var state = c.combo[key];
+
+        var opts = c.comboOptions(key);
+
+        if (e.keyCode === 40) {            // down
+
+            e.preventDefault();
+            c.comboOpen(key);
+            state.active = Math.min(state.active + 1, opts.length - 1);
+
+        } else if (e.keyCode === 38) {     // up
+
+            e.preventDefault();
+            state.active = Math.max(state.active - 1, 0);
+
+        } else if (e.keyCode === 13) {     // enter
+
+            e.preventDefault();
+
+            if (state.active >= 0 && opts[state.active]) {
+                c.comboPick(key, opts[state.active]);
+            } else if (opts.length === 1) {
+                c.comboPick(key, opts[0]);
+            }
+
+        } else if (e.keyCode === 27) {     // esc
+
+            state.open = false;
+
+        }
+
+    };
+
+    /* =====================================================
+       ITEM DESCRIPTION - FREE TEXT SEARCH (contains)
+       Applies 500 ms after typing stops, or at once on Enter.
+       ===================================================== */
+
+    var descTimer = null;
+
+    c.appliedDescription = c.data.filters.description || '';
+
+    c.commitDescription = function() {
+
+        if (descTimer) {
+            $timeout.cancel(descTimer);
+            descTimer = null;
+        }
+
+        var text = String(c.data.filters.description || '').trim();
+
+        if (text === c.appliedDescription) {
+            return;
+        }
+
+        c.appliedDescription = text;
+
+        c.applyFilters();
+
+    };
+
+    c.onDescriptionInput = function() {
+
+        if (descTimer) {
+            $timeout.cancel(descTimer);
+        }
+
+        descTimer = $timeout(c.commitDescription, 500);
+
+    };
+
+    /* =====================================================
+       APPLY FILTERS
+       Preserve the current tab throughout the request.
+       ===================================================== */
+
+    c.applyFiltersTimeout = null;
+    c.latestRequestId = 0;
+
+    c.applyFilters = function() {
+
+        if (c.applyFiltersTimeout) {
+            $timeout.cancel(c.applyFiltersTimeout);
+        }
+
+        c.applyFiltersTimeout = $timeout(function() {
+
+            var requestId = ++c.latestRequestId;
+
+            /*
+             * Capture the current tab before making the request.
+             * Do not default to Overview during filter changes.
+             */
+            var currentActiveTab = c.data.activeTab;
+
+            if (VALID_TABS.indexOf(currentActiveTab) === -1) {
+                currentActiveTab = 'overview';
+            }
+
+            /* Only send an Item Description that was applied
+               (not half-typed text). */
+            var filtersToSend = angular.copy(c.data.filters);
+            filtersToSend.description = c.appliedDescription || '';
+
+            /* Remember the selection so a tab opened later
+               (tab content is created on open) starts filtered. */
+            $rootScope.pcpHeaderFilters = angular.copy(filtersToSend);
+
+            /* Broadcast selected filters to child widgets. */
+            $rootScope.$broadcast(
+                'pcpOverviewFilters.changed',
+                angular.copy(filtersToSend)
+            );
+
+            /*
+             * Send both the filters and active tab to the
+             * PCP Header server script.
+             */
+            var requestPayload = angular.copy(filtersToSend);
+            requestPayload.activeTab = currentActiveTab;
+
+            c.server.get(requestPayload).then(
+                function(response) {
+
+                    if (requestId !== c.latestRequestId) {
+                        return;
+                    }
+
+                    if (!response || !response.data) {
+                        return;
+                    }
+
+                    /* Preserve the currently selected filters. */
+                    var selected = {};
+
+                    FILTER_KEYS.forEach(function(key) {
+                        selected[key] = c.data.filters[key];
+                    });
+
+                    /*
+                     * Preserve the existing child widget instances.
+                     * Do not replace them with freshly loaded widgets
+                     * returned by the Header server script.
+                     */
+                    var preservedWidgets = {
+                        pcpOverview: c.data.pcpOverview,
+                        pcpProductMaster: c.data.pcpProductMaster,
+                        pcpPgaCertifications: c.data.pcpPgaCertifications,
+                        pcpClassificationDisputes:
+                            c.data.pcpClassificationDisputes,
+                        pcpFtaExemptions: c.data.pcpFtaExemptions,
+                        pcpDutyExposure: c.data.pcpDutyExposure
+                    };
+
+                    /* Merge the refreshed choice lists and counts. */
+                    angular.extend(
+                        c.data,
+                        response.data
+                    );
+
+                    /* Restore existing child widget instances. */
+                    angular.extend(
+                        c.data,
+                        preservedWidgets
+                    );
+
+                    /* Restore the exact tab captured before request. */
+                    c.data.activeTab = currentActiveTab;
+
+                    /* Keep the filtered Product Master count reported
+                       by the tab (server value is unfiltered). */
+                    if (liveProductMasterCount !== null) {
+                        c.data.productMasterCount = liveProductMasterCount;
+                    }
+
+                    /* Restore the selected filter values. */
+                    c.data.filters = angular.extend(
+                        c.data.filters || {},
+                        selected
+                    );
+
+                }
+            );
+
+        }, 400);
+
+    };
+
+    /* =====================================================
+       PRODUCT MASTER TAB COUNT
+       The Product Master tab reports its filtered total.
+       ===================================================== */
+
+    var liveProductMasterCount = null;
+
+    var countListener = $rootScope.$on(
+        'pcpProductMaster.countChanged',
+        function(event, count) {
+            liveProductMasterCount = parseInt(count, 10) || 0;
+            c.data.productMasterCount = liveProductMasterCount;
+        }
+    );
+
+    /* =====================================================
+       OVERVIEW KPI CARDS
+       Approved / Pending Review / Rejected set the Status
+       filter here (same as picking it in the dropdown), so
+       every tab is filtered. '' removes the Status filter.
+       ===================================================== */
+
+    var cardListener = $rootScope.$on(
+        'pcpOverview.statusCardClicked',
+        function(event, status) {
+
+            status = status || '';
+
+            var label = '';
+
+            (c.data.statusChoices || []).forEach(function(x) {
+                if (x.value === status) {
+                    label = x.label;
+                }
+            });
+
+            if (status && !label) {
+                label = status;
+            }
+
+            c.combo.status.text = status ? label : '';
+            c.combo.status.open = false;
+
+            if (c.data.filters.status !== status) {
+                c.data.filters.status = status;
+                c.applyFilters();
+            }
+        }
+    );
+
+    $scope.$on('$destroy', function() {
+        countListener();
+        cardListener();
+        $rootScope.pcpHeaderFilters = null;
+    });
+
+    /* =====================================================
+       CLEAR FILTER
+       Keep the current tab while clearing all filters.
+       ===================================================== */
+
+    c.clearFilter = function() {
+
+        FILTER_KEYS.forEach(function(key) {
+            c.data.filters[key] = '';
+        });
+
+        COMBO_KEYS.forEach(function(key) {
+            c.combo[key].text = '';
+            c.combo[key].open = false;
+        });
+
+        c.appliedDescription = '';
+
+        c.applyFilters();
+
+    };
+
+    /* =====================================================
+       TAB SELECTION
+       ===================================================== */
+
+    c.selectTab = function(tab) {
+
+        if (VALID_TABS.indexOf(tab) !== -1) {
+            c.data.activeTab = tab;
+        }
+
+    };
+
+    /* =====================================================
+       INITIAL LOAD
+       ===================================================== */
+
+    $timeout(function() {
+        c.applyFilters();
+    }, 0);
+
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   PRODUCT COMPLIANCE PROFILE
+   WIDGET 1
+   ========================================================= */
+
+.pcp-widget-1 {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+
+    box-sizing: border-box;
+
+    background: #ffffff;
+    color: #172033;
+
+    font-family: "Segoe UI", Arial, sans-serif;
+    font-size: 12px;
+
+    overflow: hidden;
+}
+
+
+/* Apply box sizing to everything inside the widget */
+
+.pcp-widget-1 *,
+.pcp-widget-1 *::before,
+.pcp-widget-1 *::after {
+    box-sizing: border-box;
+}
+
+
+/* =========================================================
+   HEADER
+   ========================================================= */
+
+.pcp-header {
+    width: 100%;
+
+    padding: 13px 8px 0;
+
+    background: #ffffff;
+
+    border-bottom: 1px solid #d8dee8;
+}
+
+
+/* =========================================================
+   HEADER TOP
+   ========================================================= */
+
+.pcp-header-top {
+    width: 100%;
+
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+
+    gap: 18px;
+}
+
+
+/* =========================================================
+   TITLE AREA
+   ========================================================= */
+
+.pcp-title-area {
+    min-width: 0;
+
+    flex: 1 1 auto;
+}
+
+
+/* =========================================================
+   BREADCRUMB
+   ========================================================= */
+
+.pcp-breadcrumb {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+
+    gap: 5px;
+
+    margin: 7px 0 5px 0;
+
+    color: #657594;
+
+    font-size: 12px;
+    line-height: 1.3;
+}
+
+
+.pcp-breadcrumb .arrow {
+    color: #8793a6;
+
+    font-size: 13px;
+}
+
+
+.pcp-breadcrumb strong {
+    color: #172033;
+
+    font-weight: 600;
+}
+
+
+/* =========================================================
+   MAIN TITLE
+   ========================================================= */
+
+.pcp-title-area h1 {
+    margin: 0;
+
+    color: #101b2e;
+
+    font-size: 24px;
+    line-height: 1.2;
+
+    font-weight: 600;
+
+    letter-spacing: -0.2px;
+}
+
+
+/* =========================================================
+   SUBTITLE
+   ========================================================= */
+
+.pcp-subtitle {
+    margin-top: 6px;
+
+    color: #344b6b;
+
+    font-size: 11.5px;
+
+    line-height: 1.45;
+
+    max-width: 850px;
+}
+
+
+/* =========================================================
+   META INFORMATION
+   ========================================================= */
+
+.pcp-meta {
+    flex: 0 0 auto;
+
+    min-width: 250px;
+
+    padding-top: 1px;
+
+    text-align: right;
+
+    color: #687995;
+
+    font-size: 10px;
+
+    line-height: 1.55;
+
+    white-space: nowrap;
+}
+
+
+.pcp-meta .mono {
+    color: #40516d;
+
+    font-family:
+        Consolas,
+        "Courier New",
+        monospace;
+}
+
+
+/* =========================================================
+   TABS
+   ========================================================= */
+
+.pcp-tabs {
+    width: 100%;
+
+    display: flex;
+    align-items: stretch;
+
+    gap: 0;
+
+    margin-top: 13px;
+
+    overflow-x: auto;
+    overflow-y: hidden;
+
+    white-space: nowrap;
+
+    scrollbar-width: none;
+}
+
+
+.pcp-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+
+/* =========================================================
+   INDIVIDUAL TAB
+   ========================================================= */
+
+.pcp-tab {
+    flex: 0 0 auto;
+
+    display: inline-flex;
+    align-items: center;
+
+    padding: 7px 13px 8px;
+
+    color: #344563;
+
+    font-size: 12px;
+
+    font-weight: 500;
+
+    line-height: 1.3;
+
+    text-decoration: none !important;
+
+    border-bottom: 3px solid transparent;
+
+    cursor: pointer;
+
+    transition:
+        color 0.15s ease,
+        border-color 0.15s ease;
+}
+
+
+.pcp-tab:hover {
+    color: #075fba;
+
+    text-decoration: none !important;
+}
+
+
+.pcp-tab.active {
+    color: #075fba;
+
+    font-weight: 600;
+
+    border-bottom-color: #0867c9;
+}
+
+
+/* =========================================================
+   TAB COUNT
+   ========================================================= */
+
+.tab-count {
+    margin-left: 4px;
+
+    color: #6d7c95;
+
+    font-size: 10px;
+
+    line-height: 1;
+}
+
+
+/* =========================================================
+   FILTER SECTION
+   ========================================================= */
+
+.pcp-filter-section {
+    width: 100%;
+
+    padding: 10px 8px;
+
+    background: #eef1f6;
+}
+
+
+/* =========================================================
+   FILTER BAR
+   Same box structure / UI layout as the Cycle Time Filters
+   widget's dashboard-filter-bar: a white, bordered, rounded
+   card holding a grid of filter fields.
+   ========================================================= */
+
+.pcp-filter-bar {
+    width: 100%;
+    max-width: 100%;
+
+    display: grid;
+
+    /* 4 per row - first row: Status / HSN / Importer /
+       Location. Second row: Item Code / Description /
+       Material Group/Category / Clear Filter. */
+    grid-template-columns:
+        repeat(4, minmax(0, 1fr));
+
+    column-gap: 10px;
+    row-gap: 10px;
+
+    padding: 10px;
+
+    background: #ffffff;
+
+    border: 1px solid #dfe5ec;
+
+    border-radius: 8px;
+
+    box-shadow: none;
+}
+
+
+/* =========================================================
+   FILTER FIELD
+   Same per-field box as the Cycle Time Filters widget's
+   top-filter-field / top-form-control.
+   ========================================================= */
+
+.pcp-filter-field {
+    width: 100%;
+    min-width: 0;
+
+    position: relative;
+}
+
+
+.pcp-filter-field input.pcp-form-control {
+    width: 100%;
+
+    height: 38px;
+
+    padding: 6px 30px 6px 12px;
+
+    background: #ffffff;
+
+    border: 1px solid #cfd6df;
+
+    border-radius: 5px;
+
+    color: #43536e;
+
+    font-family: inherit;
+
+    font-size: 13.5px;
+
+    font-weight: 400;
+
+    outline: none;
+
+    cursor: pointer;
+
+    transition:
+        border-color 0.15s ease,
+        box-shadow 0.15s ease;
+}
+
+
+.pcp-filter-field input.pcp-form-control:hover {
+    border-color: #b8c1cc;
+}
+
+
+.pcp-filter-field input.pcp-form-control:focus {
+    border-color: #2f80ed;
+
+    box-shadow:
+        0 0 0 2px
+        rgba(47, 128, 237, 0.08);
+}
+
+
+.pcp-filter-field input.pcp-form-control::placeholder {
+    color: #344054;
+
+    opacity: 1;
+}
+
+
+/* Dropdown arrow, same as the Cycle Time Filters widget's
+   Location field (a native select's arrow, kept on a text
+   input since every field here is searchable). */
+
+.pcp-filter-field::after {
+    content: "";
+
+    position: absolute;
+
+    top: 50%;
+    right: 12px;
+
+    width: 10px;
+    height: 6px;
+
+    margin-top: -3px;
+
+    pointer-events: none;
+
+    background-repeat: no-repeat;
+    background-size: contain;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23667085' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+
+/* =========================================================
+   FILTER DROPDOWN LIST
+   ========================================================= */
+
+.pcp-filter-dropdown {
+    position: absolute;
+
+    top: 100%;
+
+    left: 0;
+    right: 0;
+
+    margin: 2px 0 0 0;
+
+    padding: 0;
+
+    list-style: none;
+
+    background: #ffffff;
+
+    border: 1px solid #cfd6df;
+
+    border-radius: 5px;
+
+    box-shadow:
+        0 4px 12px
+        rgba(0, 0, 0, 0.12);
+
+    z-index: 1000;
+
+    max-height: 220px;
+
+    overflow-y: auto;
+}
+
+
+.pcp-filter-dropdown li {
+    padding: 6px 12px;
+
+    background: #ffffff;
+
+    color: #344054;
+
+    font-family: inherit;
+
+    font-size: 13.5px;
+
+    cursor: pointer;
+
+    white-space: nowrap;
+
+    overflow: hidden;
+
+    text-overflow: ellipsis;
+}
+
+
+.pcp-filter-dropdown li:hover {
+    background: #2f80ed;
+
+    color: #ffffff;
+}
+
+
+/* =========================================================
+   CLEAR FILTER
+   Same styling as the Cycle Time Filters widget's
+   top-clear-filter-btn.
+   ========================================================= */
+
+.pcp-filter-clear-wrap {
+    width: 100%;
+
+    display: flex;
+
+    align-items: center;
+
+    justify-content: stretch;
+}
+
+
+.pcp-clear-filter-btn {
+    width: 100%;
+
+    height: 38px;
+
+    padding: 6px 14px;
+
+    background: #1f6feb;
+
+    border: 1px solid #1f6feb;
+
+    border-radius: 5px;
+
+    color: #ffffff;
+
+    font-family: inherit;
+
+    font-size: 13.5px;
+
+    font-weight: 600;
+
+    cursor: pointer;
+
+    outline: none;
+
+    transition:
+        background-color 0.15s ease,
+        border-color 0.15s ease;
+}
+
+
+.pcp-clear-filter-btn:hover {
+    background: #175dcc;
+
+    border-color: #175dcc;
+}
+
+
+.pcp-clear-filter-btn:active {
+    background: #1457bd;
+
+    border-color: #1457bd;
+}
+
+
+/* =========================================================
+   WIDGET 2 CONTAINER
+   ========================================================= */
+
+.pcp-overview-wrapper {
+    width: 100%;
+    max-width: 100%;
+
+    margin: 0;
+    padding: 0;
+
+    overflow: hidden;
+}
+
+
+/* =========================================================
+   OTHER TAB PLACEHOLDER
+   ========================================================= */
+
+.pcp-placeholder {
+    width: 100%;
+
+    min-height: 220px;
+
+    padding: 45px 20px;
+
+    text-align: center;
+
+    background: #eef1f6;
+}
+
+
+.pcp-placeholder-title {
+    color: #172033;
+
+    font-size: 17px;
+
+    font-weight: 600;
+}
+
+
+.pcp-placeholder-text {
+    margin-top: 7px;
+
+    color: #687995;
+
+    font-size: 11px;
+}
+
+
+/* =========================================================
+   MEDIUM SCREEN
+   ========================================================= */
+
+@media (max-width: 1400px) {
+
+    .pcp-header {
+        padding-left: 8px;
+        padding-right: 8px;
+    }
+
+
+    .pcp-filter-section {
+        padding-left: 8px;
+        padding-right: 8px;
+    }
+
+
+    .pcp-header-top {
+        gap: 12px;
+    }
+
+
+    .pcp-filter-bar {
+        gap: 6px;
+    }
+
+
+    .pcp-filter:nth-child(1) select {
+        width: 115px;
+    }
+
+
+    .pcp-filter:nth-child(2) select {
+        width: 145px;
+    }
+
+
+    .pcp-filter:nth-child(3) select {
+        width: 130px;
+    }
+
+
+    .pcp-search {
+        max-width: 210px;
+    }
+
+
+    .pcp-checkbox {
+        font-size: 10px;
+    }
+
+}
+
+
+/* =========================================================
+   TABLET / SMALL DESKTOP
+   ========================================================= */
+
+@media (max-width: 1150px) {
+
+    .pcp-header-top {
+        flex-direction: column;
+
+        gap: 7px;
+    }
+
+
+    .pcp-meta {
+        width: 100%;
+
+        min-width: 0;
+
+        padding-top: 0;
+
+        text-align: left;
+
+        white-space: normal;
+    }
+
+
+    .pcp-filter-bar {
+        flex-wrap: wrap;
+
+        overflow: visible;
+    }
+
+
+    .pcp-search {
+        margin-left: 0;
+
+        max-width: 260px;
+    }
+
+
+    .pcp-filter-count {
+        margin-left: auto;
+    }
+
+}
+
+
+/* =========================================================
+   MOBILE
+   ========================================================= */
+
+@media (max-width: 700px) {
+
+    .pcp-header {
+        padding: 11px 8px 0;
+    }
+
+
+    .pcp-filter-section {
+        padding: 8px;
+    }
+
+
+    .pcp-title-area h1 {
+        font-size: 20px;
+    }
+
+
+    .pcp-subtitle {
+        font-size: 10.5px;
+    }
+
+
+    .pcp-breadcrumb {
+        font-size: 10px;
+    }
+
+
+    .pcp-tabs {
+        margin-top: 10px;
+    }
+
+
+    .pcp-tab {
+        padding: 7px 9px;
+
+        font-size: 10.5px;
+    }
+
+
+    .pcp-filter-bar {
+        flex-direction: column;
+
+        align-items: stretch;
+
+        gap: 7px;
+
+        overflow: visible;
+    }
+
+
+    .pcp-filter {
+        width: 100%;
+
+        justify-content: space-between;
+    }
+
+
+    .pcp-filter select {
+        width: auto !important;
+
+        flex: 1;
+    }
+
+
+    .pcp-checkbox {
+        width: 100%;
+    }
+
+
+    .pcp-search {
+        width: 100%;
+
+        max-width: none;
+    }
+
+
+    .pcp-filter-count {
+        margin-left: 0;
+
+        text-align: left;
+    }
+
+}
+
+
+/* =========================================================
+   BREADCRUMB HOME LINK
+   ========================================================= */
+
+.pcp-breadcrumb .pcp-home-link {
+    color: #1D6BC6;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.pcp-breadcrumb .pcp-home-link:hover {
+    text-decoration: underline;
+}
+
+
+/* =========================================================
+   STATUS / MATERIAL GROUP - PLAIN DROPDOWNS
+   Same box as the text fields; arrow comes from the field's
+   ::after chevron.
+   ========================================================= */
+
+.pcp-filter-field select.pcp-select {
+    width: 100%;
+    height: 38px;
+    padding: 6px 30px 6px 12px;
+    background: #ffffff;
+    border: 1px solid #cfd6df;
+    border-radius: 5px;
+    color: #43536e;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 400;
+    outline: none;
+    cursor: pointer;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    box-shadow: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pcp-filter-field select.pcp-select:hover {
+    border-color: #b8c1cc;
+}
+
+.pcp-filter-field select.pcp-select:focus {
+    border-color: #2f80ed;
+    box-shadow: 0 0 0 2px rgba(47, 128, 237, 0.08);
+}
+
+
+/* Pick-only list fields (Status / Material Group) */
+
+.pcp-filter-field input.pcp-form-control.pcp-combo-readonly {
+    cursor: pointer;
+    background: #ffffff;
+}
+
+
+/* =========================================================
+   ITEM DESCRIPTION - SEARCH ONLY (no dropdown arrow)
+   ========================================================= */
+
+.pcp-filter-field.pcp-no-caret::after {
+    display: none;
+}
+
+.pcp-filter-field input.pcp-form-control.pcp-search-input {
+    padding-right: 12px;
+    cursor: text;
+}
+
+
+/* =========================================================
+   IMPORTER / LOCATION COMBO (dropdown + typing in one field)
+   Same behaviour and list look as the Itemised Ledger.
+   ========================================================= */
+
+.pcp-filter-field input.pcp-form-control.pcp-combo-input {
+    cursor: text;
+}
+
+.pcp-combo-caret {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 32px;
+    height: 38px;
+    cursor: pointer;
+    z-index: 2;
+}
+
+.pcp-combo-list {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: 420px;
+    overflow-y: auto;
+    padding: 0;
+    background: #ffffff;
+    border: 1px solid #767676;
+    border-radius: 0;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+    z-index: 1000;
+}
+
+.pcp-combo-option {
+    padding: 4px 20px;
+    line-height: 18px;
+    font-family: inherit;
+    font-size: 13.5px;
+    color: #222222;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pcp-combo-option.selected {
+    background: #e8e8e8;
+}
+
+.pcp-combo-option:hover,
+.pcp-combo-option.active,
+.pcp-combo-option.selected:hover,
+.pcp-combo-option.selected.active {
+    background: #1e6fd9;
+    color: #ffffff;
+}
+
+.pcp-combo-empty {
+    padding: 6px 20px;
+    font-size: 12.5px;
+    color: #6b6b6b;
+}
+
+
+/* Let the filter lists open past the widget's bottom edge
+   (tab content keeps its own overflow: hidden). */
+.pcp-widget-1 {
+    overflow: visible;
+}
+
+.pcp-filter-section {
+    position: relative;
+    z-index: 5;
+}
+
+
+/* =========================================================
+   HEADER TYPOGRAPHY
+   Same scale as the Itemised Ledger / Deferred Duty Tracker.
+   ========================================================= */
+
+.pcp-title-area h1 {
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.3px;
+    color: #1B2A47;
+}
+
+.pcp-breadcrumb {
+    margin: 6px 0 6px 0;
+    font-size: 13px;
+    color: #6C7A8E;
+}
+
+.pcp-breadcrumb .arrow {
+    margin: 0 3px;
+    font-size: 14px;
+}
+
+.pcp-breadcrumb strong {
+    color: #1B2A47;
+}
+
+.pcp-subtitle {
+    margin-top: 4px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #43536E;
+}
+
+.pcp-tabs {
+    margin-top: 12px;
+    gap: 2px;
+}
+
+.pcp-tab {
+    padding: 9px 14px 10px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #43536E;
+}
+
+.pcp-tab.active {
+    font-weight: 700;
+    color: #0B5FBA;
+    border-bottom-color: #0B5FBA;
+}
+
+.tab-count {
+    font-size: 12px;
+    font-weight: 400;
+    color: #94A0B2;
+}
+
+.pcp-tab.active .tab-count {
+    color: #0B5FBA;
+}
+
+@media (max-width: 700px) {
+
+    .pcp-title-area h1 {
+        font-size: 21px;
+    }
+
+    .pcp-breadcrumb,
+    .pcp-subtitle {
+        font-size: 12px;
+    }
+
+    .pcp-tab {
+        padding: 8px 10px;
+        font-size: 12.5px;
+    }
+
+}
+
+
+/* =========================================================
+   TAB FOCUS / ACTIVE STATE
+   Clicking a tab left the browser / portal theme focus outline
+   (left and right lines) around it. Only the blue bottom
+   border marks the selected tab.
+   ========================================================= */
+
+.pcp-tabs .pcp-tab,
+.pcp-tabs .pcp-tab:hover,
+.pcp-tabs .pcp-tab:focus,
+.pcp-tabs .pcp-tab:active,
+.pcp-tabs .pcp-tab:focus-visible,
+.pcp-tabs .pcp-tab.active {
+    outline: none !important;
+    box-shadow: none !important;
+    border-top: 0 !important;
+    border-left: 0 !important;
+    border-right: 0 !important;
+    background: transparent !important;
+    text-decoration: none !important;
+}
+
+.pcp-tabs .pcp-tab {
+    border-bottom: 3px solid transparent !important;
+}
+
+.pcp-tabs .pcp-tab.active {
+    border-bottom: 3px solid #0B5FBA !important;
+}
+
+/* Keyboard users still see which tab has focus. */
+.pcp-tabs .pcp-tab:focus-visible {
+    color: #0B5FBA;
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id>pcp_header</id>
+        <internal>false</internal>
+        <link/>
+        <name>PCP Header</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal,x_satr_project_a_0.Customer Support,x_satr_project_a_0.KAM,x_satr_project_a_0.agent,x_satr_project_a_0.admin,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.special agent</roles>
+        <script><![CDATA[
+(function() {
+
+    /* =====================================================
+       ACTIVE TAB
+       Keep the selected tab during filter requests.
+       ===================================================== */
+
+    var VALID_TABS = [
+        'overview',
+        'product_master',
+        'pga_certifications',
+        'classification_disputes',
+        'fta_exemptions',
+        'duty_exposure'
+    ];
+
+    var requestedTab = '';
+
+    if (input && input.activeTab) {
+        requestedTab = input.activeTab;
+    }
+
+    if (VALID_TABS.indexOf(requestedTab) !== -1) {
+        data.activeTab = requestedTab;
+    } else {
+        data.activeTab = 'overview';
+    }
+
+    /* =====================================================
+       LOAD CHILD WIDGETS
+       ===================================================== */
+
+    /* Breadcrumb "Home" target (same page as the Itemised Ledger). */
+    data.homePageId = 'landing_anupalan';
+
+    data.pcpOverview = $sp.getWidget(
+        '2619b666935fc710a36507dbd7373c00'
+    );
+
+    data.pcpProductMaster = $sp.getWidget(
+        'f95acb2e93dfc710a36507dbd7373c23'
+    );
+
+    /* Product Master tab count. */
+
+    data.productMasterCount = 0;
+
+    if (
+        data.pcpProductMaster &&
+        data.pcpProductMaster.data
+    ) {
+        data.productMasterCount =
+            parseInt(
+                data.pcpProductMaster.data.totalCount,
+                10
+            ) || 0;
+    }
+
+    data.pcpPgaCertifications = $sp.getWidget(
+        '1e50dba693130b10a36507dbd7373cda'
+    );
+
+    data.pcpClassificationDisputes = $sp.getWidget(
+        '45171ba293530b10a36507dbd7373cde'
+    );
+
+    /* FTA & Exemptions / Duty Exposure (DPID) tabs are hidden
+       for now - widgets not loaded.
+    data.pcpFtaExemptions = $sp.getWidget(
+        'b8585f2693530b10a36507dbd7373c65'
+    );
+
+    data.pcpDutyExposure = $sp.getWidget(
+        'cf2a5fe693530b10a36507dbd7373cca'
+    );
+    */
+
+    /* =====================================================
+       TABLE CONFIGURATION
+       ===================================================== */
+
+    var PRODUCT_TABLE =
+        'x_satr_project_a_0_product_master';
+
+    var ORGANIZATION_TABLE =
+        'x_satr_project_a_0_organization_directory';
+
+    var LOCATION_ALIAS_FIELD =
+        'u_location_alias';
+
+    /* Upper bound for lists built from product data (HSN, Item
+       Code). It was 200, which cut the HSN list short of the
+       Overview's unique-HSN count. Kept only as a safety cap. */
+    var CHOICE_LIST_LIMIT = 10000;
+
+    /* =====================================================
+       LOGGED-IN USER - ORGANIZATION SCOPE
+       Products are limited to the user's organizations
+       (u_organization). u_branches is still read for the
+       Location filter's list of branches.
+       ===================================================== */
+
+    var userBranches = '';
+    var userIsActive = false;
+
+    var userGR = new GlideRecord('sys_user');
+
+    if (userGR.get(gs.getUserID())) {
+
+        userIsActive =
+            userGR.getValue('active') == '1';
+
+        userBranches =
+            userGR.getValue('u_branches') || '';
+
+    }
+
+    /* Clean the user's branch list. */
+
+    var branchIds = [];
+    var rawBranchIds = userBranches
+        ? userBranches.split(',')
+        : [];
+
+    for (var i = 0; i < rawBranchIds.length; i++) {
+
+        var branchId =
+            (rawBranchIds[i] || '')
+                .replace(/^\s+|\s+$/g, '');
+
+        if (branchId) {
+            branchIds.push(branchId);
+        }
+
+    }
+
+    userBranches = branchIds.join(',');
+
+
+    // ------------------------------------------------------------
+    // ORGANIZATION SCOPE - LOGGED-IN USER
+    // Only products of the user's own organizations
+    // (sys_user.u_organization), matched on the product's
+    // organization field. This replaces the old default-branch
+    // (sys_user.u_branches) restriction. A user with no
+    // organization sees no records.
+    // When u_organization and the product's organization field
+    // point at different tables, the same organization is found
+    // by its name.
+    // ------------------------------------------------------------
+    function getUserOrganizationIds(productTable) {
+        var ids = [];
+        var seenIds = {};
+        var u = new GlideRecord('sys_user');
+        if (!u.get(gs.getUserID())) {
+            return ids;
+        }
+        var raw = String(u.getValue('u_organization') || '').split(',')
+            .map(function(v) { return v.replace(/^\s+|\s+$/g, ''); })
+            .filter(function(v) { return !!v; });
+        if (!raw.length) {
+            return ids;
+        }
+        var refTable = function(table, element) {
+            var d = new GlideRecord('sys_dictionary');
+            d.addQuery('name', table);
+            d.addQuery('element', element);
+            d.query();
+            return d.next() ? (d.getValue('reference') || '') : '';
+        };
+        var userOrgTable = refTable('sys_user', 'u_organization');
+        var productOrgTable = refTable(productTable, 'organization');
+        var add = function(id) {
+            if (id && !seenIds[id]) { seenIds[id] = true; ids.push(id); }
+        };
+        if (!userOrgTable || !productOrgTable || userOrgTable === productOrgTable) {
+            raw.forEach(add);
+            return ids;
+        }
+        // different tables: match the organization by its name
+        var displayField = '';
+        var dd = new GlideRecord('sys_dictionary');
+        dd.addQuery('name', productOrgTable);
+        dd.addQuery('display', true);
+        dd.query();
+        if (dd.next()) { displayField = dd.getValue('element'); }
+        var src = new GlideRecord(userOrgTable);
+        src.addQuery('sys_id', 'IN', raw.join(','));
+        src.query();
+        while (src.next()) {
+            var name = src.getDisplayValue();
+            var dst = new GlideRecord(productOrgTable);
+            var field = displayField || (dst.isValidField('organization_name') ? 'organization_name' : 'name');
+            dst.addQuery(field, name);
+            dst.setLimit(1);
+            dst.query();
+            if (dst.next()) { add(dst.getUniqueValue()); }
+        }
+        return ids;
+    }
+
+    var userOrganizations = getUserOrganizationIds(PRODUCT_TABLE).join(',');
+
+    /* Access = active user with at least one organization
+       (replaces the old default-branch check). */
+    var hasBranchAccess =
+        userIsActive && userOrganizations !== '';
+
+    /* =====================================================
+       SHARED PRODUCT CONDITIONS
+       ===================================================== */
+
+    function applyBranchFilter(gr) {
+
+        if (!hasBranchAccess) {
+            gr.addQuery('sys_id', '-1');
+            return;
+        }
+
+        gr.addQuery('active', true);
+
+        /* Only the user's organizations. */
+        gr.addQuery(
+            'organization',
+            'IN',
+            userOrganizations
+        );
+
+    }
+
+    /* =====================================================
+       FILTER FIELD CONFIGURATION
+       ===================================================== */
+
+    var FILTER_FIELDS = [
+
+        {
+            key: 'status',
+            column: 'status',
+            type: 'choice'
+        },
+
+        {
+            key: 'hsn',
+            column: 'harmonized_system_hs_code',
+            type: 'reference'
+        },
+
+        {
+            key: 'importer',
+            column: 'organization',
+            type: 'reference'
+        },
+
+        {
+            key: 'location',
+            /* Location = the user's branches (same as the Itemised
+               Ledger), matched on the product's branch field. */
+            column: 'branch_serial_number',
+            type: 'location'
+        },
+
+        {
+            key: 'itemCode',
+            column: 'item_code',
+            type: 'field'
+        },
+
+        {
+            key: 'description',
+            column: 'item_description',
+            type: 'search'
+        },
+
+        {
+            key: 'materialGroup',
+            column: 'material_group_category',
+            type: 'choice'
+        }
+
+    ];
+
+    /* =====================================================
+       ACTIVE ORGANIZATION CHECK
+       ===================================================== */
+
+    function isActiveOrganization(organizationSysId) {
+
+        if (!organizationSysId) {
+            return false;
+        }
+
+        var organizationGR =
+            new GlideRecord(ORGANIZATION_TABLE);
+
+        if (!organizationGR.get(organizationSysId)) {
+            return false;
+        }
+
+        if (!organizationGR.isValidField('active')) {
+
+            gs.warn(
+                'PCP Header: Organization table does not ' +
+                'contain an active field.'
+            );
+
+            return false;
+
+        }
+
+        return organizationGR.getValue('active') == '1';
+
+    }
+
+    /* =====================================================
+       BUILD CHOICES FOR CHOICE FIELDS
+       ===================================================== */
+
+    function buildChoiceListFromSysChoice(fieldConfig) {
+
+        /* Every active choice defined for the field - not only
+           the values already used on products. */
+
+        var choices = [];
+        var seen = {};
+
+        if (!hasBranchAccess) {
+            return choices;
+        }
+
+        var choiceGR =
+            new GlideRecord('sys_choice');
+
+        choiceGR.addQuery('name', PRODUCT_TABLE);
+        choiceGR.addQuery('element', fieldConfig.column);
+        choiceGR.addQuery('inactive', false);
+        choiceGR.addQuery('language', 'en');
+        choiceGR.orderBy('sequence');
+        choiceGR.query();
+
+        while (choiceGR.next()) {
+
+            var value = choiceGR.getValue('value');
+
+            if (!value || seen[value]) {
+                continue;
+            }
+
+            seen[value] = true;
+
+            choices.push({
+                value: value,
+                label: choiceGR.getValue('label') || value
+            });
+
+        }
+
+        /* Field has no choice list (plain text column):
+           fall back to the values found on products. */
+        if (!choices.length) {
+            return buildChoiceListFromData(fieldConfig);
+        }
+
+        return choices;
+
+    }
+
+    /* =====================================================
+       IMPORTER CHOICES - the logged-in user's organizations
+       (sys_user.u_organization), same as the Itemised Ledger.
+       Value = sys_id stored in the product's organization
+       field; inactive organizations are left out.
+       ===================================================== */
+
+    function getRefTable(table, element) {
+
+        var d = new GlideRecord('sys_dictionary');
+        d.addQuery('name', table);
+        d.addQuery('element', element);
+        d.query();
+
+        return d.next() ? (d.getValue('reference') || '') : '';
+
+    }
+
+    function findIdByDisplay(table, displayText) {
+
+        if (!table || !displayText) {
+            return '';
+        }
+
+        var displayField = '';
+
+        var d = new GlideRecord('sys_dictionary');
+        d.addQuery('name', table);
+        d.addQuery('display', true);
+        d.query();
+
+        if (d.next()) {
+            displayField = d.getValue('element');
+        }
+
+        var g = new GlideRecord(table);
+
+        if (!displayField) {
+            displayField = g.isValidField('organization_name')
+                ? 'organization_name'
+                : 'name';
+        }
+
+        g.addQuery(displayField, displayText);
+        g.setLimit(1);
+        g.query();
+
+        return g.next() ? g.getUniqueValue() : '';
+
+    }
+
+    function buildImporterChoices() {
+
+        var choices = [];
+        var seen = {};
+
+        var orgIds = (userGR.getValue('u_organization') || '')
+            .split(',')
+            .map(function(v) { return v.replace(/^\s+|\s+$/g, ''); })
+            .filter(function(v) { return !!v; });
+
+        if (!userIsActive || !orgIds.length) {
+            return choices;
+        }
+
+        var userOrgTable =
+            getRefTable('sys_user', 'u_organization') ||
+            ORGANIZATION_TABLE;
+
+        var productOrgTable =
+            getRefTable(PRODUCT_TABLE, 'organization') ||
+            ORGANIZATION_TABLE;
+
+        var orgGR = new GlideRecord(userOrgTable);
+        orgGR.addQuery('sys_id', 'IN', orgIds.join(','));
+        orgGR.query();
+
+        if (orgGR.getRowCount() < orgIds.length) {
+            gs.warn('PCP Header: user has ' + orgIds.length + ' u_organization ids, ' +
+                orgGR.getRowCount() + ' exist in ' + userOrgTable + '.');
+        }
+
+        while (orgGR.next()) {
+
+            var label = orgGR.getDisplayValue();
+            var value = orgGR.getUniqueValue();
+
+            if (userOrgTable !== productOrgTable) {
+                value = findIdByDisplay(productOrgTable, label);
+            }
+
+            /* Same as the Itemised Ledger: every organization in
+               the user's u_organization is listed (no active-flag
+               exclusion, which was hiding importers). */
+            if (!value) {
+                gs.warn('PCP Header: importer "' + label + '" in u_organization ' +
+                    'has no matching record in ' + productOrgTable + ' - not listed.');
+                continue;
+            }
+
+            if (seen[value]) {
+                continue;
+            }
+
+            seen[value] = true;
+
+            choices.push({
+                value: value,
+                label: label
+            });
+
+        }
+
+        return sortChoices(choices);
+
+    }
+
+    /* =====================================================
+       LOCATION CHOICES - the logged-in user's branches
+       (sys_user.u_branches) as "Alias - Location", same as
+       the Itemised Ledger.
+       ===================================================== */
+
+    function buildLocationChoices() {
+
+        var choices = [];
+
+        if (!hasBranchAccess || !userBranches) {
+            return choices;
+        }
+
+        var branchGR =
+            new GlideRecord('x_satr_project_a_0_branches');
+
+        branchGR.addQuery('sys_id', 'IN', userBranches);
+        branchGR.query();
+
+        while (branchGR.next()) {
+
+            choices.push({
+                value: branchGR.getUniqueValue(),
+                label:
+                    (branchGR.getValue('branch_alias') || '') +
+                    ' - ' +
+                    (branchGR.getValue('branch_name') || '')
+            });
+
+        }
+
+        return sortChoices(choices);
+
+    }
+
+    function sortChoices(choices) {
+
+        return choices.sort(function(a, b) {
+
+            return (a.label || '').localeCompare(
+                b.label || ''
+            );
+
+        });
+
+    }
+
+    /* =====================================================
+       BUILD CHOICES FROM PRODUCT DATA
+       ===================================================== */
+
+    function buildChoiceListFromData(fieldConfig) {
+
+        var choices = [];
+        var seen = {};
+
+        if (!hasBranchAccess) {
+            return choices;
+        }
+
+        var ga = new GlideAggregate(PRODUCT_TABLE);
+
+        applyBranchFilter(ga);
+
+        ga.addNotNullQuery(fieldConfig.column);
+        ga.groupBy(fieldConfig.column);
+        ga.query();
+
+        while (ga.next()) {
+
+            if (choices.length >= CHOICE_LIST_LIMIT) {
+                break;
+            }
+
+            var rawValue =
+                ga.getValue(fieldConfig.column);
+
+            if (!rawValue || seen[rawValue]) {
+                continue;
+            }
+
+            /* Exclude inactive or missing Importer records. */
+
+            if (fieldConfig.key === 'importer') {
+
+                if (!isActiveOrganization(rawValue)) {
+                    continue;
+                }
+
+            }
+
+            seen[rawValue] = true;
+
+            var label =
+                ga.getDisplayValue(fieldConfig.column) ||
+                rawValue;
+
+            /* Optional Location alias. */
+
+            if (fieldConfig.type === 'location') {
+
+                if (ga.isValidField(LOCATION_ALIAS_FIELD)) {
+
+                    var alias =
+                        ga.getValue(LOCATION_ALIAS_FIELD);
+
+                    if (alias) {
+                        label += ' - ' + alias;
+                    }
+
+                }
+
+            }
+
+            choices.push({
+                value: rawValue,
+                label: label
+            });
+
+        }
+
+        choices.sort(function(a, b) {
+
+            return (a.label || '').localeCompare(
+                b.label || ''
+            );
+
+        });
+
+        return choices;
+
+    }
+
+    /* =====================================================
+       BUILD ALL FILTER CHOICES
+       ===================================================== */
+
+    function buildChoiceList(fieldConfig) {
+
+        /* Item Description is a free-text search - no list. */
+        if (fieldConfig.type === 'search') {
+            return [];
+        }
+
+        if (fieldConfig.key === 'importer') {
+            return buildImporterChoices();
+        }
+
+        if (fieldConfig.key === 'location') {
+            return buildLocationChoices();
+        }
+
+        if (fieldConfig.type === 'choice') {
+            return buildChoiceListFromSysChoice(fieldConfig);
+        }
+
+        return buildChoiceListFromData(fieldConfig);
+
+    }
+
+    FILTER_FIELDS.forEach(function(fieldConfig) {
+
+        data[fieldConfig.key + 'Choices'] =
+            buildChoiceList(fieldConfig);
+
+    });
+
+    /* =====================================================
+       SELECTED FILTER VALUES
+       ===================================================== */
+
+    data.filters = {};
+
+    FILTER_FIELDS.forEach(function(fieldConfig) {
+
+        data.filters[fieldConfig.key] =
+            (input && input[fieldConfig.key]) || '';
+
+    });
+
+    /* =====================================================
+       TOTAL ACTIVE PRODUCTS IN USER'S BRANCHES
+       ===================================================== */
+
+    var totalGa =
+        new GlideAggregate(PRODUCT_TABLE);
+
+    applyBranchFilter(totalGa);
+
+    totalGa.addAggregate('COUNT');
+    totalGa.query();
+
+    data.totalProducts = totalGa.next()
+        ? parseInt(
+            totalGa.getAggregate('COUNT'),
+            10
+        ) || 0
+        : 0;
+
+    /* =====================================================
+       FILTERED PRODUCT COUNT
+       ===================================================== */
+
+    var filteredGa =
+        new GlideAggregate(PRODUCT_TABLE);
+
+    applyBranchFilter(filteredGa);
+
+    var invalidImporterSelected = false;
+
+    FILTER_FIELDS.forEach(function(fieldConfig) {
+
+        var value =
+            data.filters[fieldConfig.key];
+
+        if (!value) {
+            return;
+        }
+
+        if (fieldConfig.type === 'search') {
+            filteredGa.addQuery(
+                fieldConfig.column,
+                'CONTAINS',
+                value
+            );
+            return;
+        }
+
+        filteredGa.addQuery(
+            fieldConfig.column,
+            value
+        );
+
+    });
+
+    if (invalidImporterSelected) {
+        filteredGa.addQuery('sys_id', '-1');
+    }
+
+    filteredGa.addAggregate('COUNT');
+    filteredGa.query();
+
+    data.productCount = filteredGa.next()
+        ? parseInt(
+            filteredGa.getAggregate('COUNT'),
+            10
+        ) || 0
+        : 0;
+
+    /* =====================================================
+       ACCESS STATUS
+       ===================================================== */
+
+    data.hasBranchAccess = hasBranchAccess;
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-16 09:42:16</sys_created_on>
+        <sys_id>f3fd62aa93dbc710a36507dbd7373c2e</sys_id>
+        <sys_mod_count>24</sys_mod_count>
+        <sys_name>PCP Header</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_f3fd62aa93dbc710a36507dbd7373c2e</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-22 11:11:07</sys_updated_on>
+        <template><![CDATA[<div class="pcp-widget-1">
+
+    <!-- =====================================================
+         HEADER
+         ===================================================== -->
+
+    <div class="pcp-header">
+
+        <div class="pcp-header-top">
+
+            <div class="pcp-title-area">
+
+                <h1>
+                    Product Compliance Profile
+                </h1>
+
+                <div class="pcp-breadcrumb">
+
+                    <a
+                        class="pcp-home-link"
+                        ng-href="?id={{c.data.homePageId}}">Home</a>
+
+                    <span class="arrow">›</span>
+
+                    <strong>
+                        Product Compliance Profile
+                    </strong>
+
+                </div>
+
+                <div class="pcp-subtitle">
+                    Product-level view of classification, duties,
+                    exemptions, FTA applicability, PGA requirements
+                    and compliance status.
+                </div>
+
+            </div>
+
+            <div class="pcp-meta">
+            </div>
+
+        </div>
+
+
+        <!-- =================================================
+             TABS
+             ================================================= -->
+
+        <div class="pcp-tabs">
+
+            <!-- OVERVIEW -->
+
+            <a
+                href="javascript:void(0)"
+                class="pcp-tab"
+                ng-class="{'active': c.data.activeTab == 'overview'}"
+                ng-click="c.selectTab('overview')">
+
+                Overview
+
+            </a>
+
+
+            <!-- PRODUCT MASTER -->
+
+            <a
+                href="javascript:void(0)"
+                class="pcp-tab"
+                ng-class="{'active': c.data.activeTab == 'product_master'}"
+                ng-click="c.selectTab('product_master')">
+
+                Product Master
+
+                <span class="tab-count">
+                    ({{c.data.productMasterCount || 0}})
+                </span>
+
+            </a>
+
+
+            <!-- PGA & CERTIFICATIONS -->
+
+            <a
+                href="javascript:void(0)"
+                class="pcp-tab"
+                ng-class="{'active': c.data.activeTab == 'pga_certifications'}"
+                ng-click="c.selectTab('pga_certifications')">
+
+                PGA &amp; Certifications
+
+            </a>
+
+
+            <!-- CLASSIFICATION & DISPUTES
+
+            <a
+                href="javascript:void(0)"
+                class="pcp-tab"
+                ng-class="{'active': c.data.activeTab == 'classification_disputes'}"
+                ng-click="c.selectTab('classification_disputes')">
+
+                Classification &amp; disputes
+
+            </a>
+
+
+            <!-- FTA & EXEMPTIONS / DUTY EXPOSURE (DPID) - hidden for now
+
+            <a
+                href="javascript:void(0)"
+                class="pcp-tab"
+                ng-class="{'active': c.data.activeTab == 'fta_exemptions'}"
+                ng-click="c.selectTab('fta_exemptions')">
+
+                FTA &amp; Exemptions
+
+            </a>
+
+
+
+            <a
+                href="javascript:void(0)"
+                class="pcp-tab"
+                ng-class="{'active': c.data.activeTab == 'duty_exposure'}"
+                ng-click="c.selectTab('duty_exposure')">
+
+                Duty Exposure (DPID)
+
+            </a>
+
+            -->
+
+        </div>
+
+    </div>
+
+
+    <!-- =====================================================
+         FILTER SECTION
+         ===================================================== -->
+
+    <div class="pcp-filter-section">
+
+        <div class="pcp-filter-bar">
+
+            <!-- IMPORTER -->
+
+            <div class="pcp-filter-field pcp-combo">
+
+                <input
+                    type="text"
+                    class="pcp-form-control pcp-combo-input"
+                    autocomplete="off"
+                    ng-attr-placeholder="Importer ({{c.data.importerChoices.length || 0}})"
+                    ng-model="c.combo.importer.text"
+                    ng-focus="c.comboOpen('importer')"
+                    ng-click="c.comboOpen('importer')"
+                    ng-change="c.comboInput('importer')"
+                    ng-keydown="c.comboKey('importer', $event)"
+                    ng-blur="c.comboClose('importer')">
+
+                <span
+                    class="pcp-combo-caret"
+                    ng-mousedown="$event.preventDefault(); c.comboToggle('importer')"></span>
+
+                <div class="pcp-combo-list" ng-if="c.combo.importer.open">
+                    <div
+                        class="pcp-combo-option"
+                        ng-repeat="x in c.comboOptions('importer') track by $index"
+                        ng-class="{ 'active': $index === c.combo.importer.active, 'selected': x.value === c.data.filters.importer }"
+                        ng-mousedown="$event.preventDefault(); c.comboPick('importer', x)">
+                        {{x.label}}
+                    </div>
+                    <div class="pcp-combo-empty" ng-if="!c.comboOptions('importer').length">
+                        No matching importer
+                    </div>
+                </div>
+
+            </div>
+
+
+            <!-- LOCATION -->
+
+            <div class="pcp-filter-field pcp-combo">
+
+                <input
+                    type="text"
+                    class="pcp-form-control pcp-combo-input"
+                    autocomplete="off"
+                    ng-attr-placeholder="Location ({{c.data.locationChoices.length || 0}})"
+                    ng-model="c.combo.location.text"
+                    ng-focus="c.comboOpen('location')"
+                    ng-click="c.comboOpen('location')"
+                    ng-change="c.comboInput('location')"
+                    ng-keydown="c.comboKey('location', $event)"
+                    ng-blur="c.comboClose('location')">
+
+                <span
+                    class="pcp-combo-caret"
+                    ng-mousedown="$event.preventDefault(); c.comboToggle('location')"></span>
+
+                <div class="pcp-combo-list" ng-if="c.combo.location.open">
+                    <div
+                        class="pcp-combo-option"
+                        ng-repeat="x in c.comboOptions('location') track by $index"
+                        ng-class="{ 'active': $index === c.combo.location.active, 'selected': x.value === c.data.filters.location }"
+                        ng-mousedown="$event.preventDefault(); c.comboPick('location', x)">
+                        {{x.label}}
+                    </div>
+                    <div class="pcp-combo-empty" ng-if="!c.comboOptions('location').length">
+                        No matching location
+                    </div>
+                </div>
+
+            </div>
+
+
+            <!-- STATUS (pick only, no typing) -->
+
+            <div class="pcp-filter-field pcp-combo">
+
+                <input
+                    type="text"
+                    class="pcp-form-control pcp-combo-input pcp-combo-readonly"
+                    autocomplete="off"
+                    readonly
+                    ng-attr-placeholder="Status ({{c.data.statusChoices.length || 0}})"
+                    ng-model="c.combo.status.text"
+                    ng-focus="c.comboOpen('status')"
+                    ng-click="c.comboOpen('status')"
+                    ng-keydown="c.comboKey('status', $event)"
+                    ng-blur="c.comboClose('status')">
+
+                <span
+                    class="pcp-combo-caret"
+                    ng-mousedown="$event.preventDefault(); c.comboToggle('status')"></span>
+
+                <div class="pcp-combo-list" ng-if="c.combo.status.open">
+                    <div
+                        class="pcp-combo-option"
+                        ng-repeat="x in c.comboOptions('status') track by $index"
+                        ng-class="{ 'active': $index === c.combo.status.active, 'selected': x.value === c.data.filters.status }"
+                        ng-mousedown="$event.preventDefault(); c.comboPick('status', x)">
+                        {{x.label}}
+                    </div>
+                    <div class="pcp-combo-empty" ng-if="!c.comboOptions('status').length">
+                        No status
+                    </div>
+                </div>
+
+            </div>
+
+
+            <!-- HSN -->
+
+            <div class="pcp-filter-field pcp-combo">
+
+                <input
+                    type="text"
+                    class="pcp-form-control pcp-combo-input"
+                    autocomplete="off"
+                    ng-attr-placeholder="HSN ({{c.data.hsnChoices.length || 0}})"
+                    ng-model="c.combo.hsn.text"
+                    ng-focus="c.comboOpen('hsn')"
+                    ng-click="c.comboOpen('hsn')"
+                    ng-change="c.comboInput('hsn')"
+                    ng-keydown="c.comboKey('hsn', $event)"
+                    ng-blur="c.comboClose('hsn')">
+
+                <span
+                    class="pcp-combo-caret"
+                    ng-mousedown="$event.preventDefault(); c.comboToggle('hsn')"></span>
+
+                <div class="pcp-combo-list" ng-if="c.combo.hsn.open">
+                    <div
+                        class="pcp-combo-option"
+                        ng-repeat="x in c.comboOptions('hsn') track by $index"
+                        ng-class="{ 'active': $index === c.combo.hsn.active, 'selected': x.value === c.data.filters.hsn }"
+                        ng-mousedown="$event.preventDefault(); c.comboPick('hsn', x)">
+                        {{x.label}}
+                    </div>
+                    <div class="pcp-combo-empty" ng-if="!c.comboOptions('hsn').length">
+                        No matching HSN
+                    </div>
+                </div>
+
+            </div>
+
+
+            <!-- ITEM CODE -->
+
+            <div class="pcp-filter-field pcp-combo">
+
+                <input
+                    type="text"
+                    class="pcp-form-control pcp-combo-input"
+                    autocomplete="off"
+                    ng-attr-placeholder="Item Code ({{c.data.itemCodeChoices.length || 0}})"
+                    ng-model="c.combo.itemCode.text"
+                    ng-focus="c.comboOpen('itemCode')"
+                    ng-click="c.comboOpen('itemCode')"
+                    ng-change="c.comboInput('itemCode')"
+                    ng-keydown="c.comboKey('itemCode', $event)"
+                    ng-blur="c.comboClose('itemCode')">
+
+                <span
+                    class="pcp-combo-caret"
+                    ng-mousedown="$event.preventDefault(); c.comboToggle('itemCode')"></span>
+
+                <div class="pcp-combo-list" ng-if="c.combo.itemCode.open">
+                    <div
+                        class="pcp-combo-option"
+                        ng-repeat="x in c.comboOptions('itemCode') track by $index"
+                        ng-class="{ 'active': $index === c.combo.itemCode.active, 'selected': x.value === c.data.filters.itemCode }"
+                        ng-mousedown="$event.preventDefault(); c.comboPick('itemCode', x)">
+                        {{x.label}}
+                    </div>
+                    <div class="pcp-combo-empty" ng-if="!c.comboOptions('itemCode').length">
+                        No matching item code
+                    </div>
+                </div>
+
+            </div>
+
+
+            <!-- ITEM DESCRIPTION: free-text search (contains), no dropdown -->
+
+            <div class="pcp-filter-field pcp-no-caret">
+
+                <input
+                    type="text"
+                    class="pcp-form-control pcp-search-input"
+                    autocomplete="off"
+                    placeholder="Item Description"
+                    ng-model="c.data.filters.description"
+                    ng-change="c.onDescriptionInput()"
+                    ng-keyup="$event.keyCode === 13 && c.commitDescription()">
+
+            </div>
+
+
+            <!-- MATERIAL GROUP/CATEGORY (pick only, no typing) -->
+
+            <div class="pcp-filter-field pcp-combo">
+
+                <input
+                    type="text"
+                    class="pcp-form-control pcp-combo-input pcp-combo-readonly"
+                    autocomplete="off"
+                    readonly
+                    ng-attr-placeholder="Material Group/Category ({{c.data.materialGroupChoices.length || 0}})"
+                    ng-model="c.combo.materialGroup.text"
+                    ng-focus="c.comboOpen('materialGroup')"
+                    ng-click="c.comboOpen('materialGroup')"
+                    ng-keydown="c.comboKey('materialGroup', $event)"
+                    ng-blur="c.comboClose('materialGroup')">
+
+                <span
+                    class="pcp-combo-caret"
+                    ng-mousedown="$event.preventDefault(); c.comboToggle('materialGroup')"></span>
+
+                <div class="pcp-combo-list" ng-if="c.combo.materialGroup.open">
+                    <div
+                        class="pcp-combo-option"
+                        ng-repeat="x in c.comboOptions('materialGroup') track by $index"
+                        ng-class="{ 'active': $index === c.combo.materialGroup.active, 'selected': x.value === c.data.filters.materialGroup }"
+                        ng-mousedown="$event.preventDefault(); c.comboPick('materialGroup', x)">
+                        {{x.label}}
+                    </div>
+                    <div class="pcp-combo-empty" ng-if="!c.comboOptions('materialGroup').length">
+                        No material group
+                    </div>
+                </div>
+
+            </div>
+
+
+            <!-- CLEAR FILTER -->
+
+            <div class="pcp-filter-clear-wrap">
+
+                <button
+                    type="button"
+                    class="pcp-clear-filter-btn"
+                    ng-click="c.clearFilter()">
+
+                    Clear Filter
+
+                </button>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- =====================================================
+         TAB CONTENT
+         ===================================================== -->
+
+
+    <!-- 1. OVERVIEW -->
+
+    <div
+        class="pcp-overview-wrapper"
+        ng-if="c.data.activeTab == 'overview'">
+
+        <sp-widget widget="c.data.pcpOverview"></sp-widget>
+
+    </div>
+
+
+    <!-- 2. PRODUCT MASTER -->
+
+    <div
+        class="pcp-overview-wrapper"
+        ng-if="c.data.activeTab == 'product_master'">
+
+        <sp-widget widget="c.data.pcpProductMaster"></sp-widget>
+
+    </div>
+
+
+    <!-- 3. PGA & CERTIFICATIONS -->
+
+    <div
+        class="pcp-overview-wrapper"
+        ng-if="c.data.activeTab == 'pga_certifications'">
+
+        <sp-widget widget="c.data.pcpPgaCertifications"></sp-widget>
+
+    </div>
+
+
+    <!-- 4. CLASSIFICATION & DISPUTES
+
+    <div
+        class="pcp-overview-wrapper"
+        ng-if="c.data.activeTab == 'classification_disputes'">
+
+        <sp-widget widget="c.data.pcpClassificationDisputes"></sp-widget>
+
+    </div>
+
+
+    <!-- 5. FTA & EXEMPTIONS / 6. DUTY EXPOSURE (DPID) - hidden for now
+
+    <div
+        class="pcp-overview-wrapper"
+        ng-if="c.data.activeTab == 'fta_exemptions'">
+
+        <sp-widget widget="c.data.pcpFtaExemptions"></sp-widget>
+
+    </div>
+
+
+
+    <div
+        class="pcp-overview-wrapper"
+        ng-if="c.data.activeTab == 'duty_exposure'">
+
+        <sp-widget widget="c.data.pcpDutyExposure"></sp-widget>
+
+    </div>
+    -->
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

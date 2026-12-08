@@ -1,0 +1,1131 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($scope) {
+  /* widget controller */
+  var c = this;
+
+  // Initialize properties
+  c.itemsPerPage = 10;
+  c.currentPage = 1;
+  c.currentFilter = 'requested';
+  c.selectedApproval = null;
+  c.requireComments = false;
+  c.filteredApprovals = [];
+  c.totalCount = 0;
+
+  c.$onInit = function() {
+    // Server already rendered the first page (default filter 'requested').
+    // No extra server call needed on load.
+    c.filteredApprovals = c.data.approvals || [];
+    c.totalCount = parseInt(c.data.pendingCount, 10) || c.filteredApprovals.length;
+    c.recalcPages();
+  };
+
+  c.recalcPages = function() {
+    c.totalPages = Math.max(1, Math.ceil(c.totalCount / c.itemsPerPage));
+  };
+
+  // Fetch one page from the server
+  c.loadPage = function() {
+    c.recalcPages();
+    if (c.currentPage > c.totalPages) {
+      c.currentPage = c.totalPages;
+    }
+    var offset = (c.currentPage - 1) * c.itemsPerPage;
+    return c.server.get({
+      filter: c.currentFilter,
+      offset: offset,
+      limit: c.itemsPerPage
+    }).then(function(response) {
+      c.filteredApprovals = response.data.approvals || [];
+      c.totalCount = parseInt(response.data.totalCount, 10) || c.filteredApprovals.length;
+      c.recalcPages();
+      c.data.activeCount    = parseInt(response.data.activeCount, 10)    || 0;
+      c.data.pendingCount   = parseInt(response.data.pendingCount, 10)   || 0;
+      c.data.approvalCount  = parseInt(response.data.approvalCount, 10)  || 0;
+      c.data.newRequestCount = parseInt(response.data.newRequestCount, 10) || 0;
+    });
+  };
+
+  // Set filter and load page 1
+  c.setFilter = function(filter) {
+    c.currentFilter = filter;
+    c.currentPage = 1;
+    c.loadPage();
+  };
+
+  // Pagination functions
+  c.getPages = function() {
+    c.recalcPages();
+    var pages = [];
+    var maxVisiblePages = 5;
+    var startPage, endPage;
+
+    if (c.totalPages <= maxVisiblePages) {
+      startPage = 1;
+      endPage = c.totalPages;
+    } else {
+      var maxPagesBeforeCurrent = Math.floor(maxVisiblePages / 2);
+      var maxPagesAfterCurrent = Math.ceil(maxVisiblePages / 2) - 1;
+
+      if (c.currentPage <= maxPagesBeforeCurrent) {
+        startPage = 1;
+        endPage = maxVisiblePages;
+      } else if (c.currentPage + maxPagesAfterCurrent >= c.totalPages) {
+        startPage = c.totalPages - maxVisiblePages + 1;
+        endPage = c.totalPages;
+      } else {
+        startPage = c.currentPage - maxPagesBeforeCurrent;
+        endPage = c.currentPage + maxPagesAfterCurrent;
+      }
+    }
+
+    for (var i = startPage; i <= endPage; i++) {
+      pages.push(i);
+    }
+    return pages;
+  };
+
+  c.setPage = function(page) {
+    if (page >= 1 && page <= c.totalPages) {
+      c.currentPage = page;
+      c.loadPage();
+    }
+  };
+
+  c.prevPage = function() {
+    if (c.currentPage > 1) {
+      c.currentPage--;
+      c.loadPage();
+    }
+  };
+
+  c.nextPage = function() {
+    if (c.currentPage < c.totalPages) {
+      c.currentPage++;
+      c.loadPage();
+    }
+  };
+
+  c.getStartIndex = function() {
+    return c.filteredApprovals.length > 0 ? (c.currentPage - 1) * c.itemsPerPage + 1 : 0;
+  };
+
+  c.getEndIndex = function() {
+    return (c.currentPage - 1) * c.itemsPerPage + c.filteredApprovals.length;
+  };
+
+  // Record viewing functions
+  c.openReferencedRecord = function(approval) {
+    if (approval && approval.document_id && approval.document_id.value) {
+      var table = approval.document_id.table || c.data.table1;
+      if (table) {
+        window.open('/' + table + '.do?sys_id=' + approval.document_id.value, '_blank');
+      } else {
+        alert('Unable to determine record type');
+      }
+    }
+  };
+
+  c.clearSelection = function() {
+    c.selectedApproval = null;
+  };
+
+  c.viewRecord = function(approval) {
+    c.selectedApproval = approval;
+    c.openReferencedRecord(approval);
+  };
+
+  // Approval functions
+  c.approve = function(sys_id) {
+    c.pendingApprovalId = sys_id;
+    c.approvalComments = '';
+    c.requireComments = false;
+    $('#approveCommentsModal').modal('show');
+  };
+
+  c.submitApproval = function() {
+    if (c.requireComments && (!c.approvalComments || c.approvalComments.trim() === '')) {
+      alert('Please enter approval comments');
+      return;
+    }
+
+    $('#approveCommentsModal').modal('hide');
+
+    c.server.get({
+      action: 'approve',
+      sys_id: c.pendingApprovalId,
+      comments: c.approvalComments || 'Approved via Portal'
+    }).then(function(response) {
+      c.approvalComments = '';
+      c.pendingApprovalId = '';
+      c.loadPage();
+    });
+  };
+
+  c.viewAttachment = function(approval) {
+    if (approval.has_cdf_attachment && approval.cdf_attachment_link) {
+      var popupWidth = 1000;
+      var popupHeight = 700;
+      var left = (screen.width - popupWidth) / 2;
+      var top = (screen.height - popupHeight) / 2;
+
+      var popup = window.open(
+        approval.cdf_attachment_link,
+        'CDFAttachment',
+        'width=' + popupWidth + ',height=' + popupHeight + ',left=' + left + ',top=' + top + ',resizable=yes,scrollbars=yes,toolbar=no,location=no,menubar=no,status=no'
+      );
+
+      if (popup) {
+        popup.focus();
+      }
+    } else {
+      alert('No CDF attachment found for this approval');
+    }
+  };
+
+  c.previewAttachment = function(approval) {
+    if (approval.has_cdf_attachment && approval.cdf_attachment_link) {
+      var sysId = approval.cdf_attachment_link.split('sys_id=')[1].split('&')[0];
+      var previewUrl = '/acp?id=custom_attachment_preview&sys_id=' + sysId;
+      window.open(previewUrl, '_blank');
+    } else {
+      alert('No CDF attachment found');
+    }
+  };
+
+  // Rejection functions
+  c.reject = function(sys_id) {
+    c.pendingRejectionId = sys_id;
+    c.rejectionComments = '';
+    $('#rejectCommentsModal').modal('show');
+  };
+
+  c.submitRejection = function() {
+    if (!c.rejectionComments || c.rejectionComments.trim() === '') {
+      alert('Please enter rejection comments');
+      return;
+    }
+
+    $('#rejectCommentsModal').modal('hide');
+
+    c.server.get({
+      action: 'reject',
+      sys_id: c.pendingRejectionId,
+      comments: c.rejectionComments
+    }).then(function(response) {
+      c.rejectionComments = '';
+      c.pendingRejectionId = '';
+      c.loadPage();
+    });
+  };
+
+  // Refresh data
+  c.refresh = function() {
+    c.currentPage = 1;
+    c.loadPage();
+  };
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.card-container {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  margin: 12px 0;
+  padding-bottom: 8px;
+}
+
+.info-card {
+  border-radius: 12px;
+  padding: 20px;
+  flex: 1 1 260px;
+  max-width: calc(50% - 12px);
+  transition: all 0.3s ease-in-out;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  cursor: pointer;
+  color: #222;
+  margin-bottom: 12px;
+}
+
+.info-title {
+  font-size: clamp(16px, 2vw, 18px);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+  color: inherit;
+}
+
+.info-title i {
+  font-size: clamp(16px, 2vw, 18px);
+  margin-right: 8px;
+}
+
+.info-number {
+  font-size: clamp(24px, 4vw, 32px);
+  font-weight: 700;
+  margin-top: 4px;
+  color: inherit;
+}
+
+.info-card:nth-child(1) { background-color: #e8f0fe; color: #1967d2; }
+.info-card:nth-child(2) { background-color: #fff8dc; color: #d97706; }
+.info-card:nth-child(3) { background-color: #e6f9ec; color: #15803d; }
+.info-card:nth-child(4) { background-color: #fee2e2; color: #dc2626; }
+.info-card:nth-child(5) { background-color: #fee2e2; color: #dc2626; }
+
+.info-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+
+.info-card.active-filter {
+  position: relative;
+  border: 3px solid currentColor;
+  animation: pulse-border 2s infinite;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+@media (max-width: 768px) {
+  .info-card {
+    flex: 1 1 calc(50% - 12px);
+    max-width: calc(50% - 12px);
+    padding: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .card-container {
+    flex-direction: column;
+  }
+
+  .info-card {
+    flex: 1 1 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .info-number {
+    font-size: 28px;
+  }
+}
+
+.approval-widget {
+  padding: 10px;
+  background-color: #fff;
+}
+
+.approval-widget h2 {
+  margin-top: 0;
+  color: #2a5885;
+}
+
+.table-responsive {
+  margin-top: 15px;
+  overflow-x: auto;
+}
+
+.btn-sm {
+  margin-right: 5px;
+  min-width: 70px;
+}
+
+.label {
+  padding: 4px 8px;
+  font-size: 12px;
+  border-radius: 3px;
+}
+
+.label-warning {
+  background-color: #f0ad4e;
+}
+
+.label-success {
+  background-color: #5cb85c;
+}
+
+.label-danger {
+  background-color: #d9534f;
+}
+
+#rejectCommentsModal .modal-dialog {
+  margin-top: 100px;
+}
+
+#rejectionComments {
+  min-height: 100px;
+}
+
+.btn-danger[disabled] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.filter-breadcrumb {
+  margin-bottom: 15px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.filter-breadcrumb .btn-group {
+  margin-right: 10px;
+}
+
+.filter-breadcrumb .active-filter {
+  background-color: #e7f4ff;
+  border-color: #b8daff;
+}
+
+.pagination {
+  display: inline-flex;
+  margin: 15px 0;
+  border-radius: 4px;
+  overflow: hidden;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.pagination li {
+  display: inline;
+  margin: 2px;
+}
+
+.pagination li a {
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  background-color: #f5f5f5;
+  color: #333;
+  text-decoration: none;
+  transition: all 0.3s;
+  border-radius: 4px;
+}
+
+.pagination li.active a {
+  background-color: #1890ff;
+  color: white;
+  border-color: #1890ff;
+  transform: scale(1.05);
+  box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+}
+
+.pagination li.disabled a {
+  color: #999;
+  cursor: not-allowed;
+  background-color: #f5f5f5;
+  opacity: 0.6;
+}
+
+.pagination li a:hover:not(.active):not(.disabled) {
+  background-color: #e6e6e6;
+  transform: translateY(-1px);
+}
+
+.pagination-info {
+  margin-top: 10px;
+  font-size: 14px;
+  color: #666;
+  text-align: center;
+  width: 100%;
+}
+
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 20px 0;
+  font-size: 14px;
+}
+
+.table thead th {
+  background-color: #f8f9fa;
+  color: #495057;
+  font-weight: 600;
+  padding: 12px 15px;
+  border-bottom: 2px solid #dee2e6;
+  position: sticky;
+  top: 0;
+}
+
+.table tbody td {
+  padding: 12px 5px;
+  border-bottom: 1px solid #e9ecef;
+  vertical-align: middle;
+}
+
+.table tbody tr:hover {
+  background-color: #f8f9fa;
+}
+
+.table tbody tr:nth-child(even) {
+  background-color: #fbfcfd;
+}
+
+.label {
+  display: inline-block;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 12px;
+  text-transform: capitalize;
+}
+
+.label-warning {
+  background-color: #fff3cd;
+  color: #856404;
+}
+
+.label-success {
+  background-color: #d4edda;
+  color: #155724;
+}
+
+.label-danger {
+  background-color: #f8d7da;
+  color: #721c24;
+}
+
+.btn-sm {
+  padding: 5px 10px;
+  font-size: 12px;
+  border-radius: 4px;
+  margin-right: 5px;
+  transition: all 0.2s;
+  color: white;
+}
+
+.btn-success {
+  background: #3498db;
+  border-color: #3498db;
+  color: white;
+}
+
+.btn-success:hover {
+  background: #2c80b4;
+  border-color: #2c80b4;
+}
+
+.btn-danger {
+  background: #e3051d;
+  border-color: #e3051d;
+}
+
+.btn-danger:hover {
+  background: #b00417;
+  border-color: #b00417;
+}
+
+.btn-info {
+  background: linear-gradient(to right, #1FA2FF 0%, #12D8FA 51%, #1FA2FF 100%);
+  border-color: #17a2b8;
+}
+
+.btn-default {
+  background-color: #6c757d;
+  border-color: #6c757d;
+  color: white;
+}
+
+.btn-sm:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+}
+
+@media (max-width: 768px) {
+  .table-responsive {
+    border: 1px solid #dee2e6;
+    border-radius: 4px;
+  }
+
+  .table thead {
+    display: none;
+  }
+
+  .table tbody tr {
+    display: block;
+    margin-bottom: 15px;
+    border-bottom: 2px solid #dee2e6;
+  }
+
+  .table tbody td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 10px;
+    text-align: right;
+    border-bottom: 1px dotted #e9ecef;
+  }
+
+  .table tbody td::before {
+    content: attr(data-label);
+    font-weight: bold;
+    margin-right: 15px;
+    color: #495057;
+  }
+
+  .table tbody td:last-child {
+    border-bottom: 0;
+  }
+
+  .label {
+    margin-left: auto;
+  }
+
+  .btn-sm {
+    margin-bottom: 5px;
+    display: block;
+    width: 100%;
+  }
+}
+/* Approval table alignment */
+.table {
+  table-layout: fixed;
+}
+
+.table thead th,
+.table tbody td {
+  text-align: left;
+  vertical-align: middle;
+}
+
+/* Document */
+.table th:nth-child(1),
+.table td:nth-child(1) {
+  width: 13%;
+}
+
+/* Transaction */
+.table th:nth-child(2),
+.table td:nth-child(2) {
+  width: 11%;
+}
+
+/* Organization Name */
+.table th:nth-child(3),
+.table td:nth-child(3) {
+  width: 19%;
+}
+
+/* HBL/HAWB No */
+.table th:nth-child(4),
+.table td:nth-child(4) {
+  width: 10%;
+}
+
+/* Requested By */
+.table th:nth-child(5),
+.table td:nth-child(5) {
+  width: 9%;
+}
+
+/* Date */
+.table th:nth-child(6),
+.table td:nth-child(6) {
+  width: 11%;
+}
+
+/* State */
+.table th:nth-child(7),
+.table td:nth-child(7) {
+  width: 8%;
+}
+
+/* Approver Comments */
+.table th:nth-child(8),
+.table td:nth-child(8) {
+  width: 9%;
+}
+
+/* Actions */
+.table th:nth-child(9),
+.table td:nth-child(9) {
+  width: 15%;
+  white-space: nowrap;
+}
+
+.table tbody td {
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+
+.table tbody td:last-child {
+  white-space: nowrap;
+}
+
+.table tbody td:last-child .btn {
+  display: inline-block;
+  margin-right: 5px;
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>approvals_acp</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Approvals ACP</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>sn_customerservice.customer,sn_customerservice.consumer,snc_external,snc_internal</roles>
+        <script><![CDATA[(function() {
+    data.table = 'sysapproval_approver';
+    data.table1 = "";
+
+    // Handle approve/reject actions
+    if (input && input.action) {
+        var grAction = new GlideRecord('sysapproval_approver');
+        if (grAction.get(input.sys_id)) {
+            if (input.action == 'approve') {
+                grAction.state = 'approved';
+                grAction.comments = input.comments || '';
+                grAction.update();
+            } else if (input.action == 'reject') {
+                grAction.state = 'rejected';
+                grAction.comments = input.comments || '';
+                grAction.update();
+            }
+        }
+    }
+
+    var userId = gs.getUserID();
+
+    // ---- Pagination (server-side) ----
+    var requestedFilter = (input && input.filter) ? String(input.filter) : 'requested';
+    var offset = (input && input.offset !== undefined) ? parseInt(input.offset, 10) : 0;
+    var limit  = (input && input.limit !== undefined)  ? parseInt(input.limit, 10)  : 10;
+    if (isNaN(offset) || offset < 0) offset = 0;
+    if (isNaN(limit) || limit < 1) limit = 10;
+
+    // ---- Counts (separate aggregates - addGroupBy is not available here) ----
+    var countAllGr = new GlideAggregate('sysapproval_approver');
+    countAllGr.addQuery('approver', userId);
+    countAllGr.addEncodedQuery('source_table=x_satr_project_a_0_annexure^stateINrequested,approved,rejected');
+    countAllGr.addAggregate('COUNT');
+    countAllGr.query();
+    var cntAll = countAllGr.next() ? parseInt(countAllGr.getAggregate('COUNT'), 10) || 0 : 0;
+
+    var countReqGr = new GlideAggregate('sysapproval_approver');
+    countReqGr.addQuery('approver', userId);
+    countReqGr.addEncodedQuery('source_table=x_satr_project_a_0_annexure^state=requested');
+    countReqGr.addAggregate('COUNT');
+    countReqGr.query();
+    var cntRequested = countReqGr.next() ? parseInt(countReqGr.getAggregate('COUNT'), 10) || 0 : 0;
+
+    var countApprGr = new GlideAggregate('sysapproval_approver');
+    countApprGr.addQuery('approver', userId);
+    countApprGr.addEncodedQuery('source_table=x_satr_project_a_0_annexure^state=approved');
+    countApprGr.addAggregate('COUNT');
+    countApprGr.query();
+    var cntApproved = countApprGr.next() ? parseInt(countApprGr.getAggregate('COUNT'), 10) || 0 : 0;
+
+    var countRejGr = new GlideAggregate('sysapproval_approver');
+    countRejGr.addQuery('approver', userId);
+    countRejGr.addEncodedQuery('source_table=x_satr_project_a_0_annexure^state=rejected');
+    countRejGr.addAggregate('COUNT');
+    countRejGr.query();
+    var cntRejected = countRejGr.next() ? parseInt(countRejGr.getAggregate('COUNT'), 10) || 0 : 0;
+
+    data.activeCount = cntAll;
+    data.pendingCount = cntRequested;
+    data.approvalCount = cntApproved;
+    data.newRequestCount = cntRejected;
+
+    // Total matching the current filter (for pagination)
+    if (requestedFilter == 'all') {
+        data.totalCount = cntAll;
+    } else if (requestedFilter == 'approved') {
+        data.totalCount = cntApproved;
+    } else if (requestedFilter == 'rejected') {
+        data.totalCount = cntRejected;
+    } else {
+        data.totalCount = cntRequested;
+    }
+
+    // ---- Page of approvals (limited to the visible page) ----
+    var approvals = [];
+    var gr = new GlideRecord('sysapproval_approver');
+    gr.addQuery('approver', userId);
+    gr.addEncodedQuery('source_table=x_satr_project_a_0_annexure');
+    if (requestedFilter != 'all') {
+        gr.addQuery('state', requestedFilter);
+    }
+    gr.orderByDesc('sys_created_on');
+    gr.chooseWindow(offset, offset + limit);
+    //gr.setLimit(limit);
+    gr.query();
+
+    // Pass 1: collect rows + transaction numbers
+    var rows = [];
+    var numberList = [];
+    while (gr.next()) {
+        var documentInfo = {
+            display_value: gr.document_id.getDisplayValue() || '',
+            value: gr.document_id.toString() || '',
+            table: ''
+        };
+
+        if (!gr.document_id.nil()) {
+            try {
+                if (typeof gr.document_id.getRecordClassName === 'function') {
+                    documentInfo.table = gr.document_id.getRecordClassName();
+                } else if (typeof gr.document_id.getTableName === 'function') {
+                    documentInfo.table = gr.document_id.getTableName();
+                }
+                data.table1 = documentInfo.table;
+            } catch (e) {
+                gs.warn('Error getting table name for document_id: ' + e.message);
+            }
+        }
+
+        var transactionNumber = '';
+        if (documentInfo.display_value) {
+            var parts = documentInfo.display_value.split(':');
+            if (parts.length > 1) {
+                transactionNumber = parts[1].trim();
+            }
+        }
+
+        rows.push({
+            sys_id: gr.sys_id.toString(),
+            documentInfo: documentInfo,
+            sys_created_by: {
+                display_value: gr.sys_created_by.getDisplayValue(),
+                value: gr.sys_created_by.toString()
+            },
+            sys_created_on: {
+                display_value: gr.sys_created_on.getDisplayValue(),
+                value: gr.sys_created_on.toString()
+            },
+            state: gr.state.toString(),
+            comments: gr.comments.getJournalEntry(1).split("(Comments)")[1] || gr.comments.getJournalEntry(1),
+            transaction_number: transactionNumber,
+					  organization_name: gr.getDisplayValue('u_organization_name'),
+            airway_bill_number: gr.getDisplayValue('u_airway_bill_number')
+        });
+
+        if (transactionNumber) {
+            numberList.push(transactionNumber);
+        }
+    }
+
+    // Batch 1: transaction number -> annexure sys_id
+    var annexureByNumber = {};
+    if (numberList.length) {
+        var tGr = new GlideRecord('x_satr_project_a_0_transaction');
+        tGr.addQuery('number', 'IN', numberList.join(','));
+        tGr.query();
+        while (tGr.next()) {
+            annexureByNumber[tGr.getValue('number')] = tGr.getValue('annexure');
+        }
+    }
+
+    // Collect unique annexure sys_ids
+    var annexureIds = [];
+    var seenAnn = {};
+    for (var ai = 0; ai < rows.length; ai++) {
+        var annId = annexureByNumber[rows[ai].transaction_number] || '';
+        if (annId && !seenAnn[annId]) {
+            seenAnn[annId] = true;
+            annexureIds.push(annId);
+        }
+    }
+
+    // Batch 2: annexure -> transaction sys_id
+    var transactionByAnnexure = {};
+    if (annexureIds.length) {
+        var aGr = new GlideRecord('x_satr_project_a_0_annexure');
+        aGr.addQuery('sys_id', 'IN', annexureIds.join(','));
+        aGr.query();
+        while (aGr.next()) {
+            transactionByAnnexure[aGr.getUniqueValue()] = aGr.getValue('transaction');
+        }
+    }
+
+    // Collect unique transaction sys_ids
+    var transIds = [];
+    var seenT = {};
+    for (var bi = 0; bi < annexureIds.length; bi++) {
+        var tId = transactionByAnnexure[annexureIds[bi]] || '';
+        if (tId && !seenT[tId]) {
+            seenT[tId] = true;
+            transIds.push(tId);
+        }
+    }
+
+    // Batch 3: transaction details
+    var transDetails = {};
+    if (transIds.length) {
+        var dGr = new GlideRecord('x_satr_project_a_0_transaction');
+        dGr.addQuery('sys_id', 'IN', transIds.join(','));
+        dGr.query();
+        while (dGr.next()) {
+            transDetails[dGr.getUniqueValue()] = {
+                number: dGr.getValue('number'),
+                type: dGr.getDisplayValue('u_type'),
+                created_on: dGr.getDisplayValue('sys_created_on')
+            };
+        }
+    }
+
+    // Batch 4: CDF attachments (latest per annexure, single query)
+    var cdfByAnnexure = {};
+    if (annexureIds.length) {
+        var attGr = new GlideRecord('sys_attachment');
+        attGr.addQuery('table_name', 'x_satr_project_a_0_annexure');
+        attGr.addQuery('table_sys_id', 'IN', annexureIds.join(','));
+        attGr.addQuery('file_name', 'CONTAINS', 'CDF');
+        attGr.orderByDesc('sys_created_on');
+        attGr.query();
+        while (attGr.next()) {
+            var aid = attGr.getValue('table_sys_id');
+            if (!cdfByAnnexure[aid]) {
+                cdfByAnnexure[aid] = '/sys_attachment.do?sys_id=' + attGr.sys_id.toString() + '&view=true';
+            }
+        }
+    }
+
+    // Pass 2: assemble rows using the batch maps
+    for (var ri = 0; ri < rows.length; ri++) {
+        var row = rows[ri];
+        var ann = annexureByNumber[row.transaction_number] || '';
+        var tId = transactionByAnnexure[ann] || '';
+        approvals.push({
+            sys_id: row.sys_id,
+            document_id: row.documentInfo,
+            sys_created_by: row.sys_created_by,
+            sys_created_on: row.sys_created_on,
+            state: row.state,
+            comments: row.comments,
+            transaction_number: row.transaction_number,
+					  organization_name: row.organization_name,
+            airway_bill_number: row.airway_bill_number,
+            has_cdf_attachment: !!cdfByAnnexure[ann],
+            cdf_attachment_link: cdfByAnnexure[ann] || '',
+            transaction_details: transDetails[tId] || {}
+        });
+    }
+
+    data.approvals = approvals;
+    data.approvals1 = approvals;
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-31 11:56:14</sys_created_on>
+        <sys_id>29a4179293b92210a36507dbd7373c99</sys_id>
+        <sys_mod_count>282</sys_mod_count>
+        <sys_name>Approvals ACP</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_29a4179293b92210a36507dbd7373c99</sys_update_name>
+        <sys_updated_by>madhuri@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-09-18 11:27:51</sys_updated_on>
+        <template><![CDATA[<div class="approval-widget">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+
+<div class="card-container" ng-if="user.logged_in || data.hasLogin">
+  <!-- All Card -->
+  <div class="info-card" ng-click="c.setFilter('all')" ng-class="{'active-filter': c.currentFilter === 'all'}">
+    <div class="info-title">
+      <i class="fas fa-tasks"></i> All
+    </div>
+    <div class="info-number">{{data.activeCount}}</div>
+    <div class="info-unit">Approved, Rejected & Requested</div>
+  </div>
+
+  <!-- Pending Card -->
+  <div class="info-card" ng-click="c.setFilter('requested')" ng-class="{'active-filter': c.currentFilter === 'requested'}">
+    <div class="info-title">
+      <i class="fas fa-clock"></i> Pending
+    </div>
+    <div class="info-number">{{data.pendingCount}}</div>
+    <div class="info-unit">Awaiting your approval</div>
+  </div>
+
+  <!-- Approved Card -->
+  <div class="info-card" ng-click="c.setFilter('approved')" ng-class="{'active-filter': c.currentFilter === 'approved'}">
+    <div class="info-title">
+      <i class="fas fa-check-circle"></i> Approved
+    </div>
+    <div class="info-number">{{data.approvalCount}}</div>
+    <div class="info-unit">Approved requests</div>
+  </div>
+
+  <!-- Rejected Card -->
+  <div class="info-card" ng-click="c.setFilter('rejected')" ng-class="{'active-filter': c.currentFilter === 'rejected'}">
+    <div class="info-title">
+      <i class="fas fa-exclamation-triangle"></i> Rejected
+    </div>
+    <div class="info-number">{{data.newRequestCount}}</div>
+    <div class="info-unit">Rejected requests</div>
+  </div>
+</div>
+
+  <div class="breadcrumb-item" ng-if="c.selectedApproval">
+    <span class="text-muted">Viewing: </span>
+    <button class="btn btn-xs btn-link" ng-click="c.openReferencedRecord(c.selectedApproval)">
+      {{c.selectedApproval.document_id.display_value}}
+    </button>
+    <button class="btn btn-xs btn-default" ng-click="c.clearSelection()">
+      <span class="glyphicon glyphicon-remove"></span>
+    </button>
+  </div>
+
+  <div class="table-responsive" ng-if="c.filteredApprovals.length > 0">
+    <table class="table table-hover">
+      <thead>
+        <tr>
+          <th>Document</th>
+          <th>Transaction</th>
+          <th>Organization Name</th>
+          <th>HBL/HAWB NO</th>
+          <th>Requested By</th>
+          <th>Date</th>
+          <th>State</th>
+          <th>Approver Comments</th>
+          <th>Actions</th>
+          
+        </tr>
+      </thead>
+      <tbody>
+        <tr ng-repeat="approval in c.filteredApprovals">
+          <td data-label="Document">{{approval.document_id.display_value}}</td>
+          
+          <td data-label="Document">{{approval.transaction_details.number}}</td>
+          <td data-label="Organization Name">
+  {{approval.organization_name}}
+</td>
+
+<td data-label="Airway Bill Number">
+  {{approval.airway_bill_number}}
+</td>
+          
+          <td data-label="Requested By">{{approval.sys_created_by.display_value}}</td>
+          <td data-label="Date">{{approval.sys_created_on.display_value}}</td>
+          <td data-label="State">
+             <span class="label" ng-class="{
+               'label-warning': approval.state == 'requested',
+               'label-success': approval.state == 'approved',
+                'label-danger': approval.state == 'rejected'
+              }">
+    {{approval.state}}
+  </span>
+</td>
+           
+          <td data-label="Approver Comments">{{approval.comments}}</td>
+          <td>
+            <button class="btn btn-info btn-sm"
+              ng-if="approval.has_cdf_attachment"
+              ng-click="c.viewAttachment(approval)"
+              title="View CDF Attachment">
+              <span class="glyphicon glyphicon-file"></span> CDF
+            </button>
+            <button class="btn btn-success btn-sm" ng-if="approval.state == 'requested'" ng-click="c.approve(approval.sys_id)">
+              <span class="glyphicon glyphicon-ok"></span> Approve
+            </button>
+            <button class="btn btn-danger btn-sm" ng-if="approval.state == 'requested'" ng-click="c.reject(approval.sys_id)">
+              <span class="glyphicon glyphicon-remove"></span> Reject
+            </button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="text-center" ng-if="c.filteredApprovals.length > 0">
+      <ul class="pagination">
+        <li ng-class="{disabled: c.currentPage === 1}">
+          <a href="javascript:void(0)" ng-click="c.prevPage()">&laquo;</a>
+        </li>
+        <li ng-repeat="page in c.getPages() track by $index"
+            ng-class="{active: page === c.currentPage}">
+          <a href="javascript:void(0)" ng-click="c.setPage(page)">{{page}}</a>
+        </li>
+        <li ng-class="{disabled: c.currentPage === c.totalPages}">
+          <a href="javascript:void(0)" ng-click="c.nextPage()">&raquo;</a>
+        </li>
+      </ul>
+      <div class="pagination-info">
+        Showing {{c.getStartIndex()}} to {{c.getEndIndex()}} of {{c.totalCount}} approvals
+      </div>
+    </div>
+  </div>
+
+  <div class="alert alert-info" ng-if="c.filteredApprovals.length === 0">
+    You have no pending approvals.
+  </div>
+
+  <!-- Approve Comments Modal -->
+  <div class="modal fade" id="approveCommentsModal" tabindex="-1" role="dialog" aria-labelledby="approveModalLabel">
+    <div class="modal-dialog" role="document">
+      <div class="modal-content">
+        <div class="modal-header">
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+          <h4 class="modal-title" id="approveModalLabel">Approval Comments</h4>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <div class="checkbox">
+              <label>
+                <input type="checkbox" ng-model="c.requireComments"> Require comments
+              </label>
+            </div>
+            <div ng-show="c.requireComments">
+              <label for="approvalComments">Comments (optional):</label>
+              <textarea class="form-control" id="approvalComments" rows="3" ng-model="c.approvalComments" placeholder="Enter approval comments..."></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-danger" data-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-success" ng-click="c.submitApproval()">Submit Approval</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reject Comments Modal -->
+  <div class="modal fade" id="rejectCommentsModal" tabindex="-1" role="dialog" aria-labelledby="rejectModalLabel">
+    <div class="modal-dialog" role="document">
+      <div class="modal-content">
+        <div class="modal-header">
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+          <h4 class="modal-title" id="rejectModalLabel">Rejection Comments</h4>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="rejectionComments">Please enter your rejection comments:</label>
+            <textarea class="form-control" id="rejectionComments" rows="3" ng-model="c.rejectionComments" placeholder="Enter reason for rejection..." required></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-danger" ng-click="c.submitRejection()" ng-disabled="!c.rejectionComments">Submit Rejection</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>]]></template>
+    </sp_widget>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>29a4179293b92210a36507dbd7373c99</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-31 11:56:14</sys_created_on>
+        <sys_id>23d4939293b92210a36507dbd7373c41</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-31 11:56:14</sys_updated_on>
+        <table>sp_widget</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

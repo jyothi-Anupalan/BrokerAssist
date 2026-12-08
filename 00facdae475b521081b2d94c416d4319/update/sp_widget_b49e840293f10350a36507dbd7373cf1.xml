@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller=function() {
+  /* widget controller */
+  var c = this;
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.origin-card {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 18px;
+  max-width: 320px; /* Adjust this value to make it wider or narrower */
+  margin: 0 auto;   /* Centers the card within its column */
+	padding-bottom: 30px;
+  height: 340px;
+  transition: transform 0.2s ease;
+}
+
+.origin-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+}
+
+
+.category-header {
+  background-color: #2d3e5f;
+  color: #ffffff;
+  padding: 10px 15px;
+  /* Pulls the header out to the edges to overcome the card padding */
+  margin: -18px -18px 18px -18px; 
+  /* Matches the inner curve of your 8px card border */
+  border-top-left-radius: 7px; 
+  border-top-right-radius: 7px;
+}
+
+.country-row{
+	display:flex;
+	align-items:center;
+	margin-bottom:18px;
+}
+
+.country-row:last-child{
+	margin-bottom:0;
+}
+
+.code{
+	width:40px;
+	font-size:18px;
+}
+
+.details{
+	flex:1;
+}
+
+.header{
+	display:flex;
+	justify-content:space-between;
+	font-weight:600;
+	margin-bottom:6px;
+  font-weight: 600;
+}
+
+.bar{
+	height:7px;
+	background:#edf0f5;
+	border-radius:20px;
+	overflow:hidden;
+}
+
+.fill{
+	height:100%;
+	background:#1a2332;
+	border-radius:20px;
+}
+
+.rank{
+	width:40px;
+	text-align:right;
+	color:#64748b;
+}
+
+.code {
+  width: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start; /* Aligns the flag to the left */
+}
+
+/* Add this to style the flag image */
+.code img {
+  border-radius: 2px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.2); /* Gives the flags a subtle, polished border */
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>categories_break_down</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Categories Break Down</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+    var userGR = new GlideRecord('sys_user');
+    var userBranches = "";
+
+    if (userGR.get(gs.getUserID())) {
+        userBranches = userGR.getValue('u_branches');
+    }
+
+    function applyBranchFilter(gr) {
+        if (userBranches) {
+            gr.addEncodedQuery('transaction.x_satr_project_a_0_importer_nameIN' + userBranches + '^transaction.active=true');
+        } else {
+            gr.addQuery('sys_id', '-1');
+        }
+    }
+
+    data.categories = [];
+
+    // Step 1: Collect unique item descriptions from Item Details
+    var descriptions = {};
+    var itemGR = new GlideRecord('x_satr_project_a_0_item_details');
+    applyBranchFilter(itemGR);
+    itemGR.addNotNullQuery('item_description');
+    itemGR.query();
+
+    while (itemGR.next()) {
+        descriptions[itemGR.getValue('item_description')] = true;
+    }
+
+    var uniqueDescriptions = [];
+    for (var d in descriptions)
+        uniqueDescriptions.push(d);
+
+    if (uniqueDescriptions.length == 0)
+        return;
+
+    // Step 2: Count Material Types
+    var counts = {};
+
+    var prodGR = new GlideRecord('x_satr_project_a_0_product_master');
+    prodGR.addQuery('item_description', 'IN', uniqueDescriptions);
+    prodGR.addNotNullQuery('material_type');
+    prodGR.query();
+
+    while (prodGR.next()) {
+
+        var type = prodGR.getDisplayValue('material_type');
+
+        if (!counts[type]) {
+            counts[type] = {
+                name: type,
+                count: 0
+            };
+        }
+
+        counts[type].count++;
+    }
+
+    // Step 3: Convert to array
+    var list = [];
+    for (var key in counts)
+        list.push(counts[key]);
+
+    // Step 4: Sort descending
+    list.sort(function(a, b) {
+        return b.count - a.count;
+    });
+
+    // Step 5: Top 5
+    list = list.slice(0, 5);
+
+    var max = list.length ? list[0].count : 1;
+
+    list.forEach(function(item, index) {
+        item.rank = index + 1;
+        item.percent = Math.round((item.count / max) * 100);
+        data.categories.push(item);
+    });
+
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-01 19:14:10</sys_created_on>
+        <sys_id>b49e840293f10350a36507dbd7373cf1</sys_id>
+        <sys_mod_count>9</sys_mod_count>
+        <sys_name>Categories Break Down</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_b49e840293f10350a36507dbd7373cf1</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-06 10:02:24</sys_updated_on>
+        <template><![CDATA[<div class="origin-card">
+    <div class="category-header">
+      <h2 class="panel-title">
+        <i class="fa fa-tags m-r-sm"></i> Category BreakDown
+      </h2>
+    </div>
+
+    <div class="country-row" ng-repeat="c in data.categories">
+
+        <div class="code">
+            <i class="fa fa-cube"></i>
+        </div>
+
+        <div class="details">
+            <div class="header">
+                <span>{{c.name}}</span>
+                <span>{{c.count}}</span>
+            </div>
+
+            <div class="bar">
+                <div class="fill" ng-style="{'width': c.percent + '%'}"></div>
+            </div>
+        </div>
+    </div>
+</div>]]></template>
+    </sp_widget>
+</record_update>

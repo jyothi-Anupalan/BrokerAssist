@@ -1,0 +1,1212 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ui_page">
+    <sys_ui_page action="INSERT_OR_UPDATE">
+        <category>general</category>
+        <client_script><![CDATA[var licSys = g_form.getUniqueValue();
+var license = null;
+// Load parsed License JSON
+var ga = new GlideAjax('EPCGLicenseAjax');
+ga.addParam('sysparm_name', 'loadLicenseJson');
+ga.addParam('sysparm_sys_id', licSys);
+ga.getXMLAnswer(function(response) {
+    var parsed;
+    try {
+        parsed = JSON.parse(response);
+    } catch (e) {
+        renderError('Unable to load license data', e.message);
+        renderPdfContainer(null);
+        return;
+    }
+    if (parsed && parsed.status === 'ERROR') {
+        renderError('Unable to load license data', parsed.message);
+        renderPdfContainer(null);
+        return;
+    }
+    license = parsed;
+    var rec = getRecord(license);
+    renderLicense(rec);
+    renderPdfContainer(rec);
+});
+// Accepts either the raw API shape ({records:[{...}]}) or the flat
+// shape actually written to the attachment.
+function getRecord(data) {
+    // Accepts any of the response shapes seen in practice:
+    //   { "invoices": [ {...} ] }   (current /api/extract shape)
+    //   { "records": [ {...} ] }    (older shape)
+    //   { ...fields directly... }   (flat shape)
+    if (data && data.invoices && data.invoices.length > 0) {
+        return data.invoices[0];
+    }
+    if (data && data.records && data.records.length > 0) {
+        return data.records[0];
+    }
+    return data;
+}
+function safe(v) {
+    return v || "";
+}
+function field(label, value, key) {
+    return (
+        '<div class="field-group">' +
+        '<label>' + label + '</label>' +
+        '<input type="text" value="' + safe(value) + '"' +
+        (key ? ' data-key="' + key + '"' : '') +
+        '>' +
+        '</div>'
+    );
+}
+function section(title, fieldsHtml) {
+    return (
+        '<h4 class="section-title">' + title + '</h4>' +
+        '<div class="license-grid">' + fieldsHtml + '</div>'
+    );
+}
+function renderError(title, message) {
+    document.getElementById("license_detail").innerHTML =
+        '<div style="text-align:center;padding:40px;">' +
+        '<h3>WARNING: ' + title + '</h3>' +
+        '<p>' + safe(message) + '</p>' +
+        '</div>';
+}
+
+// --------------------------------------------------
+// Left-side PDF viewer (#pdfContainer), styled and structured the same
+// way as the IGM/Invoice extraction UI Page's PDF panel: a .pdf-item
+// card with a header (title + "Open PDF" button) and an embedded
+// .pdf-frame-multiple iframe below it. The source is rec.pdf_url,
+// carried into parsed_data.json by the Flow's Script step. If this
+// record's JSON has no pdf_url, the same "PDF not available" empty
+// state used by that reference page is shown instead.
+// --------------------------------------------------
+
+function renderPdfContainer(rec) {
+
+    var pdfContainer = document.getElementById('pdfContainer');
+
+    if (!pdfContainer) {
+        return;
+    }
+
+    if (!rec || !rec.pdf_url) {
+        pdfContainer.innerHTML =
+            '<div class="empty-pdf">' +
+            '<div style="font-size:32px;">&#128196;</div>' +
+            '<div style="margin-top:10px;">PDF not available from parser</div>' +
+            '</div>';
+        return;
+    }
+
+    var title = rec.licence_number || rec.authorisation_number || 'EPCG License';
+
+    var pdfItem = document.createElement('div');
+    pdfItem.className = 'pdf-item';
+
+    pdfItem.innerHTML =
+        '<div class="pdf-item-header">' +
+        '<span>' + safe(title) + '</span>' +
+        '<a class="pdf-open-btn" href="' + safe(rec.pdf_url) + '" target="_blank">&#8599; Open PDF</a>' +
+        '</div>' +
+        '<iframe class="pdf-frame-multiple" src="' + safe(rec.pdf_url) + '" title="' + safe(title) + '"></iframe>';
+
+    pdfContainer.innerHTML = '';
+    pdfContainer.appendChild(pdfItem);
+}
+
+// Reads every editable input's current on-screen value back into the
+// in-memory "license" record before it is serialized and sent to
+// updateLicense() - without this, submitAll() would always send the
+// original, unedited values.
+function syncLicenseFromDOM() {
+    if (!license) {
+        return;
+    }
+    var rec = getRecord(license);
+    var inputs = document.querySelectorAll('#license_detail input[data-key]');
+    for (var i = 0; i < inputs.length; i++) {
+        var input = inputs[i];
+        rec[input.getAttribute('data-key')] = input.value;
+    }
+}
+
+// --------------------------------------------------
+// Import Items / Export Items table rendering.
+// --------------------------------------------------
+
+var ITEM_COLUMNS = [
+    { label: 'S.No', primaryKey: 'S_No', fallbackKey: 's_no' },
+    { label: 'Item Description', primaryKey: 'Item_Description', fallbackKey: 'item_description' },
+    { label: 'ITC/HS Code', primaryKey: 'ITC_HS_Code', fallbackKey: 'itc_hs_code' },
+    { label: 'Quantity', primaryKey: 'Quantity', fallbackKey: 'quantity' },
+    { label: 'UOM', primaryKey: 'UOM', fallbackKey: 'uom' },
+    { label: 'Duty Saved (INR)', primaryKey: 'Duty_Saved_INR', fallbackKey: 'duty_saved_inr' }
+];
+
+function pickItemField(item, primaryKey, fallbackKey) {
+    if (item[primaryKey] !== undefined && item[primaryKey] !== null && item[primaryKey] !== '') {
+        return item[primaryKey];
+    }
+    if (fallbackKey && item[fallbackKey] !== undefined && item[fallbackKey] !== null) {
+        return item[fallbackKey];
+    }
+    return '';
+}
+
+// The last-rendered Import/Export item arrays. splitItemsByType() pushes
+// the SAME item objects that live inside rec.items (no copies), so
+// editing a property on an entry here also edits it inside rec.items -
+// and therefore inside "license" - with no extra merge step needed.
+// syncItemsFromDOM() (called from submitAll()) writes each input's
+// current value back onto these same objects just before Submit License
+// sends the JSON.
+var lastImportItems = [];
+var lastExportItems = [];
+
+// Item Description is the one column long enough to need wrapping -
+// an <input> can only ever scroll its text sideways, never wrap it, so
+// that column renders as an auto-growing <textarea> instead; every
+// other column stays a plain single-line <input>, unchanged.
+function itemFieldInput(groupKey, rowIndex, primaryKey, value) {
+
+    if (primaryKey === 'Item_Description') {
+        return (
+            '<textarea rows="1" ' +
+            'data-item-group="' + groupKey + '" ' +
+            'data-item-row="' + rowIndex + '" ' +
+            'data-item-key="' + primaryKey + '">' + safe(value) + '</textarea>'
+        );
+    }
+
+    return (
+        '<input type="text" value="' + safe(value) + '" ' +
+        'data-item-group="' + groupKey + '" ' +
+        'data-item-row="' + rowIndex + '" ' +
+        'data-item-key="' + primaryKey + '">'
+    );
+}
+
+// Grows each Item Description <textarea> to fit its content (so the
+// full wrapped description is always visible, no inner scrollbar) and
+// keeps it growing as the user types.
+function autoResizeItemDescriptions() {
+    var textareas = document.querySelectorAll('.items-table textarea[data-item-key="Item_Description"]');
+    for (var i = 0; i < textareas.length; i++) {
+        (function(ta) {
+            ta.style.height = 'auto';
+            ta.style.height = ta.scrollHeight + 'px';
+            ta.addEventListener('input', function() {
+                this.style.height = 'auto';
+                this.style.height = this.scrollHeight + 'px';
+            });
+        })(textareas[i]);
+    }
+}
+
+function renderItemsTable(title, groupKey, items, columns) {
+
+    var headHtml = '';
+    for (var h = 0; h < columns.length; h++) {
+        headHtml += '<th>' + columns[h].label + '</th>';
+    }
+
+    var rowsHtml = '';
+
+    if (!items || items.length === 0) {
+        rowsHtml =
+            '<tr><td colspan="' + columns.length + '" class="items-table-empty">' +
+            'No ' + title.toLowerCase() + ' found</td></tr>';
+    } else {
+        for (var i = 0; i < items.length; i++) {
+            var item = items[i] || {};
+            rowsHtml += '<tr>';
+            for (var c = 0; c < columns.length; c++) {
+                var val = pickItemField(item, columns[c].primaryKey, columns[c].fallbackKey);
+                rowsHtml += '<td>' + itemFieldInput(groupKey, i, columns[c].primaryKey, val) + '</td>';
+            }
+            rowsHtml += '</tr>';
+        }
+    }
+
+    return (
+        '<h4 class="section-title">' + title + '</h4>' +
+        '<div class="items-table-wrapper">' +
+        '<table class="items-table">' +
+        '<thead><tr>' + headHtml + '</tr></thead>' +
+        '<tbody>' + rowsHtml + '</tbody>' +
+        '</table>' +
+        '</div>'
+    );
+}
+
+// Reads every item input's current on-screen value back onto the item
+// object it belongs to (matched by group + row index, set when the
+// table was rendered). Called from submitAll() alongside
+// syncLicenseFromDOM(), right before Submit License serializes
+// "license" and sends it - so edited Import/Export cells are included
+// without needing their own Save button.
+function syncItemsFromDOM() {
+    var inputs = document.querySelectorAll('#license_detail [data-item-group]');
+    for (var i = 0; i < inputs.length; i++) {
+        var input = inputs[i];
+        var group = input.getAttribute('data-item-group');
+        var row = parseInt(input.getAttribute('data-item-row'), 10);
+        var key = input.getAttribute('data-item-key');
+        var items = (group === 'export') ? lastExportItems : lastImportItems;
+        if (items[row]) {
+            items[row][key] = input.value;
+        }
+    }
+}
+
+// Splits the raw items array by Type exactly the same way
+// EPCGLicenseAjax.updateLicense() already does server-side (Type ===
+// 'Export' -> Export Items, everything else, including a missing
+// Type, -> Import Items), so what's shown here always matches what
+// Submit License will write.
+function splitItemsByType(allItems) {
+
+    var importItems = [];
+    var exportItems = [];
+
+    for (var i = 0; i < allItems.length; i++) {
+
+        var item = allItems[i] || {};
+
+        var itemType = (item.Type || item.type || 'Import')
+            .toString()
+            .toLowerCase();
+
+        if (itemType === 'export') {
+            exportItems.push(item);
+        } else {
+            importItems.push(item);
+        }
+    }
+
+    return {
+        importItems: importItems,
+        exportItems: exportItems
+    };
+}
+
+function renderLicense(rec) {
+    if (!rec) {
+        renderError('No License Data Found', 'There is no parsed license data to display for this record.');
+        return;
+    }
+    document.getElementById("summary-licence-no").textContent = safe(rec.licence_number) || "N/A";
+    document.getElementById("summary-licence-type").textContent = safe(rec.licence_type) || "N/A";
+    document.getElementById("summary-fob-rs").textContent = safe(rec.fob_value_rs) || "0.00";
+    document.getElementById("summary-duty-saved").textContent = safe(rec.duty_saved_rs) || "0.00";
+    var html = "";
+
+    html += section("Authorisation Details",
+        field("Authorisation Number", rec.authorisation_number, "authorisation_number") +
+        field("Date", rec.date, "date") +
+        field("Licence Number", rec.licence_number, "licence_number") +
+        field("Licence Date", rec.licence_date, "licence_date") +
+        field("Licence Type", rec.licence_type, "licence_type") +
+        field("File Number", rec.file_number, "file_number") +
+        field("Amendment No", rec.amendment_no, "amendment_no") +
+        field("Amendment Remark", rec.amendment_remark, "amendment_remark")
+    );
+    html += section("Applicant Details",
+        field("Applicant Name", rec.applicant_name, "applicant_name") +
+        field("Applicant Address", rec.applicant_address, "applicant_address") +
+        field("IEC", rec.iec, "iec") +
+        field("Exporter Type", rec.exporter_type, "exporter_type") +
+        field("Transferable / Actual User", rec.transferable_actual_user, "transferable_actual_user") +
+        field("Co-Licensee", rec.co_licensee, "co_licensee")
+    );
+    html += section("Validity &amp; Obligation",
+        field("Import Validity", rec.import_validity, "import_validity") +
+        field("EO Period", rec.eo_period, "eo_period") +
+        field("Export Obligation Period", rec.export_obligation_period, "export_obligation_period") +
+        field("Validity (Import)", rec.validity_import, "validity_import")
+    );
+    html += section("Financial Details",
+        field("FOB Value (Rs)", rec.fob_value_rs, "fob_value_rs") +
+        field("FOB Value (USD)", rec.fob_value_usd, "fob_value_usd") +
+        field("Duty Saved (Rs)", rec.duty_saved_rs, "duty_saved_rs") +
+        field("Annual Average (Rs)", rec.annual_average_rs, "annual_average_rs") +
+        field("Currency Area", rec.currency_area, "currency_area")
+    );
+    html += section("Registration &amp; Notification",
+        field("Port of Registration", rec.port_of_registration, "port_of_registration") +
+        field("Custom Notification", rec.custom_notification, "custom_notification") +
+        field("Office Issuing Name", rec.office_issuing_name, "office_issuing_name")
+    );
+    html += section("Digital Signatory",
+        field("Signatory Name", rec.digital_signatory_name, "digital_signatory_name") +
+        field("Signatory Date", rec.digital_signatory_date, "digital_signatory_date") +
+        field("Signatory Location", rec.digital_signatory_location, "digital_signatory_location")
+    );
+
+    // Import Items / Export Items sections, below everything above.
+    var allItems = rec.items || rec.import_items || [];
+    var split = splitItemsByType(allItems);
+
+    lastImportItems = split.importItems;
+    lastExportItems = split.exportItems;
+
+    html += renderItemsTable("Import Items", 'import', lastImportItems, ITEM_COLUMNS);
+    html += renderItemsTable("Export Items", 'export', lastExportItems, ITEM_COLUMNS);
+
+    document.getElementById("license_detail").innerHTML = html;
+
+    autoResizeItemDescriptions();
+}
+function submitAll() {
+    if (!license) {
+        alert('License data has not finished loading yet. Please wait and try again.');
+        return;
+    }
+    syncLicenseFromDOM();
+    syncItemsFromDOM();
+    document.getElementById("overlay").style.display = "block";
+    document.getElementById("loader").style.display = "block";
+    var progress = 0;
+    var progressBar = document.getElementById("progress");
+    var interval = setInterval(function() {
+        progress += Math.random() * 10;
+        if (progress >= 90) {
+            clearInterval(interval);
+        }
+        progressBar.style.width = Math.min(progress, 90) + "%";
+    }, 200);
+    var licenseJson = JSON.stringify(license);
+    var ga = new GlideAjax('EPCGLicenseAjax');
+    ga.addParam('sysparm_name', 'updateLicense');
+    ga.addParam('sysparm_json', licenseJson);
+    ga.addParam('sysparm_sys_id', licSys);
+    ga.getXMLAnswer(function(response) {
+        clearInterval(interval);
+        progressBar.style.width = "100%";
+        document.getElementById("overlay").style.display = "none";
+        document.getElementById("loader").style.display = "none";
+        var result;
+        try {
+            result = JSON.parse(response);
+        } catch (e) {
+            alert('Invalid response from server:\n' + response);
+            return;
+        }
+        if (result.status === "SUCCESS") {
+            setTimeout(function() {
+                alert("EPCG License updated successfully.");
+                var dialog = window.top.GlideDialogWindow.get();
+                if (dialog) {
+                    dialog.destroy();
+                }
+                setTimeout(function() {
+                    window.top.location.href =
+                        "/x_satr_project_a_0_license.do?sys_id=" + result.sys_id;
+                }, 300);
+            }, 100);
+        } else {
+            alert('Error: ' + (result.message || 'Unable to update License record.'));
+        }
+    });
+}
+function cancelLicense() {
+    var modal = window.top.document.querySelector(".glide-modal");
+    if (modal) {
+        modal.style.opacity = "0";
+        setTimeout(function() {
+            window.top.GlideDialogWindow.get().destroy();
+        }, 250);
+    } else {
+        window.location.href = "/x_satr_project_a_0_license.do?sys_id=" + licSys;
+    }
+}
+]]></client_script>
+        <description/>
+        <direct>false</direct>
+        <endpoint>x_satr_project_a_0_license_extraction.do</endpoint>
+        <html><![CDATA[<j:jelly xmlns:j="jelly:core" xmlns:g="glide">
+    <style>
+        :root {
+            /* Neutrals */
+            --color-bg: #f2f0fb;
+            --color-surface: #ffffff;
+            --color-surface-alt: #f8fafc;
+            --color-border: #e6e9f0;
+            --color-border-strong: #d3d8e3;
+            --color-text: #101828;
+            --color-text-secondary: #52596b;
+            --color-text-tertiary: #94a0b3;
+
+            /* Brand */
+            --color-primary: #1d439a;
+            --color-primary-soft: #e8edf7;
+
+            /* Gradients */
+            --gradient-brand: #1d439a;
+            --gradient-teal: #1d439a;
+            --gradient-gold: #1d439a;
+
+            /* Semantic */
+            --color-success: #0fa968;
+            --color-success-soft: #e2fbef;
+            --color-warning: #dd8c00;
+            --color-warning-soft: #fff4dd;
+            --color-danger: #e23b5a;
+            --color-danger-soft: #ffe9ee;
+
+            /* Scale */
+            --radius-sm: 8px;
+            --radius-md: 12px;
+            --radius-lg: 16px;
+            --radius-full: 999px;
+
+            --shadow-xs: 0 1px 2px rgba(31, 15, 92, 0.06);
+            --shadow-sm: 0 4px 12px rgba(31, 15, 92, 0.10);
+            --shadow-md: 0 14px 32px rgba(31, 15, 92, 0.16);
+
+            --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            --transition-fast: 150ms ease;
+
+            --ref-line: #d9dee5;
+            --ref-line-strong: #d5dce4;
+            --ref-muted: #667085;
+            --ref-th-bg: #f0f3f7;
+            --ref-green: #1d439a;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: var(--font-sans);
+            background: var(--color-bg);
+            margin: 0;
+            padding: 14px;
+            color: var(--color-text);
+            -webkit-font-smoothing: antialiased;
+            font-size: 13px;
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Page header                                                       */
+        /* ------------------------------------------------------------------ */
+        .page-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            background: var(--gradient-brand);
+            border: 1px solid var(--color-border);
+            border-radius: var(--radius-md);
+            padding: 14px 18px;
+            margin-bottom: 14px;
+            max-width: 1650px;
+            margin-left: auto;
+            margin-right: auto;
+            box-shadow: var(--shadow-sm);
+            width: 100%;
+        }
+
+        .page-header-icon {
+            flex-shrink: 0;
+            width: 36px;
+            height: 36px;
+            border-radius: var(--radius-sm);
+            background: rgba(255, 255, 255, 0.22);
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 17px;
+        }
+
+        .page-header h1 {
+            margin: 0;
+            font-size: 17px;
+            font-weight: 700;
+            letter-spacing: -0.01em;
+            color: #ffffff;
+        }
+
+        .page-header p {
+            margin: 2px 0 0;
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.85);
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* PDF + details split layout                                        */
+        /* ------------------------------------------------------------------ */
+        .workspace {
+            display: grid;
+            grid-template-columns: 50% 50%;
+            gap: 0;
+            width: 100%;
+            margin: 0 auto;
+            min-width: 0;
+            align-items: stretch;
+            /* A fixed pixel height (sized to fit inside the 1700x900
+               dialog, after body padding and the page header above it)
+               is what .viewer/.details's own "height: 100%" resolves
+               against. This is deliberately NOT done via flex-grow +
+               height:0, which collapsed the whole dialog to just the
+               header in this ServiceNow dialog's rendering - a fixed
+               height here is far more reliable. */
+            height: 780px;
+        }
+
+        .workspace > .viewer,
+        .workspace > .details {
+            min-width: 0;
+        }
+
+        .viewer {
+            background: #2e2e2e;
+            border: 1px solid var(--color-border);
+            border-right: 0;
+            border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+            height: 100%;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        .viewer-header {
+            height: 54px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 16px;
+            background: #fff;
+            border-bottom: 1px solid var(--color-border);
+        }
+
+        .viewer-title {
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--color-text);
+        }
+
+        .viewer-subtitle {
+            font-size: 11px;
+            color: var(--color-text-secondary);
+            margin-top: 2px;
+        }
+
+        .pdf-container {
+            height: calc(100% - 54px);
+            overflow-y: auto;
+            overflow-x: hidden;
+            background: #303030;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .pdf-item {
+            background: #fff;
+            border-radius: 6px;
+            overflow: hidden;
+            flex: 1 1 auto;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .pdf-item-header {
+            height: 45px;
+            flex: 0 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 12px;
+            background: #fff;
+            border-bottom: 1px solid var(--color-border);
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        .pdf-frame-multiple {
+            width: 100%;
+            flex: 1 1 auto;
+            min-height: 0;
+            border: 0;
+            display: block;
+            background: #303030;
+        }
+
+        .pdf-open-btn {
+            display: inline-flex;
+            align-items: center;
+            padding: 7px 11px;
+            border-radius: var(--radius-sm);
+            background: var(--color-primary);
+            color: #fff !important;
+            text-decoration: none !important;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .empty-pdf {
+            flex: 1 1 auto;
+            min-height: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            color: #fff;
+            text-align: center;
+            padding: 30px;
+        }
+
+        .details {
+            background: var(--color-surface-alt);
+            border: 1px solid var(--color-border);
+            border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+            height: 100%;
+            min-height: 0;
+            /* "scroll" (not "auto") keeps the scrollbar track always
+               visible, the same way the PDF viewer's own native
+               scrollbar is always shown on its left. */
+            overflow-y: scroll;
+            overflow-x: hidden;
+            scrollbar-width: auto;
+            padding: 22px;
+        }
+
+        .details::-webkit-scrollbar {
+            width: 12px;
+        }
+
+        .details::-webkit-scrollbar-track {
+            background: #e2e5ea;
+        }
+
+        .details::-webkit-scrollbar-thumb {
+            background: #9aa0ab;
+            border-radius: 0;
+            border: 2px solid #e2e5ea;
+        }
+
+        .details::-webkit-scrollbar-thumb:hover {
+            background: #7d8490;
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* License card (inside .details)                                    */
+        /* ------------------------------------------------------------------ */
+        .container {
+            padding: 14px;
+            background: var(--color-surface);
+            border-radius: var(--radius-md);
+            border: 1px solid var(--ref-line);
+            max-width: 100%;
+            overflow-x: hidden;
+            margin: 0;
+            position: relative;
+        }
+
+        .section-header {
+            margin-bottom: 10px;
+        }
+
+        h2 {
+            color: var(--ref-green);
+            margin: 0;
+            font-size: 14px;
+            font-weight: 700;
+            letter-spacing: 0.1px;
+        }
+
+        .section-subtitle {
+            margin: 2px 0 0;
+            font-size: 11.5px;
+            color: var(--color-text-secondary);
+        }
+
+        .header-info {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .summary-card {
+            position: relative;
+            min-width: 0;
+            background: var(--color-surface);
+            border: 1px solid var(--color-border);
+            border-radius: var(--radius-sm);
+            padding: 6px 7px 6px 9px;
+            box-shadow: var(--shadow-xs);
+            overflow: hidden;
+        }
+
+        .summary-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 4px;
+            background: var(--gradient-brand);
+        }
+
+        .summary-card h3 {
+            margin: 0 0 3px 0;
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: var(--color-text-tertiary);
+        }
+
+        .summary-card p {
+            margin: 0;
+            font-size: 13px;
+            font-weight: 800;
+            background: var(--gradient-brand);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        #license_detail {
+            max-height: none;
+            overflow: visible;
+            margin-top: 14px;
+        }
+
+        .section-title {
+            margin-top: 14px;
+            margin-bottom: 0;
+            color: var(--color-text);
+            font-size: 12px;
+            font-weight: 700;
+        }
+
+        .section-title:first-child {
+            margin-top: 0;
+        }
+
+        .license-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            grid-auto-rows: 1fr;
+            gap: 8px;
+            margin-top: 8px;
+            align-items: stretch;
+        }
+
+        .field-group {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            background: var(--color-surface);
+            border: 1px solid var(--ref-line-strong);
+            border-radius: 8px;
+            padding: 6px 8px 5px;
+            min-width: 0;
+            min-height: 42px;
+            overflow: hidden;
+        }
+
+        label {
+            font-weight: 700;
+            color: var(--ref-muted);
+            display: block;
+            margin-bottom: 2px;
+            font-size: 9px;
+            line-height: 1.1;
+            letter-spacing: 0.4px;
+            text-transform: uppercase;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        input[type="text"] {
+            width: 100%;
+            padding: 0;
+            border: 0;
+            border-radius: 0;
+            background: transparent;
+            font-family: inherit;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: var(--color-text);
+            min-width: 0;
+        }
+
+        input[type="text"]:focus {
+            outline: none;
+            box-shadow: 0 1px 0 var(--ref-green);
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Import / Export item tables                                       */
+        /* ------------------------------------------------------------------ */
+        .items-table-wrapper {
+            width: 100%;
+            max-width: 100%;
+            overflow-x: auto;
+            overflow-y: hidden;
+            margin-top: 8px;
+            border: 1px solid var(--ref-line-strong);
+            border-radius: var(--radius-sm);
+        }
+
+        .items-table-wrapper::-webkit-scrollbar {
+            height: 8px;
+        }
+
+        .items-table-wrapper::-webkit-scrollbar-thumb {
+            background: var(--color-border-strong);
+            border-radius: var(--radius-full);
+        }
+
+        .items-table {
+            width: 100%;
+            min-width: 640px;
+            table-layout: fixed;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+
+        .items-table th:nth-child(1), .items-table td:nth-child(1) { width: 50px; }
+        .items-table th:nth-child(2), .items-table td:nth-child(2) { width: 220px; }
+        .items-table th:nth-child(3), .items-table td:nth-child(3) { width: 100px; }
+        .items-table th:nth-child(4), .items-table td:nth-child(4) { width: 70px; }
+        .items-table th:nth-child(5), .items-table td:nth-child(5) { width: 70px; }
+        .items-table th:nth-child(6), .items-table td:nth-child(6) { width: 130px; }
+
+        .items-table th {
+            background: var(--ref-th-bg);
+            color: var(--ref-muted);
+            text-align: left;
+            padding: 6px 8px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        .items-table td {
+            padding: 0;
+            border-top: 1px solid var(--color-border);
+            color: var(--color-text);
+        }
+
+        .items-table td input[type="text"] {
+            width: 100%;
+            padding: 6px 8px;
+            border: 0;
+            border-radius: 0;
+            background: transparent;
+            font: inherit;
+            color: inherit;
+        }
+
+        .items-table td input[type="text"]:focus {
+            outline: none;
+            background: var(--color-primary-soft);
+            box-shadow: inset 0 0 0 1px var(--ref-green);
+        }
+
+        /* Item Description wraps across lines instead of scrolling
+           sideways - the textarea grows to fit via autoResizeItemDescriptions() */
+        .items-table td textarea {
+            display: block;
+            width: 100%;
+            min-height: 26px;
+            padding: 6px 8px;
+            border: 0;
+            border-radius: 0;
+            background: transparent;
+            font: inherit;
+            color: inherit;
+            resize: none;
+            overflow: hidden;
+            white-space: pre-wrap;
+            word-break: break-word;
+            line-height: 1.3;
+        }
+
+        .items-table td textarea:focus {
+            outline: none;
+            background: var(--color-primary-soft);
+            box-shadow: inset 0 0 0 1px var(--ref-green);
+        }
+
+        .items-table tbody tr:nth-child(even) {
+            background: var(--color-surface-alt);
+        }
+
+        .items-table-empty {
+            text-align: center;
+            color: var(--color-text-tertiary);
+            padding: 16px;
+            font-style: italic;
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Buttons / actions                                                 */
+        /* ------------------------------------------------------------------ */
+        .actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            margin-top: 14px;
+            padding-top: 12px;
+            border-top: 1px solid var(--color-border);
+        }
+
+        .btn {
+            padding: 8px 16px;
+            border: 1px solid transparent;
+            border-radius: var(--radius-sm);
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            line-height: 1.2;
+        }
+
+        .btn-submit {
+            background: var(--gradient-brand);
+            color: #ffffff;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .btn-submit:hover {
+            box-shadow: var(--shadow-md);
+            transform: translateY(-1px);
+        }
+
+        .btn-cancel {
+            background: var(--color-surface);
+            color: var(--color-text-secondary);
+            border-color: var(--color-border-strong);
+        }
+
+        .btn-cancel:hover {
+            background: var(--color-primary-soft);
+            border-color: var(--color-primary);
+            color: var(--color-primary);
+        }
+
+        /* ------------------------------------------------------------------ */
+        /* Overlay / loader                                                  */
+        /* ------------------------------------------------------------------ */
+        #overlay {
+            position: fixed;
+            inset: 0;
+            backdrop-filter: blur(3px);
+            background: rgba(16, 24, 40, 0.35);
+            display: none;
+            z-index: 1000;
+        }
+
+        #loader {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            display: none;
+            text-align: center;
+            z-index: 1002;
+            background: var(--color-surface);
+            padding: 28px 32px;
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-md);
+            border: 1px solid var(--color-border);
+        }
+
+        .loader-content {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .spinner {
+            width: 36px;
+            height: 36px;
+            border: 3px solid var(--color-primary-soft);
+            border-top: 3px solid var(--color-primary);
+            border-radius: 50%;
+            animation: spin 0.9s linear infinite;
+        }
+
+        #loader p {
+            color: var(--color-text);
+            margin: 0;
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .progress-bar {
+            width: 200px;
+            height: 4px;
+            background: var(--color-surface-alt);
+            border-radius: var(--radius-full);
+            overflow: hidden;
+        }
+
+        .progress {
+            height: 100%;
+            background: var(--color-primary);
+            width: 0%;
+            transition: width 0.4s ease;
+        }
+
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        @media (max-width: 1100px) {
+            html, body {
+                height: auto;
+                overflow: auto;
+            }
+
+            .workspace {
+                grid-template-columns: 1fr;
+                height: auto;
+            }
+
+            .viewer {
+                border-right: 1px solid var(--color-border);
+                border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+                height: 420px;
+            }
+
+            .details {
+                border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+                height: auto;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .header-info {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .license-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .actions {
+                flex-direction: column-reverse;
+            }
+
+            .btn {
+                width: 100%;
+                justify-content: center;
+            }
+        }
+    </style>
+
+    <div id="overlay"></div>
+
+    <div id="loader">
+        <div class="loader-content">
+            <div class="spinner"></div>
+            <p>Updating license... Please wait</p>
+            <div class="progress-bar">
+                <div class="progress" id="progress"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="page-header">
+        <div class="page-header-icon">&#128196;</div>
+        <div>
+            <h1>EPCG License Details</h1>
+            <p>Review the source document and extracted license information side by side</p>
+        </div>
+    </div>
+
+    <div class="workspace">
+
+        <!-- LEFT: SOURCE PDF -->
+        <section class="viewer">
+            <div class="viewer-header">
+                <div>
+                    <div class="viewer-title">Source PDF</div>
+                    <div class="viewer-subtitle">Original EPCG license document</div>
+                </div>
+            </div>
+
+            <div id="pdfContainer" class="pdf-container">
+                <div class="empty-pdf">
+                    <div style="font-size:32px;">&#128196;</div>
+                    <div style="margin-top:10px;">Loading PDF...</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- RIGHT: LICENSE DETAILS -->
+        <section class="details">
+            <div class="container">
+                <div class="section-header">
+                    <h2>EPCG License Details</h2>
+                    <p class="section-subtitle">Extracted license, import and export item details</p>
+                </div>
+
+                <div class="header-info">
+                    <div class="summary-card">
+                        <h3>Licence Number</h3>
+                        <p id="summary-licence-no">-</p>
+                    </div>
+                    <div class="summary-card">
+                        <h3>Licence Type</h3>
+                        <p id="summary-licence-type">-</p>
+                    </div>
+                    <div class="summary-card">
+                        <h3>FOB Value (Rs)</h3>
+                        <p id="summary-fob-rs">0.00</p>
+                    </div>
+                    <div class="summary-card">
+                        <h3>Duty Saved (Rs)</h3>
+                        <p id="summary-duty-saved">0.00</p>
+                    </div>
+                </div>
+
+                <div id="license_detail"></div>
+
+                <div class="actions">
+                    <button class="btn btn-cancel" onclick="cancelLicense()">
+                        <span>✕</span> Close
+                    </button>
+                    <button class="btn btn-submit" onclick="submitAll()">
+                        <span>✓</span> Submit License
+                    </button>
+                </div>
+            </div>
+        </section>
+
+    </div>
+</j:jelly>
+]]></html>
+        <name>license_extraction</name>
+        <processing_script/>
+        <sys_class_name>sys_ui_page</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-31 10:23:21</sys_created_on>
+        <sys_id>71dd582d2b83c31035c0fedfce91bfb3</sys_id>
+        <sys_mod_count>24</sys_mod_count>
+        <sys_name>license_extraction</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_page_71dd582d2b83c31035c0fedfce91bfb3</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-19 08:45:33</sys_updated_on>
+    </sys_ui_page>
+</record_update>

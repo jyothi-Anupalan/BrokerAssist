@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_search_scripted_processor">
+    <sys_search_scripted_processor action="INSERT_OR_UPDATE">
+        <active>false</active>
+        <name>Trasactions Script</name>
+        <script><![CDATA[function process(record) {
+	/**
+	 * This OOTB scripted processor is read-only. If you need to customize the behavior of this
+	 * processor, you need to create your own scripted processor by copying this script and
+	 * making yuor changes there. Then you can link your own script to your search application
+	 * configuration.
+	 */ 
+	
+    var transformableTables = ['x_satr_project_a_0_transaction'];
+    var transformableDateFields = ['sys_updated_on'];
+	
+	var table = record.getTable();
+	
+	// It is a good practice to early terminate if possible, to avoid unnecessary overhead.
+    if (transformableTables.indexOf(table) === -1)
+		return;
+
+    function transformToHumanFriendlyDate(rawDate) {
+        // Time gaps in ms
+        var MINUTE_GAP = 60000;
+        var HOUR_GAP = 3600000;
+        var DAY_GAP = 86400000;
+        var WEEK_GAP = 604800000;
+        var MONTH_GAP = 2592000000;
+        var YEAR_GAP = 31536000000;
+
+        var gap = new Date().getTime() - rawDate;
+        if (gap < MINUTE_GAP) {
+            return gs.getMessage('Just Now');
+        } else if (gap > MINUTE_GAP && gap < 2 * MINUTE_GAP) {
+            return gs.getMessage('1 minute ago');
+        } else if (gap < HOUR_GAP) {
+            return gs.getMessage('{0} minutes ago', '' + Math.floor(gap / MINUTE_GAP));
+        } else if (gap > HOUR_GAP && gap < 2 * HOUR_GAP) {
+            return gs.getMessage('1 hour ago');
+        } else if (gap < DAY_GAP) {
+            return gs.getMessage('{0} hours ago', '' + Math.floor(gap / HOUR_GAP));
+        } else if (gap > DAY_GAP && gap < 2 * DAY_GAP) {
+            return gs.getMessage('1 day ago');
+        } else if (gap < WEEK_GAP) {
+            return gs.getMessage('{0} days ago', '' + Math.floor(gap / DAY_GAP));
+        } else if (gap > WEEK_GAP && gap < 2 * WEEK_GAP) {
+            return gs.getMessage('1 week ago');
+        } else if (gap < MONTH_GAP) {
+            return gs.getMessage('{0} weeks ago', '' + Math.floor(gap / WEEK_GAP));
+        } else if (gap > MONTH_GAP && gap < 2 * MONTH_GAP) {
+            return gs.getMessage('1 month ago');
+        } else if (gap < YEAR_GAP) {
+            return gs.getMessage('{0} months ago', '' + Math.floor(gap / MONTH_GAP));
+        } else if (gap > YEAR_GAP && gap < 2 * YEAR_GAP) {
+            return gs.getMessage('1 year ago');
+        } else {
+            return gs.getMessage('{0} years ago', '' + Math.floor(gap / YEAR_GAP));
+        }
+    }
+
+	for (var i = 0; i < transformableDateFields.length; i++) {
+		var fieldName = transformableDateFields[i];
+		var updatedDateField = record.getField(fieldName);
+		if (updatedDateField !== null) {
+			var updatedDateRaw = updatedDateField.getValue();
+			if (updatedDateRaw != null) {
+				var humanFriendlyDate = transformToHumanFriendlyDate(updatedDateRaw);
+				updatedDateField.setDisplayValue(humanFriendlyDate);
+			}
+		}
+	}
+}]]></script>
+        <sys_class_name>sys_search_scripted_processor</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-14 13:02:25</sys_created_on>
+        <sys_id>4470040993edaa10a36507dbd7373c32</sys_id>
+        <sys_mod_count>1</sys_mod_count>
+        <sys_name>Trasactions Script</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_search_scripted_processor_4470040993edaa10a36507dbd7373c32</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-14 14:42:24</sys_updated_on>
+        <type>search_result</type>
+    </sys_search_scripted_processor>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>4470040993edaa10a36507dbd7373c32</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-14 13:02:25</sys_created_on>
+        <sys_id>13f0c00993edaa10a36507dbd7373c2b</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-14 13:02:25</sys_updated_on>
+        <table>sys_search_scripted_processor</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

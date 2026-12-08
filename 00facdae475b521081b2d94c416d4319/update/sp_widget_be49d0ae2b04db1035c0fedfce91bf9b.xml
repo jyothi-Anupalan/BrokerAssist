@@ -1,0 +1,1169 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[
+api.controller = function() {
+    var c = this;
+
+    // =====================================================
+    // FILTER DEFAULTS
+    // =====================================================
+
+    c.searchText = '';
+    c.typeFilter = 'all';
+    c.licenceFilter = 'all';
+    c.statusFilter = 'all';
+    c.sortOrder = 'newest';
+
+    // =====================================================
+    // TRANSACTION DATA
+    // =====================================================
+
+    c.transactions = angular.copy(c.data.transactions || []);
+
+    c.filteredTransactions = [];
+    c.pageTransactions = [];
+
+    c.currentPage = 1;
+    c.pageSize = 12;
+    c.totalPages = 1;
+    c.startRow = 0;
+    c.endRow = 0;
+
+    // =====================================================
+    // GET UNIQUE LICENCE OPTIONS
+    // =====================================================
+
+    c.getLicenceOptions = function() {
+        var seen = {};
+        var options = [];
+
+        (c.transactions || []).forEach(function(txn) {
+            var licence = txn.licence || '';
+
+            if (licence && !seen[licence]) {
+                seen[licence] = true;
+                options.push(licence);
+            }
+        });
+
+        return options;
+    };
+
+    // =====================================================
+    // APPLY SEARCH AND FILTERS
+    // =====================================================
+
+    c.applyFilters = function() {
+        var search = (c.searchText || '')
+            .toLowerCase()
+            .trim();
+
+        c.filteredTransactions = c.transactions.filter(
+            function(txn) {
+                var type = (txn.type || '').toLowerCase();
+                var status = (txn.status || '').toLowerCase();
+                var licence = txn.licence || '';
+
+                // Transaction type filter
+                var typeMatch =
+                    c.typeFilter === 'all' ||
+                    (c.typeFilter === 'import' &&
+                     type === 'import') ||
+                    (c.typeFilter === 'export' &&
+                     type === 'export');
+
+                // Licence filter
+                var licenceMatch =
+                    c.licenceFilter === 'all' ||
+                    licence === c.licenceFilter;
+
+                // Status filter
+                var statusMatch =
+                    c.statusFilter === 'all' ||
+                    status === c.statusFilter;
+
+                // Search transaction details
+                var searchMatch =
+                    !search ||
+                    (txn.no || '').toLowerCase()
+                        .indexOf(search) !== -1 ||
+                    (txn.type || '').toLowerCase()
+                        .indexOf(search) !== -1 ||
+                    (txn.licence || '').toLowerCase()
+                        .indexOf(search) !== -1 ||
+                    (txn.date || '').toLowerCase()
+                        .indexOf(search) !== -1 ||
+                    (txn.value || '').toLowerCase()
+                        .indexOf(search) !== -1 ||
+                    (txn.statusLabel || '').toLowerCase()
+                        .indexOf(search) !== -1;
+
+                return typeMatch &&
+                       licenceMatch &&
+                       statusMatch &&
+                       searchMatch;
+            }
+        );
+
+        // Sort results
+        c.filteredTransactions.sort(function(a, b) {
+            var dateA = Date.parse(a.date || '') || 0;
+            var dateB = Date.parse(b.date || '') || 0;
+
+            if (c.sortOrder === 'oldest') {
+                return dateA - dateB;
+            }
+
+            return dateB - dateA;
+        });
+
+        // Return to first page after filtering
+        c.currentPage = 1;
+
+        c.updatePage();
+    };
+
+    // =====================================================
+    // PAGINATION
+    // =====================================================
+
+    c.updatePage = function() {
+        var total = c.filteredTransactions.length;
+
+        c.totalPages = Math.max(
+            1,
+            Math.ceil(total / c.pageSize)
+        );
+
+        if (c.currentPage > c.totalPages) {
+            c.currentPage = c.totalPages;
+        }
+
+        if (c.currentPage < 1) {
+            c.currentPage = 1;
+        }
+
+        var start = (c.currentPage - 1) * c.pageSize;
+
+        c.pageTransactions =
+            c.filteredTransactions.slice(
+                start,
+                start + c.pageSize
+            );
+
+        c.startRow = total > 0 ? start + 1 : 0;
+
+        c.endRow = Math.min(
+            start + c.pageSize,
+            total
+        );
+    };
+
+    // =====================================================
+    // PREVIOUS / NEXT PAGE
+    // =====================================================
+
+    c.goToPage = function(page) {
+        if (page >= 1 && page <= c.totalPages) {
+            c.currentPage = page;
+            c.updatePage();
+        }
+    };
+
+    // =====================================================
+    // RESET ALL FILTERS
+    // =====================================================
+
+    c.resetFilters = function() {
+        c.searchText = '';
+        c.typeFilter = 'all';
+        c.licenceFilter = 'all';
+        c.statusFilter = 'all';
+        c.sortOrder = 'newest';
+
+        c.currentPage = 1;
+
+        c.applyFilters();
+    };
+
+    // =====================================================
+    // INITIALIZE TABLE
+    // =====================================================
+
+    c.applyFilters();
+};
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>
+/* =========================================================
+   LICENCE / BOND / CERTIFICATE
+   TRANSACTIONS DASHBOARD
+   Reference image-inspired styling
+   ========================================================= */
+
+.lbc-dash {
+    --lbc-bg: #f1f3f5;
+    --lbc-card: #ffffff;
+    --lbc-ink: #172536;
+    --lbc-ink2: #40536a;
+    --lbc-line: #dce3eb;
+    --lbc-soft: #f5f7f9;
+
+    --lbc-blue: #285a9d;
+    --lbc-bluebg: #e1edf8;
+
+    --lbc-grn: #168064;
+    --lbc-grnbg: #dff2e9;
+
+    --lbc-amb: #996b00;
+    --lbc-ambbg: #fbf0cc;
+
+    --lbc-org: #bd5418;
+    --lbc-orgbg: #fcebdc;
+
+    --lbc-red: #bd3028;
+    --lbc-redbg: #fbe8e6;
+
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 12px;
+
+    box-sizing: border-box;
+    background: var(--lbc-bg);
+    color: var(--lbc-ink);
+
+    font-family: "Public Sans", Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+.lbc-dash *,
+.lbc-dash *::before,
+.lbc-dash *::after {
+    box-sizing: border-box;
+}
+
+/* =========================================================
+   KPI CARDS
+   ========================================================= */
+
+.lbc-dash .lbc-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+
+    width: 100%;
+    margin: 0 0 20px;
+}
+
+.lbc-dash .lbc-kpi {
+    min-width: 0;
+    min-height: 132px;
+
+    padding: 16px 19px;
+
+    background: var(--lbc-card);
+    border: 1px solid var(--lbc-line);
+    border-left: 5px solid var(--lbc-blue);
+    border-radius: 8px;
+
+    box-shadow: 0 1px 2px rgba(20, 32, 46, 0.025);
+}
+
+.lbc-dash .lbc-kpi.lbc-blue {
+    border-left-color: #285a9d;
+}
+
+.lbc-dash .lbc-kpi.lbc-grn {
+    border-left-color: #168064;
+}
+
+.lbc-dash .lbc-kpi.lbc-amb {
+    border-left-color: #996b00;
+}
+
+.lbc-dash .lbc-kpi.lbc-org {
+    border-left-color: #bd5418;
+}
+
+.lbc-dash .lbc-kpi.lbc-red {
+    border-left-color: #bd3028;
+}
+
+.lbc-dash .lbc-kpi .lbc-l {
+    margin: 0 0 3px;
+    color: var(--lbc-ink2);
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+.lbc-dash .lbc-kpi .lbc-v {
+    margin: 3px 0 5px;
+    color: var(--lbc-ink);
+
+    font-family: "Source Serif 4", Georgia, "Times New Roman", serif;
+    font-size: 31px;
+    font-weight: 600;
+    line-height: 1.2;
+
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.lbc-dash .lbc-kpi .lbc-d {
+    margin: 0;
+    color: var(--lbc-ink2);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+/* =========================================================
+   FILTER BAR
+   ========================================================= */
+
+.lbc-dash .lbc-filter-card {
+    width: 100%;
+    min-width: 0;
+
+    padding: 12px 18px;
+    margin: 0 0 20px;
+
+    background: #ffffff;
+    border: 1px solid var(--lbc-line);
+    border-radius: 8px;
+}
+
+.lbc-dash .lbc-filter-row {
+    display: grid;
+
+    grid-template-columns:
+        minmax(230px, 1.7fr)
+        minmax(155px, 1fr)
+        minmax(175px, 1fr)
+        minmax(145px, 1fr)
+        minmax(145px, 1fr)
+        auto;
+
+    align-items: center;
+    gap: 10px;
+
+    width: 100%;
+    min-width: 0;
+}
+
+.lbc-dash .lbc-filter-row input,
+.lbc-dash .lbc-filter-row select {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+    margin: 0;
+    padding: 8px 12px;
+
+    background: #ffffff;
+    color: #172536;
+
+    border: 1px solid var(--lbc-line);
+    border-radius: 6px;
+
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.4;
+
+    box-shadow: none;
+}
+
+.lbc-dash .lbc-filter-row input::placeholder {
+    color: #718095;
+    opacity: 1;
+}
+
+.lbc-dash .lbc-filter-row input:focus,
+.lbc-dash .lbc-filter-row select:focus {
+    outline: 2px solid rgba(40, 90, 157, 0.15);
+    outline-offset: 0;
+    border-color: var(--lbc-blue);
+    box-shadow: none;
+}
+
+.lbc-dash .lbc-reset {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    min-width: 76px;
+    height: 44px;
+    padding: 0 14px;
+    margin: 0;
+
+    background: #ffffff;
+    color: var(--lbc-ink2);
+
+    border: 1px solid var(--lbc-line);
+    border-radius: 6px;
+
+    font-family: inherit;
+    font-size: 13px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.lbc-dash .lbc-reset:hover {
+    background: var(--lbc-soft);
+    border-color: #bdc9d6;
+}
+
+.lbc-dash .lbc-reset:focus-visible {
+    outline: 2px solid var(--lbc-blue);
+    outline-offset: 2px;
+}
+
+/* =========================================================
+   TABLE CARD AND HEADER
+   ========================================================= */
+
+.lbc-dash .lbc-card {
+    width: 100%;
+    min-width: 0;
+    margin: 0 0 18px;
+
+    background: var(--lbc-card);
+    border: 1px solid var(--lbc-line);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.lbc-dash .lbc-card-h {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+
+    min-height: 58px;
+    padding: 14px 19px;
+    margin: 0;
+
+    background: #ffffff;
+    color: var(--lbc-ink);
+    border-bottom: 1px solid var(--lbc-line);
+
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.lbc-dash .lbc-card-h small {
+    color: var(--lbc-ink2);
+    font-size: 12.5px;
+    font-weight: 400;
+    line-height: 1.5;
+}
+
+.lbc-dash .lbc-heading-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.lbc-dash .lbc-illustrative-chip {
+    display: inline-block;
+    padding: 4px 10px;
+
+    background: var(--lbc-ambbg);
+    color: var(--lbc-amb);
+    border-radius: 20px;
+
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+
+/* =========================================================
+   TABLE
+   ========================================================= */
+
+.lbc-dash .lbc-tw {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+}
+
+.lbc-dash .lbc-table {
+    width: 100%;
+    min-width: 850px;
+    margin: 0;
+
+    border-collapse: collapse;
+    border-spacing: 0;
+
+    background: #ffffff;
+    color: var(--lbc-ink);
+
+    font-family: "Public Sans", Arial, sans-serif;
+    font-size: 13.5px;
+    line-height: 1.45;
+}
+
+.lbc-dash .lbc-table thead th {
+    padding: 11px 13px;
+
+    background: #f5f7f9;
+    color: #40536a;
+
+    border: 0;
+    border-bottom: 1px solid var(--lbc-line);
+
+    text-align: left;
+    vertical-align: middle;
+
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+
+.lbc-dash .lbc-table tbody td {
+    padding: 12px 13px;
+
+    color: var(--lbc-ink);
+    border: 0;
+    border-bottom: 1px solid var(--lbc-line);
+
+    text-align: left;
+    vertical-align: top;
+
+    font-size: 13.5px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.lbc-dash .lbc-table tbody tr:nth-child(odd) {
+    background: #ffffff;
+}
+
+.lbc-dash .lbc-table tbody tr:nth-child(even) {
+    background: #f5f7f9;
+}
+
+.lbc-dash .lbc-table tbody tr:hover {
+    background: #eef4fa;
+}
+
+.lbc-dash .lbc-table td.lbc-n,
+.lbc-dash .lbc-table th.lbc-n {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.lbc-dash .lbc-main-text {
+    color: var(--lbc-ink);
+    font-weight: 600;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.lbc-dash .lbc-sub-text {
+    margin-top: 2px;
+    color: var(--lbc-ink2);
+
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.45;
+}
+
+.lbc-dash .lbc-value {
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+/* =========================================================
+   TYPE AND STATUS BADGES
+   ========================================================= */
+
+.lbc-dash .lbc-chip {
+    display: inline-block;
+    max-width: 100%;
+    padding: 4px 9px;
+
+    border: 0;
+    border-radius: 4px;
+
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+
+.lbc-dash .lbc-chip.lbc-info {
+    background: var(--lbc-bluebg);
+    color: var(--lbc-blue);
+}
+
+.lbc-dash .lbc-chip.lbc-grn,
+.lbc-dash .lbc-chip.lbc-ok,
+.lbc-dash .lbc-chip.lbc-passed {
+    background: var(--lbc-grnbg);
+    color: var(--lbc-grn);
+}
+
+.lbc-dash .lbc-chip.lbc-watch {
+    background: var(--lbc-ambbg);
+    color: var(--lbc-amb);
+}
+
+.lbc-dash .lbc-chip.lbc-high {
+    background: var(--lbc-orgbg);
+    color: var(--lbc-org);
+}
+
+.lbc-dash .lbc-chip.lbc-crit,
+.lbc-dash .lbc-chip.lbc-exception {
+    background: var(--lbc-redbg);
+    color: var(--lbc-red);
+}
+
+/* =========================================================
+   EXCEPTION ROW
+   ========================================================= */
+
+.lbc-dash .lbc-table tbody tr.lbc-row-exception {
+    background: #fffafa;
+}
+
+.lbc-dash .lbc-table tbody tr.lbc-row-exception td {
+    border-top: 2px solid var(--lbc-red);
+    border-bottom: 2px solid var(--lbc-red);
+}
+
+.lbc-dash .lbc-table tbody tr.lbc-row-exception td:first-child {
+    border-left: 4px solid var(--lbc-red);
+}
+
+.lbc-dash .lbc-table tbody tr.lbc-row-exception td:last-child {
+    border-right: 1px solid var(--lbc-red);
+}
+
+.lbc-dash .lbc-table tbody tr.lbc-row-exception:hover {
+    background: var(--lbc-redbg);
+}
+
+/* =========================================================
+   EMPTY RESULTS
+   ========================================================= */
+
+.lbc-dash .lbc-empty {
+    padding: 32px 16px !important;
+    background: #ffffff;
+    color: var(--lbc-ink2) !important;
+    text-align: center !important;
+    font-size: 13px;
+}
+
+/* =========================================================
+   PAGINATION FOOTER
+   ========================================================= */
+
+.lbc-dash .lbc-table-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+
+    min-height: 62px;
+    padding: 12px 17px;
+
+    background: #ffffff;
+    color: var(--lbc-ink2);
+    border-top: 0;
+
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+
+.lbc-dash .lbc-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 7px;
+}
+
+.lbc-dash .lbc-page-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    min-height: 40px;
+    padding: 8px 13px;
+
+    background: #ffffff;
+    color: var(--lbc-ink2);
+
+    border: 1px solid var(--lbc-line);
+    border-radius: 6px;
+
+    font-family: inherit;
+    font-size: 12.5px;
+    line-height: 1.3;
+    white-space: nowrap;
+
+    cursor: pointer;
+}
+
+.lbc-dash .lbc-page-btn:hover:not(:disabled) {
+    background: var(--lbc-soft);
+    border-color: #bdc9d6;
+}
+
+.lbc-dash .lbc-page-btn:focus-visible {
+    outline: 2px solid var(--lbc-blue);
+    outline-offset: 2px;
+}
+
+.lbc-dash .lbc-page-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.lbc-dash .lbc-page-label {
+    padding: 0 2px;
+    color: var(--lbc-ink2);
+    white-space: nowrap;
+}
+
+/* =========================================================
+   FOOTNOTE
+   ========================================================= */
+
+.lbc-dash .lbc-footnote {
+    margin: 2px 0 0;
+    padding: 0;
+
+    color: var(--lbc-ink2);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+/* =========================================================
+   RESPONSIVE DESIGN
+   ========================================================= */
+
+@media (max-width: 1450px) {
+    .lbc-dash .lbc-filter-row {
+        grid-template-columns:
+            minmax(200px, 1.5fr)
+            repeat(2, minmax(145px, 1fr));
+    }
+
+    .lbc-dash .lbc-filter-row .lbc-search {
+        grid-column: span 1;
+    }
+}
+
+@media (max-width: 1100px) {
+    .lbc-dash .lbc-kpis {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .lbc-dash .lbc-filter-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .lbc-dash .lbc-filter-row .lbc-search {
+        grid-column: span 2;
+    }
+
+    .lbc-dash .lbc-reset {
+        width: 100%;
+    }
+}
+
+@media (max-width: 600px) {
+    .lbc-dash {
+        padding: 8px;
+    }
+
+    .lbc-dash .lbc-kpis {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+        margin-bottom: 12px;
+    }
+
+    .lbc-dash .lbc-kpi {
+        min-height: auto;
+        padding: 13px 15px;
+    }
+
+    .lbc-dash .lbc-kpi .lbc-v {
+        font-size: 26px;
+    }
+
+    .lbc-dash .lbc-filter-card {
+        padding: 10px;
+        margin-bottom: 12px;
+    }
+
+    .lbc-dash .lbc-filter-row {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 9px;
+    }
+
+    .lbc-dash .lbc-filter-row .lbc-search {
+        grid-column: auto;
+    }
+
+    .lbc-dash .lbc-filter-row input,
+    .lbc-dash .lbc-filter-row select,
+    .lbc-dash .lbc-reset {
+        width: 100%;
+        height: 42px;
+    }
+
+    .lbc-dash .lbc-card-h {
+        padding: 12px;
+        font-size: 15px;
+    }
+
+    .lbc-dash .lbc-table-footer {
+        align-items: flex-start;
+        flex-direction: column;
+        padding: 12px;
+    }
+
+    .lbc-dash .lbc-pagination {
+        width: 100%;
+        justify-content: space-between;
+    }
+
+    .lbc-dash .lbc-page-btn {
+        min-height: 38px;
+        padding: 7px 10px;
+    }
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id>license_transaction_tab</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>License_Transaction_Tab</name>
+        <option_schema/>
+        <public>false</public>
+        <roles/>
+        <script><![CDATA[
+(function() {
+
+    /* =====================================================
+       ILLUSTRATIVE DATA
+       This tab has no table/field names yet, so it is seeded
+       with static illustrative data instead of guessed
+       GlideRecord queries.
+       ===================================================== */
+
+    data.isIllustrative = true;
+
+    /* =====================================================
+       KPI CARDS
+       ===================================================== */
+
+    data.kpis = [
+        {
+            label: 'Document lines',
+            value: '22',
+            tone: 'blue',
+            detail: '8 documents · 19 import, 3 export'
+        },
+        {
+            label: 'Duty exempted',
+            value: '₹4.39 Cr',
+            tone: 'grn',
+            detail: 'BCD + SWS + IGST under licence'
+        },
+        {
+            label: 'BCD from RoDTEP scrip',
+            value: '₹5.63 L',
+            tone: 'amb',
+            detail: 'SWS and IGST of ₹15.18 L paid in cash'
+        },
+        {
+            label: 'Checks needing action',
+            value: '6',
+            tone: 'red',
+            detail: '1 exceptions · 2 Bills of Entry mix more than one basis'
+        }
+    ];
+
+    /* =====================================================
+       ILLUSTRATIVE TRANSACTION DATA
+       Existing sample records preserved
+       ===================================================== */
+
+    data.transactions = [
+        {
+            no: 'BOE/2026/004417',
+            type: 'Import',
+            typeTone: 'info',
+            licence: 'AA 0911012023',
+            date: '12 Jun 2026',
+            value: '₹39.60 L',
+            status: 'ok',
+            statusLabel: 'Clear'
+        },
+        {
+            no: 'SB/2026/000417',
+            type: 'Export',
+            typeTone: 'grn',
+            licence: 'AA 0911012023',
+            date: '08 Jul 2026',
+            value: '₹1.04 Cr',
+            status: 'watch',
+            statusLabel: 'e-BRC pending'
+        },
+        {
+            no: 'BOE/2026/005120',
+            type: 'Import',
+            typeTone: 'info',
+            licence: 'EPCG 0931005859',
+            date: '02 Mar 2026',
+            value: '₹18.20 L',
+            status: 'crit',
+            statusLabel: 'Duty mismatch'
+        }
+    ];
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>harshitha@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-23 05:39:33</sys_created_on>
+        <sys_id>be49d0ae2b04db1035c0fedfce91bf9b</sys_id>
+        <sys_mod_count>7</sys_mod_count>
+        <sys_name>License_Transaction_Tab</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_be49d0ae2b04db1035c0fedfce91bf9b</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-23 10:22:24</sys_updated_on>
+        <template><![CDATA[
+<div class="lbc-dash">
+
+    <!-- KPI CARDS -->
+    <div class="lbc-kpis">
+        <div class="lbc-kpi"
+             ng-repeat="k in data.kpis"
+             ng-class="'lbc-' + k.tone">
+
+            <div class="lbc-l">{{k.label}}</div>
+            <div class="lbc-v">{{k.value}}</div>
+            <div class="lbc-d">{{k.detail}}</div>
+        </div>
+    </div>
+
+    <!-- FILTER BAR -->
+    <div class="lbc-filter-card">
+        <div class="lbc-filter-row">
+
+            <input class="lbc-search"
+                   type="text"
+                   ng-model="c.searchText"
+                   ng-change="c.applyFilters()"
+                   placeholder="Search document, licence, type or status"
+                   aria-label="Search transactions" />
+
+            <select ng-model="c.typeFilter"
+                    ng-change="c.applyFilters()"
+                    aria-label="Transaction type">
+                <option value="all">Imports and exports</option>
+                <option value="import">Imports only</option>
+                <option value="export">Exports only</option>
+            </select>
+
+            <select ng-model="c.licenceFilter"
+                    ng-change="c.applyFilters()"
+                    aria-label="Licence filter">
+                <option value="all">Any licence or scrip</option>
+                <option ng-repeat="licence in c.getLicenceOptions()"
+                        value="{{licence}}">
+                    {{licence}}
+                </option>
+            </select>
+
+            <select ng-model="c.statusFilter"
+                    ng-change="c.applyFilters()"
+                    aria-label="Status filter">
+                <option value="all">All results</option>
+                <option value="ok">Clear</option>
+                <option value="watch">e-BRC pending</option>
+                <option value="crit">Duty mismatch</option>
+            </select>
+
+            <select ng-model="c.sortOrder"
+                    ng-change="c.applyFilters()"
+                    aria-label="Sort transactions">
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+            </select>
+
+            <button class="lbc-reset"
+                    type="button"
+                    ng-click="c.resetFilters()">
+                Reset
+            </button>
+
+        </div>
+    </div>
+
+    <!-- TRANSACTION TABLE -->
+    <div class="lbc-card">
+
+        <div class="lbc-card-h">
+            <div class="lbc-heading-left">
+                <span>Transaction lines</span>
+
+                <span class="lbc-illustrative-chip"
+                      ng-if="data.isIllustrative">
+                    Illustrative
+                </span>
+            </div>
+
+            <small>
+                One row per import or export transaction
+            </small>
+        </div>
+
+        <div class="lbc-tw">
+            <table class="lbc-table">
+
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Transaction</th>
+                        <th>Type</th>
+                        <th>Linked licence</th>
+                        <th class="lbc-n">Value</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    <tr ng-repeat="txn in c.pageTransactions"
+                        ng-class="{
+                            'lbc-row-exception': txn.status === 'crit'
+                        }">
+
+                        <td>
+                            <div class="lbc-main-text">
+                                {{txn.date}}
+                            </div>
+                        </td>
+
+                        <td>
+                            <div class="lbc-main-text">
+                                {{txn.no}}
+                            </div>
+                            <div class="lbc-sub-text">
+                                {{txn.type}} transaction
+                            </div>
+                        </td>
+
+                        <td>
+                            <span class="lbc-chip"
+                                  ng-class="'lbc-' + txn.typeTone">
+                                {{txn.type}}
+                            </span>
+                        </td>
+
+                        <td>
+                            <div class="lbc-main-text">
+                                {{txn.licence}}
+                            </div>
+                        </td>
+
+                        <td class="lbc-n">
+                            <div class="lbc-value">
+                                {{txn.value}}
+                            </div>
+                        </td>
+
+                        <td>
+                            <span class="lbc-chip"
+                                  ng-class="'lbc-' + txn.status">
+                                {{txn.statusLabel}}
+                            </span>
+                        </td>
+                    </tr>
+
+                    <tr ng-if="!c.filteredTransactions.length">
+                        <td colspan="6" class="lbc-empty">
+                            No transactions match the selected filters.
+                        </td>
+                    </tr>
+                </tbody>
+
+            </table>
+        </div>
+
+        <!-- PAGINATION -->
+        <div class="lbc-table-footer">
+
+            <span>
+                Showing {{c.startRow}}–{{c.endRow}}
+                of {{c.filteredTransactions.length}}
+            </span>
+
+            <div class="lbc-pagination">
+
+                <button class="lbc-page-btn"
+                        type="button"
+                        ng-click="c.goToPage(c.currentPage - 1)"
+                        ng-disabled="c.currentPage <= 1">
+                    Previous
+                </button>
+
+                <span class="lbc-page-label">
+                    Page {{c.currentPage}} of {{c.totalPages}}
+                </span>
+
+                <button class="lbc-page-btn"
+                        type="button"
+                        ng-click="c.goToPage(c.currentPage + 1)"
+                        ng-disabled="c.currentPage >= c.totalPages">
+                    Next
+                </button>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- FOOTNOTE -->
+    <p class="lbc-footnote">
+        Sample transaction data only. Live transaction checks,
+        licence linkage and duty calculations require the actual
+        source table and field mappings.
+    </p>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

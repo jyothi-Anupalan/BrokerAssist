@@ -1,0 +1,313 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function($scope, $timeout) {
+    var c = this;
+    
+    $scope.$watch('data.transactions', function(newVal) {
+        if (newVal) {
+            c.transactions = angular.copy(newVal);
+            if (c.transactions.length > 0) {
+                $timeout(function() {
+                    adjustMarqueeSpeed();
+                }, 500);
+            }
+        }
+    });
+    
+    function adjustMarqueeSpeed() {
+        var content = document.querySelector('.marquee-content');
+        if (content) {
+            var cards = document.querySelectorAll('.transaction-card');
+            var totalWidth = 0;
+            cards.forEach(function(card) {
+                totalWidth += card.offsetWidth + 15;
+            });
+            
+            var duration = Math.max(0.1, totalWidth / 300);
+            content.style.animationDuration = duration + 's';
+        }
+    }
+    
+    c.pauseMarquee = function() {
+        var content = document.querySelector('.marquee-content');
+        if (content) content.style.animationPlayState = 'paused';
+    };
+    
+    c.resumeMarquee = function() {
+        var content = document.querySelector('.marquee-content');
+        if (content) content.style.animationPlayState = 'running';
+    };
+}]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.transaction-marquee-container {
+  background-color: #ffffff;
+  padding: 15px 20px;
+  border-radius: 8px;
+  border: 1px solid #e1e4e8;
+  overflow: hidden;
+  position: relative;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+  margin-bottom: 20px;
+}
+
+.marquee-wrapper {
+  width: 100%;
+  overflow: hidden;
+  position: relative;
+}
+
+/* Gradient fade effect on edges */
+.marquee-wrapper::before,
+.marquee-wrapper::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.marquee-wrapper::before {
+  left: 0;
+  background: linear-gradient(90deg, white 0%, transparent 100%);
+}
+
+.marquee-wrapper::after {
+  right: 0;
+  background: linear-gradient(270deg, white 0%, transparent 100%);
+}
+
+.marquee {
+  width: 100%;
+  overflow: hidden;
+}
+
+.marquee-content {
+  display: flex;
+  white-space: nowrap;
+  will-change: transform; /* Optimize for animation */
+  gap: 20px;
+  padding: 5px 0;
+}
+
+.transaction-card {
+  display: inline-flex;
+  min-width: 280px;
+  background: white;
+  //border-radius: 6px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+ // border: 1px solid #e1e4e8;
+  overflow: hidden;
+  transition: all 0.3s ease;
+  position: relative;
+  
+}
+
+.transaction-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 5px 15px rgba(135, 206, 235, 0.3);
+  border-color: #87ceeb;
+}
+
+/* Sky blue edge effect */
+.transaction-card:hover::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background-color: #87ceeb;
+  animation: borderGlow 1.5s infinite alternate;
+}
+
+@keyframes borderGlow {
+  from { opacity: 0.7; }
+  to { opacity: 1; }
+}
+
+/* Smooth scrolling animation */
+@keyframes smoothScroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(calc(-50% - 10px)); }
+}
+
+.marquee-content {
+  animation: smoothScroll 25s linear infinite;
+}
+
+/* Pause animation on hover */
+.marquee:hover .marquee-content {
+  animation-play-state: paused;
+}
+
+.card-link {
+  display: block;
+  width: 100%;
+  padding: 15px;
+  text-decoration: none;
+  color: inherit;
+  background: linear-gradient(45deg, lightskyblue, #ffffff);
+}
+
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.transaction-number {
+  font-weight: 700;
+  color: #24292e;
+  font-size: 14px;
+}
+
+.transaction-status {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+/* Rest of your existing status colors... */
+.status-new {
+  background-color: #d1e7ff;
+  color: #004085;
+}
+
+.status-in-progress {
+  background-color: #fff3cd;
+  color: #856404;
+}
+
+.status-completed {
+  background-color: #d4edda;
+  color: #155724;
+}
+
+.status-cancelled {
+  background-color: #f8d7da;
+  color: #721c24;
+}
+
+.card-body {
+  font-size: 13px;
+  color: #586069;
+  white-space: normal;
+  line-height: 1.4;
+}
+
+.no-transactions {
+  color: #6c757d;
+  font-style: italic;
+  text-align: center;
+  padding: 10px;
+}
+
+.no-transactions i {
+  margin-right: 5px;
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>transaction_marquee</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Transaction Marquee</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>sn_customerservice.consumer,sn_customerservice.customer</roles>
+        <script><![CDATA[(function() {
+    data.transactions = []; // Initialize array
+    
+    var gr = new GlideRecord('x_satr_project_a_0_transaction');
+    gr.addEncodedQuery('sys_created_by='+gs.getUserName());
+    gr.orderByDesc('sys_created_on');
+    gr.setLimit(5);
+    gr.query();
+    
+    while (gr.next()) {
+        data.transactions.push({
+            number: gr.getDisplayValue('number'), // Note the double 'm' in 'nummber'
+            state: gr.getDisplayValue('agent_state'),
+            sys_id: gr.getUniqueValue()
+        });
+    }
+    
+    // Log results for debugging
+    gs.info('Transaction Marquee Widget: Found ' + data.transactions.length + ' transactions');
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-03 08:09:46</sys_created_on>
+        <sys_id>7ebd751f93f5e210a36507dbd7373c6c</sys_id>
+        <sys_mod_count>40</sys_mod_count>
+        <sys_name>Transaction Marquee</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_7ebd751f93f5e210a36507dbd7373c6c</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-11 13:33:47</sys_updated_on>
+        <template><![CDATA[<div class="transaction-marquee-container">
+  <div ng-if="c.transactions && c.transactions.length > 0" class="marquee-wrapper">
+    <div class="marquee" ng-mouseenter="c.pauseMarquee()" ng-mouseleave="c.resumeMarquee()">
+      <div class="marquee-content">
+        <!-- First set (visible) -->
+        <div ng-repeat="transaction in c.transactions track by $index" class="transaction-card">
+          <a href="?id=form&table=x_satr_project_a_0_transaction&sys_id={{transaction.sys_id}}&view=mobile" class="card-link">
+            <div class="card-header">
+              <span class="transaction-number">#{{transaction.number}}</span>
+              <span class="transaction-status" ng-class="'status-' + transaction.state.toLowerCase()">
+                {{transaction.state}}
+              </span>
+            </div>
+            <div class="card-body" ng-if="transaction.short_description">
+              {{transaction.short_description}}
+            </div>
+          </a>
+        </div>
+        <!-- Duplicate set (for seamless looping) -->
+        <div ng-repeat="transaction in c.transactions track by $index" class="transaction-card">
+          <a href="?id=form&table=x_satr_project_a_0_transaction&sys_id={{transaction.sys_id}}" class="card-link">
+            <div class="card-header">
+              <span class="transaction-number">#{{transaction.number}}</span>
+              <span class="transaction-status" ng-class="'status-' + transaction.state.toLowerCase()">
+                {{transaction.state}}
+              </span>
+            </div>
+            <div class="card-body" ng-if="transaction.short_description">
+              {{transaction.short_description}}
+            </div>
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div ng-if="!c.transactions || c.transactions.length === 0" class="no-transactions">
+    <i class="fa fa-info-circle"></i> No recent transactions found
+  </div>
+</div>]]></template>
+    </sp_widget>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>7ebd751f93f5e210a36507dbd7373c6c</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-03 08:09:46</sys_created_on>
+        <sys_id>6fcd751f93f5e210a36507dbd7373c7d</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-03 08:09:46</sys_updated_on>
+        <table>sp_widget</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

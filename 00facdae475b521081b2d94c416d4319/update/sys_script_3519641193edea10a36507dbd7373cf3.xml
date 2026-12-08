@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_export_annexure</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Autopopulate Transaction to annexure</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+
+
+    if (current.isNewRecord()) {
+
+        var annexureGR = new GlideRecord('x_satr_project_a_0_annexure_export');
+        annexureGR.initialize();
+        annexureGR.cha_name = current.getDisplayValue('cha_name');
+        annexureGR.cha_license_number = current.getDisplayValue('cha_license_no');
+        annexureGR.address_of_the_cha = current.getDisplayValue('cha_address');
+        annexureGR.importer_exporter_code = current.getDisplayValue('importer_exporter_code');
+        annexureGR.exporter_name = current.getDisplayValue('exporter_name');
+        annexureGR.type_of_exporter = current.getDisplayValue('type_of_exporter');
+        annexureGR.branch_serial_number = current.getDisplayValue('branch_serial_number');
+        annexureGR.exporter_address = current.getDisplayValue('exporter_address');
+        annexureGR.exporter_factory_address = current.getDisplayValue('exporter_factory_address');
+        annexureGR.merchant_manufacturer = current.getDisplayValue('merchant_manufacturer');
+        annexureGR.authorized_dealer_code_of_the_bank = current.getDisplayValue('authorized_dealer_code_of_the_bank');
+        annexureGR.gstin = current.getDisplayValue('gstin');
+        annexureGR.period_of_payment_as_per_contract_in_days = current.getDisplayValue('period_of_payment_as_per_contract_in_days');
+        annexureGR.port_of_destination = current.getDisplayValue('port_of_destination');
+        annexureGR.port_of_discharge = current.getClassDisplayValue('port_of_discharge');
+        annexureGR.port_of_loading = current.getDisplayValue('port_of_loading');
+        annexureGR.roduct_value = current.getDisplayValue('product_value');
+        annexureGR.terms_of_invoice = current.getDisplayValue('terms_of_invoice');
+        annexureGR.whether_the_unit_price_includes = current.getClassDisplayValue('whether_the_unit_price_includes');
+        annexureGR.date = current.getDisplayValue('date');
+        annexureGR.exchange_rate = current.getDisplayValue('exchange_rate');
+        annexureGR.invoice_currency = current.getDisplayValue('invoice_currency');
+        annexureGR.invoice_number = current.getDisplayValue('invoice_currency');
+        annexureGR.invoice_value = current.getDisplayValue('invoice_value');
+        annexureGR.mode_of_transport = current.getDisplayValue('mode_of_transport');
+        annexureGR.nature_of_payment = current.getDisplayValue('nature_of_payment');
+
+        annexureGR.export_transaction = current.sys_id;
+        gs.info('current.sys_id');
+
+        var newSysId = annexureGR.insert();
+        if (newSysId) {
+            gs.info('Annexure record inserted. Sys ID: ' + newSysId);
+            if (gs.isInteractive()) {
+                var url = 'https://sarvatrdev.service-now.com/x_satr_project_a_0_annexure_export.do?sys_id=' + newSysId;
+                gs.addInfoMessage('Annexure record created: <a href="' + url + '" target="_blank">View Record</a>');
+                current.annexure = newSysId;
+
+            }
+        } else {
+            gs.error('Failed to insert annexure record for transaction: ' + current.getValue('number'));
+        }
+
+		var esanchit = new GlideRecord('x_satr_project_a_0_export_e_sanchit');
+		esanchit.addQuery('export_annexure',current.sys_id);
+		esanchit.query();
+		while(esanchit.next()){
+			esanchit.export_annexure = newSysId;
+			esanchit.update();
+		}
+
+
+    } else {
+		//gs.addInfoMessage('Needs to update');
+        var ann = current.annexure;
+
+        var gr = new GlideRecord('x_satr_project_a_0_annexure_export');
+        gr.addQuery('sys_id', ann);
+        gr.query();
+        while (gr.next()) {
+            gr.cha_name = current.getDisplayName('cha_name');
+            gr.cha_license_number = current.getDisplayValue('cha_license_no');
+            gr.address_of_the_cha = current.getDisplayValue('cha_address');
+            gr.importer_exporter_code = current.getDisplayValue('importer_exporter_code');
+            gr.exporter_name = current.getDisplayValue('exporter_name');
+            gr.type_of_exporter = current.getDisplayValue('type_of_exporter');
+            gr.branch_serial_number = current.getDisplayValue('branch_serial_number');
+            gr.exporter_address = current.getDisplayValue('exporter_address');
+            gr.exporter_factory_address = current.getDisplayValue('exporter_factory_address');
+            gr.merchant_manufacturer = current.getDisplayValue('merchant_manufacturer');
+            gr.authorized_dealer_code_of_the_bank = current.getDisplayValue('authorized_dealer_code_of_the_bank');
+            gr.gstin = current.getDisplayValue('gstin');
+            gr.period_of_payment_as_per_contract_in_days = current.getDisplayValue('period_of_payment_as_per_contract_in_days');
+            gr.port_of_destination = current.getDisplayValue('port_of_destination');
+            gr.port_of_discharge = current.getClassDisplayValue('port_of_discharge');
+            gr.port_of_loading = current.getDisplayValue('port_of_loading');
+            gr.roduct_value = current.getDisplayValue('product_value');
+            gr.terms_of_invoice = current.getDisplayValue('terms_of_invoice');
+            gr.whether_the_unit_price_includes = current.getClassDisplayValue('whether_the_unit_price_includes');
+            gr.date = current.getDisplayValue('date');
+            gr.exchange_rate = current.getValue('exchange_rate');
+            gr.invoice_currency = current.getDisplayValue('invoice_currency');
+            gr.invoice_number = current.getDisplayValue('invoice_number');
+            gr.invoice_value = current.getDisplayValue('invoice_value');
+            gr.mode_of_transport = current.getDisplayValue('mode_of_transport');
+            gr.nature_of_payment = current.getDisplayValue('nature_of_payment');
+            gr.update();
+
+        }
+
+    }
+
+
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-15 10:36:47</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>3519641193edea10a36507dbd7373cf3</sys_id>
+        <sys_mod_count>37</sys_mod_count>
+        <sys_name>Autopopulate Transaction to annexure</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_3519641193edea10a36507dbd7373cf3</sys_update_name>
+        <sys_updated_by>subash@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-09-19 09:42:30</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=3519641193edea10a36507dbd7373cf3"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>3519641193edea10a36507dbd7373cf3</id>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-15 10:36:47</sys_created_on>
+        <sys_id>f339a41193edea10a36507dbd7373c03</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-15 10:36:47</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

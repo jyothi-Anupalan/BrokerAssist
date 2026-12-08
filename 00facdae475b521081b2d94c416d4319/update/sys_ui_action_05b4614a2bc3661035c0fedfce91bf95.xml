@@ -1,0 +1,820 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_ui_action">
+    <sys_ui_action action="INSERT_OR_UPDATE">
+        <action_name/>
+        <active>true</active>
+        <client>false</client>
+        <client_script_v2><![CDATA[function onClick(g_form) {
+
+}]]></client_script_v2>
+        <comments/>
+        <condition>current.transaction.type_of_bill_of_entry != 'H' &amp;&amp; current.transaction.type_of_bill_of_entry != 'W' &amp;&amp; current.transaction.type_of_bill_of_entry != 'X'</condition>
+        <form_action>true</form_action>
+        <form_button>true</form_button>
+        <form_button_icon/>
+        <form_button_v2>false</form_button_v2>
+        <form_context_menu>false</form_context_menu>
+        <form_link>false</form_link>
+        <form_menu_button_v2>false</form_menu_button_v2>
+        <form_style/>
+        <format_for_configurable_workspace>false</format_for_configurable_workspace>
+        <hint/>
+        <isolate_script>false</isolate_script>
+        <list_action>false</list_action>
+        <list_banner_button>false</list_banner_button>
+        <list_button>false</list_button>
+        <list_button_icon/>
+        <list_choice>false</list_choice>
+        <list_context_menu>false</list_context_menu>
+        <list_link>false</list_link>
+        <list_save_with_form_button>false</list_save_with_form_button>
+        <list_style/>
+        <messages/>
+        <name>JSON for IMEXIO</name>
+        <onclick/>
+        <order>100</order>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+    //gs.addInfoMessage('JSON FOR IMEXIO');
+
+    //BOE DETAILS OBJECT
+    var icegateUserId = current.transaction.x_satr_project_a_0_ice_gate_id.getDisplayValue();
+    var customHouseCode = current.transaction.x_satr_project_a_0_ice_gate_location.u_custom_port_id.getDisplayValue();
+    var beType = '0';
+    var branchSlNo = current.transaction.x_satr_project_a_0_importer_name.getDisplayValue();
+    var iecCode = current.transaction.x_satr_project_a_0_importer_exporter_code.getDisplayValue();
+    var registrationType = 'G';
+    var registrationNo = '';
+    var chaCode = current.transaction.x_satr_project_a_0_cha_code.getDisplayValue();
+    var importerTypeFull = current.transaction.organization_name.importer_type.getDisplayValue();
+    var importerType = importerTypeFull.split('-')[0].trim();
+    var precedingLevel = current.transaction.hss ? 1 : 0;
+    var paymentMode = current.transaction.x_satr_project_a_0_payment_method_code == 'T' ? '2' : '1';
+    var warehouseCode = current.transaction.warehouse_code.warehouse_code;
+    var warehouseCustomSiteId = current.transaction.warehouse_custom_site_id.u_custom_port_id;
+    var authorized_name = current.transaction.x_satr_project_a_0_authorized_representative;
+    var id_proof = current.transaction.x_satr_project_a_0_type_of_id_proof.getDisplayValue();
+    var id_proof_number = current.transaction.x_satr_project_a_0_id_proof_number;
+
+    var authorisedRepresentativeArray = [];
+    if (authorized_name) {
+        authorisedRepresentativeArray.push({
+            name: authorized_name,
+            typeOfIdProof: id_proof,
+            idProofNumber: id_proof_number
+        });
+    }
+
+    // var warehouseArray = [];
+    // warehouseArray.push({
+    //   warehouseCustomSiteId: warehouseCustomSiteId    
+
+    // });
+    gs.info('IMEXIO--- 37');
+    var certDetailsArray = [];
+    var bondDetailsArray = [];
+    var certBond = new GlideRecord('x_satr_project_a_0_instruction');
+    certBond.addQuery('transaction', current.transaction.sys_id);
+    certBond.addQuery('instruction_type', 'Bonds  & Certificates');
+    certBond.query();
+    while (certBond.next()) {
+        if (!certBond.bond_type.certificate_number) {
+            var bond_number = certBond.bond_type.bond_number;
+            var bond_port = certBond.bond_type.registered_port.u_custom_port_id;
+            var bond_code = certBond.bond_type.type.u_code_id;
+            bondDetailsArray.push({
+                number: bond_number,
+                port: bond_port,
+                code: bond_code
+            });
+        } else {
+            var cert_number = certBond.bond_type.certificate_number;
+            var cert_date = certBond.bond_type.date;
+            var cert_type = certBond.bond_type.type;
+            certDetailsArray.push({
+                CertNo: cert_number,
+                CertDt: cert_date,
+                CertType: cert_type
+            });
+        }
+    }
+    gs.info('IMEXIO--- 66');
+
+    var boedetailsObject = {
+        icegateUserId: icegateUserId,
+        customHouseCode: customHouseCode,
+        beType: beType,
+        branchSlNo: branchSlNo,
+        iecCode: iecCode,
+        registrationType: registrationType,
+        registrationNo: registrationNo,
+        chaCode: chaCode,
+        importerType: importerType,
+        "hss": [{
+            //"sellerIEC": "",                           // Optional, mandatory if HSS present, 10 chars
+            //"sellerName": "",                          // Optional, mandatory if HSS present, 1-50 chars
+            //"sellerGstin": "",                         // Optional, mandatory if HSS present, 15 chars
+            //"sellerAdd1": "",                          // Optional, mandatory if HSS present, 1-35 chars
+            //"sellerAdd2": "",                          // Optional, mandatory if HSS present, 1-35 chars
+            //"sellerCountry": "",                       // Optional, mandatory if HSS present, Country code number
+            //"sellerCity": "",                          // Optional, mandatory if HSS present, 1-50 chars
+            //"sellerState": "",                         // Optional, mandatory if HSS present, 1-50 chars
+            //"sellerPinCode": "",                       // Optional, mandatory if HSS present, 6-9 digits
+        }],
+        "precedingLevel": precedingLevel,
+        "PaymentMode": paymentMode,
+        "warehouseDetails": {
+            warehouseCustomSiteId: warehouseCustomSiteId
+        },
+        "bondDetails": bondDetailsArray, // Optional, array with bond objects or empty
+        "cert": certDetailsArray, // Optional, array with certificate objects or empty
+        "authorisedRepresentativeDetails": authorisedRepresentativeArray,
+    };
+    gs.info('IMEXIO--- 98');
+
+    //SHIPMENT DETAILS
+
+
+    gs.info("IMEXIO -- 103 Venu");
+    var modeOfTransport = current.transaction.x_satr_project_a_0_mode_of_transport_air_sea.getDisplayValue();
+    var countryOfOrigin = current.transaction.x_satr_project_a_0_country_of_origin_if_same_for_all_goods_of_consignment.getDisplayValue();
+    var portOfOrigin = current.transaction.x_satr_project_a_0_port_of_origin.getDisplayValue();
+    gs.info("IMXIEO -- 107 Venu");
+    var IsOrgConsFlg = 0;
+    if ((countryOfOrigin == current.transaction.x_satr_project_a_0_country_of_consignment.getDisplayValue()) && (countryOfOrigin != '') && (current.transaction.x_satr_project_a_0_country_of_consignment.getDisplayValue() != '')) {
+        IsOrgConsFlg = 1;
+    }
+    gs.info("IMXIEO -- 112 Venu");
+    var transhipment = current.transaction.x_satr_project_a_0_transhipment.getDisplayValue();
+    var shipGr = new GlideRecord("x_satr_project_a_0_igm_detail");
+    shipGr.addQuery('igm', current.transaction.sys_id);
+    shipGr.query();
+    while (shipGr.next()) {
+        var igmNo = shipGr.igm_no.getDisplayValue();
+        var igmDate = shipGr.igm_date.getDisplayValue();
+        var mawbmblNo = shipGr.master_airway_bill_no.getDisplayValue();
+        var mawbblDate = shipGr.master_airway_bill_date.getDisplayValue();
+        var noOfPkg = shipGr.total_number_of_packages.getDisplayValue();
+        var pkgUnitCode = shipGr.packages_unit.u_code.getDisplayValue();
+        var grossWt = shipGr.gross_weight.getDisplayValue();
+        var grossWtUnitCode = shipGr.gross_weight_unit.getDisplayValue();
+        var packagesMarksNo = shipGr.marks_nos.getDisplayValue();
+
+    }
+    var air = [];
+    var sea = [];
+    if (modeOfTransport == 'Air') {
+        air = [{
+            "igmNo": igmNo, //Data in this field will be optional only in case of Prior BE.
+            "igmDate": igmDate, //Data in this field will be optional only in case of Prior BE.
+            "mawbmblNo": mawbmblNo, //Data in this field will be optional only in case of Prior BE.
+            "mawbblDate": mawbblDate, //Data in this field will be optional only in case of Prior BE.
+            "noOfPkg": noOfPkg,
+            "pkgUnitCode": pkgUnitCode,
+            "grossWt": grossWt,
+            "grossWtUnitCode": grossWtUnitCode,
+            "packagesMarksNo": packagesMarksNo
+        }];
+
+    } else if (modeOfTransport == "Sea") {
+        gs.info("IMXIO --- 153 venu");
+        sea = [{
+            "igmNo": igmNo, //Data in this field will be optional only in case of Prior BE.
+            "igmDate": igmDate, //Data in this field will be optional only in case of Prior BE.
+            "mawbmblNo": mawbmblNo, //Data in this field will be optional only in case of Prior BE.
+            "mawbblDate": mawbblDate, //Data in this field will be optional only in case of Prior BE.
+            "noOfPkg": noOfPkg,
+            "pkgUnitCode": pkgUnitCode,
+            "grossWt": grossWt,
+            "grossWtUnitCode": grossWtUnitCode,
+            "packagesMarksNo": packagesMarksNo,
+        }];
+        var containers = [];
+        var container = new GlideRecord("x_satr_project_a_0_containers");
+        container.addQuery('transaction', current.transaction.sys_id);
+        container.query();
+        while (container.next()) {
+            var containerNumber = container.container_number.getDisplayValue();
+            var containerType = container.container_type.getDisplayValue();
+            var sealNumber = container.seal_number.getDisplayValue();
+            var noOfPkgs = container.pkgs_stuffed.getDisplayValue();
+            var grosswt = container.gross_wt.getDisplayValue();
+            var uom = container.uom.getDisplayValue();
+            var grwt = container.gr_wt_tr_wt.getDisplayValue();
+            var goodStuff = container.goods_stuffing.getDisplayValue();
+            var truckNumber = container.truck_number.getDisplayValue();
+            var type = container.type.getDisplayValue();
+        }
+        var con = [{
+            "containerNumber": containerNumber,
+            "containerType": containerType,
+            "sealNumber": sealNumber,
+            "noOfPkgs": noOfPkgs,
+            "grosswt": grosswt,
+            "uom": uom,
+            "grwt": grwt,
+            "goodStuff": goodStuff,
+            "truckNumber": truckNumber,
+            "type": type
+        }];
+        containers.push(con);
+    }
+
+    var shipmentDetailsArray = {
+        "modeOfTransport": modeOfTransport,
+        "countryOfOrigin": countryOfOrigin,
+        "portOfOrigin": portOfOrigin,
+        "IsOrgConsFlg": IsOrgConsFlg,
+        "portOfShipment": portOfOrigin, //Data should be passed in this field if Port of Shipment is different than Port of Origin. Field should be left blank if Port of Origin and shipment are same.
+
+        "transhipment": transhipment,
+        "airIgm": air,
+        "seaLandIgm": sea,
+        "packagesMarksNo": "SHIPMENT123",
+        "container": containers
+    };
+    gs.info('IMEXIO--- 154');
+
+    //INVOICE DETAILS
+
+    var nonStandardCurrencyArray = [{
+        currencyCode: "USD",
+        exchangeRate: 83.25,
+        certificateIssuingBank: "bank",
+        exchangeCertificateNo: "123231",
+        exchangeCertificateDate: "",
+        exchangeEffectiveDate: ""
+
+    }];
+
+
+
+    // New Update -Venu
+    gs.info("IMEXIO --- 181 Venu");
+    gs.info("IMENXIO --- Venu Current: " + current.sys_id);
+    var invoicedetailsArray = [];
+    var invDetailsgr = new GlideRecord('x_satr_project_a_0_invoice_details');
+    invDetailsgr.addQuery('transaction_number', current.transaction);
+    invDetailsgr.query();
+    while (invDetailsgr.next()) {
+        gs.info("IMEXIO --- 188 Venu");
+        var invoiceNo = invDetailsgr.invoice_number.getDisplayValue();
+        var invoiceDate = invDetailsgr.invoice_date.getDisplayValue();
+        var termsOfInvoice = invDetailsgr.terms_of_invoice.getDisplayValue();
+        var paymentTerms = invDetailsgr.terms_of_paymnet.getDisplayValue();
+        gs.info("IMEXIO --- 193 Venu");
+        var natureOfTransaction = invDetailsgr.nature_of_transaction.getDisplayValue();
+        var invoiceCurrency = invDetailsgr.invoice_currency.u_currency_code.getDisplayValue();
+        var invoiceValue = invDetailsgr.invoice_value.getDisplayValue();
+        var sellerName = invDetailsgr.seller_name.getDisplayValue();
+        var selleAddress1 = invDetailsgr.seller_address.getDisplayValue();
+        var sellerCountry = invDetailsgr.seller_country.u_country_code.getDisplayValue();
+        //Suppler Details not there
+        //var supplierAddress2 =
+        //var supplierPin = 
+        gs.info("IMEXIO --- 203 Venu");
+        var brokerName = invDetailsgr.broker_agent_name.getDisplayValue();
+        var brokerAddress = invDetailsgr.broker_agent_address.getDisplayValue();
+        var brokerCountrty = invDetailsgr.broker_agent_country.u_country_code.getDisplayValue();
+        //var brokerAddress2 =
+        // var brokerPin =
+        var svbReferenceNo = invDetailsgr.svb_reference_no.number.getDisplayValue();
+        var svbDate = invDetailsgr.svb_date.getDisplayValue();
+        gs.info("IMEXIO --- 211 Venu");
+        //var svbLoadToBeAppliedOn =
+        //var customsHouseCodeImposingSvbLoad = invDetailsgr.custom_house
+        //var svbLoadRateOnAssessableValue= 
+        //var svbLoadRateOnDuty = 
+        //var svbLoadOnAssessableValueStatus= 
+        //var svbLoadOnDutySatus =
+        //other Details\
+        //var OthRelInfo = 
+        // var CondSale1 =
+        //var CondSale2 =
+        // var CondSale3 =
+        //var CondSale4 =
+        // var CondSale5 =
+        //Applicable Rate
+        //var typeOfApplicableCharges= 
+        gs.info("IMEXIO --- 226 Venu");
+        var freightInRate = invDetailsgr.freight_rate.getDisplayValue();
+        var freightAmount = invDetailsgr.freight_amoun0.getDisplayValue();
+        var freightCurrency = invDetailsgr.freight_currency.u_currency_code.getDisplayValue();
+        var insuranceInRate = invDetailsgr.insurance_rate.getDisplayValue();
+        var insuranceAmount = invDetailsgr.insurance_amoun0.getDisplayValue();
+        var insuranceCurrency = invDetailsgr.insurance_currency.u_currency_code.getDisplayValue();
+        var loadingChargesInRate = invDetailsgr.loading_rate.getDisplayValue();
+        var loadingChargesAmount = invDetailsgr.loading_amount.getDisplayValue();
+        var loadingChargesCurrency = invDetailsgr.loading_currency.u_currency_code.getDisplayValue();
+        //var agencyCommissionInRate=
+        // var agencyCommissionAmount= 
+        // var  agencyCommissionCurrency= 
+        var miscellaneousChargesInRate = invDetailsgr.miscellaneous_charges.getDisplayValue();
+        var miscellaneousChargesAmount = invDetailsgr.miscellaneous_charges_amount.getDisplayValue();
+        var miscellaneousChargesCurrency = invDetailsgr.miscellaneous_charges_currenc0.u_currency_code.getDisplayValue();
+        var highSeaSaleLoadInRate = invDetailsgr.hss_rate.getDisplayValue();
+        var highSeaSaleLoadAmount = invDetailsgr.hss_amount_inr.getDisplayValue();
+        //var landingChargesInInrRateIn= invDetailsgr = 
+        gs.info("IMEXIO --- 245 Venu");
+        var brokerageAndCommissionsInRate = invDetailsgr.brokerage_and_commissions.getDisplayValue();
+        var brokerageAndCommissionsAmount = invDetailsgr.brokerage_and_commissions_amount.getDisplayValue();
+        var costOfContainersInRate = invDetailsgr.cost_of_containers.getDisplayValue();
+        var costOfContainersAmount = invDetailsgr.cost_of_containers_amount.getDisplayValue();
+        var costOfPackingInRate = invDetailsgr.cost_of_packing.getDisplayValue();
+        var costOfPackingAmount = invDetailsgr.cost_of_packing_amount.getDisplayValue();
+        var handlingChargesInRate = invDetailsgr.handling_charges_rate_i.getDisplayValue();
+        var handlingChargesAmount = invDetailsgr.handling_charges_amount.getDisplayValue();
+        var costOfGoodsAndServicesInRate = invDetailsgr.cost_of_goods_and_services_rate.getDisplayValue();
+        var costOfGoodsAndServicesAmount = invDetailsgr.cost_of_goods_and_services_amount.getDisplayValue();
+        var documentationInRate = invDetailsgr.documentation.getDisplayValue();
+        var documentationAmount = invDetailsgr.documentation_amount.getDisplayValue();
+        gs.info("IMEXIO --- 258 Venu");
+        var countryOfOriginCertificateInRate = invDetailsgr.country_of_origin_certificate_rate.getDisplayValue();
+        var countryOfOriginCertificateAmount = invDetailsgr.country_of_origin_certificate.getDisplayValue();
+        var royalitiesAndLicenceFeesInRate = invDetailsgr.royalties_and_licence_fees_rate.getDisplayValue();
+        var royalitiesAndLicenceFeesAmount = invDetailsgr.royalties_and_licence_fees.getDisplayValue();
+        var valueOfProceedsWhichAccrueInRate = invDetailsgr.value_of_proceeds_which_accrue_rate_in.getDisplayValue();
+        var valueOfProceedsWhichAccrueAmount = invDetailsgr.value_of_proceeds_which_accrue_amount.getDisplayValue();
+        var costOfWarrantyServicesInRate = invDetailsgr.cost_of_warranty_services_rate_in.getDisplayValue();
+        var costOfWarrantyServicesAmount = invDetailsgr.cost_of_warranty_services_amount.getDisplayValue();
+        var otherCostOrPaymentInRate = invDetailsgr.other_cost_or_payment_rate.getDisplayValue();
+        var otherCostOrPaymentAmount = invDetailsgr.other_cost_or_payment_amount.getDisplayValue();
+        //var otherChargesAndPaymentsInRate =
+        //var otherChargesAndPaymentsAmount = 
+        gs.info("IMEXIO -- 267 venu");
+        //Non Statndard Currency Details
+
+        // Json For Invoice 
+        var invoicedetailsObject = [{
+            "invoiceNo": invoiceNo,
+            "invoiceDate": invoiceDate,
+            "termsOfInvoice": termsOfInvoice,
+            "paymentTerms": paymentTerms,
+            "natureOfTransaction": natureOfTransaction,
+            "invoiceCurrency": invoiceCurrency,
+            "invoiceValue": invoiceValue,
+            "discountOnInvoice": "null",
+            "supplierDetails": {
+                "supplierName": "Supplier ",
+                "supplierAddress1": "123 Supplier Street",
+                "supplierAddress2": "Area 51",
+                "supplierCountry": 356,
+                "supplierPin": "400001"
+            },
+            "sellerDetails": "null",
+            "brokerDetails": "null",
+            "thirdPartyDetails": "null",
+            //"authorizedEconomicOperatorDetails":"null",
+            "buyerSellerRelationship": "null",
+            "svbLoaddetails": "null",
+            "svbReferenceNo": svbReferenceNo,
+            "svbReferenceDate": svbDate,
+            "svbLoadToBeAppliedOn": "",
+            "customsHouseCodeImposingSvbLoad": "",
+            "svbLoadRateOnAssessableValue": "",
+            "svbLoadRateOnDuty": "",
+            "svbLoadOnAssessableValueStatus": "",
+            "svbLoadOnDutySatus": "",
+            "otherDetails": "null",
+            "applicableCharges": {
+                "typeOfApplicableCharges": 0,
+                "freightInRate": "",
+                "freightAmount": "",
+                "freightCurrency": "",
+                "insuranceAmount": "",
+                "insuranceCurrency": "",
+                //"loadingChargesInRate": freightInRate,
+                //"loadingChargesAmount": freightAmount,
+                //"loadingChargesCurrency": freightCurrency,
+                //"agencyCommissionInRate": ,
+                //"agencyCommissionAmount": "",
+                //"agencyCommissionCurrency": "",
+                //"miscellaneousChargesInRate": miscellaneousChargesInRate,
+                //"miscellaneousChargesAmount": miscellaneousChargesAmount,
+                //"miscellaneousChargesCurrency": miscellaneousChargesCurrency,
+                //"highSeaSaleLoadInRate": highSeaSaleLoadInRate,
+                //"highSeaSaleLoadAmount": highSeaSaleLoadAmount,
+                //"landingChargesInInrRateIn": "",
+            },
+
+            "otherMiscellaneousCharges": {
+                //"brokerageAndCommissionsInRate": brokerageAndCommissionsInRate,
+                //"brokerageAndCommissionsAmount": brokerageAndCommissionsAmount,
+                //"costOfContainersInRate": costOfContainersInRate,
+                //"costOfContainersAmount": costOfContainersAmount,
+                //"costOfPackingInRate": costOfPackingInRate,
+                //"costOfPackingAmount": costOfPackingAmount,
+                //"handlingChargesInRate": handlingChargesInRate,
+                //"handlingChargesAmount": handlingChargesAmount,
+                //"costOfGoodsAndServicesInRate": costOfGoodsAndServicesInRate,
+                //"costOfGoodsAndServicesAmount": costOfGoodsAndServicesAmount,
+                //"documentationInRate": documentationInRate,
+                //"documentationAmount": documentationAmount,
+                //"countryOfOriginCertificateInRate": countryOfOriginCertificateInRate,
+                //"countryOfOriginCertificateAmount": countryOfOriginCertificateAmount,
+                //"royalitiesAndLicenceFeesInRate": royalitiesAndLicenceFeesInRate,
+                //"royalitiesAndLicenceFeesAmount": royalitiesAndLicenceFeesAmount,
+                //"valueOfProceedsWhichAccrueInRate": valueOfProceedsWhichAccrueInRate,
+                //"valueOfProceedsWhichAccrueAmount": valueOfProceedsWhichAccrueAmount,
+                //"costOfWarrantyServicesInRate": costOfWarrantyServicesInRate,
+                //"costOfWarrantyServicesAmount": costOfWarrantyServicesAmount,
+                //"otherCostOrPaymentInRate": otherCostOrPaymentInRate,
+                //"otherCostOrPaymentAmount": otherCostOrPaymentAmount,
+                //"otherChargesAndPaymentsInRate": otherChargesAndPaymentsInRate,
+                //"otherChargesAndPaymentsAmount": otherChargesAndPaymentsAmount
+            },
+            "nonStandardCurrency": nonStandardCurrencyArray,
+        }];
+        gs.info("Venu: " + invoicedetailsObject);
+        invoicedetailsArray.push(invoicedetailsObject);
+    }
+
+    gs.info("IMXICO --- 358 Venu");
+
+
+
+    gs.info(' --- 251');
+
+    gs.info("IMXICO -- 495");
+    var itemDetailsArray = [];
+    var itemDet = new GlideRecord("x_satr_project_a_0_item_details");
+    itemDet.addQuery('transaction', current.transaction.sys_id);
+    itemDet.query();
+    while (itemDet.next()) {
+        var ItemSrNo = itemDet.item_serial_no.getDisplayValue();
+        var cth = itemDet.cth.getDisplayValue();
+        var itemDescription1 = itemDet.item_description.getDisplayValue();
+        var quantity = itemDet.quantity.getDisplayValue();
+        var unitQuantityCode = itemDet.unit_quantity_code.getDisplayValue();
+        var unitPriceInvoiced = itemDet.unit_price.getDisplayValue();
+        var accessoriesStatus = itemDet.accessories_if_any.getDisplayValue();
+        //var rateType = itemDet.
+        var tariffSNo = itemDet.tariff_sl_no.getDisplayValue();
+        var tariffAmount = itemDet.tariff_amount.getDisplayValue();
+        var tariff = itemDet.tariff_quantity.getDisplayValue();
+        var endUseOfTheItem = itemDet.end_use_of_the_item.getDisplayValue();
+        //var countryOfOrigin = itemDet.
+        var discount = itemDet.discount_amount.getDisplayValue();
+        var licenceSiNo = itemDet.lic_sn_no.getDisplayValue();
+        var licence_item_no = itemDet.licence_item_no.getDisplayValue();
+        var licenseDate = itemDet.licence_date.getDisplayValue();
+        //var licenseCode  = itemDet.licen
+        //var LicenseRegistrationPort = itemDet.li
+        //var rspDetails = itemDet.rso
+        //var isRspApplicable = itemDet.isRs
+        //var mrpPerUnitInInr = itemDet.mrp
+        //var shippingBillNo = 
+        //var shippingBillDate
+        //var notificationNo
+        //var notificationSrNo
+        //var portOfExport
+        var sezBeLocation = itemDet.sez_be_location.getDisplayValue();
+        var sezBeDate = itemDet.sez_be_date.getDisplayValue();
+        var sezBeNo = itemDet.sez_be_no.getDisplayValue();
+        var sezInvoiceSrNo = itemDet.sez_invoice_sr_no.getDisplayValue();
+        var sezItemSrNo = itemDet.sez_item_sr_no.getDisplayValue();
+        //quantityOfZtype = itemDet.q
+        var unitQuantityCodeOfZtype = itemDet.unit_quantity_code.getDisplayValue();
+
+
+        //ITEM DETAILS
+        var itemDetailsObject = [{
+            "ItemSrNo": ItemSrNo,
+            "invoiceNo": invoiceNo,
+            "cth": cth,
+            "itemDescription1": itemDescription1,
+            // "itemDescription2": "Smartphone",
+            "quantity": quantity,
+            "unitQuantityCode": unitQuantityCode,
+            "unitPriceInvoiced": unitPriceInvoiced,
+            "accessoriesStatus": accessoriesStatus,
+            // "descriptionOfTheAccessories": "Charger and Earphones included",
+            "rateType": "S",
+            "tariffDetails": "null",
+            // "tariffDetails": {
+            //   "tariffValueNotificationNo": "TVN1234567",
+            //   "tariffValueNotificationSrNo": tariffSNo,
+            //   "quantityAsPerTariffValueNotn": tariff
+            // },
+            // "manufacturerGrowerProducerDetails": {
+            //   "manufacturergrowerProducerName": "ProducerName",
+            //   "manufacturergrowerProducerType": "M",
+            //   "manufacturergrowerProducerCode": "PG123456",
+            //   "address": "123 Factory Street, City",
+            //   "city": "Mumbai",
+            //   "state": "MH",
+            //   "country": 356,
+            //   "pin": "400001"
+            // },
+            "endUseOfTheItem": endUseOfTheItem,
+            "countryOfOrigin": countryOfOrigin,
+            // "sourceCountry": 356,
+            // "transitCountry": 392,
+            "discount": discount,
+            // "discount": {
+            //   "natureOfDiscount": "Seasonal Offer",
+            //   "discountRate": 10.5,
+            //   "discountAmount": 1000.50
+            // },
+            "licenseDetails": [{
+                "invoiceNo": invoiceNo,
+                "itemSrNo": ItemSrNo,
+                "licenseNo": licenceSiNo,
+                "licenseDate": licenseDate,
+                "licenseCode": "LC",
+                "LicenseRegistrationPort": "MUM123"
+            }],
+            "rspDetails": {
+                "isRspApplicable": "Y",
+                "mrpPerUnitInInr": 15000.50,
+                "quantityOfRspItem": 100.123456,
+                "itemDescription": "Electronic Device Model X"
+                // "rspNotification": "RSP123",
+                // "rspNotificationSerialNo": "SN456"
+            },
+            "reimportDetails": "null",
+            // "reimportDetails": {
+            //   "invoiceNo": "INV1234567890123",
+            //   "itemSrNo": 1,
+            //   "shippingBillNo": 3216547,
+            //   "shippingBillDate": "2023-11-25",
+            "notificationNo": "NOTIF12345",
+            "notificationSrNo": "SN12345",
+            "portOfExport": "MUM123",
+            // },
+            "previousImportDetails": "null",
+            // "previousImportDetails": {
+            //   "invoiceNo": "INV12000001",
+            //   "itemSrNo": 1,
+            // },
+            "svbLoadDetails": "null",
+            // "svbLoadDetails": {
+            //   "invoiceNo": "INV1234567890123",
+            //   "itemSrNo": 1,
+            //   "svbReferenceNumber": "SVB789012",
+            //   "svbReferenceDate": "2024-01-05",
+            //   "svbLoadToBeAppliedOn": 2,
+            //   "customsHouseCodeImposingSvbLoad": "BLR123",
+            //   "svbLoadRateOnAssessableValue": 2.5,
+            //   "svbLoadRateOnDuty": 1.2,
+            //   "SVBLoadonAssessableValueStatus": 1,
+            //   "SVBLoadonDutyStatus": 2
+            // },
+            "ftaDetails": "null",
+            // "ftaDetails": {
+            //   "invoiceNo": "INV1234567890123",
+            //   "itemSrNo": 1,
+            // },
+            "section65": "null",
+            // "section65": {
+            //   "invoiceNo": "INV1234567890123",
+            //   "itemSrNo": 1,
+            //   "section65": "SEC65",
+            //   "warehousecode": "WHOU123456",
+            //   "warehouseBENo": "WHB987654",
+            //   "gstinvoiceDate": "2025-07-25",
+            //   "gstInvoiceNo": "GSTINV1234",
+            //   "section65cth": 12345678,
+            //   "section65itemDescription": "Section65ItemDesc",
+            //   "section65quantity": 25.25,
+            //   "section65unitQuantityCode": "PCS"
+            // },
+            "sezBeLocation": sezBeLocation,
+            "sezBeDate": sezBeDate,
+            "sezBeNo": sezBeNo,
+            "sezInvoiceSrNo": sezInvoiceSrNo,
+            "sezItemSrNo": sezInvoiceSrNo,
+            "quantityOfZtype": 100.123456,
+            "unitQuantityCodeOfZtype": unitQuantityCodeOfZtype
+        }];
+        itemDetailsArray.push(itemDetailsObject);
+
+        gs.info('IMEXIO--- 367');
+
+    }
+
+
+
+
+
+    gs.info("IMEXIO -- 644 Venu");
+
+    //var
+    //ITEM DUTY DETAILS
+
+	//var aidcNotificationNo = current.transaction
+    var itemDutyDetails = {
+        "customsDuty": {
+            // "bcdNotificationNo": "BCDNOTIF01",
+            // "bcdNotificationSrNo": "SR001",
+            // "bcdQuantityAsPerUom": 100.123456,
+            // "saptaBcdNotificationNo": "SAPTA001",
+            // "saptaBcdNotificationSrNo": "SAPSNO01",
+            // "nccdNotificationNo": "NCCD0001",
+            // "nccdNotificationSrNo": "NCCDSNO1",
+            // "nccdQuantityAsPerUom": 10.22,
+            // "healthCessNotificationNo": "HC100",
+            // "healthCessNotificationSrNo": "HC001",
+            // "healthCessQuantityAsPerUom": 45.250000,
+            "aidcNotificationNo": "AIDC12345",
+            "aidcNotificationSrNo": "AIDCSR001",
+            // "aidcQuantityAsPerUom": 50.5,
+            // "roadAndInfrastructureCessNotificationNo": "RI1001",
+            // "roadAndInfrastructureCessNotificationSrNo": "RI001SR",
+            // "roadAndInfrastructureCessQuantityAsPerUom": 8.900123,
+            // "educationCessNotificationNo": "EDC001122",
+            // "educationCessNotificationSrNo": "EDSNO12",
+            // "socialWelfareSurchargeNotificationNo": "SW001",
+            // "socialWelfareSurchargeNotificationSrNo": "SWSR01",
+            // "aggregateDutyNotificationNo": "ADN001",
+            // "aggregateDutyNotificationSrNo": "ADSR01",
+            // "epNotificationNo": "EPN001",
+            // "epNotificationSrNo": "EPSR001",
+            // "epNotificationQuantityAsPerUom": 20.123456,
+            // "countervailingNotificationNo": "CVDNOTIF01",
+            // "countervailingNotificationSrNo": "CVDSR001",
+            // "countervailingNotificationQuantityAsPerUom": 10.5
+        },
+        "centralExciseDuty": {
+            // "adUnderSection31adecvdnotificationNo": "ADNO123",
+            // "adUnderSection31adecvdNotification1srNo": "ADS001",
+            // "adUnderSection31adecvdQuantityAsPerUom": 15.5,
+            // "additionalDutyOfExciseGsiNotificationNo": "GSI001",
+            // "additionalDutyOfExciseGsiNotificationSrNo": "GSISR01",
+            // "additionalDutyOfExciseGsiQuantityAsPerUom": 7.9324,
+            // "spExciseDutyScheduleIiNotificationNo": "SPED001",
+            // "spExciseDutyScheduleIiNotificationSrNo": "SPEDSR01",
+            // "spExciseDutyScheduleIiQuantityAsPerUom": 3.11,
+            // "additionalDutyOfExciseTtaNotificationNo": "TTANOTIF",
+            // "additionalDutyOfExciseTtaNotificationSrNo": "TTASR01",
+            // "additionalDutyOfExciseTtaQuantityAsPerUom": 9.333333,
+            // "aidcNotificationNoForCentralExciseDuty": "AIDCCE123",
+            // "aidcNotificationSrNoForCentralExciseDuty": "AIDCCESR1",
+            // "aidcQuantityAsPerUomForCentralExciseDuty": 2.222222,
+            // "healthCessNotificationNoForCentralExciseDuty": "HCCE001",
+            // "healthCessNotificationSrNoForCentralExciseDuty": "HCCESR01",
+            // "healthCessQuantityAsPerUomForCentralExciseDuty": 5.444444,
+            // "sadNotificationNo": "SAD001",
+            // "sadNotificationSrNo": "SADSR01"
+        },
+        "gst": {
+            // "igstnotifno": "IGSTN001",
+            // "igstnotifsrno": "IGSTSR01",
+            // "igstqtyasperuom": 12.345678,
+            // "igstexemptnotiftype": "C",
+            // "igstexemptnotifno": "IGSTEX001",
+            // "igstexemptnotifsrno": "IGSTEXSR1",
+            // "igstexemptqtyasperuom": 5.67891,
+            // "igstcompcessnotifno": "IGSTCC001",
+            // "igstcompcessnotifsrno": "ICCSR001",
+            // "igscompcessqtyasperuom": 1.123456,
+            // "igstcompcessexemptnotiftype": "G",
+            // "igstcompcessexemptnotifno": "IGSTCEX01",
+            // "igstcompcessexemptnotifsrno": "ICCEXSR1",
+            // "igscompcessexemptqtyasperuom": 2.654321
+        },
+        "otherDuty": {
+            // "antidumpingdutynotifno": "ADDN001",
+            // "antidumpingdutynotifsrno": "ADDSR01",
+            // "antidumpingdutyqtyasperuom": 4.008899,
+            // "safeguardnotifno": "SGDN001",
+            // "safeguardnotifsrno": "SGDSR01"
+        }
+    };
+    gs.info('IMEXIO--- 450');
+
+    //SINGLE WINDOW
+    var singleWindows = [];
+    var singleGr = new GlideRecord('x_satr_project_a_0_single_window');
+    singleGr.addQuery('transaction', current.transaction.sys_id);
+    singleGr.query();
+    while (singleGr.next()) {
+        var type1 = singleGr.info_type.getDisplayValue();
+        var information = singleGr.info_text.getDisplayValue();
+        var measurement = singleGr.info_measure.getDisplayValue();
+        var measurementCode = singleGr.info_code.getDisplayValue();
+        //var issuingPartyName
+        //var beneficiaryName
+
+        var singleWindow = {
+            "type1": type1,
+            "information": information,
+            "measurement": measurement,
+            "measurementCode": measurementCode,
+            "issuingPartyName": "",
+            "beneficiaryName": ""
+
+        };
+        singleWindows.push(singleWindow);
+    }
+    var esanchitArr = [];
+    var esanchitGR = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+    esanchitGR.addQuery('transaction_name', current.transaction.sys_id);
+    esanchitGR.query();
+    while (esanchitGR.next()) {
+        gs.info("IMXICO -- 756 --Venu");
+        var documentLevel = esanchitGR.document_level.getDisplayValue();
+        var imageReferenceNumber = esanchitGR.image_ref_number.getDisplayValue();
+        var documentType = esanchitGR.document_type.getDisplayValue();
+        var icegateUserId1 = esanchitGR.icegate_user_id.getDisplayValue();
+        var issueDate = esanchitGR.issue_date.getDisplayValue();
+        var issuingPartyName = esanchitGR.issuing_party_name.getDisplayValue();
+        var beneficiaryName = esanchitGR.beneficiary_name.getDisplayValue();
+        gs.info("IMXICO -- 764 --Venu");
+        var esanchitObj = {
+            "documentLevel": documentLevel,
+            "imageReferenceNumber": imageReferenceNumber,
+            "documentType": documentType,
+            "icegateUserId1": icegateUserId1,
+            "issueDate": issueDate,
+            "issuingPartyName": issuingPartyName,
+            "beneficiaryName": beneficiaryName
+        };
+        gs.info("IMXICO -- 774 --Venu");
+        esanchitArr.push(esanchitObj);
+        //ESANCHIT
+        gs.info("IMXICO -- 776 --Venu");
+    }
+    //DECLARATION
+
+    var declarationArr = [];
+    var declarationGR = new GlideRecord('x_satr_project_a_0_declaration');
+    declarationGR.addQuery('transaction', current.transaction.sys_id);
+    declarationGR.query();
+    while (declarationGR.next()) {
+        var declarationType = declarationGR.type.getDisplayValue();
+        var declarationCode = declarationGR.code.getDisplayValue();
+        var declarationObj = {
+            "declarationType": declarationType,
+            "declarationCode": declarationCode
+        };
+        declarationArr.push(declarationObj);
+    }
+
+    // Initialize the payload with boedetails as an array containing boedetailsObject
+    var boePayload = {
+        boe: [{
+            boedetails: boedetailsObject, // Assign as an array with your object inside
+            shipmentdetails: shipmentDetailsArray,
+            //invoicedetails: invoicedetailsObject,
+            invoicedetails: invoicedetailsArray,
+            // itemdetails: itemDetailsObject,
+            itemdetails: itemDetailsArray,
+            itemdutydetails: itemDutyDetails,
+            singlewindow: singleWindows,
+            esanchit: esanchitArr,
+            declaration: declarationArr
+        }]
+    };
+
+    var jsonString = JSON.stringify(boePayload, "null", 2);
+    gs.info('IMEXIO - ' + jsonString);
+
+    var fileName = 'boe_payload.json';
+    var contentType = 'application/json';
+
+    var gsa = new GlideSysAttachment();
+    gsa.write(current, fileName, contentType, jsonString);
+
+    // Uncomment if you want to show success info message
+    // gs.addInfoMessage('BOE JSON payload attached as ' + fileName);
+
+    var url = "x_satr_project_a_0_annexure.do?sys_id=" + current.getUniqueValue();
+    action.setRedirectURL(url);
+
+})(current, previous);]]></script>
+        <show_form_icon_only>false</show_form_icon_only>
+        <show_insert>false</show_insert>
+        <show_list_icon_only>false</show_list_icon_only>
+        <show_multiple_update>false</show_multiple_update>
+        <show_query>false</show_query>
+        <show_update>true</show_update>
+        <sys_class_name>sys_ui_action</sys_class_name>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-31 12:35:22</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>05b4614a2bc3661035c0fedfce91bf95</sys_id>
+        <sys_mod_count>88</sys_mod_count>
+        <sys_name>JSON for IMEXIO</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_action_05b4614a2bc3661035c0fedfce91bf95</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-08-06 06:16:49</sys_updated_on>
+        <table>x_satr_project_a_0_annexure</table>
+        <ui11_compatible>true</ui11_compatible>
+        <ui16_compatible>false</ui16_compatible>
+    </sys_ui_action>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>05b4614a2bc3661035c0fedfce91bf95</id>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-31 12:35:22</sys_created_on>
+        <sys_id>2bc6ad8a2bc3661035c0fedfce91bf32</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>nishitha.kannan@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-07-31 12:35:22</sys_updated_on>
+        <table>sys_ui_action</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

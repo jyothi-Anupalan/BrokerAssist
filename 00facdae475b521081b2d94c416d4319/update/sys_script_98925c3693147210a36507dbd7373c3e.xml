@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_invoice_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_invoice_details">invoice_si_no=01^applicable_for_the_invoices=true^freight_amoun0VALCHANGES^NQapplicable_for_the_invoicesCHANGESFROMtrue^EQ<item endquery="false" field="invoice_si_no" goto="false" newquery="false" operator="=" or="false" value="01"/>
+            <item endquery="false" field="applicable_for_the_invoices" goto="false" newquery="false" operator="=" or="false" value="true"/>
+            <item endquery="false" field="freight_amoun0" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item endquery="false" field="applicable_for_the_invoices" goto="false" newquery="true" operator="CHANGESFROM" or="false" value="true"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Split value for Freight amount change</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous) {
+
+    var txn = current.transaction_number.sys_id;
+
+    if (!current.applicable_for_the_invoices)
+        return;
+
+    gs.info("Freight Split Business Rule Triggered");
+
+    // -----------------------------------------
+    // Miscellaneous Amount in Base Currency
+    // -----------------------------------------
+    var miscAmount = parseFloat(current.miscellaneous_charges_amount || 0);
+    var miscRate = parseFloat(current.miscellaneous_charges_currenc0.u_rate_import || 1);
+
+    var totalMisc = miscAmount * miscRate;
+
+    // -----------------------------------------
+    // Calculate Total Invoice Value
+    // -----------------------------------------
+    var totalInvoiceValue = 0;
+
+    var invGR = new GlideRecord('x_satr_project_a_0_invoice_details');
+    invGR.addQuery('transaction_number', txn);
+    invGR.query();
+
+    while (invGR.next()) {
+
+        totalInvoiceValue +=
+            parseFloat(invGR.invoice_value || 0) *
+            parseFloat(invGR.exchange_rate || 1);
+
+    }
+
+    var originalInvoiceTotal = totalInvoiceValue;
+
+    // Add Miscellaneous Amount
+    totalInvoiceValue += totalMisc;
+
+    gs.info("Original Invoice Total : " + originalInvoiceTotal);
+    gs.info("Misc Amount(Base) : " + totalMisc);
+    gs.info("Invoice Total With Misc : " + totalInvoiceValue);
+
+    // -----------------------------------------
+    // Calculate Total Freight
+    // -----------------------------------------
+    var totalFreight = 0;
+
+    if (parseFloat(current.freight_rate || 0) > 0) {
+
+        totalFreight =
+            (parseFloat(current.freight_rate) / 100) *
+            totalInvoiceValue;
+
+    } else {
+
+        var freightAmount = parseFloat(current.freight_amoun0 || 0);
+        var freightRate = parseFloat(current.freight_currency.u_rate_import || 1);
+
+        totalFreight = freightAmount * freightRate;
+    }
+
+    gs.info("Total Freight(Base): " + totalFreight);
+
+    // -----------------------------------------
+    // Split Misc & Freight
+    // -----------------------------------------
+    var splitGR = new GlideRecord('x_satr_project_a_0_invoice_details');
+    splitGR.addQuery('transaction_number', txn);
+    splitGR.query();
+
+    while (splitGR.next()) {
+
+        // Invoice Value in Base Currency
+        var invoiceBase =
+            parseFloat(splitGR.invoice_value || 0) *
+            parseFloat(splitGR.exchange_rate || 1);
+
+        // -----------------------------
+        // Split Misc Proportionally
+        // -----------------------------
+        var invoiceMiscBase = 0;
+
+        if (totalMisc > 0 && originalInvoiceTotal > 0) {
+
+            invoiceMiscBase =
+                (invoiceBase / originalInvoiceTotal) *
+                totalMisc;
+
+        }
+
+        // Updated Invoice Value
+        var updatedInvoiceValue =
+            invoiceBase + invoiceMiscBase;
+
+        // -----------------------------
+        // Split Freight
+        // -----------------------------
+        var allocatedFreightBase =
+            (updatedInvoiceValue / totalInvoiceValue) *
+            totalFreight;
+
+        // Convert Freight to Invoice Currency
+        var freightRate =
+            parseFloat(splitGR.freight_currency.u_rate_import || 1);
+
+        var allocatedFreight =
+            freightRate > 0 ?
+            allocatedFreightBase / freightRate :
+            allocatedFreightBase;
+
+        // Convert Misc to Invoice Currency
+        var miscCurrencyRate =
+            parseFloat(splitGR.miscellaneous_charges_currenc0.u_rate_import || 1);
+
+        var allocatedMisc =
+            miscCurrencyRate > 0 ?
+            invoiceMiscBase / miscCurrencyRate :
+            invoiceMiscBase;
+
+        // -----------------------------------
+        // 20% Validation
+        // -----------------------------------
+        var maxAllowed =
+            (updatedInvoiceValue * 0.20);
+
+        if (allocatedFreightBase > maxAllowed) {
+
+            gs.addErrorMessage(
+                "Invoice " + splitGR.invoice_si_no +
+                " Freight exceeds 20% of Invoice Value."+maxAllowed+"Allocated"+allocatedFreightBase
+            );
+
+            // current.setAbortAction(true);
+            // return;
+        }
+
+        // -----------------------------------
+        // Update Invoice
+        // -----------------------------------
+        splitGR.miscellaneous_charges_amount = allocatedMisc.toFixed(4);
+        splitGR.freight_amoun0 = allocatedFreight.toFixed(4);
+
+        splitGR.update();
+
+        // gs.addErrorMessage("--------------------------------------");
+        // gs.addErrorMessage("Invoice : " + splitGR.invoice_si_no);
+        // gs.addErrorMessage("Invoice Base : " + invoiceBase);
+        // gs.addErrorMessage("Misc(Base) : " + invoiceMiscBase);
+        // gs.addErrorMessage("Updated Invoice : " + updatedInvoiceValue);
+        // gs.addErrorMessage("Freight(Base) : " + allocatedFreightBase);
+		// gs.addErrorMessage("maxAllowed"+maxAllowed+"allocatedFreightBase"+allocatedFreightBase);
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-10-03 17:41:15</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>98925c3693147210a36507dbd7373c3e</sys_id>
+        <sys_mod_count>54</sys_mod_count>
+        <sys_name>Split value for Freight amount change</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_98925c3693147210a36507dbd7373c3e</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-24 12:12:58</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=98925c3693147210a36507dbd7373c3e"/>
+</record_update>

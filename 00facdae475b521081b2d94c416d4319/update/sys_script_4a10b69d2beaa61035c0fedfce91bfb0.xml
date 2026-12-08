@@ -1,0 +1,929 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_transaction</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_transaction">invoice_exbndVALCHANGES^ORitem_exbondVALCHANGES^EQ<item endquery="false" field="invoice_exbnd" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item endquery="false" field="item_exbond" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Create invoice - item records for exbond</name>
+        <order>200</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[// =====================================================================
+// Business Rule: Create invoice - item records for exbond
+//   Table:     Transaction (x_satr_project_a_0_transaction)
+//   When:      after     Insert: ticked   Update: ticked    Order: 200
+//   Advanced:  ticked
+//
+// Change: Original Assessable Value (original_assessable_value)
+//   - new ex-bond item: = the in-bond item's assessable value (copied
+//     together with assessable_value_inr)
+//   - ex-bond item that already exists and has NO original AV yet:
+//     filled from its in-bond item (in-bond AV / in-bond qty x ex-bond
+//     qty when the ex-bond quantity is entered, else the in-bond AV),
+//     saved without rules
+// The item rule "Assessable Value Calculation for Item" maps it again
+// pro rata (in-bond AV / in-bond qty x ex-bond qty) whenever the ex-bond
+// quantity / sale values are changed.
+//
+// NEW: Import Exchange Rate (x_satr_project_a_0_import_exchange_rate)
+//   - section 3A copies the exchange-rate records of every selected
+//     in-bond invoice to its ex-bond invoice (new AND existing invoices)
+//     with Transaction = this ex-bond and Invoice = the ex-bond invoice
+//   - one record per ex-bond invoice + currency: running again updates
+//     the existing record, it never inserts a second one
+//   - removed with the invoice (section 5) and when Into Bond changes
+//     (section 1)
+// =====================================================================
+(function executeRule(current, previous /*null when async*/) {
+
+    var REMOVE_UNSELECTED = true;     // Delete previously copied invoices/items no longer selected
+    var RUN_RULES_IF_MISSING = false; // true = run the item / invoice rules for lines the in-bond never processed (slow)
+
+    // >>> NEW (exchange rate) - field names checked against the existing
+    //     rule "ImportExchangeRate" on Invoice Details, which writes
+    //     exRateGR.transaction / exRateGR.invoice / currency / exchange_rate / standard
+    var EXRATE_TABLE = 'import_exchange_rate';   // x_satr_project_a_0_import_exchange_rate
+    var EXRATE_TRX_FIELD = 'transaction';        // "Transaction" -> x_satr_project_a_0_transaction
+    var EXRATE_INV_FIELD = 'invoice';            // "Invoice"     -> x_satr_project_a_0_invoice_details
+    var EXRATE_CURRENCY_FIELD = 'currency';      // "Currency"    -> fx_currency
+    var EXRATE_CURRENCY_FALLBACK = true;         // selected in-bond invoice with no rate record of its own:
+                                                 // use the in-bond transaction's record of the invoice currency
+    // <<< NEW
+
+    var P = 'x_satr_project_a_0_';
+    var ORIG_FIELD = 'original_assessable_value'; // Item Details: Original Assessable Value (INR)
+    var exId = current.getUniqueValue();
+    var intoBondId = current.getValue('into_bond');
+    var annexure = current.getValue('annexure');
+    var invoiceIds = current.getValue('invoice_exbnd') || '';
+    var itemIds = current.getValue('item_exbond') || '';
+    var started = new GlideDateTime().getNumericValue();
+    var copied = 0;          // related records copied
+    var notProcessed = 0;    // lines with nothing to copy on the in-bond
+
+    // Values of fieldNames from a record, as a plain object
+    function pick(source, fieldNames) {
+        var values = {};
+        for (var i = 0; i < fieldNames.length; i++) {
+            values[fieldNames[i]] = source.getValue(fieldNames[i]);
+        }
+        return values;
+    }
+
+    // Inserts one record: values, then overrides on top
+    //   runRules = true lets the table's Business Rules run
+    function insertRecord(table, values, overrides, runRules) {
+        var gr = new GlideRecord(P + table);
+        gr.initialize();
+        var f;
+        for (f in values) {
+            gr.setValue(f, values[f]);
+        }
+        for (f in overrides) {
+            gr.setValue(f, overrides[f]);
+        }
+        if (!runRules) {
+            gr.setWorkflow(false);
+        }
+        copied++;
+        var insertedId = gr.insert();
+        if (!insertedId) {
+            var insertError = '';
+            try {
+                insertError = gr.getLastErrorMessage();
+            } catch (e) {
+                insertError = String(e);
+            }
+            gs.error('[EXBOND INSERT DEBUG] FAILED table=' + P + table +
+                ', overrides=' + JSON.stringify(overrides) +
+                ', error=' + insertError);
+        }
+        return insertedId;
+    }
+
+    // Records of table matching query, grouped by groupField:
+    //   { groupField value: [ {field: value}, ... ] }   (one query)
+    function loadGrouped(table, query, groupField, fieldNames) {
+        var byKey = {};
+        var gr = new GlideRecord(P + table);
+        gr.addEncodedQuery(query);
+        gr.query();
+        while (gr.next()) {
+            var k = gr.getValue(groupField);
+            if (!byKey[k]) {
+                byKey[k] = [];
+            }
+            byKey[k].push(pick(gr, fieldNames));
+        }
+        return byKey;
+    }
+
+    // Inserts copies of rows (no Business Rules)
+    function insertCopies(table, rows, overrides) {
+        for (var i = 0; rows && i < rows.length; i++) {
+            insertRecord(table, rows[i], overrides, false);
+        }
+    }
+
+    // Load Single Window rows belonging to THIS source In-bond transaction
+    // and THIS source item. These are copied only after the target item exists.
+    function loadSingleWindowForItem(sourceItemId) {
+        var rows = [];
+
+        gs.info('[EXBOND SW DEBUG] START source query. exBond=' + exId +
+            ', inBond=' + intoBondId + ', sourceItem=' + sourceItemId);
+
+        if (!intoBondId || !sourceItemId) {
+            gs.error('[EXBOND SW DEBUG] QUERY SKIPPED: missing intoBondId or sourceItemId. ' +
+                'intoBondId=' + intoBondId + ', sourceItemId=' + sourceItemId);
+            return rows;
+        }
+
+        var sw = new GlideRecord(P + 'single_window');
+        if (!sw.isValid()) {
+            gs.error('[EXBOND SW DEBUG] INVALID TABLE: ' + P + 'single_window');
+            return rows;
+        }
+
+        if (!sw.isValidField('transaction_number') || !sw.isValidField('item_number')) {
+            gs.error('[EXBOND SW DEBUG] INVALID FIELD. table=' + P + 'single_window' +
+                ', transaction_number valid=' + sw.isValidField('transaction_number') +
+                ', item_number valid=' + sw.isValidField('item_number'));
+            return rows;
+        }
+
+        sw.addQuery('transaction_number', intoBondId);
+        sw.addQuery('item_number', sourceItemId);
+        sw.query();
+
+        while (sw.next()) {
+            rows.push(pick(sw, singleWindowFields));
+        }
+
+        gs.info('[EXBOND SW DEBUG] SOURCE QUERY COMPLETE. table=' + P + 'single_window' +
+            ', query=transaction_number=' + intoBondId + '^item_number=' + sourceItemId +
+            ', rowsFound=' + rows.length);
+
+        if (rows.length === 0) {
+            var sourceItem = new GlideRecord(P + 'item_details');
+            if (sourceItem.get(sourceItemId)) {
+                gs.error('[EXBOND SW DEBUG] NO SINGLE WINDOW ROWS. Source item exists.' +
+                    ' sourceItem=' + sourceItemId +
+                    ', sourceItemSerial=' + sourceItem.getValue('item_serial_no') +
+                    ', sourceItemInvoice=' + sourceItem.getValue('invoice_item') +
+                    ', expectedInBond=' + intoBondId +
+                    '. Check the actual Single Window reference fields and their stored values.');
+            } else {
+                gs.error('[EXBOND SW DEBUG] NO SINGLE WINDOW ROWS and source item not found: ' + sourceItemId);
+            }
+        }
+
+        return rows;
+    }
+
+    // Deletes all records of table matching an encoded query, without Business Rules
+    function removeWhere(table, query) {
+        var gr = new GlideRecord(P + table);
+        gr.addEncodedQuery(query);
+       // gr.setWorkflow(false);
+        gr.deleteMultiple();
+    }
+
+    // >>> NEW (exchange rate)
+    // All copyable field values of an Import Exchange Rate record:
+    // every field except system fields, Number (auto-numbered on insert),
+    // Transaction and Invoice (set to the ex-bond values). This picks up
+    // Currency, Standard, Exchange Rate, Effective Date, Bank for
+    // non-Standard, Certificate Number and Certificate Date without
+    // guessing their internal names.
+    function exRateValues(gr) {
+        var values = {};
+        var elements = gr.getElements();
+        var count = (typeof elements.size == 'function') ? elements.size() : elements.length;
+        for (var i = 0; i < count; i++) {
+            var element = (typeof elements.get == 'function') ? elements.get(i) : elements[i];
+            var name = String(element.getName());
+            if (name.indexOf('sys_') === 0 || name == 'number' ||
+                name == EXRATE_TRX_FIELD || name == EXRATE_INV_FIELD) {
+                continue;
+            }
+            values[name] = gr.getValue(name);
+        }
+        return values;
+    }
+    // <<< NEW
+
+    var invoiceFields = [
+        'invoice_si_no', 'invoice_currency', 'exchange_rate', 'invoice_date', 'nature_of_transaction', 'terms_of_paymnet',
+        'invoice_value', 'importer_name', 'consignor_name', 'consignor_address', 'consignor_country',
+        'broker_agent_name', 'broker_agent_address', 'broker_agent_country', 'seller_name', 'seller_address',
+        'seller_country', 'third_party_name', 'third_party_address', 'third_party_country',
+        'use_consignor_as_default_amnufacturer', 'whether_buyer_seller_related',
+        'whether_relationship_examined_earlier', 'valuation_method', 'svb_reference_no', 'svb_date',
+        'custom_house', 'relationship', 'status', 'load_on', 'load_on_rate',
+        'conditions_of_restrictions_attached_to_the_sale_if_any', 'freight_currency', 'freight_amoun0',
+        'freight_rate', 'insurance_currency', 'insurance_amoun0', 'insurance_rate',
+        'applicable_for_the_invoices', 'hss_seller', 'hss', 'hss_ad_code', 'hss_rate', 'hss_amount_inr',
+        'hss_invoice_value', 'loading_currency', 'loading_amount', 'loading_rate',
+        'miscellaneous_charges_currenc0', 'miscellaneous_charges_amount', 'miscellaneous_charges',
+        'cost_of_containers_currency', 'cost_of_containers_amount', 'cost_of_containers',
+        'brokerage_and_commissions', 'brokerage_and_commissions_amount', 'brokerage_and_commissions_currency',
+        'handling_charges_currency', 'handling_charges_amount', 'handling_charges_rate_i',
+        'cost_of_packing_currency', 'cost_of_packing_amount', 'cost_of_packing', 'documentation',
+        'documentation_amount', 'documentation_currency', 'cost_of_goods_and_services_currency',
+        'cost_of_goods_and_services_amount', 'cost_of_goods_and_services_rate',
+        'royalties_and_licence_fees_currency', 'royalties_and_licence_fees', 'royalties_and_licence_fees_rate',
+        'value_of_proceeds_which_accrue_currency', 'value_of_proceeds_which_accrue_amount',
+        'value_of_proceeds_which_accrue_rate_in', 'cost_of_warranty_services_currency',
+        'cost_of_warranty_services_amount', 'cost_of_warranty_services_rate_in',
+        'other_cost_or_payment_currency', 'other_cost_or_payment_amount', 'other_cost_or_payment_rate',
+        'other_charges_and_payments_currency', 'other_charges_rate', 'other_charges_amount',
+        'whether_discount', 'discount_amount', 'discount_rate',
+        'other_charges_related_to_the_carriage_of_goods',
+        'other_charges_related_to_the_carriage_of_goods_currency',
+        'other_charges_related_to_the_carriage_of_goods_amount',
+        'if_buyer_coinsignee_and_consignor_seller_are_same', 'invoice_number'
+    ];
+
+    var esanchitFields = [
+        'document_level', 'image_ref_number', 'document_type', 'icegate_user_id', 'document_ref_number',
+        'issue_date', 'document_name', 'issuing_party_name', 'issuing_party_branch', 'issuing_party_code',
+        'issuing_party_address_1', 'issuing_party_address_2', 'issuing_party_city', 'issuing_party_pin',
+        'organization_name', 'file_type', 'place_of_issue', 'expiry_date', 'beneficiary_name',
+        'beneficiary_branch', 'beneficiary_code', 'beneficiary_address_1', 'beneficiary_address_2',
+        'beneficiary_city', 'beneficiary_pin', 'status', 'be_flag'
+    ];
+
+    var itemFields = [
+        'exbond_balance_quantity', 'item_code', 'item_description', 'generic_description', 'uom',
+        'unit_price', 'unit_price_as_per_ce', 'hsn', 'tariff_value', 'cth', 'model', 'brand',
+        'end_use_of_the_item', 'scheme_type', 'exim_scheme', 'scheme_notification', 'notification_sl_no',
+        'lic_sn_no', 'licence_item_no', 'value_debited', 'duty_debited', 'cntry_of_orig', 'manufacture',
+        'manufacturer_grower_producer_type', 'manufacture_s_country', 'type_of_item', 'accessories_if_any',
+        'nature_of_discount', 'discount_rate', 'discount_amount', 'foregone_duty',
+        'bcd', 'bcd_sl_no', 'bcd_rate', 'bcd_amount', 'aidc', 'aidc_sl_no', 'aidc_rate', 'aidc_amount',
+        'health_cess', 'health_cess_sl_no', 'health_cess_rate', 'health_cess_amount',
+        'sws', 'social_welfare_surch_sl_no', 'social_welfare_surch_rate', 'social_welfare_surch_amount',
+        'sapta', 'sapta_sl_no', 'sapta_notn_rate', 'sapta_amount',
+        'safeguard_duty', 'safeguard_duty_sl_no', 'safeguard_duty_rate', 'safeguard_duty_amount',
+        'tariff_notn', 'currency', 'tariff_sl_no', 'tariff_quantity', 'tariff_amount', 'uo0',
+        'road_infra_cess', 'road_infra_cess_sl_no', 'road_infra_cess_rate', 'road_infra_cess_amount',
+        'education_cess', 'education_cess_sl_no', 'education_cess_rate', 'education_cess_amount',
+        'sec_higher_ed_cess', 'sec_higher_ed_cess_sl_no', 'sec_higher_ed_cess_rate', 'sec_higher_ed_cess_amount',
+        'ncd', 'ncd_sl_no', 'ncd_rate', 'ncd_amount',
+        'aggregate_duty', 'aggregate_duty_sl_no', 'aggregate_duty_rate', 'aggregate_duty_amount',
+        'customs_cvd', 'custom_cvd', 'customs_cvd_sl_no', 'item_serial_no', 'supp_sr_no',
+        'cvd_duty', 'calc_method', 'cvd_amount', 'anti_dumping', 'add', 'anti_dumping_sl_no',
+        'cth_serial_no', 'supp_sr_no_add', 'add_amount', 'add_currency', 'add_quant', 'add_quantity',
+        'add_duty', 'calc_method_add', 'anti_dumping_amount',
+        'igst', 'igst_sl_no', 'igst_duty', 'igst_amount', 'exemption', 'customs_duty', 'customs_duty_sl_no',
+        'effective_duty', 'compensation_cess_duty', 'compensation_cess_sl_no',
+        'compensation_cess_effective_duty', 'compensation_cess_amount', 'compensation_cess_exemption',
+        'unit_price_sale', 'quantity_sale', 'total_sale', 'assessable_value_inr', 'duty_payable_inr'
+    ];
+
+    // Declarations / remarks / undertakings (invoice and item level)
+    var declarationFields = ['type', 'code', 'remarks'];
+
+    var singleWindowFields = ['info_type', 'info_qualifier', 'info_measure', 'info_code', 'info_text', 'uqc', 'annexure'];
+
+    var instructionFields = [
+        'document_level', 'organization', 'instruction_type', 'scheme_type', 'scheme_code', 'bond_type',
+        'notification_no', 'notification_sl_no', 'licence_no', 'licence_date', 'port_of_registration',
+        'cif_value', 'cif_balance', 'value_debited_duty'
+    ];
+
+    // ---------------------------------------------------------------
+    // 1. Into Bond changed: the old lines belong to another in-bond
+    //    -> start again. Otherwise nothing is deleted here.
+    // ---------------------------------------------------------------
+    var oldIntoBond = previous ? previous.getValue('into_bond') : '';
+    if (oldIntoBond && oldIntoBond != intoBondId) {
+        removeWhere('declaration', 'transaction=' + exId);
+        removeWhere('single_window', 'transaction_number=' + exId);
+        removeWhere('instruction', 'transaction=' + exId + '^document_level=Invoice');
+        removeWhere('item_details', 'transaction=' + exId);
+        removeWhere('invoice_details', 'transaction_number=' + exId);
+        removeWhere('e_sanchit_master', 'transaction_name=' + exId);
+        removeWhere(EXRATE_TABLE, EXRATE_TRX_FIELD + '=' + exId);   // >>> NEW (exchange rate)
+    }
+
+    // ---------------------------------------------------------------
+    // 2. What the ex-bond already has (one query each)
+    // ---------------------------------------------------------------
+    var exInvoiceBySl = {};   // invoice Sl No -> ex-bond invoice sys_id
+    var exInv = new GlideRecord(P + 'invoice_details');
+    exInv.addQuery('transaction_number', exId);
+    exInv.query();
+    while (exInv.next()) {
+        exInvoiceBySl[exInv.getValue('invoice_si_no')] = exInv.getUniqueValue();
+    }
+
+    var exItemByKey = {};     // 'invSl|itemSl' -> ex-bond item sys_id
+    var lastSerial = {};      // ex-bond invoice sys_id -> highest item S. No. on it
+    var exIt = new GlideRecord(P + 'item_details');
+    exIt.addQuery('transaction', exId);
+    exIt.query();
+    while (exIt.next()) {
+        exItemByKey[exIt.getValue('inbond_inv_sl_no') + '|' + exIt.getValue('inbond_item_sl_no')] = exIt.getUniqueValue();
+        var onInvoice = exIt.getValue('invoice_item');
+        var serialNo = parseInt(exIt.getValue('item_serial_no'), 10) || 0;
+        if (!lastSerial[onInvoice] || serialNo > lastSerial[onInvoice]) {
+            lastSerial[onInvoice] = serialNo;
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // 3. Selected invoices: reuse the existing copy, create the missing
+    // ---------------------------------------------------------------
+    var invoiceOf = {};       // in-bond invoice sys_id -> { id, slNo, number, date }
+    var selectedSl = {};      // invoice Sl Nos still selected
+    var newInvoices = [];     // in-bond invoices to copy now
+    if (invoiceIds) {
+        var invGR = new GlideRecord(P + 'invoice_details');
+        invGR.addQuery('sys_id', 'IN', invoiceIds);
+        invGR.query();
+        while (invGR.next()) {
+            var slNo = invGR.getValue('invoice_si_no');
+            selectedSl[slNo] = true;
+            invoiceOf[invGR.getUniqueValue()] = {
+                id: exInvoiceBySl[slNo] || '',
+                slNo: slNo,
+                number: invGR.getValue('invoice_number'),
+                date: invGR.getValue('invoice_date')
+            };
+            if (!exInvoiceBySl[slNo]) {
+                newInvoices.push({ src: invGR.getUniqueValue(), values: pick(invGR, invoiceFields) });
+            }
+        }
+    }
+
+    if (newInvoices.length) {
+        var newInvIds = newInvoices.map(function(n) { return n.src; }).join(',');
+
+        // Everything that belongs to these invoices (one query each)
+        var invDecl = loadGrouped('declaration', 'invoice_sr_noIN' + newInvIds + '^item_sr_noISEMPTY',
+            'invoice_sr_no', declarationFields);
+        var invES = loadGrouped('e_sanchit_master', 'document_level=Invoice^invoice_serial_numberIN' + newInvIds,
+            'invoice_serial_number', esanchitFields);
+        var invIns = loadGrouped('instruction', 'document_level=Invoice^invoiceIN' + newInvIds,
+            'invoice', instructionFields);
+
+        newInvoices.forEach(function(n) {
+            // no declarations on the in-bond invoice: nothing to copy
+            // (RUN_RULES_IF_MISSING = true lets the invoice rules create them)
+            if (!invDecl[n.src]) {
+                notProcessed++;
+            }
+            var runRules = RUN_RULES_IF_MISSING && !invDecl[n.src];
+            var id = insertRecord('invoice_details', n.values,
+                { transaction_number: exId, annexure_number: annexure }, runRules);
+            if (!id) {
+                gs.error('Ex-bond: failed to copy invoice ' + n.src);
+                delete invoiceOf[n.src];
+                return;
+            }
+            invoiceOf[n.src].id = id;
+
+            insertCopies('declaration', invDecl[n.src], { transaction: exId, invoice_sr_no: id });
+            insertCopies('e_sanchit_master', invES[n.src], { transaction_name: exId, invoice_serial_number: id });
+            insertCopies('instruction', invIns[n.src], { transaction: exId, invoice: id });
+            // (exchange rates are copied in section 3A for new AND existing invoices)
+        });
+    }
+
+    // ===============================================================
+    // >>> NEW 3A. Import Exchange Rate of every selected invoice
+    //     For each selected in-bond invoice (invoiceOf: in-bond invoice
+    //     sys_id -> ex-bond invoice sys_id, filled in section 3 for new
+    //     AND existing ex-bond invoices) the exchange-rate records whose
+    //     Invoice = the in-bond invoice are copied to the ex-bond with
+    //       Transaction = this ex-bond, Invoice = the ex-bond invoice.
+    //     Duplicates: one record per ex-bond invoice + currency. A record
+    //     that already exists is UPDATED with the in-bond values, a
+    //     missing one is inserted. Saved without Business Rules.
+    // ===============================================================
+    var exRateInserted = 0;
+    var exRateUpdated = 0;
+    var exRateNone = [];      // in-bond invoices with nothing to copy
+
+    var exRateCheck = new GlideRecord(P + EXRATE_TABLE);
+    var exRateReady = exRateCheck.isValid() &&
+        exRateCheck.isValidField(EXRATE_TRX_FIELD) &&
+        exRateCheck.isValidField(EXRATE_INV_FIELD) &&
+        exRateCheck.isValidField(EXRATE_CURRENCY_FIELD);
+    if (!exRateReady) {
+        gs.error('[EXBOND EXRATE] NOT COPIED: check table ' + P + EXRATE_TABLE + ' and its fields ' +
+            EXRATE_TRX_FIELD + ' / ' + EXRATE_INV_FIELD + ' / ' + EXRATE_CURRENCY_FIELD);
+    }
+
+    var exRateSources = [];   // in-bond invoice sys_ids that have an ex-bond invoice
+    for (var srcInvId in invoiceOf) {
+        if (invoiceOf[srcInvId].id) {
+            exRateSources.push(srcInvId);
+        }
+    }
+
+    if (exRateReady && exRateSources.length) {
+
+        // a) Exchange-rate records of the selected in-bond invoices, by invoice
+        //    (plus the in-bond transaction's records by currency, for the fallback)
+        var srcRatesByInvoice = {};   // in-bond invoice sys_id -> [ {field: value} ]
+        var bondRateByCurrency = {};  // currency sys_id -> {field: value} (first record of the in-bond)
+        var srcRate = new GlideRecord(P + EXRATE_TABLE);
+        var srcRateCond = srcRate.addQuery(EXRATE_INV_FIELD, 'IN', exRateSources.join(','));
+        if (intoBondId) {
+            srcRateCond.addOrCondition(EXRATE_TRX_FIELD, intoBondId);
+        }
+        srcRate.orderBy('sys_created_on');
+        srcRate.query();
+        while (srcRate.next()) {
+            var rateValues = exRateValues(srcRate);
+            var rateInvoice = srcRate.getValue(EXRATE_INV_FIELD);
+            var rateCurrency = srcRate.getValue(EXRATE_CURRENCY_FIELD);
+            if (rateInvoice && invoiceOf[rateInvoice]) {
+                if (!srcRatesByInvoice[rateInvoice]) {
+                    srcRatesByInvoice[rateInvoice] = [];
+                }
+                srcRatesByInvoice[rateInvoice].push(rateValues);
+            }
+            if (rateCurrency && srcRate.getValue(EXRATE_TRX_FIELD) == intoBondId &&
+                !bondRateByCurrency[rateCurrency]) {
+                bondRateByCurrency[rateCurrency] = rateValues;
+            }
+        }
+
+        // b) Currency of each selected in-bond invoice (only for the fallback)
+        var srcInvoiceCurrency = {};  // in-bond invoice sys_id -> currency sys_id
+        if (EXRATE_CURRENCY_FALLBACK) {
+            var curInv = new GlideRecord(P + 'invoice_details');
+            curInv.addQuery('sys_id', 'IN', exRateSources.join(','));
+            curInv.query();
+            while (curInv.next()) {
+                srcInvoiceCurrency[curInv.getUniqueValue()] = curInv.getValue('invoice_currency');
+            }
+        }
+
+        // c) Exchange-rate records the ex-bond already has: 'ex-bond invoice|currency' -> sys_id
+        var exRateByKey = {};
+        var exRate = new GlideRecord(P + EXRATE_TABLE);
+        exRate.addQuery(EXRATE_TRX_FIELD, exId);
+        exRate.query();
+        while (exRate.next()) {
+            var haveKey = exRate.getValue(EXRATE_INV_FIELD) + '|' + exRate.getValue(EXRATE_CURRENCY_FIELD);
+            if (!exRateByKey[haveKey]) {
+                exRateByKey[haveKey] = exRate.getUniqueValue();
+            }
+        }
+
+        // d) Insert the missing records, update the existing ones
+        for (var ri = 0; ri < exRateSources.length; ri++) {
+            var srcInvoiceId = exRateSources[ri];
+            var targetInvoiceId = invoiceOf[srcInvoiceId].id;
+
+            var rateRows = srcRatesByInvoice[srcInvoiceId] || [];
+            if (!rateRows.length && EXRATE_CURRENCY_FALLBACK &&
+                bondRateByCurrency[srcInvoiceCurrency[srcInvoiceId]]) {
+                rateRows = [bondRateByCurrency[srcInvoiceCurrency[srcInvoiceId]]];
+            }
+            if (!rateRows.length) {
+                exRateNone.push(srcInvoiceId);
+                continue;
+            }
+
+            for (var rr = 0; rr < rateRows.length; rr++) {
+                var row = rateRows[rr];
+                var rateKey = targetInvoiceId + '|' + (row[EXRATE_CURRENCY_FIELD] || '');
+                var existingRateId = exRateByKey[rateKey];
+
+                if (existingRateId) {
+                    // Already copied: bring it in line with the in-bond record
+                    var rateUpdate = new GlideRecord(P + EXRATE_TABLE);
+                    if (rateUpdate.get(existingRateId)) {
+                        var rateChanged = false;
+                        for (var rf in row) {
+                            if (rateUpdate.isValidField(rf) &&
+                                (rateUpdate.getValue(rf) || '') != (row[rf] || '')) {
+                                rateUpdate.setValue(rf, row[rf]);
+                                rateChanged = true;
+                            }
+                        }
+                        if (rateChanged) {
+                            rateUpdate.setWorkflow(false);
+                            rateUpdate.update();
+                            exRateUpdated++;
+                        }
+                    }
+                    continue;
+                }
+
+                var rateOverrides = {};
+                rateOverrides[EXRATE_TRX_FIELD] = exId;
+                rateOverrides[EXRATE_INV_FIELD] = targetInvoiceId;
+                var newRateId = insertRecord(EXRATE_TABLE, row, rateOverrides, false);
+                if (newRateId) {
+                    exRateByKey[rateKey] = newRateId;   // same run: no second copy
+                    exRateInserted++;
+                }
+            }
+        }
+    }
+
+    if (exRateNone.length) {
+        gs.warn('[EXBOND EXRATE] no exchange-rate record on in-bond invoice(s): ' + exRateNone.join(','));
+    }
+    gs.info('[EXBOND EXRATE] ' + current.getDisplayValue() + ' | inserted ' + exRateInserted +
+        ' | updated ' + exRateUpdated + ' | invoices without a rate ' + exRateNone.length);
+    // <<< NEW 3A
+
+    // ---------------------------------------------------------------
+    // 4. Selected items: keep the existing ones, create the missing
+    // ---------------------------------------------------------------
+    var selectedKey = {};     // 'invSl|itemSl' still selected
+    var newItems = [];        // in-bond items to copy now
+    var existingToFill = [];  // existing ex-bond items: { id, inAV, inQty } for the original AV
+    var selectedSourceItems = []; // all selected source items, including items already copied
+    var targetItemByKey = {};  // 'invSl|itemSl' -> target Ex-bond item sys_id
+    for (var existingKey in exItemByKey) {
+        targetItemByKey[existingKey] = exItemByKey[existingKey];
+    }
+    var inbondInvoices = Object.keys(invoiceOf);
+    if (itemIds && inbondInvoices.length) {
+        var itemGR = new GlideRecord(P + 'item_details');
+        itemGR.addQuery('sys_id', 'IN', itemIds);
+        itemGR.addQuery('invoice_item', 'IN', inbondInvoices.join(','));
+        itemGR.query();
+        while (itemGR.next()) {
+            var inv = invoiceOf[itemGR.getValue('invoice_item')];
+            var itemSl = itemGR.getValue('item_serial_no');
+            var key = inv.slNo + '|' + itemSl;
+            selectedKey[key] = true;
+            selectedSourceItems.push({ src: itemGR.getUniqueValue(), key: key, invoiceId: inv.id });
+            if (!exItemByKey[key]) {
+                newItems.push({
+                    src: itemGR.getUniqueValue(),
+                    inv: inv,
+                    itemSl: itemSl,
+                    key: key,
+                    quantity: itemGR.getValue('quantit0'),
+                    values: pick(itemGR, itemFields)
+                });
+            } else {
+                // Already copied: fill its Original AV later if it is still empty
+                existingToFill.push({
+                    id: exItemByKey[key],
+                    inAV: parseFloat(itemGR.getValue('assessable_value_inr')) || 0,
+                    inQty: parseFloat(itemGR.getValue('quantit0')) || 0
+                });
+            }
+        }
+    }
+
+    if (newItems.length) {
+        var newItemIds = newItems.map(function(n) { return n.src; }).join(',');
+
+        // Everything that belongs to these items (one query each)
+        var itemDecl = loadGrouped('declaration', 'item_sr_noIN' + newItemIds, 'item_sr_no', declarationFields);
+        var itemES = loadGrouped('e_sanchit_master', 'document_level=Item^item_serial_numberIN' + newItemIds,
+            'item_serial_number', esanchitFields);
+
+        // Quantity already taken from each in-bond line by OTHER ex-bonds:
+        // one GlideAggregate, only for the invoices of the new lines
+        //   balance = in-bond quantity - taken (never below 0)
+        var newInvSl = {};
+        newItems.forEach(function(n) { newInvSl[n.inv.slNo] = true; });
+        var taken = {};       // 'invSl|itemSl' -> sum of exbond_quantity
+        var used = new GlideAggregate(P + 'item_details');
+        used.addQuery('transaction.into_bond', intoBondId);
+        used.addQuery('transaction', '!=', exId);
+        used.addQuery('inbond_inv_sl_no', 'IN', Object.keys(newInvSl).join(','));
+        used.addAggregate('SUM', 'exbond_quantity');
+        used.groupBy('inbond_inv_sl_no');
+        used.groupBy('inbond_item_sl_no');
+        used.query();
+        while (used.next()) {
+            taken[used.getValue('inbond_inv_sl_no') + '|' + used.getValue('inbond_item_sl_no')] =
+                parseFloat(used.getAggregate('SUM', 'exbond_quantity')) || 0;
+        }
+
+        // Ex-bond item S. No.: 1, 2, 3 ... per invoice, after the lines it
+        // already has, in the order of the in-bond invoice and item S. No.
+        newItems.sort(function(a, b) {
+            return (parseInt(a.inv.slNo, 10) - parseInt(b.inv.slNo, 10)) ||
+                (parseInt(a.itemSl, 10) - parseInt(b.itemSl, 10));
+        });
+
+        newItems.forEach(function(n) {
+            var inbondQty = parseFloat(n.quantity) || 0;
+            var balance = Math.max(0, inbondQty - (taken[n.key] || 0));
+            var serial = (lastSerial[n.inv.id] || 0) + 1;
+            lastSerial[n.inv.id] = serial;
+            // Query Single Window for this exact source item and source transaction.
+            // Keep the rows in memory so they can be copied after target item insert.
+            var swRows = loadSingleWindowForItem(n.src);
+            if (!swRows.length) {
+                notProcessed++;
+            }
+            var runRules = RUN_RULES_IF_MISSING && !swRows.length;
+            var itemOverrides = {
+                invoice_item: n.inv.id,
+                transaction: exId,
+                annexure_item_details: annexure,
+                inbond_inv_sl_no: n.inv.slNo,
+                inbond_item_sl_no: n.itemSl,
+                item_serial_no: String(serial),
+                gst_inv_sl_no: n.inv.slNo,
+                gst_invoice_no: n.inv.number,
+                gst_invoice_date: n.inv.date,
+                inbond_quantity: inbondQty,
+                balance_quantity: balance,
+                exbond_balance_quantity: balance
+            };
+            // Original Assessable Value = the in-bond item's assessable value
+            if (n.values.assessable_value_inr) {
+                itemOverrides[ORIG_FIELD] = n.values.assessable_value_inr;
+            }
+            var id = insertRecord('item_details', n.values, itemOverrides, runRules);
+            if (!id || runRules) {
+                if (!id) {
+                    gs.error('Ex-bond: failed to create item from In-bond item ' + n.src);
+                }
+                return;
+            }
+
+            targetItemByKey[n.key] = id;
+
+            insertCopies('declaration', itemDecl[n.src],
+                { transaction: exId, invoice_sr_no: n.inv.id, item_sr_no: id });
+
+            // Single Window rows are copied in section 4B only.
+            insertCopies('e_sanchit_master', itemES[n.src],
+                { transaction_name: exId, invoice_serial_number: n.inv.id, item_serial_number: id });
+        });
+    }
+
+    // ---------------------------------------------------------------
+    // 4A. Existing ex-bond items with no Original AV yet: fill it from
+    //     the in-bond item (in-bond AV / in-bond qty x ex-bond qty when
+    //     the ex-bond quantity is entered, else the in-bond AV).
+    //     Saved without rules; an Original AV already filled is kept.
+    // ---------------------------------------------------------------
+    var origFilled = 0;
+    for (var ef = 0; ef < existingToFill.length; ef++) {
+        var fill = existingToFill[ef];
+        if (!fill.inAV) {
+            continue;
+        }
+        var exItem = new GlideRecord(P + 'item_details');
+        if (!exItem.get(fill.id) || !exItem.isValidField(ORIG_FIELD) || exItem.getValue(ORIG_FIELD)) {
+            continue;
+        }
+        var exQty = parseFloat(exItem.getValue('exbond_quantity')) || 0;
+        var origAV = (exQty && fill.inQty) ? fill.inAV / fill.inQty * exQty : fill.inAV;
+        exItem.setValue(ORIG_FIELD, origAV.toFixed(2));
+        exItem.setWorkflow(false);
+        exItem.update();
+        origFilled++;
+    }
+
+    // ---------------------------------------------------------------
+    // 4B. Single Window for EVERY selected item, the same as on the
+    //     in-bond item - Info Type, Qualifier, Measure, Info Code
+    //     (choice), Info Text and UQC.
+    //     A row the ex-bond item already has (same Info Type + Info
+    //     Qualifier) is UPDATED with the in-bond values, a missing row is
+    //     inserted. Re-running never duplicates rows.
+    // ---------------------------------------------------------------
+    var SW_VALUE_FIELDS = ['info_measure', 'info_code', 'info_text', 'uqc'];
+
+    function swTypeKey(row) {
+        return (row.info_type || '') + '|' + (row.info_qualifier || '');
+    }
+
+    for (var si = 0; si < selectedSourceItems.length; si++) {
+        var sourceInfo = selectedSourceItems[si];
+        var targetItemId = targetItemByKey[sourceInfo.key] || exItemByKey[sourceInfo.key];
+        if (!targetItemId || !sourceInfo.invoiceId) {
+            gs.warn('Ex-bond Single Window: target item/invoice missing. Source item=' + sourceInfo.src +
+                ', key=' + sourceInfo.key);
+            continue;
+        }
+
+        var sourceSW = loadSingleWindowForItem(sourceInfo.src);
+        if (!sourceSW.length) {
+            gs.error('[EXBOND SW DEBUG] STOPPED: source rows not found. In-bond=' + intoBondId +
+                ', source item=' + sourceInfo.src +
+                '. Expected query: transaction_number=' + intoBondId +
+                '^item_number=' + sourceInfo.src);
+            continue;
+        }
+
+        // Rows the ex-bond item already has, by Info Type + Info Qualifier
+        var existingSW = {};
+        var targetSW = new GlideRecord(P + 'single_window');
+        targetSW.addQuery('item_number', targetItemId);
+        targetSW.query();
+        while (targetSW.next()) {
+            var targetKey = swTypeKey(pick(targetSW, singleWindowFields));
+            if (!existingSW[targetKey]) {
+                existingSW[targetKey] = [];
+            }
+            existingSW[targetKey].push(targetSW.getUniqueValue());
+        }
+
+        var insertedSW = 0;
+        var updatedSW = 0;
+        for (var swi = 0; swi < sourceSW.length; swi++) {
+            var sourceRow = sourceSW[swi];
+            var rowKey = swTypeKey(sourceRow);
+
+            // Existing row: make Measure / Info Code / Text / UQC the same as the in-bond
+            var existingId = existingSW[rowKey] && existingSW[rowKey].length ? existingSW[rowKey].shift() : '';
+            if (existingId) {
+                var swUpdate = new GlideRecord(P + 'single_window');
+                if (swUpdate.get(existingId)) {
+                    var changed = [];
+                    for (var vf = 0; vf < SW_VALUE_FIELDS.length; vf++) {
+                        var fieldName = SW_VALUE_FIELDS[vf];
+                        if (swUpdate.isValidField(fieldName) &&
+                            (swUpdate.getValue(fieldName) || '') != (sourceRow[fieldName] || '')) {
+                            swUpdate.setValue(fieldName, sourceRow[fieldName]);
+                            changed.push(fieldName);
+                        }
+                    }
+                    if (changed.length) {
+                        swUpdate.setWorkflow(false);
+                        swUpdate.update();
+                        updatedSW++;
+                        gs.info('[EXBOND SW DEBUG] UPDATED ' + existingId + ' (' + rowKey + ') fields: ' +
+                            changed.join(', ') + ' | info_code=' + sourceRow.info_code);
+                    }
+                }
+                continue;
+            }
+
+            // Missing row: insert a copy
+            var swInsert = new GlideRecord(P + 'single_window');
+            swInsert.initialize();
+            for (var sf in sourceRow) {
+                if (swInsert.isValidField(sf) && sf != 'sys_id') {
+                    swInsert.setValue(sf, sourceRow[sf]);
+                } else if (!swInsert.isValidField(sf)) {
+                    gs.warn('[EXBOND SW DEBUG] SOURCE FIELD NOT VALID ON TARGET: ' + sf);
+                }
+            }
+            swInsert.setValue('transaction_number', exId);
+            swInsert.setValue('invoice_number', sourceInfo.invoiceId);
+            swInsert.setValue('item_number', targetItemId);
+            if (swInsert.isValidField('annexure')) {
+                swInsert.setValue('annexure', annexure);
+            }
+
+            var newSWId = swInsert.insert();
+            if (newSWId) {
+                insertedSW++;
+                gs.info('[EXBOND SW DEBUG] INSERTED ' + newSWId + ' (' + rowKey + ') | info_code=' +
+                    sourceRow.info_code + ' | sourceItem=' + sourceInfo.src + ', targetItem=' + targetItemId);
+            } else {
+                var swInsertError = '';
+                try {
+                    swInsertError = swInsert.getLastErrorMessage();
+                } catch (swErr) {
+                    swInsertError = String(swErr);
+                }
+                gs.error('[EXBOND SW DEBUG] INSERT FAILED. sourceItem=' + sourceInfo.src +
+                    ', targetItem=' + targetItemId + ', error=' + swInsertError);
+                gs.addErrorMessage('Single Window insert failed for source item ' + sourceInfo.src +
+                    '. Check System Logs for [EXBOND SW DEBUG] INSERT FAILED.');
+            }
+        }
+
+        gs.info('[EXBOND SW DEBUG] ITEM SUMMARY. sourceItem=' + sourceInfo.src +
+            ', targetItem=' + targetItemId + ', sourceRows=' + sourceSW.length +
+            ', inserted=' + insertedSW + ', updated=' + updatedSW);
+    }
+
+    // ---------------------------------------------------------------
+    // 5. Remove what is no longer selected (only if REMOVE_UNSELECTED = true)
+    // ---------------------------------------------------------------
+    if (REMOVE_UNSELECTED) {
+        var dropItems = [];
+        for (var ek in exItemByKey) {
+            if (!selectedKey[ek] || !selectedSl[ek.split('|')[0]]) {
+                dropItems.push(exItemByKey[ek]);
+            }
+        }
+        if (dropItems.length) {
+            var di = dropItems.join(',');
+            removeWhere('declaration', 'item_sr_noIN' + di);
+            removeWhere('single_window', 'item_numberIN' + di);
+            removeWhere('e_sanchit_master', 'item_serial_numberIN' + di);
+            removeWhere('item_details', 'sys_idIN' + di);
+        }
+
+        var dropInvoices = [];
+        for (var sl in exInvoiceBySl) {
+            if (!selectedSl[sl]) {
+                dropInvoices.push(exInvoiceBySl[sl]);
+            }
+        }
+        if (dropInvoices.length) {
+            var dv = dropInvoices.join(',');
+            removeWhere('declaration', 'invoice_sr_noIN' + dv);
+            removeWhere('instruction', 'invoiceIN' + dv);
+            removeWhere('e_sanchit_master', 'invoice_serial_numberIN' + dv);
+            removeWhere(EXRATE_TABLE, EXRATE_TRX_FIELD + '=' + exId + '^' + EXRATE_INV_FIELD + 'IN' + dv); // >>> NEW (exchange rate)
+            removeWhere('invoice_details', 'sys_idIN' + dv);
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // 6. Job-level e-Sanchit: copy only the ones the ex-bond does not
+    //    have yet (matched on document name + reference + type)
+    // ---------------------------------------------------------------
+    if (intoBondId) {
+        var haveJob = {};
+        var exJob = new GlideRecord(P + 'e_sanchit_master');
+        exJob.addQuery('transaction_name', exId);
+        exJob.addQuery('document_level', 'Job');
+        exJob.query();
+        while (exJob.next()) {
+            haveJob[exJob.getValue('document_name') + '|' + exJob.getValue('document_ref_number') + '|' +
+                exJob.getValue('document_type')] = true;
+        }
+
+        var jobES = new GlideRecord(P + 'e_sanchit_master');
+        jobES.addQuery('transaction_name', intoBondId);
+        jobES.addQuery('document_level', 'Job');
+        jobES.query();
+        while (jobES.next()) {
+            var jk = jobES.getValue('document_name') + '|' + jobES.getValue('document_ref_number') + '|' +
+                jobES.getValue('document_type');
+            if (haveJob[jk]) {
+                continue;
+            }
+            insertRecord('e_sanchit_master', pick(jobES, esanchitFields), { transaction_name: exId }, false);
+            haveJob[jk] = true;
+        }
+    }
+
+    gs.info('ExBond copy: ' + current.getDisplayValue() + ' | new invoices ' + newInvoices.length +
+        ' | new items ' + newItems.length + ' | records inserted ' + copied +
+        ' | original AV filled on existing items ' + origFilled +
+        ' | nothing to copy on in-bond ' + notProcessed +
+        ' | ' + (new GlideDateTime().getNumericValue() - started) + ' ms');
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-04 13:32:28</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>4a10b69d2beaa61035c0fedfce91bfb0</sys_id>
+        <sys_mod_count>187</sys_mod_count>
+        <sys_name>Create invoice - item records for exbond</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_4a10b69d2beaa61035c0fedfce91bfb0</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-08 06:49:00</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=4a10b69d2beaa61035c0fedfce91bfb0"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>4a10b69d2beaa61035c0fedfce91bfb0</id>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-04 13:32:27</sys_created_on>
+        <sys_id>64f0b69d2beaa61035c0fedfce91bf6b</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-07-04 13:32:27</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field/>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>OnLoad Feright</name>
+        <order/>
+        <script><![CDATA[function onLoad() {
+
+    // Invoice Value
+    var invoiceValue = parseFloat(
+        (g_form.getValue('invoice_value') || "0").replace(/,/g, '')
+    ) || 0;
+
+    // Miscellaneous Charges
+    var miscAmount = parseFloat(
+        (g_form.getValue('miscellaneous_charges_amount') || "0").replace(/,/g, '')
+    ) || 0;
+
+    var invoiceCurrency = g_form.getValue('invoice_currency');
+    var miscCurrency = g_form.getValue('miscellaneous_charges_currenc0');
+
+    var invoiceRate = parseFloat(g_form.getValue('exchange_rate')) || 1;
+    var miscRate = parseFloat(g_form.getValue('miscellaneous_exchange_rate')) || 1;
+
+    // Add Miscellaneous Charges
+    // if (miscAmount > 0 && !g_form.getValue('freight_rate')) {
+
+    //     if (invoiceCurrency == miscCurrency) {
+    //         invoiceValue += miscAmount;
+    //     } else {
+    //         var miscInInvoiceCurrency = (miscAmount * miscRate) / invoiceRate;
+    //         invoiceValue += miscInInvoiceCurrency;
+    //     }
+
+    // }
+
+    // Freight Amount
+    var freightAmount = parseFloat(
+        (g_form.getValue('freight_amoun0') || "0").replace(/,/g, '')
+    ) || 0;
+
+    if (!g_form.getValue('freight_currency')) {
+        return;
+    }
+
+    g_form.getReference('freight_currency', function(freightCurrencyRef) {
+
+        var freightRate = parseFloat(freightCurrencyRef.u_rate_import) || 1;
+
+        // Maximum Freight = 20% of Invoice Value
+		var maxAllowed="";
+		if(g_form.getValue("freight_rate")){
+        maxAllowed = ((invoiceValue+miscAmount) * 0.20 * invoiceRate) / freightRate;
+		}
+		else
+		{
+			maxAllowed=(invoiceValue*0.20*invoiceRate)/freightRate;
+		}
+
+        freightAmount = Math.round(freightAmount * 100) / 100;
+        maxAllowed = Math.round(maxAllowed * 100) / 100;
+
+        // Debug
+        // alert(
+        //     "Invoice Total : " + invoiceValue.toFixed(2) +
+        //     "\nInvoice Rate : " + invoiceRate +
+        //     "\nFreight Rate : " + freightRate +
+        //     "\nFreight : " + freightAmount.toFixed(2) +
+        //     "\nMax Allowed : " + maxAllowed.toFixed(2)
+        // );
+
+        if (freightAmount > maxAllowed) {
+
+            // g_form.showFieldMsg(
+            //     'freight_amoun0',
+            //     'Freight amount (' + freightAmount.toFixed(2) +
+            //     ') exceeds the maximum allowed 20% (' +
+            //     maxAllowed.toFixed(2) + ').',
+            //     'error'
+            // );
+
+            // Optional popup
+            alert(
+                "Freight amount exceeds the maximum allowed 20%.\n\n" +
+                "Entered Freight : " + freightAmount.toFixed(2) +
+                "\nMaximum Allowed : " + maxAllowed.toFixed(2)
+            );
+
+        }
+
+    });
+
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-14 10:00:59</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>3f7c81022b8ec35035c0fedfce91bfa4</sys_id>
+        <sys_mod_count>19</sys_mod_count>
+        <sys_name>OnLoad Feright</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_3f7c81022b8ec35035c0fedfce91bfa4</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-06 08:32:35</sys_updated_on>
+        <table>x_satr_project_a_0_invoice_details</table>
+        <type>onLoad</type>
+        <ui_type>0</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

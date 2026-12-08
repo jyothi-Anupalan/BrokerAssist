@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_export_item_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_export_item_details">scheme_codeVALCHANGES^EQ<item endquery="false" field="scheme_code" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>RodtepCalculation for Controls </name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous) {
+	gs.info("Scripting 1  : ")
+    var product = parseFloat(current.product_value) || 0;
+    if (!current.invoice_no)
+        return;
+	gs.info("Scripting 2  : ")
+    var invoiceGr = new GlideRecord('x_satr_project_a_0_export_invoice');
+    if (!invoiceGr.get(current.invoice_no)) {
+        gs.info("Invoice not found: " + current.invoice_no);
+        return;
+    }
+	gs.info("Scripting 3  : ")
+    var invoiceValue = parseFloat(invoiceGr.invoice_value) || 0;
+    var packingCharges = parseFloat(invoiceGr.packing_fob_value) || 0;
+
+    // ✅ Adjusted Invoice Value
+    var adjustedInvoiceValue = invoiceValue + packingCharges;
+	gs.info("Scripting 4  : " + adjustedInvoiceValue);
+    var freight = parseFloat(invoiceGr.freight_amount) || 0;
+    var insurance = parseFloat(invoiceGr.insurance_amount) || 0;
+    var commissionAmount = parseFloat(invoiceGr.commission_amount) || 0;
+    var commissionRate = parseFloat(invoiceGr.commission_rate) || 0;
+
+    /* -------- Export Rate -------- */
+    var exportRateValue = 0;
+    var currencyGr = new GlideRecord('fx_currency');
+	gs.info("Scripting 5  : " + currencyGr)
+    if (currencyGr.get(invoiceGr.invoice_currency) && currencyGr.u_rate_export) {
+        exportRateValue = parseFloat(currencyGr.u_rate_export) || 0;
+    } else if (invoiceGr.export_transaction && invoiceGr.export_transaction.unit_in_rupees) {
+        exportRateValue = parseFloat(invoiceGr.export_transaction.unit_in_rupees) || 0;
+    }
+	gs.info("Scripting 6  : ")
+    if (exportRateValue <= 0) {
+        gs.info("No valid export rate. FOB = 0");
+        //current.fob_value = 0;
+        return;
+    }
+
+    /* -------- Proportional Freight & Insurance -------- */
+    var itemFreight = adjustedInvoiceValue > 0 ?
+        (freight / adjustedInvoiceValue) * product : 0;
+
+    var itemInsurance = adjustedInvoiceValue > 0 ?
+        (insurance / adjustedInvoiceValue) * product : 0;
+
+    /* -------- FOB before commission -------- */
+    var baseFOB = (product * exportRateValue) - itemFreight - itemInsurance;
+    var fob = baseFOB;
+	gs.info("Scripting 7  : " + fob)
+    /* -------- Commission Logic -------- */
+    var actualCommission = adjustedInvoiceValue > 0 ?
+        (commissionAmount / adjustedInvoiceValue) * (product * exportRateValue) : 0;
+
+    var maxAllowed = fob * 0.125; // 12.5%
+
+    if (actualCommission > maxAllowed || commissionRate > 12.5) {
+        fob = Math.max(fob - (actualCommission - maxAllowed), 0);
+    }
+
+    fob = parseFloat(fob.toFixed(2));
+    //current.fob_value = fob;
+
+    /* -------- RODTEP Calculation -------- */
+    var rate = parseFloat(current.rate) || 0;       // ✅ update field name
+    var capValue = parseFloat(current.cap_value) || 0;
+	var quantity = parseFloat(current.quantit0) ||0;
+
+    var rodtepAmount = (fob * rate) / 100;
+
+    if (capValue === 0 || quantity === 0 ) {
+        current.rodtep_amount_inr = rodtepAmount.toFixed(4);
+    }else{
+		current.rodtep_amount_inr = parseFloat(capValue) * parseFloat(quantity);
+	}
+
+    /* -------- Logs -------- */
+    gs.info(
+        "Invoice: " + invoiceGr.number +
+        ", Product: " + product +
+        ", Adjusted Invoice: " + adjustedInvoiceValue +
+        ", Freight: " + itemFreight.toFixed(2) +
+        ", Insurance: " + itemInsurance.toFixed(2) +
+        ", Base FOB: " + baseFOB.toFixed(2) +
+        ", Commission: " + actualCommission.toFixed(2) +
+        ", Final FOB: " + fob
+    );
+	gs.info("Scripting 9  : " + fob);
+	current.update();
+
+})(current, previous);
+]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2026-01-14 11:38:40</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>4996153b93563a10a36507dbd7373c2e</sys_id>
+        <sys_mod_count>10</sys_mod_count>
+        <sys_name>RodtepCalculation for Controls </sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_4996153b93563a10a36507dbd7373c2e</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2026-01-15 17:30:20</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=4996153b93563a10a36507dbd7373c2e"/>
+</record_update>

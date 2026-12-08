@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ws_operation">
+    <sys_ws_operation action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <consumes>application/json,application/xml,text/xml</consumes>
+        <consumes_customized>false</consumes_customized>
+        <default_operation_uri/>
+        <enforce_acl/>
+        <http_method>GET</http_method>
+        <name>preview</name>
+        <operation_script><![CDATA[(function process(/*RESTAPIRequest*/ request, /*RESTAPIResponse*/ response) {
+
+    // implement resource here
+	var htmlContent = request.queryParams.html;
+
+    if (!htmlContent) {
+        response.setStatus(400);
+        response.getStreamWriter().writeString("Missing HTML content");
+        return;
+    }
+
+    // Decode URL-encoded HTML
+    htmlContent = decodeURIComponent(htmlContent);
+
+    // Generate PDF
+    var pdfGen = new sn_pdfgeneratorutils.PDFGenerationAPI();
+    var result = pdfGen.convertToPDF(htmlContent); // Don't pass table/sys_id
+
+    if (result.success && result.content) {
+        var pdfBytes = GlideStringUtil.base64DecodeAsBytes(result.content);
+
+        response.setContentType('application/pdf');
+        response.setHeader('Content-Disposition', 'inline; filename="CDF_preview.pdf"');
+        response.getStreamWriter().write(pdfBytes);  // Inline view
+    } else {
+        response.setStatus(500);
+        response.getStreamWriter().writeString("PDF generation failed: " + result.message);
+    }
+
+})(request, response);]]></operation_script>
+        <operation_uri>/api/x_satr_project_a_0/pdf_preview_api</operation_uri>
+        <produces>application/json,application/xml,text/xml</produces>
+        <produces_customized>false</produces_customized>
+        <relative_path>/</relative_path>
+        <request_example/>
+        <requires_acl_authorization>false</requires_acl_authorization>
+        <requires_authentication>false</requires_authentication>
+        <requires_snc_internal_role>false</requires_snc_internal_role>
+        <short_description/>
+        <support_trailing_slash>false</support_trailing_slash>
+        <sys_class_name>sys_ws_operation</sys_class_name>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-23 07:22:28</sys_created_on>
+        <sys_id>1e1949ff93e52210a36507dbd7373c75</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>preview</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ws_operation_1e1949ff93e52210a36507dbd7373c75</sys_update_name>
+        <sys_updated_by>nishitha.kannan@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-23 07:22:28</sys_updated_on>
+        <web_service_definition display_value="PDF Preview API">9cf8c5ff93e52210a36507dbd7373c7a</web_service_definition>
+        <web_service_version/>
+    </sys_ws_operation>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>1e1949ff93e52210a36507dbd7373c75</id>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-23 07:22:27</sys_created_on>
+        <sys_id>df798dff93e52210a36507dbd7373cb5</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>nishitha.kannan@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-23 07:22:27</sys_updated_on>
+        <table>sys_ws_operation</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

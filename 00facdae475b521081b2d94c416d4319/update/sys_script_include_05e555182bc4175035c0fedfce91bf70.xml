@@ -1,0 +1,618 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.ProductMasterItemSync </api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>ProductMasterItemSync </name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[// =====================================================================
+// Script Include: ProductMasterItemSync
+//   Application:    Project Automation (x_satr_project_a_0)
+//   Client callable: unticked
+//   Accessible from: This application scope only
+//
+// Everything the item_details Business Rule
+// "updateItemDetailsBasedOnProductMaster" did, in one place:
+//   - FTA check
+//   - find the Product Master (approved first, then any status)
+//   - no Product Master at all -> "Product Master" task for the item
+//   - createMissingTask(): task for the button's "Create tasks"
+//   - copy generic description, HSN, UOM, BCD / AIDC / SWS / IGST with
+//     Sl Nos and rates (BCD skipped for FTA)
+//   - e-Sanchit documents: issue/expiry checks, link to the transaction,
+//     copy attachments once (per item, or for the whole transaction with
+//     linkDocumentsForTransaction())
+//
+// applyToItem() only SETS fields on the item record it is given; the
+// caller saves it (the Business Rule is "before", LoadDetails calls
+// update()).
+// =====================================================================
+var ProductMasterItemSync = Class.create();
+
+// Session flag: while set, the Business Rule does nothing (LoadDetails
+// has already applied the Product Master to the item it is saving)
+ProductMasterItemSync.SKIP_FLAG = 'x_satr_project_a_0_skip_pm_item_sync';
+
+ProductMasterItemSync.DOC_FIELDS = [
+    'existing_document_bis',
+    'existing_document_cdsco_license',
+    'existing_document_chims',
+    'existing_document_council_of_leather_exp',
+    'existing_document_cpcb',
+    'existing_document_dgca',
+    'existing_document_drug_license',
+    'existing_document_epr',
+    'existing_document_fssai',
+    'existing_document_lmpc',
+    'existing_document_md_15',
+    'existing_document_nfmims',
+    'existing_document_peso',
+    'existing_document_pims',
+    'existing_document_restrictied_license',
+    'existing_document_rubber_board',
+    'existing_document_sims',
+    'existing_document_tea_board',
+    'existing_document_tec',
+    'existing_document_tobacco_board'
+];
+
+ProductMasterItemSync.prototype = {
+
+    initialize: function() {
+        this.P = 'x_satr_project_a_0_';
+    },
+
+    // -----------------------------------------------------------------
+    // Applies the Product Master to one item_details record.
+    //   item               : item_details GlideRecord (current in the BR)
+    //   options.anyStatus  : true  = also copy from a master that is not
+    //                                approved yet (the UI Action button)
+    //                        false = copy only from an approved master
+    //                                (the Business Rule, as before)
+    // Returns { found, status, productMaster, copied, taskCreated }
+    // -----------------------------------------------------------------
+    applyToItem: function(item, options) {
+        options = options || {};
+        var result = { found: false, status: '', productMaster: '', copied: false, taskCreated: false,
+            docs: { linked: 0, attachments: 0, skipped: [] } };
+
+        // STEP 1: FTA instruction on the transaction?
+        var isFTA = this._isFTA(item.getValue('transaction'));
+
+        // STEP 2: Transaction
+        var transactionGR = new GlideRecord(this.P + 'transaction');
+        if (!transactionGR.get(item.getValue('transaction'))) {
+            gs.addErrorMessage('ERROR: Transaction record not found');
+            result.status = 'no_transaction';
+            return result;
+        }
+
+        // STEP 3: Organization
+        var organization = transactionGR.getValue('organization_name') || '';
+        var itemCode = item.getValue('item_code');
+
+        // STEP 4: Product Master - approved first
+        var productMaster = this._findProductMaster(itemCode, organization, true);
+
+        if (productMaster) {
+            item.setValue('pm_found', '1');
+            result.status = 'approved';
+            gs.info('ProductMasterItemSync | Product Master FOUND. item_code="' + itemCode +
+                '" organization="' + organization + '" Product Master sys_id=' + productMaster.getUniqueValue());
+        } else {
+            gs.info('ProductMasterItemSync | No approved Product Master found. item_code="' + itemCode +
+                '" organization="' + organization + '" line_item=' + item.getUniqueValue());
+
+            var pmAnyStatus = this._findProductMaster(itemCode, organization, false);
+
+            if (pmAnyStatus) {
+                // Product Master exists, so no task
+                item.setValue('pm_found', '1');
+                result.status = pmAnyStatus.getValue('status');
+                gs.info('ProductMasterItemSync | Product Master exists, but status is "' + pmAnyStatus.getValue('status') +
+                    '" instead of approved. sys_id=' + pmAnyStatus.getUniqueValue());
+
+                if (!options.anyStatus) {
+                    result.found = true;
+                    result.productMaster = pmAnyStatus.getUniqueValue();
+                    return result;
+                }
+                productMaster = pmAnyStatus;   // button: copy from it anyway
+            } else {
+                // No Product Master at all -> task for this item
+                gs.info('ProductMasterItemSync | No Product Master exists at all. Creating/checking task for item: ' +
+                    item.getDisplayValue('item_code'));
+                result.status = 'none';
+                result.taskCreated = this._createTask(item, transactionGR).created;
+                return result;
+            }
+        }
+
+        result.found = true;
+        result.productMaster = productMaster.getUniqueValue();
+
+        this._copyFields(item, productMaster, isFTA);
+        result.docs = this._processDocuments(item, productMaster);
+
+        // STEP 14: HSN validation
+        if (item.getValue('hsn') != productMaster.getValue('harmonized_system_hs_code')) {
+            gs.info('ProductMasterItemSync | HSN Code is not matching with product master. Item: ' + itemCode);
+        }
+
+        result.copied = true;
+        return result;
+    },
+
+    // -----------------------------------------------------------------
+    // STEPS 5-10: description, HSN, UOM and the duty notifications
+    // -----------------------------------------------------------------
+    _copyFields: function(item, productMaster, isFTA) {
+
+        // Generic description only when the item has none
+        if (!item.getValue('generic_description')) {
+            item.setValue('generic_description', productMaster.getValue('generic_description') || '');
+        }
+
+        // HSN / UOM only when the master has one (never blank the item)
+        if (productMaster.getValue('harmonized_system_hs_code')) {
+            item.setValue('hsn', productMaster.getValue('harmonized_system_hs_code'));
+        }
+        if (productMaster.getValue('base_unit_of_measure_uom')) {
+            item.setValue('uom', productMaster.getValue('base_unit_of_measure_uom'));
+        }
+
+        var hsnRec = item.hsn.getRefRecord();
+        var standardRate = hsnRec.isValidRecord() ? (hsnRec.getValue('u_standard_rate') || '') : '';
+
+        // BCD (not for FTA)
+        if (!isFTA) {
+            if (productMaster.getValue('bcd')) {
+                item.setValue('bcd', productMaster.getValue('bcd'));
+                item.setValue('bcd_sl_no', this._refValue(productMaster, 'bcd', 'u_serial_number'));
+                item.setValue('bcd_rate', this._refValue(productMaster, 'bcd', 'u_rate'));
+            } else if (!item.getValue('bcd')) {
+                item.setValue('bcd_rate', standardRate);
+            }
+        }
+
+        // AIDC
+        if (productMaster.getValue('aidc')) {
+            item.setValue('aidc', productMaster.getValue('aidc'));
+            item.setValue('aidc_sl_no', this._refValue(productMaster, 'aidc', 'u_serial_no'));
+            item.setValue('aidc_rate', this._refValue(productMaster, 'aidc', 'u_rate'));
+        } else if (!item.getValue('aidc')) {
+            item.setValue('aidc_rate', standardRate);
+        }
+
+        // SWS
+        if (productMaster.getValue('sws')) {
+            item.setValue('sws', productMaster.getValue('sws'));
+            item.setValue('social_welfare_surch_sl_no', this._refValue(productMaster, 'sws', 'u_serial_no'));
+            item.setValue('social_welfare_surch_rate', this._refValue(productMaster, 'sws', 'u_rate'));
+        } else {
+            item.setValue('social_welfare_surch_rate', 10);
+        }
+
+        // IGST
+        if (productMaster.getValue('igst')) {
+            item.setValue('igst', productMaster.getValue('igst'));
+            item.setValue('igst_sl_no', this._refValue(productMaster, 'igst', 'u_serial_no'));
+            item.setValue('igst_duty', this._refValue(productMaster, 'igst', 'u_rate'));
+        } else if (!item.getValue('igst')) {
+            item.setValue('igst_duty', standardRate);
+        }
+    },
+
+    // -----------------------------------------------------------------
+    // STEPS 11-13: e-Sanchit documents of the Product Master
+    // A document field may hold one document or a list (id1,id2,...).
+    // Each valid document is linked to the transaction and its files are
+    // copied there once.
+    // Returns { linked, attachments, skipped: [reason, ...] }
+    // -----------------------------------------------------------------
+    _processDocuments: function(item, productMaster, seen) {
+        var summary = { linked: 0, attachments: 0, skipped: [] };
+        var transactionSysId = item.getValue('transaction');
+        var processedDocs = seen || {};   // shared across masters to handle each document once
+
+        for (var i = 0; i < ProductMasterItemSync.DOC_FIELDS.length; i++) {
+            var field = ProductMasterItemSync.DOC_FIELDS[i];
+            if (!productMaster.isValidField(field)) {
+                continue;
+            }
+            var ids = (productMaster.getValue(field) || '').split(',');
+
+            for (var d = 0; d < ids.length; d++) {
+                var docId = ids[d].replace(/^\s+|\s+$/g, '');
+
+                // Skip empty / duplicate
+                if (!docId || processedDocs[docId]) {
+                    continue;
+                }
+                processedDocs[docId] = true;
+
+                var eSanchit = new GlideRecord(this.P + 'e_sanchit_master');
+                if (!eSanchit.get(docId)) {
+                    summary.skipped.push(field + ': document ' + docId + ' not found');
+                    continue;
+                }
+                var docName = eSanchit.getDisplayValue('document_name') || eSanchit.getDisplayValue();
+
+                // Issue date is required
+                if (!eSanchit.getValue('issue_date')) {
+                    var noIssueDateMsg = 'No issue date found for document: ' + docName +
+                        ' (Product Master: ' + productMaster.getValue('number') + ')';
+                    gs.addErrorMessage(noIssueDateMsg);
+                    this._appendTransactionRemark(transactionSysId, noIssueDateMsg);
+                    summary.skipped.push(docName + ': no issue date');
+                    continue;
+                }
+
+                // Expiry date must be after today
+                var endDate = eSanchit.getValue('expiry_date');
+                if (endDate) {
+                    var today = new GlideDate();
+                    var expiryDate = new GlideDate();
+                    expiryDate.setValue(endDate);
+                    if (expiryDate.compareTo(today) <= 0) {
+                        var expiredMsg = "Document expired - expiry date must be greater than today's date. Document: " + docName;
+                        gs.addErrorMessage(expiredMsg);
+                        this._appendTransactionRemark(transactionSysId, expiredMsg);
+                        summary.skipped.push(docName + ': expired ' + eSanchit.getDisplayValue('expiry_date'));
+                        continue;
+                    }
+                }
+
+                // Link the document to the transaction
+                var link = this._linkToTransaction(eSanchit, transactionSysId);
+                if (link.ok) {
+                    summary.linked++;
+                } else {
+                    summary.skipped.push(docName + ': not linked - ' + link.reason);
+                }
+
+                // Copy its files to the transaction once
+                var fileCount = this._attachmentCount(this.P + 'e_sanchit_master', eSanchit.getUniqueValue());
+                if (fileCount === 0) {
+                    summary.skipped.push(docName + ': no file attached to the e-Sanchit record');
+                    continue;
+                }
+                if (this._alreadyCopiedToTransaction(eSanchit.getUniqueValue(), transactionSysId)) {
+                    gs.info('ProductMasterItemSync | Attachment already present on Transaction, skipping re-copy. ' +
+                        'Source E-Sanchit: ' + eSanchit.getUniqueValue() + ' | Target Transaction: ' + transactionSysId);
+                    continue;
+                }
+
+                gs.getSession().putClientData('x_satr_project_a_0_skip_esanchit_attachment_br', 'true');
+                try {
+                    new GlideSysAttachment().copy(
+                        this.P + 'e_sanchit_master', eSanchit.getUniqueValue(),
+                        this.P + 'transaction', transactionSysId);
+                    summary.attachments += fileCount;
+                    gs.info('ProductMasterItemSync | Attachments copied. Source E-Sanchit: ' + eSanchit.getUniqueValue() +
+                        ' | Target Transaction: ' + transactionSysId + ' | Files: ' + fileCount);
+                } catch (ex) {
+                    summary.skipped.push(docName + ': copy failed - ' + ex);
+                    gs.error('ProductMasterItemSync | Attachment copy failed. Source E-Sanchit: ' + eSanchit.getUniqueValue() +
+                        ' | Target Transaction: ' + transactionSysId + ' | Error: ' + ex);
+                } finally {
+                    gs.getSession().putClientData('x_satr_project_a_0_skip_esanchit_attachment_br', '');
+                }
+            }
+        }
+
+        return summary;
+    },
+
+    // -----------------------------------------------------------------
+    // e-Sanchit documents of every Product Master used on a transaction
+    // (any status), whether or not the items are already mapped.
+    // Each document is handled once. Returns
+    // { linked, attachments, skipped: [reason, ...], masters }
+    // -----------------------------------------------------------------
+    linkDocumentsForTransaction: function(transactionSysId) {
+        var total = { linked: 0, attachments: 0, skipped: [], masters: 0 };
+
+        var tx = new GlideRecord(this.P + 'transaction');
+        if (!tx.get(transactionSysId)) {
+            total.skipped.push('transaction not found');
+            return total;
+        }
+
+        var codes = {};
+        var it = new GlideRecord(this.P + 'item_details');
+        it.addQuery('transaction', transactionSysId);
+        it.addNotNullQuery('item_code');
+        it.query();
+        while (it.next()) {
+            codes[it.getValue('item_code')] = true;
+        }
+        var codeList = [];
+        for (var code in codes) {
+            codeList.push(code);
+        }
+        if (!codeList.length) {
+            total.skipped.push('no item codes on the transaction');
+            return total;
+        }
+
+        // _processDocuments only needs the transaction from the item
+        var holder = {
+            getValue: function(field) {
+                return field == 'transaction' ? transactionSysId : '';
+            }
+        };
+        var seen = {};
+
+        var pm = new GlideRecord(this.P + 'product_master');
+        pm.addQuery('organization', tx.getValue('organization_name'));
+        pm.addQuery('item_code', 'IN', codeList.join(','));
+        pm.query();
+        while (pm.next()) {
+            total.masters++;
+            var docs = this._processDocuments(holder, pm, seen);
+            total.linked += docs.linked;
+            total.attachments += docs.attachments;
+            total.skipped = total.skipped.concat(docs.skipped);
+        }
+
+        // Say why nothing was linked
+        if (!total.masters) {
+            total.skipped.push('no Product Master found for organization ' +
+                tx.getDisplayValue('organization_name') + ' and these item codes');
+        } else if (!total.linked && !total.skipped.length) {
+            var docCount = 0;
+            for (var id in seen) {
+                docCount++;
+            }
+            if (!docCount) {
+                total.skipped.push('The ' + total.masters + ' Product Master(s) have no PGA document selected');
+            }
+        }
+        gs.info('ProductMasterItemSync | linkDocumentsForTransaction ' + tx.getValue('number') +
+            ' | masters=' + total.masters + ' linked=' + total.linked + ' files=' + total.attachments +
+            ' skipped=' + total.skipped.join('; '));
+
+        return total;
+    },
+
+    // -----------------------------------------------------------------
+    // Button "Create tasks": a "Product Master" task for an item whose
+    // item code is not in Product Master, assigned to the importer's
+    // primary contact (who then creates the Product Master).
+    // An existing task of the item is reassigned to the primary contact
+    // instead of creating a duplicate.
+    // Returns { created, updated, task, assignedTo, reason }
+    // -----------------------------------------------------------------
+    createMissingTask: function(item) {
+        var transactionGR = new GlideRecord(this.P + 'transaction');
+        if (!transactionGR.get(item.getValue('transaction'))) {
+            return { created: false, updated: false, task: '', assignedTo: '', reason: 'transaction not found' };
+        }
+        return this._createTask(item, transactionGR, { updateExisting: true });
+    },
+
+    // -----------------------------------------------------------------
+    // One "Product Master" task per item, assigned to the primary contact
+    // of the transaction's importer branch.
+    //   options.description   : short description (default: "not available")
+    //   options.productMaster : Product Master sys_id to link (optional)
+    //   options.updateExisting: true = update the item's existing task
+    //                           false = leave it (no duplicate)
+    // Returns { created, updated, task, assignedTo, reason }
+    // -----------------------------------------------------------------
+    _createTask: function(item, transactionGR, options) {
+        options = options || {};
+        var result = { created: false, updated: false, task: '', assignedTo: '', reason: '' };
+
+        var importerSysId = transactionGR.getValue('x_satr_project_a_0_importer_name');
+        if (!importerSysId) {
+            result.reason = 'no importer on the transaction';
+            return result;
+        }
+
+        var importerGR = new GlideRecord(this.P + 'branches');
+        if (!importerGR.get(importerSysId)) {
+            result.reason = 'importer branch not found';
+            return result;
+        }
+
+        var primaryContact = importerGR.getValue('primary_contact');
+        if (!primaryContact) {
+            result.reason = 'no primary contact on importer ' + importerGR.getDisplayValue();
+            return result;
+        }
+        result.assignedTo = importerGR.getDisplayValue('primary_contact');
+
+        var transactionSysId = transactionGR.getUniqueValue();
+        var itemSysId = item.getUniqueValue();
+
+        var description = options.description ||
+            ('Item Code is not available In Product Master: ' + item.getDisplayValue('item_code') +
+                ' and Organization: ' + transactionGR.getDisplayValue('organization_name') +
+                ' Transaction ' + transactionGR.getValue('number'));
+
+        var existing = this._existingTask(transactionSysId, itemSysId);
+        if (existing) {
+            result.task = existing.getDisplayValue('number');
+
+            if (!options.updateExisting) {
+                gs.info('ProductMasterItemSync | Duplicate task prevented. Item=' + item.getDisplayValue('item_code') +
+                    ' | Existing Task=' + result.task);
+                result.reason = 'task ' + result.task + ' already exists';
+                return result;
+            }
+
+            // Reuse the item's task: assign it to the primary contact
+            this._fillTask(existing, primaryContact, description, options.productMaster);
+            existing.update();
+            result.updated = true;
+            gs.info('ProductMasterItemSync | Task updated. Task=' + result.task + ' | Assigned to=' + result.assignedTo +
+                ' | Item=' + item.getDisplayValue('item_code'));
+            return result;
+        }
+
+        var taskGR = new GlideRecord(this.P + 'import_transaction_task');
+        taskGR.initialize();
+        taskGR.setValue('transaction', transactionSysId);
+        taskGR.setValue('item_details', itemSysId);
+        taskGR.setValue('type_of_task', 'Product Master');
+        taskGR.setValue('priority', '1');
+        this._fillTask(taskGR, primaryContact, description, options.productMaster);
+
+        if (taskGR.insert()) {
+            result.created = true;
+            result.task = taskGR.getDisplayValue('number');
+            gs.info('ProductMasterItemSync | Task created. Task=' + result.task + ' | Assigned to=' + result.assignedTo +
+                ' | Item=' + item.getDisplayValue('item_code') + ' | Transaction=' + transactionSysId);
+            return result;
+        }
+
+        result.reason = 'task insert failed';
+        gs.error('ProductMasterItemSync | Failed to create task. Item=' + item.getDisplayValue('item_code') +
+            ' | Transaction=' + transactionSysId);
+        return result;
+    },
+
+    // -----------------------------------------------------------------
+    // Helpers
+    // -----------------------------------------------------------------
+    _isFTA: function(transactionSysId) {
+        var ins = new GlideRecord(this.P + 'instruction');
+        ins.addQuery('transaction', transactionSysId);
+        ins.addQuery('instruction_type', 'FTA');
+        ins.setLimit(1);
+        ins.query();
+        return ins.hasNext();
+    },
+
+    // approvedOnly = true -> status approved only; false -> any status
+    _findProductMaster: function(itemCode, organization, approvedOnly) {
+        if (!itemCode) {
+            return null;
+        }
+        var pm = new GlideRecord(this.P + 'product_master');
+        pm.addQuery('item_code', itemCode);
+        pm.addQuery('organization', organization);
+        if (approvedOnly) {
+            pm.addQuery('status', 'approved');
+        }
+        pm.setLimit(1);
+        pm.query();
+        return pm.next() ? pm : null;
+    },
+
+    // Value of a field on the record a reference points to ('' when empty)
+    _refValue: function(gr, refField, field) {
+        var ref = gr.getElement(refField).getRefRecord();
+        return (ref && ref.isValidRecord()) ? (ref.getValue(field) || '') : '';
+    },
+
+    // The item's existing task record, or null when there is none
+    _existingTask: function(transactionSysId, itemSysId) {
+        var task = new GlideRecord(this.P + 'import_transaction_task');
+        task.addQuery('transaction', transactionSysId);
+        task.addQuery('item_details', itemSysId);
+        task.setLimit(1);
+        task.query();
+        return task.next() ? task : null;
+    },
+
+    // Assignment, description and Product Master link on a task record
+    _fillTask: function(taskGR, primaryContact, description, productMasterSysId) {
+        if (taskGR.isValidField('assigned_to')) {
+            taskGR.setValue('assigned_to', primaryContact);
+        }
+        if (taskGR.isValidField('short_description')) {
+            taskGR.setValue('short_description', description);
+        }
+        if (productMasterSysId && taskGR.isValidField('product_master')) {
+            taskGR.setValue('product_master', productMasterSysId);
+        }
+    },
+
+    // -----------------------------------------------------------------
+    // Links one e-Sanchit record to the transaction, the same way as the
+    // old Business Rule: e_sanchit_master.transaction_name = transaction
+    // Returns { ok, reason }
+    // -----------------------------------------------------------------
+    _linkToTransaction: function(eSanchit, transactionSysId) {
+        var gr = new GlideRecord(this.P + 'e_sanchit_master');
+        if (!gr.get(eSanchit.getUniqueValue())) {
+            return { ok: false, reason: 'e-Sanchit record not found' };
+        }
+        if (gr.getValue('transaction_name') == transactionSysId) {
+            return { ok: true, reason: '' };   // already linked
+        }
+
+        gr.transaction_name = transactionSysId;
+        gr.setWorkflow(false);
+        if (!gr.update()) {
+            gs.error('ProductMasterItemSync | e-Sanchit update failed: ' + gr.getUniqueValue() +
+                ' | Transaction: ' + transactionSysId);
+            return { ok: false, reason: 'e-Sanchit update failed' };
+        }
+
+        gs.info('ProductMasterItemSync | E-Sanchit linked. E-Sanchit: ' + gr.getUniqueValue() +
+            ' | Transaction: ' + transactionSysId);
+        return { ok: true, reason: '' };
+    },
+
+    _attachmentCount: function(table, sysId) {
+        var att = new GlideAggregate('sys_attachment');
+        att.addQuery('table_name', table);
+        att.addQuery('table_sys_id', sysId);
+        att.addAggregate('COUNT');
+        att.query();
+        return att.next() ? parseInt(att.getAggregate('COUNT'), 10) : 0;
+    },
+
+    _alreadyCopiedToTransaction: function(eSanchitSysId, transactionSysId) {
+        var source = new GlideRecord('sys_attachment');
+        source.addQuery('table_name', this.P + 'e_sanchit_master');
+        source.addQuery('table_sys_id', eSanchitSysId);
+        source.query();
+        while (source.next()) {
+            var check = new GlideRecord('sys_attachment');
+            check.addQuery('table_name', this.P + 'transaction');
+            check.addQuery('table_sys_id', transactionSysId);
+            check.addQuery('file_name', source.getValue('file_name'));
+            check.setLimit(1);
+            check.query();
+            if (check.hasNext()) {
+                return true;
+            }
+        }
+        return false;
+    },
+
+    _appendTransactionRemark: function(transactionSysId, message) {
+        var tx = new GlideRecord(this.P + 'transaction');
+        if (!tx.get(transactionSysId)) {
+            return;
+        }
+        var existing = tx.getValue('remarks') || '';
+        tx.setValue('remarks', existing ? existing + '\n' + message : message);
+        tx.update();
+    },
+
+    type: 'ProductMasterItemSync'
+};]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-16 10:18:51</sys_created_on>
+        <sys_id>05e555182bc4175035c0fedfce91bf70</sys_id>
+        <sys_mod_count>5</sys_mod_count>
+        <sys_name>ProductMasterItemSync </sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_05e555182bc4175035c0fedfce91bf70</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-21 04:28:36</sys_updated_on>
+    </sys_script_include>
+</record_update>

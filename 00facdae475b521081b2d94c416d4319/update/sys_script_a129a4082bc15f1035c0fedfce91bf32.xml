@@ -1,0 +1,343 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_instruction</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Validate Certificate Item Balance</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[
+(function executeRule(current, previous) {
+
+    gs.info('========== CERTIFICATE VALIDATION STARTED ==========');
+
+    // ==========================================
+    // STEP 1: RUN ONLY WHEN REQUIRED FIELDS CHANGE
+    // ==========================================
+
+    if (current.operation() == 'update' &&
+        !current.bond_type.changes() &&
+        !current.invoice.changes() &&
+        !current.item.changes()) {
+
+        gs.info('[BR LOG] No relevant fields changed. Exiting.');
+        return;
+    }
+
+    // ==========================================
+    // STEP 2: GET SELECTED VALUES
+    // ==========================================
+
+    var bondId = current.getValue('bond_type');
+    var invoiceList = current.getValue('invoice');
+    var itemList = current.getValue('item');
+    var transactionId = current.getValue('transaction');
+
+    gs.info('[BR LOG] Certificate: ' + bondId);
+    gs.info('[BR LOG] Transaction: ' + transactionId);
+    gs.info('[BR LOG] Selected Items: ' + itemList);
+
+    if (!bondId) {
+        gs.addErrorMessage('Please select a Certificate.');
+        current.setAbortAction(true);
+        return;
+    }
+
+    if (!invoiceList) {
+        gs.addErrorMessage('Please select at least one Invoice.');
+        current.setAbortAction(true);
+        return;
+    }
+
+    if (!itemList) {
+        gs.addErrorMessage('Please select at least one Item.');
+        current.setAbortAction(true);
+        return;
+    }
+
+    if (!transactionId) {
+        gs.addErrorMessage('Transaction is mandatory.');
+        current.setAbortAction(true);
+        return;
+    }
+
+    // ==========================================
+    // STEP 3: GET SELECTED TRANSACTION ITEMS
+    // ==========================================
+
+    var selectedItems = itemList.split(',');
+    var calculator = new CertificateItemUsageCalculator();
+
+    gs.info('[BR LOG] Total Selected Items: ' + selectedItems.length);
+
+    // ==========================================
+    // STEP 4: PROCESS EACH ITEM INDIVIDUALLY
+    // ==========================================
+
+    for (var i = 0; i < selectedItems.length; i++) {
+
+        var itemId = selectedItems[i].trim();
+
+        if (!itemId) {
+            continue;
+        }
+
+        gs.info('========== PROCESSING ITEM ' + (i + 1) + ' ==========');
+
+        var transactionItem = new GlideRecord(
+            'x_satr_project_a_0_item_details'
+        );
+
+        if (!transactionItem.get(itemId)) {
+
+            gs.error('[BR ERROR] Transaction item not found: ' + itemId);
+
+            gs.addErrorMessage(
+                'Selected transaction item could not be found.'
+            );
+
+            current.setAbortAction(true);
+            return;
+        }
+
+        // ==========================================
+        // STEP 5: VALIDATE TRANSACTION OWNERSHIP
+        // ==========================================
+
+        if (transactionItem.getValue('transaction') != transactionId) {
+
+            gs.error('[BR ERROR] Transaction mismatch: ' + itemId);
+
+            gs.addErrorMessage(
+                'Selected item does not belong to the selected Transaction.'
+            );
+
+            current.setAbortAction(true);
+            return;
+        }
+
+        // ==========================================
+        // STEP 6: GET TRANSACTION ITEM VALUES
+        // ==========================================
+
+        var itemCode = transactionItem.getValue('item_code');
+
+        if (!itemCode) {
+
+            gs.addErrorMessage(
+                'Item code is missing in the selected transaction item.'
+            );
+
+            current.setAbortAction(true);
+            return;
+        }
+
+        var requiredQuantity = calculator.getNumericValue(
+            transactionItem.getValue('quantit0')
+        );
+
+        var requiredAmount = calculator.getNumericValue(
+            transactionItem.getValue('duty_payable_inr')
+        );
+
+        var requiredAssessableValue = calculator.getNumericValue(
+            transactionItem.getValue('assessable_value_inr')
+        );
+
+        gs.info('[BR LOG] Transaction Item Sys ID: ' + itemId);
+        gs.info('[BR LOG] Item Code: ' + itemCode);
+        gs.info('[BR LOG] Required Quantity: ' + requiredQuantity);
+        gs.info('[BR LOG] Required Duty Amount: ' + requiredAmount);
+        gs.info('[BR LOG] Required Assessable Value: ' +
+            requiredAssessableValue);
+
+        // ==========================================
+        // STEP 7: FIND MATCHING CERTIFICATE ITEM
+        // ==========================================
+
+        var certItem = new GlideRecord(
+            'x_satr_project_a_0_item_details_bonds_and_certificates'
+        );
+
+        certItem.addQuery('certificate_number', bondId);
+        certItem.addQuery('part_number', itemCode);
+        certItem.query();
+
+        if (!certItem.next()) {
+
+            gs.error('[BR ERROR] Certificate item not found: ' + itemCode);
+
+            gs.addErrorMessage(
+                'Item code ' + itemCode +
+                ' is not available in the selected Certificate.'
+            );
+
+            current.setAbortAction(true);
+            return;
+        }
+
+        gs.info('[BR LOG] Certificate Item Sys ID: ' +
+            certItem.getUniqueValue());
+
+        // ==========================================
+        // STEP 8: GET CURRENT CERTIFICATE BALANCES
+        // ==========================================
+
+        var balanceQuantity = calculator.getNumericValue(
+            certItem.getValue('balance_quantity')
+        );
+
+        var balanceAmount = calculator.getNumericValue(
+            certItem.getValue('balance_amount')
+        );
+
+        var balanceAssessableValue = calculator.getNumericValue(
+            certItem.getValue('balance_assesble_value')
+        );
+
+        // Calculate 5% tolerance independently
+
+        var allowedAmount = balanceAmount * 1.05;
+
+        var allowedAssessableValue =
+            balanceAssessableValue * 1.05;
+
+        gs.info('[BR LOG] Certificate Balance Quantity: ' +
+            balanceQuantity);
+
+        gs.info('[BR LOG] Certificate Balance Amount: ' +
+            balanceAmount);
+
+        gs.info('[BR LOG] Certificate Balance Assessable Value: ' +
+            balanceAssessableValue);
+
+        gs.info('[BR LOG] Maximum Allowed Duty Amount: ' +
+            allowedAmount);
+
+        gs.info('[BR LOG] Maximum Allowed Assessable Value: ' +
+            allowedAssessableValue);
+
+        // ==========================================
+        // STEP 9: QUANTITY VALIDATION - NO TOLERANCE
+        // ==========================================
+
+        gs.info('---------- QUANTITY VALIDATION ----------');
+
+        if (requiredQuantity > balanceQuantity) {
+
+            gs.error('[BR ERROR] Quantity validation failed: ' + itemCode);
+
+            gs.addErrorMessage(
+                'Certificate quantity balance exceeded for Item ' +
+                itemCode +
+                '. Available Quantity: ' + balanceQuantity +
+                ', Required Quantity: ' + requiredQuantity
+            );
+
+            current.setAbortAction(true);
+            return;
+        }
+
+        gs.info('[BR SUCCESS] Quantity validation passed.');
+
+        // ==========================================
+        // STEP 10: DUTY AMOUNT - 5% TOLERANCE
+        // ==========================================
+
+        gs.info('---------- DUTY AMOUNT VALIDATION ----------');
+
+        if (requiredAmount > allowedAmount) {
+
+            gs.error('[BR ERROR] Duty validation failed: ' + itemCode);
+
+            gs.addErrorMessage(
+                'Certificate duty balance exceeded for Item ' +
+                itemCode +
+                '. Maximum Allowed Amount (including 5%): ' +
+                allowedAmount +
+                ', Required Amount: ' + requiredAmount
+            );
+
+            current.setAbortAction(true);
+            return;
+        }
+
+        gs.info('[BR SUCCESS] Duty amount validation passed.');
+
+        // ==========================================
+        // STEP 11: ASSESSABLE VALUE - 5% TOLERANCE
+        // ==========================================
+
+        gs.info('---------- ASSESSABLE VALUE VALIDATION ----------');
+
+        if (requiredAssessableValue > allowedAssessableValue) {
+
+            gs.error('[BR ERROR] Assessable validation failed: ' + itemCode);
+
+            gs.addErrorMessage(
+                'Certificate assessable value balance exceeded for Item ' +
+                itemCode +
+                '. Maximum Allowed Value (including 5%): ' +
+                allowedAssessableValue +
+                ', Required Value: ' + requiredAssessableValue
+            );
+
+            current.setAbortAction(true);
+            return;
+        }
+
+        gs.info('[BR SUCCESS] Assessable value validation passed.');
+
+        gs.info('[BR SUCCESS] All validations passed for item: ' +
+            itemCode);
+    }
+
+    // ==========================================
+    // STEP 12: ALL ITEMS PASSED
+    // ==========================================
+
+    gs.info('========== ALL CERTIFICATE VALIDATIONS PASSED ==========');
+
+})(current, previous);
+]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhuri@cargomen.com</sys_created_by>
+        <sys_created_on>2026-12-04 05:29:15</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>a129a4082bc15f1035c0fedfce91bf32</sys_id>
+        <sys_mod_count>5</sys_mod_count>
+        <sys_name>Validate Certificate Item Balance</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_a129a4082bc15f1035c0fedfce91bf32</sys_update_name>
+        <sys_updated_by>madhuri@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-12-08 07:07:35</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=a129a4082bc15f1035c0fedfce91bf32"/>
+</record_update>

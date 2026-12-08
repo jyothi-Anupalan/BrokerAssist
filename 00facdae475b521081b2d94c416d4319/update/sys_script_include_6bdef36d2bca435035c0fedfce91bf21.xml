@@ -1,0 +1,928 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.ACMESIGMIntegration</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>ACMESIGMIntegration</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[// var ACMESIGMIntegration = Class.create();
+//update
+
+// ACMESIGMIntegration.prototype = {
+
+//     callACMES: function(
+//         igmSysId,
+//         igmNumber,
+//         transactionSysId,
+//         awbNumber,
+//         hawbNumber
+//     ) {
+//         var apiResponse = null;
+//         var responseBody = '';
+//         var httpStatus = '';
+
+//         try {
+//             igmSysId = String(igmSysId || '');
+//             igmNumber = String(igmNumber || '');
+//             transactionSysId = String(transactionSysId || '');
+//             awbNumber = String(awbNumber || '').trim();
+//             hawbNumber = String(hawbNumber || '').trim();
+
+//             if (!igmSysId) {
+//                 gs.error(
+//                     'ACMES: IGM Detail sys_id is missing.'
+//                 );
+//                 return null;
+//             }
+
+//             if (!awbNumber || !hawbNumber) {
+//                 gs.error(
+//                     'ACMES: AWB or HAWB is empty. ' +
+//                     'IGM No: ' + igmNumber
+//                 );
+//                 return null;
+//             }
+
+//             var restMessage = new sn_ws.RESTMessageV2('x_satr_project_a_0.ACMES/02 Extraction', 'Send Details');
+//             restMessage.setStringParameterNoEscape('hawb_number', hawbNumber);
+//             restMessage.setStringParameterNoEscape('awb_number', awbNumber);
+
+//             var response = restMessage.execute();
+
+//             responseBody = response.getBody();
+//             httpStatus = response.getStatusCode();
+
+//             gs.info(
+//                 'ACMES HTTP status for IGM No ' +
+//                 igmNumber +
+//                 ': ' +
+//                 httpStatus
+//             );
+
+//             gs.info(
+//                 'ACMES raw response for IGM No ' +
+//                 igmNumber +
+//                 ': ' +
+//                 responseBody
+//             );
+
+//             if (!responseBody) {
+//                 gs.error(
+//                     'ACMES returned an empty response. ' +
+//                     'IGM No: ' + igmNumber
+//                 );
+//                 return null;
+//             }
+
+//             try {
+//                 apiResponse = JSON.parse(responseBody);
+//             } catch (parseError) {
+//                 gs.error(
+//                     'Unable to parse ACMES response. ' +
+//                     'IGM No: ' + igmNumber +
+//                     ', Error: ' +
+//                     (parseError.message || parseError)
+//                 );
+//                 return null;
+//             }
+
+
+//             if (
+//                 apiResponse.error === true ||
+//                 apiResponse.error === 'true'
+//             ) {
+//                 return apiResponse;
+//             }
+
+//             // HTTP failure
+//             if (parseInt(httpStatus, 10) !== 200) {
+//                 return apiResponse;
+//             }
+
+//             var trackingData =
+//                 this._getTrackingData(apiResponse);
+
+//             if (!trackingData) {
+//                 return apiResponse;
+//             }
+
+
+//             if (!trackingData.AWB_DETAILS) {
+//                 return apiResponse;
+//             }
+
+
+//             this._processTrackingData(
+//                 igmSysId,
+//                 igmNumber,
+//                 trackingData
+//             );
+
+
+//             return apiResponse;
+
+//         } catch (ex) {
+//             gs.error(
+//                 'ACMES Script Include exception. ' +
+//                 'IGM No: ' + igmNumber +
+//                 ', AWB: ' + awbNumber +
+//                 ', HAWB: ' + hawbNumber +
+//                 ', Error: ' +
+//                 (ex.message || ex)
+//             );
+
+//             return apiResponse;
+//         }
+//     },
+
+//     _processTrackingData: function(
+//         igmSysId,
+//         igmNumber,
+//         trackingData
+//     ) {
+//         var awb =
+//             trackingData.AWB_DETAILS || {};
+
+//         var igmList =
+//             trackingData.IGM_DETAILS || [];
+
+//         var doList =
+//             trackingData.DO_DETAILS || [];
+
+//         var gpList =
+//             trackingData.GP_DETAILS || [];
+
+//         var locList =
+//             trackingData.LOC_DETAILS || [];
+
+//         var igm =
+//             igmList.length > 0 ?
+//             igmList[0] : {};
+
+//         var gp =
+//             gpList.length > 0 ?
+//             gpList[0] : {};
+
+//         var loc =
+//             locList.length > 0 ?
+//             locList[0] : {};
+
+//         var doAirline = {};
+//         var doForwarder = {};
+
+//         for (var i = 0; i < doList.length; i++) {
+
+//             var doDetails =
+//                 doList[i] || {};
+
+//             var doHawbNumber =
+//                 String(doDetails.HawbNo || '');
+
+//             // Airline DO
+//             if (doHawbNumber === '0') {
+//                 doAirline = doDetails;
+//             }
+
+//             // Forwarder DO matching the current HAWB
+//             if (
+//                 awb.HawbNo &&
+//                 doHawbNumber === String(awb.HawbNo)
+//             ) {
+//                 doForwarder = doDetails;
+//             }
+//         }
+
+//         this._updateIGM(
+//             igmSysId,
+//             igmNumber,
+//             awb,
+//             igm,
+//             doAirline,
+//             doForwarder,
+//             gp,
+//             loc
+//         );
+//     },
+
+//     _updateIGM: function(
+//         igmSysId,
+//         igmNumber,
+//         awb,
+//         igm,
+//         doAirline,
+//         doForwarder,
+//         gp,
+//         loc
+//     ) {
+//         var igmGr = new GlideRecord(
+//             'x_satr_project_a_0_igm_detail'
+//         );
+
+//         if (!igmGr.get(igmSysId)) {
+//             gs.error(
+//                 'IGM Detail record was not found. ' +
+//                 'IGM No: ' + igmNumber +
+//                 ', Sys ID: ' + igmSysId
+//             );
+//             return false;
+//         }
+
+
+//         igmGr.setWorkflow(false);
+
+//         // AWB_DETAILS
+//         igmGr.setValue(
+//             'igm_no',
+//             awb.IgmNo || ''
+//         );
+
+//         igmGr.setValue(
+//             'arrival_pkgs',
+//             awb.ArrivedPackages || ''
+//         );
+
+//         igmGr.setValue(
+//             'arrival_wt',
+//             awb.ArrivedWeight || ''
+//         );
+
+//         igmGr.setValue(
+//             'chargeable_wt',
+//             awb.ChargeableWeight || ''
+//         );
+
+//         igmGr.setValue(
+//             'damaged_pkgs',
+//             awb.DamagedPackages || ''
+//         );
+
+//         // IGM_DETAILS
+//         igmGr.setValue(
+//             'flight_number',
+//             igm.FlightNo || ''
+//         );
+
+//         // NOTE: date-only, no time component (e.g. "20/12/2021") - no
+//         // timezone shift applies, left unchanged.
+//         igmGr.setValue(
+//             'flight_dt',
+//             this.convertDate(
+//                 igm.FlightDate
+//             )
+//         );
+
+//         // ===== FIX (TIMEZONE): source value is IST local time. setValue()
+//         // would otherwise store it as if it were UTC, causing a +5:30
+//         // display offset. Routed through _toUtcGlideDateTime(). =====
+//         igmGr.setValue(
+//             'segg_dt',
+//             this._toUtcGlideDateTime(
+//                 this.convertDateTime(
+//                     igm.SegregationDate
+//                 )
+//             )
+//         );
+
+//         igmGr.setValue(
+//             'segg_status',
+//             igm.SegregationStatus || ''
+//         );
+
+//         // ===== FIX (TIMEZONE): same correction as segg_dt above. =====
+//         igmGr.setValue(
+//             'ata',
+//             this._toUtcGlideDateTime(
+//                 this.convertDateTime(
+//                     igm.ATA
+//                 )
+//             )
+//         );
+
+//         // DO_DETAILS
+//         // ===== FIX (TIMEZONE): same correction as segg_dt above. =====
+//         igmGr.setValue(
+//             'do_issued_airline_dt',
+//             this._toUtcGlideDateTime(
+//                 this.convertDateTime(
+//                     doAirline.DODate
+//                 )
+//             )
+//         );
+
+//         // ===== FIX (TIMEZONE): same correction as segg_dt above. =====
+//         igmGr.setValue(
+//             'do_issued_fwd_dt',
+//             this._toUtcGlideDateTime(
+//                 this.convertDateTime(
+//                     doForwarder.DODate
+//                 )
+//             )
+//         );
+
+//         igmGr.setValue(
+//             'forwarder_details',
+//             doForwarder.DOIssuedBy ||
+//             doForwarder.DOIssuedTo ||
+//             ''
+//         );
+
+//         // GP_DETAILS — all stored on IGM Detail
+//         igmGr.setValue(
+//             'delivered_pkgs',
+//             gp.DeliveryPackages || ''
+//         );
+
+//         igmGr.setValue(
+//             'gp_no',
+//             gp.GatePassNo || ''
+//         );
+
+//         // ===== FIX (TIMEZONE): same correction as segg_dt above. =====
+//         igmGr.setValue(
+//             'gp_dt',
+//             this._toUtcGlideDateTime(
+//                 this.convertDateTime(
+//                     gp.GeneratedOn
+//                 )
+//             )
+//         );
+
+//         // LOC_DETAILS
+//         if (loc.Location) {
+//             igmGr.setValue(
+//                 'location',
+//                 loc.Location
+//             );
+//         }
+
+//         igmGr.setValue('acmes_error_message', '');
+
+//         igmGr.update();
+
+//         gs.info(
+//             'IGM Detail updated successfully. ' +
+//             'IGM No: ' + igmNumber
+//         );
+
+//         return true;
+//     },
+
+//     _getTrackingData: function(apiResponse) {
+
+//         if (
+//             apiResponse.data &&
+//             apiResponse.data.ImportTrackingData
+//         ) {
+//             return apiResponse.data.ImportTrackingData;
+//         }
+
+//         return null;
+//     },
+
+//     convertDate: function(dateValue) {
+
+//         if (!dateValue) {
+//             return '';
+//         }
+
+//         var parts =
+//             String(dateValue).split('/');
+
+//         if (parts.length !== 3) {
+//             return '';
+//         }
+
+//         return (
+//             parts[2] +
+//             '-' +
+//             parts[1] +
+//             '-' +
+//             parts[0]
+//         );
+//     },
+
+//     convertDateTime: function(dateTimeValue) {
+
+//         if (!dateTimeValue) {
+//             return '';
+//         }
+
+//         var parts =
+//             String(dateTimeValue).split(' ');
+
+//         var convertedDate =
+//             this.convertDate(parts[0]);
+
+//         if (!convertedDate) {
+//             return '';
+//         }
+
+//         var timeValue =
+//             parts.length > 1 ?
+//             parts[1] :
+//             '00:00:00';
+
+//         if (timeValue.length === 5) {
+//             timeValue += ':00';
+//         }
+
+//         return convertedDate + ' ' + timeValue;
+//     },
+
+//     // ===== FIX (NEW): converts an IST-local "yyyy-MM-dd HH:mm:ss" string
+//     // (as produced by convertDateTime) into a GlideDateTime holding the
+//     // correct UTC instant. GlideDateTime.setValue() assumes the string it
+//     // receives is already UTC, so we subtract 19800 seconds (5h30m) to
+//     // correct for the IST source data. Returns null for empty input so
+//     // setValue() on the GlideRecord clears the field instead of erroring
+//     // on a bad object. =====
+//     _toUtcGlideDateTime: function(istDateTimeStr) {
+
+//         if (!istDateTimeStr) {
+//             return null;
+//         }
+
+//         var gdt = new GlideDateTime();
+//         gdt.setValue(istDateTimeStr);
+//         gdt.addSeconds(-19800);
+
+//         return gdt;
+//     },
+
+//     type: 'ACMESIGMIntegration'
+// };
+
+
+var ACMESIGMIntegration = Class.create();
+ACMESIGMIntegration.prototype = {
+ 
+    callACMES: function(
+        igmSysId,
+        igmNumber,
+        transactionSysId,
+        awbNumber,
+        hawbNumber
+    ) {
+        var apiResponse = null;
+        var responseBody = '';
+        var httpStatus = '';
+ 
+        try {
+            igmSysId = String(igmSysId || '');
+            igmNumber = String(igmNumber || '');
+            transactionSysId = String(transactionSysId || '');
+            awbNumber = String(awbNumber || '').trim();
+            hawbNumber = String(hawbNumber || '').trim();
+ 
+            if (!igmSysId) {
+                gs.error(
+                    'ACMES: IGM Detail sys_id is missing.'
+                );
+                return null;
+            }
+ 
+            if (!awbNumber || !hawbNumber) {
+                gs.error(
+                    'ACMES: AWB or HAWB is empty. ' +
+                    'IGM No: ' + igmNumber
+                );
+                return null;
+            }
+ 
+            var restMessage = new sn_ws.RESTMessageV2('x_satr_project_a_0.ACMES/02 Extraction', 'Send Details');
+            restMessage.setStringParameterNoEscape('hawb_number', hawbNumber);
+            restMessage.setStringParameterNoEscape('awb_number', awbNumber);
+ 
+            var response = restMessage.execute();
+ 
+            responseBody = response.getBody();
+            httpStatus = response.getStatusCode();
+ 
+            gs.info(
+                'ACMES HTTP status for IGM No ' +
+                igmNumber +
+                ': ' +
+                httpStatus
+            );
+ 
+            gs.info(
+                'ACMES raw response for IGM No ' +
+                igmNumber +
+                ': ' +
+                responseBody
+            );
+ 
+            if (!responseBody) {
+                gs.error(
+                    'ACMES returned an empty response. ' +
+                    'IGM No: ' + igmNumber
+                );
+                return null;
+            }
+ 
+            try {
+                apiResponse = JSON.parse(responseBody);
+            } catch (parseError) {
+                gs.error(
+                    'Unable to parse ACMES response. ' +
+                    'IGM No: ' + igmNumber +
+                    ', Error: ' +
+                    (parseError.message || parseError)
+                );
+                return null;
+            }
+ 
+ 
+            if (
+                apiResponse.error === true ||
+                apiResponse.error === 'true'
+            ) {
+                return apiResponse;
+            }
+ 
+            // HTTP failure
+            if (parseInt(httpStatus, 10) !== 200) {
+                return apiResponse;
+            }
+ 
+            var trackingData =
+                this._getTrackingData(apiResponse);
+ 
+            if (!trackingData) {
+                return apiResponse;
+            }
+ 
+ 
+            if (!trackingData.AWB_DETAILS) {
+                return apiResponse;
+            }
+ 
+ 
+            this._processTrackingData(
+                igmSysId,
+                igmNumber,
+                trackingData
+            );
+ 
+ 
+            return apiResponse;
+ 
+        } catch (ex) {
+            gs.error(
+                'ACMES Script Include exception. ' +
+                'IGM No: ' + igmNumber +
+                ', AWB: ' + awbNumber +
+                ', HAWB: ' + hawbNumber +
+                ', Error: ' +
+                (ex.message || ex)
+            );
+ 
+            return apiResponse;
+        }
+    },
+ 
+    _processTrackingData: function(
+        igmSysId,
+        igmNumber,
+        trackingData
+    ) {
+        var awb =
+            trackingData.AWB_DETAILS || {};
+ 
+        var igmList =
+            trackingData.IGM_DETAILS || [];
+ 
+        var doList =
+            trackingData.DO_DETAILS || [];
+ 
+        var gpList =
+            trackingData.GP_DETAILS || [];
+ 
+        var locList =
+            trackingData.LOC_DETAILS || [];
+ 
+        var igm =
+            igmList.length > 0 ?
+            igmList[0] : {};
+ 
+        var gp =
+            gpList.length > 0 ?
+            gpList[0] : {};
+ 
+        var loc =
+            locList.length > 0 ?
+            locList[0] : {};
+ 
+        var doAirline = {};
+        var doForwarder = {};
+        var forwarderMatched = false;
+ 
+        for (var i = 0; i < doList.length; i++) {
+ 
+            var doDetails =
+                doList[i] || {};
+ 
+            var doHawbNumber =
+                String(doDetails.HawbNo || '');
+ 
+            // Airline DO
+            if (doHawbNumber === '0') {
+                doAirline = doDetails;
+            }
+ 
+            // Forwarder DO matching the current HAWB
+            if (
+                awb.HawbNo &&
+                doHawbNumber === String(awb.HawbNo)
+            ) {
+                doForwarder = doDetails;
+                forwarderMatched = true;
+            }
+        }
+ 
+        this._updateIGM(
+            igmSysId,
+            igmNumber,
+            awb,
+            igm,
+            doAirline,
+            doForwarder,
+            forwarderMatched,
+            gp,
+            loc
+        );
+    },
+ 
+    _updateIGM: function(
+        igmSysId,
+        igmNumber,
+        awb,
+        igm,
+        doAirline,
+        doForwarder,
+        forwarderMatched,
+        gp,
+        loc
+    ) {
+        var igmGr = new GlideRecord(
+            'x_satr_project_a_0_igm_detail'
+        );
+ 
+        if (!igmGr.get(igmSysId)) {
+            gs.error(
+                'IGM Detail record was not found. ' +
+                'IGM No: ' + igmNumber +
+                ', Sys ID: ' + igmSysId
+            );
+            return false;
+        }
+ 
+ 
+        igmGr.setWorkflow(false);
+ 
+        // AWB_DETAILS
+        igmGr.setValue(
+            'igm_no',
+            awb.IgmNo || ''
+        );
+ 
+        igmGr.setValue(
+            'arrival_pkgs',
+            awb.ArrivedPackages || ''
+        );
+ 
+        igmGr.setValue(
+            'arrival_wt',
+            awb.ArrivedWeight || ''
+        );
+ 
+        igmGr.setValue(
+            'chargeable_wt',
+            awb.ChargeableWeight || ''
+        );
+ 
+        igmGr.setValue(
+            'damaged_pkgs',
+            awb.DamagedPackages || ''
+        );
+ 
+        // IGM_DETAILS
+        igmGr.setValue(
+            'flight_number',
+            igm.FlightNo || ''
+        );
+ 
+        // NOTE: date-only, no time component (e.g. "20/12/2021") - no
+        // timezone shift applies, left unchanged.
+        igmGr.setValue(
+            'flight_dt',
+            this.convertDate(
+                igm.FlightDate
+            )
+        );
+ 
+        // ===== FIX (TIMEZONE): source value is IST local time. setValue()
+        // would otherwise store it as if it were UTC, causing a +5:30
+        // display offset. Routed through _toUtcGlideDateTime(). =====
+        igmGr.setValue(
+            'segg_dt',
+            this._toUtcGlideDateTime(
+                this.convertDateTime(
+                    igm.SegregationDate
+                )
+            )
+        );
+ 
+        igmGr.setValue(
+            'segg_status',
+            igm.SegregationStatus || ''
+        );
+ 
+        // ===== FIX (TIMEZONE): same correction as segg_dt above. =====
+        igmGr.setValue(
+            'ata',
+            this._toUtcGlideDateTime(
+                this.convertDateTime(
+                    igm.ATA
+                )
+            )
+        );
+ 
+        // DO_DETAILS
+        // ===== FIX (TIMEZONE): same correction as segg_dt above. =====
+        igmGr.setValue(
+            'do_issued_airline_dt',
+            this._toUtcGlideDateTime(
+                this.convertDateTime(
+                    doAirline.DODate
+                )
+            )
+        );
+ 
+        // ===== FIX (HAWB MATCH): DO Issued By & DO Date are updated
+        // ONLY when a forwarder DO matching the current HAWB exists.
+        // Previously they were written unconditionally, so a run with
+        // no matching DO cleared/overwrote previously stored values. =====
+        if (forwarderMatched && doForwarder) {
+ 
+            // ===== FIX (TIMEZONE): same correction as segg_dt above. =====
+            igmGr.setValue(
+                'do_issued_fwd_dt',
+                this._toUtcGlideDateTime(
+                    this.convertDateTime(
+                        doForwarder.DODate
+                    )
+                )
+            );
+ 
+            igmGr.setValue(
+                'forwarder_details',
+                doForwarder.DOIssuedBy ||
+                doForwarder.DOIssuedTo ||
+                ''
+            );
+        }
+ 
+        // GP_DETAILS — all stored on IGM Detail
+        igmGr.setValue(
+            'delivered_pkgs',
+            gp.DeliveryPackages || ''
+        );
+ 
+        igmGr.setValue(
+            'gp_no',
+            gp.GatePassNo || ''
+        );
+ 
+        // ===== FIX (TIMEZONE): same correction as segg_dt above. =====
+        igmGr.setValue(
+            'gp_dt',
+            this._toUtcGlideDateTime(
+                this.convertDateTime(
+                    gp.GeneratedOn
+                )
+            )
+        );
+ 
+        // LOC_DETAILS
+        if (loc.Location) {
+            igmGr.setValue(
+                'location',
+                loc.Location
+            );
+        }
+ 
+        igmGr.setValue('acmes_error_message', '');
+ 
+        igmGr.update();
+ 
+        gs.info(
+            'IGM Detail updated successfully. ' +
+            'IGM No: ' + igmNumber
+        );
+ 
+        return true;
+    },
+ 
+    _getTrackingData: function(apiResponse) {
+ 
+        if (
+            apiResponse.data &&
+            apiResponse.data.ImportTrackingData
+        ) {
+            return apiResponse.data.ImportTrackingData;
+        }
+ 
+        return null;
+    },
+ 
+    convertDate: function(dateValue) {
+ 
+        if (!dateValue) {
+            return '';
+        }
+ 
+        var parts =
+            String(dateValue).split('/');
+ 
+        if (parts.length !== 3) {
+            return '';
+        }
+ 
+        return (
+            parts[2] +
+            '-' +
+            parts[1] +
+            '-' +
+            parts[0]
+        );
+    },
+ 
+    convertDateTime: function(dateTimeValue) {
+ 
+        if (!dateTimeValue) {
+            return '';
+        }
+ 
+        var parts =
+            String(dateTimeValue).split(' ');
+ 
+        var convertedDate =
+            this.convertDate(parts[0]);
+ 
+        if (!convertedDate) {
+            return '';
+        }
+ 
+        var timeValue =
+            parts.length > 1 ?
+            parts[1] :
+            '00:00:00';
+ 
+        if (timeValue.length === 5) {
+            timeValue += ':00';
+        }
+ 
+        return convertedDate + ' ' + timeValue;
+    },
+ 
+    // ===== FIX (NEW): converts an IST-local "yyyy-MM-dd HH:mm:ss" string
+    // (as produced by convertDateTime) into a GlideDateTime holding the
+    // correct UTC instant. GlideDateTime.setValue() assumes the string it
+    // receives is already UTC, so we subtract 19800 seconds (5h30m) to
+    // correct for the IST source data. Returns null for empty input so
+    // setValue() on the GlideRecord clears the field instead of erroring
+    // on a bad object. =====
+    _toUtcGlideDateTime: function(istDateTimeStr) {
+ 
+        if (!istDateTimeStr) {
+            return null;
+        }
+ 
+        var gdt = new GlideDateTime();
+        gdt.setValue(istDateTimeStr);
+        gdt.addSeconds(-19800);
+ 
+        return gdt;
+    },
+ 
+    type: 'ACMESIGMIntegration'
+};]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-13 10:06:06</sys_created_on>
+        <sys_id>6bdef36d2bca435035c0fedfce91bf21</sys_id>
+        <sys_mod_count>29</sys_mod_count>
+        <sys_name>ACMESIGMIntegration</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_6bdef36d2bca435035c0fedfce91bf21</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-13 07:04:51</sys_updated_on>
+    </sys_script_include>
+</record_update>

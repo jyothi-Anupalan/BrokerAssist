@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>public</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.AnupalanValidations</api_name>
+        <caller_access/>
+        <client_callable>true</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>AnupalanValidations</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var AnupalanValidations = Class.create();
+AnupalanValidations.prototype = Object.extendsObject(global.AbstractAjaxProcessor, {
+
+    getOrgs: function() {
+        var orgs = ''; // FIX: Block scoping issue fixed
+        var user = gs.getUserID();
+        var gr = new GlideRecord('sys_user');
+        if (gr.get(user)) {
+            if (gr.u_organization) {
+                orgs = gr.u_organization.toString();
+                gs.info('CHECK ORGS: ' + orgs);
+            }
+        }
+        return 'sys_idIN' + orgs + '^active=true';
+    },
+
+    getSingleOrg: function() {
+
+        var user = gs.getUserID();
+        var gr = new GlideRecord('sys_user');
+        if (gr.get(user)) {
+            if (gr.u_organization) {
+                var orgList = gr.u_organization.toString().split(',');
+
+                if (orgList.length === 1 && orgList[0] !== '') {
+                    return orgList[0];
+                }
+            }
+        }
+        return '';
+    },
+
+    getDeliveryAddress: function(delivery) {
+        var delivery = this.getParameter('sysparm_delivery');
+        var importer = this.getParameter('sysparm_importer');
+        var branch = this.getParameter('sysparm_branch');
+        var addresses = [];
+        var gr = new GlideRecord('x_satr_project_a_0_branches');
+        gr.addQuery('organization_name', importer);
+        gr.addQuery('delivery_type', delivery);
+        gr.query();
+        while (gr.next()) {
+            addresses.push(gr.getValue('branch_address'));
+        }
+        return JSON.stringify(addresses);
+    },
+
+    getBranches: function(orgName) {
+        // gs.info('BRANCH LOADING | ORG IS: '+orgName);
+        var user = gs.getUserID();
+        var gr = new GlideRecord('sys_user');
+        if (gr.get(user)) {
+            if (gr.u_branches) {
+
+                // split the list field (comma separated sys_ids)
+                var branches = gr.u_branches;
+            }
+        }
+        // gs.info('BRANCH LOADING | BRANCH IS: '+branches);
+        return 'sys_idIN' + branches + '^organization_name=' + orgName;
+        // sys_idIN^organization_name=23a5c9cb4735a21084074321516d432b
+    },
+
+    loadLoactionCode: function() {
+        gs.info('LOCATION CODE SI TRIGGERED');
+        var org = this.getParameter('sysparm_org');
+        gs.info('LOCATION CODE ORG: ' + org);
+        var alias = [];
+        var gr = new GlideRecord('x_satr_project_a_0_branches');
+        gr.addQuery('organization_name', org);
+        gr.query();
+        while (gr.next()) {
+            // gs.info('LOCATION CODE INSIDE LOOP BRANCHES');
+            alias.push(gr.getValue('branch_name'));
+        }
+        gs.info('LOCATION CODE ALIAS LIST: ' + alias);
+        return JSON.stringify(alias);
+    },
+
+    loadAlias: function() {
+        gs.info('LOCATION CODE SI TRIGGERED');
+        var org = this.getParameter('sysparm_org');
+        gs.info('LOCATION CODE ORG: ' + org);
+        var alias = [];
+        var gr = new GlideRecord('x_satr_project_a_0_branches');
+        gr.addQuery('organization_name', org);
+        gr.query();
+        while (gr.next()) {
+            if (gr.branch_alias) {
+                // gs.info('LOCATION CODE INSIDE LOOP BRANCHES');
+                alias.push(gr.getValue('branch_alias'));
+            }
+        }
+        gs.info('LOCATION CODE ALIAS LIST: ' + alias);
+        return JSON.stringify(alias);
+    },
+
+    type: 'AnupalanValidations'
+});]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-09-25 12:25:41</sys_created_on>
+        <sys_id>e17db5cc4710321084074321516d43b5</sys_id>
+        <sys_mod_count>16</sys_mod_count>
+        <sys_name>AnupalanValidations</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_e17db5cc4710321084074321516d43b5</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-17 10:21:48</sys_updated_on>
+    </sys_script_include>
+</record_update>

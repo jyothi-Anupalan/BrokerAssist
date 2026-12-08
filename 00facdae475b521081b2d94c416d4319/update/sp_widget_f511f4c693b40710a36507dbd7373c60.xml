@@ -1,0 +1,265 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($location, $rootScope) {
+  var c = this;
+
+  c.navigateTo = function(type) {
+    var filterStr = '';
+
+    switch (type) {
+      case 'total':
+        filterStr = 'active=true';
+        break;
+      case 'active':
+        filterStr = 'customer_stateIN18,1,2,19^active=true';
+        break;
+			case 'pending':
+        filterStr = 'customer_stateNOT IN18,1,2,19,21^active=true';
+        break;
+      case 'completed':
+        filterStr = 'customer_state=21^active=true';
+        break;
+      case 'reimport':
+        filterStr = 'reimport=true^active=true';
+        break;
+    }
+
+    // 1. Send BOTH a base_filter (for the search boxes to remember) 
+    //    and a filter (for the table to use)
+    $location.search({
+      id: 'daily_status_report', // Reverted to correct Page ID
+      base_filter: filterStr,
+      filter: filterStr
+    });
+
+    // 2. Broadcast with a Capital 'F'
+    $rootScope.$broadcast('data_table.setFilter', filterStr);
+  };
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.card-container {
+  display: flex;
+  //flex-wrap: wrap; /* Allow wrapping on small screens */
+  gap: 12px;
+  width: 100%;
+  margin: 1px 0;
+  padding-bottom: 8px;
+}
+
+.info-card {
+  border-radius: 12px;
+  padding: 20px;
+  flex: 1 1 260px; /* Grow and shrink with minimum width of 260px */
+  max-width: calc(50% - 12px); /* Two cards per row on medium screens */
+  transition: all 0.3s ease-in-out;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  cursor: pointer;
+  color: #222;
+  margin-bottom: 12px;
+}
+
+.info-title {
+  font-size: clamp(16px, 2vw, 18px); /* Responsive font size */
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+  color: inherit;
+}
+
+.info-title i {
+  font-size: clamp(16px, 2vw, 18px);
+  margin-right: 8px;
+}
+
+.info-number {
+  font-size: clamp(24px, 4vw, 32px); /* Responsive font size */
+  font-weight: 700;
+  margin-top: 4px;
+  color: inherit;
+}
+
+/* Color themes per card */
+.info-card:nth-child(1) { background-color: #e8f0fe; color: #2d3e5f; }
+.info-card:nth-child(2) { background-color: #fff8dc; color: #d97706; }
+.info-card:nth-child(3) { background-color: #fce7f3; color: #be185d; }
+.info-card:nth-child(4) { background-color: #ebf9ef; color: #1c9f92; }
+.info-card:nth-child(5) { background-color: #ede7f6; color: #4a148c; }
+
+/* Hover Effects */
+.info-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+
+/* Media Queries for different screen sizes */
+@media (max-width: 768px) {
+  .info-card {
+    flex: 1 1 calc(50% - 12px); /* Two cards per row */
+    max-width: calc(50% - 12px);
+    padding: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .card-container {
+    flex-direction: column; /* Stack cards vertically on very small screens */
+  }
+  
+  .info-card {
+    flex: 1 1 100%;
+    max-width: 100%;
+    min-width: 0; /* Allow full width */
+  }
+  
+  .info-number {
+    font-size: 28px; /* Slightly larger on small screens */
+  }
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>dsr_imports_custom_card</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>DSR Imports custom card</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.agent,x_satr_project_a_0.Customer Support,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.special agent</roles>
+        <script><![CDATA[(function() {
+  /* populate the 'data' object */
+	var userGR = new GlideRecord('sys_user');
+  var userBranches = "";
+
+  // 1. Get the assigned organizations for the logged-in user
+  if (userGR.get(gs.getUserID())) {
+		userBranches = userGR.getValue('u_branches'); 
+  }
+
+  // Function to apply organization filter
+  function applyBranchFilter(agg) {
+      if (userBranches) {
+          // Use IN to handle multiple sys_ids in the list
+          agg.addEncodedQuery('x_satr_project_a_0_importer_nameIN' + userBranches+ '^active=true');
+      } else {
+          // If no organization is assigned, restrict data visibility
+          agg.addQuery('sys_id', '-1'); 
+      }
+  }
+	
+  // Total Jobs 
+  var totalGr = new GlideAggregate('x_satr_project_a_0_transaction');
+	applyBranchFilter(totalGr);
+  //totalGr.addQuery('sys_created_by', gs.getUserName());
+	
+  totalGr.addAggregate('COUNT');
+  totalGr.query();
+  data.totalCount = totalGr.next() ? totalGr.getAggregate('COUNT') : 0;
+	
+  // Active Jobs 
+  var activeGr = new GlideAggregate('x_satr_project_a_0_transaction');
+	activeGr.addEncodedQuery('customer_stateIN18,1,2,19');
+	applyBranchFilter(activeGr);
+	//activeGr.addQuery('sys_created_by', gs.getUserName());
+  activeGr.addAggregate('COUNT');
+  activeGr.query();
+  data.activeCount = activeGr.next() ? activeGr.getAggregate('COUNT') : 0;
+	
+	// Pending Jobs 
+  var pendingGr = new GlideAggregate('x_satr_project_a_0_transaction');
+	pendingGr.addEncodedQuery('customer_stateNOT IN18,1,2,19,21');
+	applyBranchFilter(pendingGr);
+	//pendingGr.addQuery('sys_created_by', gs.getUserName());
+  pendingGr.addAggregate('COUNT');
+  pendingGr.query();
+  data.pendingCount = pendingGr.next() ? pendingGr.getAggregate('COUNT') : 0;
+	
+  // Completed Jobs
+  var completedGr = new GlideAggregate('x_satr_project_a_0_transaction');
+  completedGr.addEncodedQuery('customer_state IN21');
+  //completedGr.addQuery('sys_created_by', gs.getUserName());
+	applyBranchFilter(completedGr);
+  completedGr.addAggregate('COUNT');
+  completedGr.query();
+  data.completedCount = completedGr.next() ? completedGr.getAggregate('COUNT') : 0;
+
+	// Reimport Jobs
+  var reimportGr = new GlideAggregate('x_satr_project_a_0_transaction');
+  reimportGr.addQuery('reimport', true);
+  //reimportGr.addQuery('sys_created_by', gs.getUserName());
+	applyBranchFilter(reimportGr);
+  reimportGr.addAggregate('COUNT');
+  reimportGr.query();
+  data.reimportCount = reimportGr.next() ? reimportGr.getAggregate('COUNT') : 0;
+
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-05-13 04:41:43</sys_created_on>
+        <sys_id>f511f4c693b40710a36507dbd7373c60</sys_id>
+        <sys_mod_count>67</sys_mod_count>
+        <sys_name>DSR Imports custom card</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_f511f4c693b40710a36507dbd7373c60</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-22 06:27:59</sys_updated_on>
+        <template><![CDATA[<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+<div class="card-container" ng-if="user.logged_in || data.hasLogin">
+  
+  <!-- Total Jobs Card -->
+  <div class="info-card" ng-click="c.navigateTo('total')">
+    <div class="info-title">
+      <i class="fa fa-file-text-o"></i> Total Jobs
+    </div>
+    <div class="info-number">{{data.totalCount}}</div>
+    <div class="info-unit">Total Transactions</div>
+  </div>
+  
+  <!-- Active Jobs Card -->
+  <div class="info-card" ng-click="c.navigateTo('active')">
+    <div class="info-title">
+      <i class="fas fa-tasks"></i> Active Jobs
+    </div>
+    <div class="info-number">{{data.activeCount}}</div>
+  	<div class="info-unit">New Transactions</div>
+  </div>
+  
+  <!-- Pending Jobs Card -->
+  <div class="info-card" ng-click="c.navigateTo('pending')">
+    <div class="info-title">
+      <i class="fas fa-hourglass-half"></i> Pending Jobs
+    </div>
+    <div class="info-number">{{data.pendingCount}}</div>
+  	<div class="info-unit">Transactions in Progress</div>
+  </div>
+  
+  <!-- Completed Jobs Card -->
+  <div class="info-card" ng-click="c.navigateTo('completed')">
+    <div class="info-title">
+      <i class="fas fa-check-circle"></i> Completed Jobs
+    </div>
+    <div class="info-number">{{data.completedCount}}</div>
+    <div class="info-unit">Completed Transactions</div>
+  </div>
+  
+  <!-- ReImport Jobs Card -->
+  <div class="info-card" ng-click="c.navigateTo('reimport')">
+    <div class="info-title">
+      <i class="fas fa-redo"></i> Reimport Jobs
+    </div>
+    <div class="info-number">{{data.reimportCount}}</div>
+    <div class="info-unit">Reimport Transactions</div>
+  </div>
+
+</div>]]></template>
+    </sp_widget>
+</record_update>

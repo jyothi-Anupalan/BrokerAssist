@@ -1,0 +1,1010 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_instruction</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_instruction">instruction_type=Schemes &amp; SCRIPS^EQ<item display_value="Schemes &amp; SCRIPS" endquery="false" field="instruction_type" goto="false" newquery="false" operator="=" or="false" value="Schemes &amp; SCRIPS"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Flow scheme details for licence</name>
+        <order>500</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+    // =========================================================
+    // 1. GET CURRENT AND PREVIOUS ITEMS
+    // =========================================================
+
+    var currentItemString = current.getValue('item') || '';
+    var previousItemString = previous ?
+        (previous.getValue('item') || '') :
+        '';
+
+    var currentItems = currentItemString ?
+        currentItemString.split(',') :
+        [];
+
+    var previousItems = previousItemString ?
+        previousItemString.split(',') :
+        [];
+
+
+    // =========================================================
+    // 2. FIND ONLY NEWLY ADDED ITEMS
+    // =========================================================
+
+    var newItems = [];
+
+    for (var i = 0; i < currentItems.length; i++) {
+
+        var itemId = currentItems[i];
+
+        if (!itemId) {
+            continue;
+        }
+
+        // Only items which were NOT present previously
+        if (previousItems.indexOf(itemId) == -1) {
+
+            newItems.push(itemId);
+
+        }
+    }
+
+
+    // =========================================================
+    // 3. IF THERE IS NO NEW ITEM, STOP
+    // =========================================================
+
+    if (newItems.length == 0) {
+
+        gs.info(
+            '[DUTY] No new item added. No duty calculation required.'
+        );
+
+        return;
+    }
+
+
+    // =========================================================
+    // 4. PROCESS ONLY NEW ITEMS
+    // =========================================================
+
+    var items = newItems.join(',');
+
+    var scheme = current.getValue('scheme_type');
+
+
+    gs.info(
+        '[DUTY] Previous Items: ' +
+        previousItemString
+    );
+
+    gs.info(
+        '[DUTY] Current Items: ' +
+        currentItemString
+    );
+
+    gs.info(
+        '[DUTY] Newly Added Items: ' +
+        items
+    );
+
+
+    // =========================================================
+    // 5. GET ONLY NEW ITEM DETAILS
+    // =========================================================
+
+    var gr = new GlideRecord(
+        'x_satr_project_a_0_item_details'
+    );
+
+    gr.addQuery(
+        'sys_id',
+        'IN',
+        items
+    );
+
+    gr.query();
+
+
+    while (gr.next()) {
+
+        gs.info(
+            '[DUTY] Processing new item: ' +
+            gr.getDisplayValue()
+        );
+
+
+        // =====================================================
+        // UPDATE ITEM DETAILS
+        // =====================================================
+
+        gr.scheme_type = current.scheme_type;
+        gr.exim_scheme = current.scheme_code;
+        gr.scheme_notification = current.notification_no;
+        gr.notification_sl_no = current.notification_sl_no;
+        //gr.customs_duty_sl_no = current.notification_sl_no;
+        gr.lic_sn_no = current.licence_no;
+        gr.licence_item_no = current.licence_item_sl_no;
+
+
+        // =====================================================
+        // DUTY AMOUNTS
+        // =====================================================
+
+        var bcd_amount =
+            parseFloat(gr.bcd_amount) || 0;
+
+        var igst_amount =
+            parseFloat(gr.igst_amount) || 0;
+
+        var sws_amount =
+            parseFloat(
+                gr.social_welfare_surch_amount
+            ) || 0;
+
+        var aidc_amount =
+            parseFloat(gr.aidc_amount) || 0;
+
+        var foregone_duty = 0;
+
+        var lic_flag = 0;
+
+
+        // =========================================================
+        // EOU
+        // =========================================================
+
+        if (
+            scheme ==
+            '812128ec93a0e210a36507dbd7373c39'
+        ) {
+
+            lic_flag = 1;
+
+            foregone_duty =
+                bcd_amount +
+                igst_amount +
+                aidc_amount +
+                sws_amount;
+
+            gr.bcd_foregone_duty =
+                bcd_amount;
+
+            gr.igst_foregone_duty =
+                igst_amount;
+
+            gr.bcd_amount =
+                0.00;
+
+            gr.igst_amount =
+                0.00;
+
+            gr.aidc_amount =
+                0.00;
+
+            gr.duty_payable_inr =
+                0.00;
+
+            gr.foregone_duty =
+                foregone_duty;
+
+            gr.social_welfare_surch_amount =
+                0.00;
+        }
+
+
+        // =========================================================
+        // RODTEP
+        // =========================================================
+
+        if (
+            scheme ==
+            '852128ec93a0e210a36507dbd7373c3b'
+        ) {
+
+            gs.info(
+                'RODTEP SELECTED - HSN MATCHING SKIPPED'
+            );
+
+            var rodtep_bcd =
+                parseFloat(gr.bcd_amount) || 0;
+
+
+            // BCD becomes duty foregone
+
+            foregone_duty =
+                rodtep_bcd;
+
+
+            gr.bcd_foregone_duty =
+                rodtep_bcd;
+
+
+            gr.bcd_amount =
+                0.00;
+
+
+            // Keep IGST, SWS and AIDC unchanged
+
+            gr.igst_amount =
+                igst_amount;
+
+            gr.social_welfare_surch_amount =
+                sws_amount;
+
+            gr.aidc_amount =
+                aidc_amount;
+
+
+            gr.foregone_duty =
+                foregone_duty.toFixed(4);
+
+
+            // =====================================================
+            // RODTEP LICENSE ITEM
+            // =====================================================
+
+            var rodtepLicenseItem =
+                new GlideRecord(
+                    'x_satr_project_a_0_import_items'
+                );
+
+            rodtepLicenseItem.addQuery(
+                'license',
+                current.licence_no
+            );
+
+            rodtepLicenseItem.addQuery(
+                'sys_id',
+                current.licence_item_sl_no
+            );
+
+            rodtepLicenseItem.query();
+
+
+            if (rodtepLicenseItem.next()) {
+
+                var utilizedDuty =
+                    parseFloat(
+                        rodtepLicenseItem.utilized_duty_value_inr
+                    ) || 0;
+
+                var balanceDuty =
+                    parseFloat(
+                        rodtepLicenseItem.balance_duty_inr
+                    ) || 0;
+
+
+                rodtepLicenseItem.utilized_duty_value_inr =
+                    utilizedDuty +
+                    foregone_duty;
+
+                rodtepLicenseItem.balance_duty_inr =
+                    balanceDuty -
+                    foregone_duty;
+
+
+                rodtepLicenseItem.update();
+            }
+
+
+            gs.info(
+                'RODTEP APPLIED | Item: ' +
+                gr.number +
+                ' | BCD: ' +
+                rodtep_bcd +
+                ' | Foregone Duty: ' +
+                foregone_duty
+            );
+
+
+        } else {
+
+
+            // =====================================================
+            // ALL OTHER SCHEMES
+            // HSN / LICENSE MATCHING
+            // =====================================================
+
+            var grLic = new GlideRecord(
+                'x_satr_project_a_0_import_items'
+            );
+
+
+            grLic.addQuery(
+                'license',
+                current.licence_no
+            );
+
+            grLic.addQuery(
+                'hsn',
+                gr.hsn
+            );
+
+            grLic.addQuery(
+                'item_description',
+                gr.item_description
+            );
+
+            grLic.query();
+
+
+            // =====================================================
+            // IF EXACT HSN + DESCRIPTION NOT FOUND
+            // TRY HSN ONLY
+            // =====================================================
+
+            if (!grLic.next()) {
+
+                grLic = new GlideRecord(
+                    'x_satr_project_a_0_import_items'
+                );
+
+                grLic.addQuery(
+                    'license',
+                    current.licence_no
+                );
+
+                grLic.addQuery(
+                    'hsn',
+                    gr.hsn
+                );
+
+                grLic.query();
+
+                grLic.next();
+            }
+
+
+            // =====================================================
+            // LICENSE ITEM FOUND
+            // =====================================================
+
+            if (grLic.isValidRecord()) {
+
+                gs.addInfoMessage(
+                    'Licence updated for Item - ' +
+                    gr.number
+                );
+
+
+                var qb =
+                    parseFloat(
+                        grLic.quantity_balance
+                    ) || 0;
+
+                var cb =
+                    parseFloat(
+                        grLic.balance_value_cif_inr
+                    ) || 0;
+
+                var db =
+                    parseFloat(
+                        grLic.balance_duty_inr
+                    ) || 0;
+
+
+                var bcd_amount2 =
+                    parseFloat(
+                        gr.bcd_amount
+                    ) || 0;
+
+                var igst_amount2 =
+                    parseFloat(
+                        gr.igst_amount
+                    ) || 0;
+
+                var sws_amount2 =
+                    parseFloat(
+                        gr.social_welfare_surch_amount
+                    ) || 0;
+
+                var aidc_amount2 =
+                    parseFloat(
+                        gr.aidc_amount
+                    ) || 0;
+
+
+                var foregone_duty2 = 0;
+
+                var lic_flag2 = 0;
+
+
+                // =================================================
+                // DEEC
+                // =================================================
+
+                if (
+                    scheme ==
+                    '6e22a42093e0e210a36507dbd7373c36'
+                ) {
+
+                    if (
+                        gr.quantit0 < qb &&
+                        gr.assessable_value_inr < cb &&
+                        gr.duty_payable_inr < db
+                    ) {
+
+                        lic_flag2 = 1;
+
+                        foregone_duty2 =
+                            bcd_amount2 +
+                            igst_amount2 +
+                            sws_amount2 +
+                            aidc_amount2;
+
+
+                        gr.bcd_foregone_duty =
+                            bcd_amount2;
+
+                        gr.igst_foregone_duty =
+                            igst_amount2;
+
+
+                        gr.bcd_amount =
+                            0.00;
+
+                        gr.social_welfare_surch_amount =
+                            0.00;
+
+                        gr.igst_amount =
+                            0.00;
+
+                        gr.aidc_amount =
+                            0.00;
+
+                        gr.foregone_duty =
+                            foregone_duty2;
+
+
+                    } else {
+
+                        gs.addErrorMessage(
+                            'Licence cannot be utilized for Item. Threshold not met for Item - ' +
+                            gr.number
+                        );
+                    }
+                }
+
+
+                // =================================================
+                // EPCG
+                // STATUS HOLDER INCENTIVE
+                // DFCEC
+                // PROJECT IMPORT
+                // =================================================
+
+                else if (
+                    scheme ==
+                    '452128ec93a0e210a36507dbd7373c39' ||
+
+                    scheme ==
+                    '812128ec93e0e210a36507dbd7373c3c' ||
+
+                    scheme ==
+                    '492128ec93a0e210a36507dbd7373c38' ||
+
+                    scheme ==
+                    '4d2128ec93e0e210a36507dbd7373c3a'
+                ) {
+
+                    lic_flag2 = 1;
+
+
+                    foregone_duty2 =
+                        bcd_amount2 +
+                        igst_amount2 +
+                        sws_amount2;
+
+
+                    gr.bcd_amount =
+                        0.00;
+
+                    gr.bcd_foregone_duty =
+                        bcd_amount2;
+
+                    gr.igst_foregone_duty =
+                        igst_amount2;
+
+                    gr.social_welfare_surch_amount =
+                        0.00;
+
+                    gr.igst_amount =
+                        0.00;
+
+
+                    gr.value_debited =
+                        gr.assessable_value_inr;
+
+
+                    gr.foregone_duty =
+                        foregone_duty2;
+                }
+
+
+                // =================================================
+                // VKUY / ROSCTL
+                // =================================================
+
+                else if (
+                    scheme ==
+                    '0d2128ec93a0e210a36507dbd7373c3b' ||
+
+                    scheme ==
+                    'c92128ec93e0e210a36507dbd7373c3c'
+                ) {
+
+                    if (
+                        gr.duty_payable_inr < db
+                    ) {
+
+                        lic_flag2 = 1;
+
+
+                        foregone_duty2 =
+                            bcd_amount2 +
+                            foregone_duty2;
+
+
+                        gr.bcd_amount =
+                            0.00;
+
+                        gr.bcd_foregone_duty =
+                            foregone_duty2;
+
+
+                    } else {
+
+                        gs.addErrorMessage(
+                            'Licence cannot be utilized for Item. Threshold not met for Item - ' +
+                            gr.number
+                        );
+                    }
+                }
+
+
+                // =================================================
+                // DEPB / DFCS / DFIA
+                // =================================================
+
+                else if (
+                    scheme ==
+                    'cd2128ec93a0e210a36507dbd7373c37' ||
+
+                    scheme ==
+                    '0d2128ec93a0e210a36507dbd7373c38' ||
+
+                    scheme ==
+                    'cd2128ec93a0e210a36507dbd7373c38'
+                ) {
+
+                    if (
+                        gr.assessable_value_inr < cb &&
+                        gr.duty_payable_inr < db
+                    ) {
+
+                        lic_flag2 = 1;
+
+
+                        foregone_duty2 =
+                            bcd_amount2 +
+                            foregone_duty2;
+
+
+                        gr.bcd_amount =
+                            0.00;
+
+                        gr.bcd_foregone_duty =
+                            bcd_amount2;
+
+
+                        gr.value_debited =
+                            gr.assessable_value_inr;
+
+
+                    } else {
+
+                        gs.addErrorMessage(
+                            'Licence cannot be utilized for Item. Threshold not met for Item - ' +
+                            gr.number
+                        );
+                    }
+                }
+
+
+                // =================================================
+                // IEIS
+                // FOCUS PRODUCT
+                // FOCUS MARKET
+                // REPLENISHMENT
+                // SEIS
+                // TARGET PLUS
+                // =================================================
+
+                else if (
+                    scheme ==
+                    '8d2128ec93a0e210a36507dbd7373c39' ||
+
+                    scheme ==
+                    'c92128ec93e0e210a36507dbd7373c39' ||
+
+                    scheme ==
+                    '092128ec93a0e210a36507dbd7373c39' ||
+
+                    scheme ==
+                    '012128ec93a0e210a36507dbd7373c3b' ||
+
+                    scheme ==
+                    'cd2128ec93a0e210a36507dbd7373c3b' ||
+
+                    scheme ==
+                    '452128ec93a0e210a36507dbd7373c3c'
+                ) {
+
+                    if (
+                        gr.duty_payable_inr < db
+                    ) {
+
+                        lic_flag2 = 1;
+
+
+                        foregone_duty2 =
+                            bcd_amount2;
+
+
+                        gr.bcd_amount =
+                            0.00;
+
+                        gr.bcd_foregone_duty =
+                            bcd_amount2;
+
+
+                    } else {
+
+                        gs.addErrorMessage(
+                            'Licence cannot be utilized for Item. Threshold not met for Item - ' +
+                            gr.number
+                        );
+                    }
+                }
+
+
+                // =================================================
+                // MEIS / MEIS FOR ECOMMERCE
+                // =================================================
+
+                else if (
+                    scheme ==
+                    '052128ec93e0e210a36507dbd7373c3a' ||
+
+                    scheme ==
+                    'c52128ec93e0e210a36507dbd7373c3a'
+                ) {
+
+                    lic_flag2 = 1;
+
+
+                    foregone_duty2 =
+                        bcd_amount2;
+
+
+                    gr.bcd_amount =
+                        0.00;
+
+                    gr.bcd_foregone_duty =
+                        bcd_amount2;
+                }
+
+
+                // =================================================
+                // SET FOREGONE DUTY
+                // =================================================
+
+                gr.foregone_duty =
+                    foregone_duty2.toFixed(4);
+
+
+                // =================================================
+                // UPDATE LICENSE BALANCE
+                // =================================================
+
+                if (lic_flag2 == 1) {
+
+                    var itemQuantity =
+                        parseFloat(gr.quantit0) || 0;
+
+                    var assessableValue =
+                        parseFloat(
+                            gr.assessable_value_inr
+                        ) || 0;
+
+                    var dutyPayable =
+                        parseFloat(
+                            gr.duty_payable_inr
+                        ) || 0;
+
+
+                    var licenseQuantityBalance =
+                        parseFloat(
+                            grLic.quantity_balance
+                        ) || 0;
+
+                    var licenseQuantityUtilized =
+                        parseFloat(
+                            grLic.quantity_utilized
+                        ) || 0;
+
+                    var licenseCifUtilized =
+                        parseFloat(
+                            grLic.utilized_cif_value_inr
+                        ) || 0;
+
+                    var licenseCifBalance =
+                        parseFloat(
+                            grLic.balance_value_cif_inr
+                        ) || 0;
+
+                    var licenseDutySaved =
+                        parseFloat(
+                            grLic.duty_saved_inr
+                        ) || 0;
+
+                    var licenseDutyBalance =
+                        parseFloat(
+                            grLic.balance_duty_inr
+                        ) || 0;
+
+
+                    grLic.quantity_balance =
+                        licenseQuantityBalance -
+                        itemQuantity;
+
+                    grLic.quantity_utilized =
+                        licenseQuantityUtilized +
+                        itemQuantity;
+
+
+                    grLic.utilized_cif_value_inr =
+                        licenseCifUtilized +
+                        assessableValue;
+
+                    grLic.balance_value_cif_inr =
+                        licenseCifBalance -
+                        assessableValue;
+
+
+                    grLic.duty_saved_inr =
+                        licenseDutySaved +
+                        dutyPayable;
+
+                    grLic.balance_duty_inr =
+                        licenseDutyBalance -
+                        dutyPayable;
+
+
+                    grLic.update();
+
+
+                    // =================================================
+                    // UPDATE ITEM LICENSE INFORMATION
+                    // =================================================
+
+                    gr.licence_date =
+                        current.licence_date;
+
+                    gr.port_of_registration =
+                        current.port_of_registration;
+
+                    gr.edi_reg_no =
+                        current.licence_no.edi_registration_no;
+
+                    gr.edi_reg_date =
+                        current.licence_no.edi_registration_date;
+
+                    gr.licence_item_no =
+                        grLic.items_serial_number;
+
+                    gr.duty_debited =
+                        foregone_duty2;
+
+                    gr.duty_payable_inr =
+                        0.00;
+                }
+
+
+            } else {
+
+
+                // =================================================
+                // NO HSN MATCH
+                // =================================================
+
+                var gr_gLic = new GlideRecord(
+                    'x_satr_project_a_0_license'
+                );
+
+
+                gr_gLic.addQuery(
+                    'sys_id',
+                    current.licence_no
+                );
+
+                gr_gLic.query();
+
+
+                if (gr_gLic.next()) {
+
+                    var bcd_amount3 =
+                        parseFloat(
+                            gr.bcd_amount
+                        ) || 0;
+
+                    var igst_amount3 =
+                        parseFloat(
+                            gr.igst_amount
+                        ) || 0;
+
+                    var sws_amount3 =
+                        parseFloat(
+                            gr.social_welfare_surch_amount
+                        ) || 0;
+
+
+                    gr.social_welfare_surch_amount =
+                        sws_amount3;
+
+
+                    var aidc_amount3 =
+                        parseFloat(
+                            gr.aidc_amount
+                        ) || 0;
+
+                    var foregone_duty3 =
+                        0;
+
+                    var igst3 =
+                        parseFloat(
+                            gr.igst_amount
+                        ) || 0;
+
+
+                    // =================================================
+                    // RODTEP NO HSN MATCH
+                    // =================================================
+
+                    if (
+                        current.scheme_type ==
+                        '852128ec93e0e210a36507dbd7373c3b'
+                    ) {
+
+                        lic_flag = 1;
+
+
+                        foregone_duty3 =
+                            bcd_amount3;
+
+
+                        gr.bcd_foregone_duty =
+                            bcd_amount3;
+
+
+                        gr.social_welfare_surch_amount =
+                            sws_amount3;
+
+
+                        gr.bcd_amount =
+                            0.00;
+
+
+                        gr.igst_amount =
+                            igst3;
+                    }
+                }
+            }
+        }
+
+
+        // =========================================================
+        // CUSTOMS GST NOTIFICATION
+        // =========================================================
+
+        var gr_custom = new GlideRecord(
+            'u_customs_gst_notification'
+        );
+
+
+        gr_custom.addEncodedQuery(
+            'u_notn_noSTARTSWITH' +
+            current.notification_no
+        );
+
+
+        gr_custom.query();
+
+
+        var gst_custom = '';
+
+
+        while (gr_custom.next()) {
+
+            gst_custom =
+                gr_custom.sys_id;
+
+            gs.info(
+                'CHECK GST CUSTOM: ' +
+                gst_custom
+            );
+        }
+
+
+        gr.customs_duty =
+            gst_custom;
+
+
+        gs.info(
+            'CHECK UPDATED NOTN'
+        );
+
+
+        // =========================================================
+        // FINAL UPDATE
+        // =========================================================
+
+        gr.update();
+    }
+
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-12 12:35:03</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>3aa0599e2b8a621035c0fedfce91bff2</sys_id>
+        <sys_mod_count>60</sys_mod_count>
+        <sys_name>Flow scheme details for licence</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_3aa0599e2b8a621035c0fedfce91bff2</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-09 07:05:08</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=3aa0599e2b8a621035c0fedfce91bff2"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>3aa0599e2b8a621035c0fedfce91bff2</id>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-12 12:35:02</sys_created_on>
+        <sys_id>89d0999e2b8a621035c0fedfce91bfeb</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>nithin.s@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-12 12:35:02</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

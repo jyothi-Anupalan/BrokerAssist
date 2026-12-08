@@ -1,0 +1,2130 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller($scope, $document, $timeout, $rootScope) {
+
+    var c = this;
+
+
+    // ============================================================
+    // PRIMARY TABS
+    // ============================================================
+
+    c.activeTab = (c.data.tabs && c.data.tabs.length) ? c.data.tabs[0].id : '';
+
+    c.selectTab = function(tabId) {
+
+        c.activeTab = tabId;
+
+    };
+
+
+    // ============================================================
+    // FILTERS
+    // Built from data.filterDefs (server). Each filter keeps its
+    // own list of selected values; empty list = "All".
+    // ============================================================
+
+    // Trx Dt ranges - same list as the Cycle Time Analysis widget
+    c.trxDateRanges = [
+        { value: 'today',         label: 'Today' },
+        { value: 'yesterday',     label: 'Yesterday' },
+        { value: 'this_week',     label: 'This Week' },
+        { value: 'last_week',     label: 'Last Week' },
+        { value: 'this_month',    label: 'This Month' },
+        { value: 'last_month',    label: 'Last Month' },
+        { value: 'last_3_months', label: 'Last 3 Months' },
+        { value: 'custom',        label: 'Custom Dt' }
+    ];
+
+    c.filters = (c.data.filterDefs || []).map(function(def) {
+
+        var isRange = def.type === 'daterange';
+
+        return {
+            key: def.key,
+            label: def.label,
+            type: def.type || '',
+            options: isRange ? c.trxDateRanges : (def.options || []),
+            selected: [],
+            query: '',
+            searchText: '',
+            dropdownOpen: false,
+            pick: '',
+            // Trx Dt: This Month on the first load only; Clear Filter
+            // empties it (box shows "Trx Dt", all dates)
+            range: isRange ? 'this_month' : '',
+            from: '',
+            to: ''
+        };
+
+    });
+
+    c.openFilterKey = '';
+
+
+    c.toggleFilter = function(key, $event) {
+
+        if ($event) {
+
+            $event.stopPropagation();
+
+        }
+
+        c.openFilterKey = (c.openFilterKey === key) ? '' : key;
+
+    };
+
+
+    c.isSelected = function(f, value) {
+
+        return f.selected.indexOf(value) !== -1;
+
+    };
+
+
+    c.toggleOption = function(f, value) {
+
+        var idx = f.selected.indexOf(value);
+
+        if (idx === -1) {
+
+            f.selected.push(value);
+
+        } else {
+
+            f.selected.splice(idx, 1);
+
+        }
+
+        c.onFiltersChanged();
+
+    };
+
+
+    c.selectAll = function(f) {
+
+        f.selected = [];
+
+        c.onFiltersChanged();
+
+    };
+
+
+    c.summary = function(f) {
+
+        // Trx Dt shows the picked range, or its name when cleared
+        if (f.type === 'daterange') {
+
+            for (var r = 0; r < f.options.length; r++) {
+
+                if (f.options[r].value === f.range) {
+
+                    return f.options[r].label;
+
+                }
+
+            }
+
+            return f.label;
+
+        }
+
+        // Nothing picked -> "Direction (2)" = name + number of options,
+        // same placeholder style as the Itemised Ledger filter bar.
+        if (!f.selected.length) {
+
+            return f.label + ' (' + f.options.length + ')';
+
+        }
+
+        if (f.selected.length === 1) {
+
+            for (var i = 0; i < f.options.length; i++) {
+
+                if (f.options[i].value === f.selected[0]) {
+
+                    return f.label + ': ' + f.options[i].label;
+
+                }
+
+            }
+
+            return f.label + ': ' + f.selected[0];
+
+        }
+
+        return f.label + ' (' + f.selected.length + ' selected)';
+
+    };
+
+
+    c.activeFilterCount = function() {
+
+        var count = 0;
+
+        angular.forEach(c.filters, function(f) {
+
+            if (f.selected.length || f.range) {
+
+                count++;
+
+            }
+
+        });
+
+        return count;
+
+    };
+
+
+    c.hasActiveFilters = function() {
+
+        return c.activeFilterCount() > 0;
+
+    };
+
+
+    c.clearFilters = function() {
+
+        angular.forEach(c.filters, function(f) {
+
+            f.selected = [];
+            f.query = '';
+            f.searchText = '';
+            f.dropdownOpen = false;
+            f.pick = '';
+            f.range = '';
+            f.from = '';
+            f.to = '';
+
+        });
+
+        c.openFilterKey = '';
+
+        c.cardFilter = null;
+        c.activeCardFilter = null;
+        c.dateBeforeCard = null;
+
+        c.onFiltersChanged();
+
+    };
+
+
+    // ============================================================
+    // IMPORTER / LOCATION - SEARCHABLE / TYPE-AHEAD
+    // Same behaviour as the Cycle Time Analysis widget: a text box
+    // the user can type into, with a filtered suggestion list
+    // below it. Picking a suggestion selects that one value.
+    // ============================================================
+
+    function taLabel(f) {
+
+        var label = '';
+
+        (f.options || []).forEach(function(item) {
+
+            if (f.selected.length && item.value === f.selected[0]) {
+
+                label = item.label;
+
+            }
+
+        });
+
+        return label;
+
+    }
+
+
+    c.taChoices = function(f) {
+
+        var query = (f.searchText || '').toLowerCase().trim();
+
+        if (!query) {
+
+            return f.options || [];
+
+        }
+
+        return (f.options || []).filter(function(item) {
+
+            return (item.label || '').toLowerCase().indexOf(query) !== -1;
+
+        });
+
+    };
+
+
+    c.taOpen = function(f) {
+
+        c.openFilterKey = '';
+
+        f.dropdownOpen = true;
+
+    };
+
+
+    c.taInput = function(f) {
+
+        f.dropdownOpen = true;
+
+    };
+
+
+    c.taSelect = function(f, item) {
+
+        if (!item) {
+
+            return;
+
+        }
+
+        f.selected = [item.value];
+
+        f.searchText = item.label;
+
+        f.dropdownOpen = false;
+
+        c.onFiltersChanged();
+
+    };
+
+
+    c.taCloseDelayed = function(f) {
+
+        $timeout(function() {
+
+            f.dropdownOpen = false;
+
+            // Typed text was cleared without picking a suggestion -
+            // treat that the same as clearing this one filter.
+            if (!f.searchText && f.selected.length) {
+
+                f.selected = [];
+
+                c.onFiltersChanged();
+
+                return;
+
+            }
+
+            // Otherwise restore the text box to what is selected.
+            f.searchText = taLabel(f);
+
+        }, 150);
+
+    };
+
+
+    // ============================================================
+    // TRX NO / BE-SB NO - SEARCH BOXES (typed text, no list)
+    // ============================================================
+
+    var searchTimer = null;
+
+    c.onSearchInput = function(f) {
+
+        var text = (f.searchText || '').replace(/^\s+|\s+$/g, '');
+
+        f.selected = text ? [text] : [];
+
+        if (searchTimer) {
+
+            $timeout.cancel(searchTimer);
+
+        }
+
+        searchTimer = $timeout(c.onFiltersChanged, 400);
+
+    };
+
+
+    // ============================================================
+    // TRX DT - DATE RANGE (same behaviour as the Cycle Time
+    // Analysis widget): pick a range; Custom Dt shows From / To
+    // and applies once both dates are set.
+    // ============================================================
+
+    // Date from <input type="date"> -> YYYY-MM-DD from its local
+    // parts (a plain toString/ISO would give the previous day in IST)
+    function toDateString(value) {
+
+        if (!value) {
+
+            return '';
+
+        }
+
+        if (angular.isDate(value)) {
+
+            var month = ('0' + (value.getMonth() + 1)).slice(-2);
+
+            var day = ('0' + value.getDate()).slice(-2);
+
+            return value.getFullYear() + '-' + month + '-' + day;
+
+        }
+
+        return value.toString().split('T')[0];
+
+    }
+
+
+    // Trx Dt changed by hand: a week / month card pick is replaced
+    function dropDateCardChip() {
+
+        if (c.activeCardFilter &&
+            (c.activeCardFilter.key === 'trxWeek' || c.activeCardFilter.key === 'trxMonth')) {
+            c.activeCardFilter = null;
+        }
+
+        c.dateBeforeCard = null;
+
+    }
+
+
+    c.pickRange = function(f, range) {
+
+        dropDateCardChip();
+
+
+        f.range = range.value;
+
+        c.openFilterKey = '';
+
+        if (f.range !== 'custom') {
+
+            f.from = '';
+            f.to = '';
+
+            c.onFiltersChanged();
+
+        }
+
+    };
+
+
+    // native dropdowns (Cycle Time style)
+    c.onPick = function(f) {
+
+        f.selected = f.pick ? [f.pick] : [];
+
+        // picked by hand: a card chip for this box no longer applies
+        if (c.activeCardFilter && c.activeCardFilter.key === f.key) {
+            c.activeCardFilter = null;
+        }
+
+        c.onFiltersChanged();
+
+    };
+
+
+    c.onRangeChange = function(f) {
+
+        dropDateCardChip();
+
+        if (f.range !== 'custom') {
+
+            f.from = '';
+            f.to = '';
+
+            c.onFiltersChanged();
+
+        }
+
+    };
+
+
+    c.onDateChange = function(f) {
+
+        dropDateCardChip();
+
+        if (f.from && f.to) {
+
+            c.onFiltersChanged();
+
+        }
+
+    };
+
+
+    // Current selections as { key: [values] } - hook for the
+    // backend / page widgets once they are connected.
+    c.getFilterPayload = function() {
+
+        var payload = {};
+
+        angular.forEach(c.filters, function(f) {
+
+            if (f.type === 'daterange') {
+
+                // same keys as the Cycle Time Analysis widget
+                payload.trxDateRange = f.range || '';
+                payload.trxDateFrom = toDateString(f.from);
+                payload.trxDateTo = toDateString(f.to);
+
+                return;
+
+            }
+
+            payload[f.key] = f.selected.slice();
+
+        });
+
+        // card click that is not one of the filter boxes
+        // (job card, ageing stage, supplier, country, HSN,
+        // destination, scheme)
+        if (c.cardFilter && c.cardFilter.key) {
+
+            payload[c.cardFilter.key] = c.cardFilter.value;
+
+        }
+
+        return payload;
+
+    };
+
+
+    c.onFiltersChanged = function() {
+
+        var payload = c.getFilterPayload();
+
+        $scope.$emit('clientTradeDesk.filtersChanged', payload);
+
+        // down to the embedded tab widgets (Shipments listens)
+        $rootScope.$broadcast('clientTradeDesk.filtersChanged', angular.copy(payload));
+
+    };
+
+
+    // ============================================================
+    // CARD FILTERING (same idea as the Custom Duty Dashboard's
+    // graph filter)
+    // A click on a card item in the Shipments or Trade & Duty tab
+    // arrives as 'clientTradeDesk.reverseFilter' { key, value,
+    // label }. The tracker applies it and every tab is refreshed
+    // through 'clientTradeDesk.filtersChanged'. An empty value (the
+    // same item clicked again) takes it off.
+    //   Filter-box keys (Custom House, Import / Export Status, Mode,
+    //   BE / SB Type) -> that box is set, so it shows the pick
+    //   trxWeek / trxMonth ('from|to') -> Trx Dt = Custom Dt range
+    //   Other keys (jobCard, slaStage, supplier, country, hsn,
+    //   destination, scheme) -> one card filter, sent with the
+    //   filters
+    // The last clicked item is shown above the tabs with an x
+    // (like "Graph Filter: ..." on the Custom Duty Dashboard).
+    // ============================================================
+
+    c.cardFilter = null;
+    c.activeCardFilter = null;
+    c.dateBeforeCard = null;
+
+    var CARD_TITLES = {
+        jobCard: 'Job card',
+        slaStage: 'Ageing',
+        importStatus: 'Import Status',
+        exportStatus: 'Export Status',
+        customHouse: 'Custom House',
+        mode: 'Mode',
+        beType: 'BE Type',
+        sbType: 'SB Type',
+        trxWeek: 'Week',
+        trxMonth: 'Month',
+        supplier: 'Supplier',
+        country: 'Country of origin',
+        hsn: 'HS chapter',
+        destination: 'Destination',
+        scheme: 'Export scheme'
+    };
+
+    function filterByKey(key) {
+
+        for (var i = 0; i < c.filters.length; i++) {
+
+            if (c.filters[i].key === key) {
+
+                return c.filters[i];
+
+            }
+
+        }
+
+        return null;
+
+    }
+
+    function dateFilter() {
+
+        for (var i = 0; i < c.filters.length; i++) {
+
+            if (c.filters[i].type === 'daterange') {
+
+                return c.filters[i];
+
+            }
+
+        }
+
+        return null;
+
+    }
+
+    // 'YYYY-MM-DD' -> local Date (the date inputs need a Date)
+    function ymdToDate(v) {
+
+        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || '');
+
+        return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+
+    }
+
+    function restoreDate() {
+
+        var f = dateFilter();
+
+        if (f && c.dateBeforeCard) {
+
+            f.range = c.dateBeforeCard.range;
+            f.from = c.dateBeforeCard.from;
+            f.to = c.dateBeforeCard.to;
+
+        }
+
+        c.dateBeforeCard = null;
+
+    }
+
+    function applyCardFilter(key, value, label) {
+
+        var off = !value;
+        var box = filterByKey(key);
+
+        // a card item for one of the filter boxes
+        if (box && !box.type) {
+
+            if (off) {
+
+                box.selected = [];
+                box.pick = '';
+
+            } else {
+
+                var known = (box.options || []).some(function(o) {
+                    return o.value === value;
+                });
+
+                if (!known) {
+                    box.options = (box.options || []).concat([{ value: value, label: label || value }]);
+                }
+
+                box.selected = [value];
+                box.pick = value;
+
+            }
+
+        // a week / month bar -> Trx Dt custom range
+        } else if (key === 'trxWeek' || key === 'trxMonth') {
+
+            var f = dateFilter();
+
+            if (off) {
+
+                restoreDate();
+
+            } else if (f) {
+
+                var parts = String(value).split('|');
+
+                if (!c.dateBeforeCard) {
+                    c.dateBeforeCard = { range: f.range, from: f.from, to: f.to };
+                }
+
+                f.range = 'custom';
+                f.from = ymdToDate(parts[0]);
+                f.to = ymdToDate(parts[1]);
+
+            }
+
+        // any other card item
+        } else {
+
+            c.cardFilter = off ? null : { key: key, value: value };
+
+        }
+
+        c.activeCardFilter = off ? null : {
+            key: key,
+            title: CARD_TITLES[key] || 'Card filter',
+            label: label || value
+        };
+
+        c.onFiltersChanged();
+
+    }
+
+    // the x on the "Card filter" chip
+    c.clearCardFilter = function() {
+
+        var a = c.activeCardFilter;
+
+        if (!a) {
+            return;
+        }
+
+        applyCardFilter(a.key, '', '');
+
+    };
+
+    var offReverse = $rootScope.$on('clientTradeDesk.reverseFilter', function(evt, p) {
+
+        if (!p || !p.key) {
+            return;
+        }
+
+        // a different item replaces the previous card filter
+        if (p.value && c.cardFilter && c.cardFilter.key !== p.key &&
+            !filterByKey(p.key) && p.key !== 'trxWeek' && p.key !== 'trxMonth') {
+            c.cardFilter = null;
+        }
+
+        applyCardFilter(p.key, p.value, p.label);
+
+    });
+
+    $scope.$on('$destroy', offReverse);
+
+
+    // Close an open dropdown on any outside click / Escape.
+    function closeDropdown() {
+
+        if (c.openFilterKey) {
+
+            $scope.$applyAsync(function() {
+
+                c.openFilterKey = '';
+
+            });
+
+        }
+
+    }
+
+    function onKeydown(e) {
+
+        if (e.key === 'Escape') {
+
+            closeDropdown();
+
+        }
+
+    }
+
+    $document.on('click', closeDropdown);
+
+    $document.on('keydown', onKeydown);
+
+    $scope.$on('$destroy', function() {
+
+        $document.off('click', closeDropdown);
+
+        $document.off('keydown', onKeydown);
+
+    });
+
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   CLIENT TRADE DESK - PAGE
+   ========================================================= */
+
+.ctd-page {
+    --ctd-page-bg: #F0F3F8;
+    --ctd-card-bg: #FFFFFF;
+    --ctd-card-border: #E3E7EE;
+    --ctd-text: #1F2A3C;
+    --ctd-muted: #8A94A6;
+    --ctd-field-border: #DDE2EA;
+    --ctd-field-hover: #BFC8D6;
+    --ctd-accent: #1F6FEB;
+
+    width: 100%;
+    min-height: 100%;
+    background: transparent;
+    color: var(--ctd-text);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif;
+    box-sizing: border-box;
+}
+
+.ctd-page *,
+.ctd-page *::before,
+.ctd-page *::after {
+    box-sizing: border-box;
+}
+
+/* =========================================================
+   PAGE HEADING + BREADCRUMB (same as Itemised Ledger)
+   ========================================================= */
+
+.ctd-breadcrumb-header {
+    background: #FFFFFF !important;
+    padding: 14px 0 !important;
+    margin-left: 8px !important;
+}
+
+.ctd-page-title {
+    font-size: 28px !important;
+    font-weight: 700 !important;
+    margin: 0 !important;
+    letter-spacing: -0.3px !important;
+    color: #1B2A47 !important;
+}
+
+.ctd-breadcrumb {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    font-size: 14px !important;
+    color: #6C7A8E !important;
+    margin-top: 5px !important;
+    padding-bottom: 6px !important;
+}
+
+.ctd-breadcrumb-link {
+    color: #1D6BC6 !important;
+    text-decoration: none !important;
+}
+
+a.ctd-breadcrumb-link:hover {
+    text-decoration: underline !important;
+}
+
+.ctd-breadcrumb-sep {
+    margin: 0 8px !important;
+    color: #6C7A8E !important;
+}
+
+.ctd-breadcrumb-current {
+    font-weight: 600 !important;
+    color: #1B2A47 !important;
+}
+
+
+/* =========================================================
+   PRIMARY TABS (same as Itemised Ledger)
+   ========================================================= */
+
+.ctd-tab-header {
+    background: #FFFFFF !important;
+    border-bottom: 1px solid #DBDFE7 !important;
+}
+
+.ctd-tab-container {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 2px !important;
+}
+
+.ctd-tab {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 5px !important;
+    padding: 10px 14px !important;
+    cursor: pointer !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Lato, Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 13.5px !important;
+    font-weight: 600 !important;
+    color: #43536E !important;
+    background: transparent !important;
+    border-bottom: 3px solid transparent !important;
+    white-space: nowrap !important;
+    transition: all 0.2s ease !important;
+}
+
+.ctd-tab:hover {
+    color: #0B5FBA !important;
+}
+
+.ctd-tab.active {
+    color: #0B5FBA !important;
+    font-weight: 700 !important;
+    border-bottom: 3px solid #0B5FBA !important;
+}
+
+.ctd-tab-count {
+    color: #94A0B2 !important;
+    font-weight: 400 !important;
+}
+
+.ctd-tab.active .ctd-tab-count {
+    color: #0B5FBA !important;
+}
+
+
+/* =========================================================
+   HORIZONTAL FILTER CARD
+   ========================================================= */
+
+.ctd-filter-card {
+    margin: 12px 0;
+    padding: 14px 16px 16px 16px;
+    background: var(--ctd-card-bg);
+    border: 1px solid var(--ctd-card-border);
+    border-radius: 10px;
+}
+
+.ctd-filter-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 12px;
+}
+
+.ctd-filter-title {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    color: var(--ctd-muted);
+}
+
+.ctd-filter-hint {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--ctd-muted);
+}
+
+.ctd-clear-btn {
+    height: 32px;
+    padding: 0 14px;
+    border: 1px solid var(--ctd-accent);
+    border-radius: 6px;
+    background: var(--ctd-accent);
+    color: #FFFFFF;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.ctd-clear-btn:hover {
+    background: #175DCC;
+    border-color: #175DCC;
+}
+
+.ctd-clear-btn[disabled] {
+    opacity: 0.45;
+    cursor: default;
+}
+
+/* One horizontal row; wraps only when the screen is too narrow */
+
+.ctd-filter-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 12px;
+}
+
+.ctd-filter-field {
+    position: relative;
+    min-width: 0;
+}
+
+.ctd-filter-label {
+    display: block;
+    margin: 0 0 6px 0;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--ctd-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ctd-filter-select {
+    width: 100%;
+    height: 42px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border: 1px solid var(--ctd-field-border);
+    border-radius: 8px;
+    background: var(--ctd-card-bg);
+    color: var(--ctd-text);
+    font-family: inherit;
+    font-size: 15px;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ctd-filter-select:hover {
+    border-color: var(--ctd-field-hover);
+}
+
+.ctd-filter-field.open .ctd-filter-select {
+    border-color: var(--ctd-accent);
+    box-shadow: 0 0 0 2px rgba(31, 111, 235, 0.10);
+}
+
+.ctd-filter-select.has-value {
+    border-color: var(--ctd-accent);
+    font-weight: 600;
+}
+
+.ctd-filter-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ctd-caret {
+    flex: 0 0 auto;
+    width: 0;
+    height: 0;
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 6px solid var(--ctd-muted);
+}
+
+/* DROPDOWN */
+
+.ctd-dropdown {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 1000;
+    width: 100%;
+    min-width: 200px;
+    padding: 6px;
+    background: var(--ctd-card-bg);
+    border: 1px solid var(--ctd-card-border);
+    border-radius: 8px;
+    box-shadow: 0 8px 20px rgba(15, 30, 60, 0.16);
+}
+
+.ctd-dropdown-search {
+    width: 100%;
+    height: 32px;
+    margin-bottom: 4px;
+    padding: 0 10px;
+    border: 1px solid var(--ctd-field-border);
+    border-radius: 6px;
+    background: var(--ctd-card-bg);
+    color: var(--ctd-text);
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+}
+
+.ctd-option-list {
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.ctd-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 7px 8px;
+    border-radius: 5px;
+    font-size: 13.5px;
+    font-weight: 400;
+    color: var(--ctd-text);
+    cursor: pointer;
+}
+
+.ctd-option:hover {
+    background: rgba(31, 111, 235, 0.07);
+}
+
+.ctd-option input {
+    margin: 0;
+    accent-color: var(--ctd-accent);
+}
+
+.ctd-option-all {
+    border-bottom: 1px solid var(--ctd-card-border);
+    border-radius: 5px 5px 0 0;
+    font-weight: 600;
+}
+
+.ctd-option-empty {
+    padding: 8px;
+    font-size: 12.5px;
+    color: var(--ctd-muted);
+}
+
+
+/* =========================================================
+   RESPONSIVE
+   ========================================================= */
+
+@media (max-width: 900px) {
+    .ctd-filter-head {
+        flex-wrap: wrap;
+    }
+
+    .ctd-filter-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 500px) {
+    .ctd-filter-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media print {
+    .ctd-clear-btn,
+    .ctd-dropdown {
+        display: none !important;
+    }
+}
+
+
+/* =========================================================
+   FILTER BAR - ITEMISED LEDGER STYLE
+   No heading / labels; each box shows "Name (count)"; 4 per row;
+   full-width blue Clear Filter in the last cell.
+   ========================================================= */
+
+.ctd-filter-card {
+    margin: 10px 0 !important;
+    padding: 10px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DFE5EC !important;
+    border-radius: 8px !important;
+}
+
+.ctd-filter-row {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    column-gap: 10px !important;
+    row-gap: 10px !important;
+}
+
+.ctd-filter-select {
+    height: 38px !important;
+    padding: 6px 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #CFD6DF !important;
+    border-radius: 5px !important;
+    color: #43536E !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Lato, Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 13.5px !important;
+    font-weight: 400 !important;
+    box-shadow: none !important;
+}
+
+.ctd-filter-select:hover {
+    border-color: #B8C1CC !important;
+}
+
+.ctd-filter-field.open .ctd-filter-select {
+    border-color: #2F80ED !important;
+    box-shadow: 0 0 0 2px rgba(47, 128, 237, 0.08) !important;
+}
+
+.ctd-filter-select.has-value {
+    border-color: #CFD6DF !important;
+    color: #1B2A47 !important;
+    font-weight: 600 !important;
+}
+
+/* Chevron like a native select */
+.ctd-caret {
+    width: 7px !important;
+    height: 7px !important;
+    margin: 0 2px 3px 0 !important;
+    border: 0 !important;
+    border-right: 1.6px solid #1F2937 !important;
+    border-bottom: 1.6px solid #1F2937 !important;
+    transform: rotate(45deg) !important;
+}
+
+.ctd-filter-clear-wrap {
+    min-width: 0 !important;
+    display: flex !important;
+}
+
+.ctd-clear-btn {
+    width: 100% !important;
+    height: 38px !important;
+    padding: 6px 14px !important;
+    background: #1F6FEB !important;
+    border: 1px solid #1F6FEB !important;
+    border-radius: 5px !important;
+    color: #FFFFFF !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Lato, Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 13.5px !important;
+    font-weight: 600 !important;
+    opacity: 1 !important;
+    cursor: pointer !important;
+}
+
+.ctd-clear-btn:hover {
+    background: #175DCC !important;
+    border-color: #175DCC !important;
+}
+
+.ctd-clear-btn:active {
+    background: #1457BD !important;
+}
+
+@media (max-width: 900px) {
+    .ctd-filter-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+}
+
+@media (max-width: 500px) {
+    .ctd-filter-row {
+        grid-template-columns: 1fr !important;
+    }
+}
+
+
+/* =========================================================
+   IMPORTER / LOCATION - SEARCHABLE / TYPE-AHEAD
+   Same dropdown as the Cycle Time Analysis widget's Importer /
+   Location fields; the box matches the other filter boxes.
+   ========================================================= */
+
+.ctd-ta-field {
+    position: relative !important;
+}
+
+.ctd-ta-field::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 14px;
+    width: 7px;
+    height: 7px;
+    margin-top: -6px;
+    border-right: 1.6px solid #1F2937;
+    border-bottom: 1.6px solid #1F2937;
+    transform: rotate(45deg);
+    pointer-events: none;
+}
+
+.ctd-ta-input {
+    width: 100% !important;
+    height: 38px !important;
+    padding: 6px 30px 6px 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #CFD6DF !important;
+    border-radius: 5px !important;
+    color: #43536E !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Lato, Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 13.5px !important;
+    font-weight: 400 !important;
+    box-shadow: none !important;
+    outline: none !important;
+    cursor: pointer;
+}
+
+.ctd-ta-input::placeholder {
+    color: #43536E !important;
+    opacity: 1 !important;
+}
+
+.ctd-ta-input:hover {
+    border-color: #B8C1CC !important;
+}
+
+.ctd-ta-input:focus {
+    border-color: #2F80ED !important;
+    box-shadow: 0 0 0 2px rgba(47, 128, 237, 0.08) !important;
+    cursor: text;
+}
+
+.ctd-ta-input.has-value {
+    color: #1B2A47 !important;
+    font-weight: 600 !important;
+}
+
+.ctd-ta-dropdown {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    background: #FFFFFF;
+    border: 1px solid #000000;
+    border-top: none;
+    border-radius: 0;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+    z-index: 1000;
+    max-height: 220px;
+    overflow-y: auto;
+}
+
+.ctd-ta-dropdown li {
+    padding: 6px 12px;
+    background: #FFFFFF;
+    color: #344054;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Lato, Roboto, Helvetica, Arial, sans-serif;
+    font-size: 13.5px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ctd-ta-dropdown li:hover {
+    background: #2F80ED;
+    color: #FFFFFF;
+}
+
+
+/* =========================================================
+   FILTER DROPDOWNS - CYCLE TIME ANALYSIS LOOK
+   Every filter's list (Importer, Location, the multi-select
+   boxes and Trx Dt) opens like the Cycle Time Analysis widget's
+   dropdowns: flush under the box, thin dark border, square
+   corners, blue row with white text on hover.
+   ========================================================= */
+
+.ctd-dropdown {
+    top: 100% !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    background: #FFFFFF !important;
+    border: 1px solid #000000 !important;
+    border-top: none !important;
+    border-radius: 0 !important;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1) !important;
+}
+
+.ctd-dropdown .ctd-option-list {
+    max-height: 220px !important;
+}
+
+.ctd-dropdown .ctd-option {
+    padding: 6px 12px !important;
+    border-radius: 0 !important;
+    background: #FFFFFF !important;
+    color: #344054 !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Lato, Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 13.5px !important;
+    font-weight: 400 !important;
+}
+
+.ctd-dropdown .ctd-option:hover {
+    background: #2F80ED !important;
+    color: #FFFFFF !important;
+}
+
+.ctd-dropdown .ctd-option-all {
+    border-bottom: 1px solid #E3E7EE !important;
+    font-weight: 600 !important;
+}
+
+.ctd-dropdown .ctd-option-empty {
+    padding: 6px 12px !important;
+}
+
+.ctd-dropdown .ctd-dropdown-search {
+    width: calc(100% - 12px) !important;
+    margin: 6px !important;
+    border-radius: 0 !important;
+}
+
+/* Trx Dt range list - current range shown like a selected option */
+.ctd-range-option.active {
+    background: #E8F0FD !important;
+    font-weight: 400 !important;
+}
+
+.ctd-range-option.active:hover {
+    background: #2F80ED !important;
+}
+
+/* Trx No / BE-SB No - search box: no dropdown arrow */
+.ctd-search-input {
+    padding-right: 12px !important;
+    cursor: text !important;
+}
+
+.ctd-search-input::placeholder {
+    color: #43536E !important;
+}
+
+/* Trx Dt - Custom Dt From / To pop-over (Cycle Time style) */
+.ctd-calendar {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 1000;
+    padding: 8px 12px;
+    background: #FFFFFF;
+    border: 1px solid #DFE5EC;
+    border-radius: 5px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    white-space: nowrap;
+}
+
+.ctd-date-row {
+    display: flex !important;
+    align-items: center;
+    gap: 10px;
+}
+
+.ctd-date-field {
+    display: flex !important;
+    align-items: center;
+    gap: 5px;
+}
+
+.ctd-date-field label {
+    margin: 0 !important;
+    font-size: 11px;
+    font-weight: 400;
+    color: #6C7A8E;
+    white-space: nowrap;
+}
+
+.ctd-date-input {
+    width: auto;
+    height: 30px;
+    padding: 4px 6px;
+    border: 1px solid #CFD6DF;
+    border-radius: 5px;
+    background: #FFFFFF;
+    color: #43536E;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Lato, Roboto, Helvetica, Arial, sans-serif;
+    font-size: 12px;
+    outline: none;
+}
+
+.ctd-date-input:focus {
+    border-color: #2F80ED;
+}
+
+
+/* =========================================================
+   NATIVE DROPDOWNS (BE Type, SB Type, Mode, Custom House,
+   Import / Export Status, Trx Dt) - same &lt;select&gt; as the
+   Cycle Time Analysis widget's .top-form-control selects
+   ========================================================= */
+
+.ctd-native-select {
+    width: 100% !important;
+    height: 38px !important;
+    padding: 6px 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #CFD6DF !important;
+    border-radius: 5px !important;
+    color: #43536E !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Lato, Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 13.5px !important;
+    font-weight: 400 !important;
+    box-shadow: none !important;
+    outline: none !important;
+    appearance: auto !important;
+    -webkit-appearance: auto !important;
+    -moz-appearance: auto !important;
+    cursor: pointer !important;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ctd-native-select:hover {
+    border-color: #B8C1CC !important;
+}
+
+.ctd-native-select:focus {
+    border-color: #2F80ED !important;
+    box-shadow: 0 0 0 2px rgba(47, 128, 237, 0.08) !important;
+}
+
+.ctd-native-select option {
+    background: #FFFFFF;
+    color: #344054;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Lato, Roboto, Helvetica, Arial, sans-serif;
+    font-size: 13.5px;
+}
+
+
+/* =========================================================
+   CARD FILTER CHIP (same look as the Custom Duty Dashboard's
+   "Graph Filter" chip)
+   ========================================================= */
+
+.ctd-card-filter {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    margin-top: 10px !important;
+    padding: 4px 8px !important;
+    background: #F5F9FF !important;
+    border: 1px solid #D8E7FF !important;
+    border-radius: 4px !important;
+    min-width: 0;
+}
+
+.ctd-card-filter-label {
+    flex: 0 0 auto;
+    color: #6C7A8E !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+}
+
+.ctd-card-filter-value {
+    min-width: 0;
+    color: #0B5FBA !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ctd-card-filter-remove {
+    margin-left: auto !important;
+    width: 20px !important;
+    height: 20px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: #667085 !important;
+    font-size: 16px !important;
+    line-height: 20px !important;
+    cursor: pointer !important;
+}
+
+.ctd-card-filter-remove:hover {
+    color: #D92D20 !important;
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id>import_export_tracker</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Import_export_tracker</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.Customer Support,x_satr_project_a_0.agent,x_satr_project_a_0.special agent,x_satr_project_a_0.tenant_admin</roles>
+        <script><![CDATA[(function() {
+
+    input = input || {};
+
+    // ============================================================
+    // IMPORT EXPORT TRACKER - HEADING, TABS + HORIZONTAL FILTER BAR (UI pass)
+    //
+    // Tab counts and filter option lists are static
+    // placeholders for now; they will be connected to the backend
+    // in the next step (field names still to be confirmed).
+    // ============================================================
+
+
+    // ------------------------------------------------------------
+    // PAGE HEADING + BREADCRUMB
+    // TODO: point these at your actual portal page IDs.
+    // ------------------------------------------------------------
+
+    data.pageTitle = 'Import Export Tracker';
+    data.homePageId = 'landing_anupalan';
+    data.controlTowerPageId = '';
+
+
+    // ------------------------------------------------------------
+    // NAVY HEADER BAR - brand + company block (design placeholders)
+    // ------------------------------------------------------------
+
+    data.brand = {
+        logoText: 'CG',
+        name: 'Cargomen',
+        subtitle: 'CLIENT TRADE DESK'
+    };
+
+    data.company = {
+        name: 'Vertex Precision India Pvt. Ltd.',
+        iec: 'AAACV1234K',
+        periodLabel: '01 Apr 26 \u2013 24 Aug 26'
+    };
+
+
+    // ------------------------------------------------------------
+    // PRIMARY TABS (badge = red count bubble, 0/'' hides it)
+    // ------------------------------------------------------------
+
+    // Order: Shipments (opens first), Trade & Duty
+    // (Landed Cost and FTA Recovery tabs removed; Track tab hidden
+    // for now - put the line below back to show it again)
+    data.tabs = [
+        { id: 'shipments',   label: 'Shipments',    badge: 0 },
+        { id: 'trade_duty',  label: 'Trade & Duty', badge: 0 }
+        // , { id: 'track',  label: 'Track',        badge: 5 }
+    ];
+
+
+    // ------------------------------------------------------------
+    // FILTERS (horizontal bar)
+    // options: [{ label, value }] - empty until connected.
+    // ------------------------------------------------------------
+
+    // ============================================================
+    // FILTER OPTIONS - LIVE
+    //   Import transactions : x_satr_project_a_0_transaction
+    //   Export transactions : x_satr_project_a_0_export_annexure
+    //   Importer : user's sys_user.u_organization, value = the
+    //              record Transaction.organization_name points to
+    //   Location : user's branches (x_satr_project_a_0_branches),
+    //              label "<branch_alias> - <branch_name>"
+    //   (Importer / Location - same lists as the Cycle Time
+    //    Analysis widget)
+    //   Trx No   : search box - number on both tables
+    //   BE/SB No : search box - be_number (import) / sb_number (export)
+    //   BE Type       : import type_of_bill_of_entry
+    //   SB Type       : export sb_type
+    //   Mode          : import x_satr_project_a_0_mode_of_transport_air_sea
+    //                   + export mode_of_transport (same names merged)
+    //   Custom House  : import x_satr_project_a_0_ice_gate_location
+    //                   + export custom_port_id (same names merged)
+    //   Import Status : import agent_state
+    //   Export Status : export agent_state
+    //   (choice fields list their choices; other fields list the
+    //    values used on the user's own transactions)
+    //   Option value 'i:<import values>|e:<export values>' (each
+    //   value URI-encoded) so the Shipments tab knows which table
+    //   each pick belongs to.
+    //   Trx Dt   : date range (Today ... Last 3 Months, Custom Dt),
+    //              same as the Cycle Time Analysis widget; opens on
+    //              This Month, Clear Filter empties it
+    // ============================================================
+
+    var TRX_TABLE = 'x_satr_project_a_0_transaction';
+    var EXP_TABLE = 'x_satr_project_a_0_export_annexure';
+    var BRANCH_TABLE = 'x_satr_project_a_0_branches';
+    var ORGANIZATION_FIELD = 'organization_name';
+
+    // Split a list field value, trim spaces, drop blanks/duplicates.
+    function cleanIdList(value) {
+        var ids = [];
+        var seenIds = {};
+        var parts = (value || '').split(',');
+        for (var i = 0; i < parts.length; i++) {
+            var id = (parts[i] || '').replace(/^\s+|\s+$/g, '');
+            if (id && !seenIds[id]) {
+                seenIds[id] = true;
+                ids.push(id);
+            }
+        }
+        return ids;
+    }
+
+    var rawUserBranches = '';
+    var rawUserOrganizations = '';
+    var userGR = new GlideRecord('sys_user');
+    if (userGR.get(gs.getUserID())) {
+        rawUserBranches = userGR.getValue('u_branches') || '';
+        rawUserOrganizations = userGR.getValue('u_organization') || '';
+    }
+    var userBranches = cleanIdList(rawUserBranches).join(',');
+    var userOrganizationIds = cleanIdList(rawUserOrganizations);
+
+    function getDictionaryReferenceTable(table, element) {
+        var dictGR = new GlideRecord('sys_dictionary');
+        dictGR.addQuery('name', table);
+        dictGR.addQuery('element', element);
+        dictGR.query();
+        if (dictGR.next()) {
+            return dictGR.getValue('reference') || '';
+        }
+        return '';
+    }
+
+    function findRecordIdByDisplay(table, displayText) {
+        if (!table || !displayText) {
+            return '';
+        }
+        var displayField = '';
+        var dictGR = new GlideRecord('sys_dictionary');
+        dictGR.addQuery('name', table);
+        dictGR.addQuery('display', true);
+        dictGR.query();
+        if (dictGR.next()) {
+            displayField = dictGR.getValue('element');
+        }
+        var lookupGR = new GlideRecord(table);
+        if (!displayField) {
+            displayField = lookupGR.isValidField('organization_name') ? 'organization_name' : 'name';
+        }
+        lookupGR.addQuery(displayField, displayText);
+        lookupGR.setLimit(1);
+        lookupGR.query();
+        return lookupGR.next() ? lookupGR.getUniqueValue() : '';
+    }
+
+    function byLabel(a, b) {
+        return a.label.toLowerCase().localeCompare(b.label.toLowerCase());
+    }
+
+    // IMPORTER - the user's own organizations
+    function getImporterChoices() {
+        var result = [];
+        var seen = {};
+        if (userOrganizationIds.length === 0) {
+            return result;
+        }
+        var userOrgTable = getDictionaryReferenceTable('sys_user', 'u_organization');
+        var trxOrgTable = getDictionaryReferenceTable(TRX_TABLE, ORGANIZATION_FIELD) || userOrgTable;
+        if (!userOrgTable) {
+            return result;
+        }
+        var orgGR = new GlideRecord(userOrgTable);
+        orgGR.addQuery('sys_id', 'IN', userOrganizationIds.join(','));
+        orgGR.query();
+        while (orgGR.next()) {
+            var orgId = orgGR.getUniqueValue();
+            var orgName = orgGR.getDisplayValue();
+            // different table -> find the matching record by name
+            if (trxOrgTable !== userOrgTable) {
+                orgId = findRecordIdByDisplay(trxOrgTable, orgName);
+            }
+            if (orgId && orgName && !seen[orgId]) {
+                seen[orgId] = true;
+                result.push({ value: orgId, label: orgName });
+            }
+        }
+        result.sort(byLabel);
+        return result;
+    }
+
+    // LOCATION - the user's own branches, by branch alias
+    function getLocationChoices() {
+        var result = [];
+        if (!userBranches) {
+            return result;
+        }
+        var seen = {};
+        var branchGR = new GlideRecord(BRANCH_TABLE);
+        branchGR.addQuery('sys_id', 'IN', userBranches);
+        branchGR.orderBy('branch_name');
+        branchGR.query();
+        while (branchGR.next()) {
+            var sysId = branchGR.getUniqueValue();
+            if (seen[sysId]) {
+                continue;
+            }
+            seen[sysId] = true;
+            var alias = branchGR.getValue('branch_alias') || '';
+            var branchName = branchGR.getValue('branch_name') || '';
+            var label = (alias && branchName) ? alias + ' - ' + branchName : (branchName || alias);
+            result.push({ value: sysId, label: label });
+        }
+        result.sort(byLabel);
+        return result;
+    }
+
+    // ------------------------------------------------------------
+    // BE Type / SB Type / Mode / Custom House / Status options
+    // ------------------------------------------------------------
+
+    var impScope = 'sys_id=-1';
+    var expScope = 'sys_id=-1';
+    if (userBranches) {
+        impScope = 'x_satr_project_a_0_importer_nameIN' + userBranches + '^active=true';
+        expScope = 'branch_codeIN' + userBranches + '^ORbranch_serial_numberIN' + userBranches;
+        if (new GlideRecord(EXP_TABLE).isValidField('active')) { expScope += '^active=true'; }
+    }
+
+    // choices of a choice field (sys_choice), in their own order
+    function choiceList(table, field) {
+        var list = [];
+        var seen = {};
+        var ch = new GlideRecord('sys_choice');
+        ch.addQuery('name', table);
+        ch.addQuery('element', field);
+        ch.addQuery('inactive', false);
+        ch.orderBy('sequence');
+        ch.query();
+        while (ch.next()) {
+            var v = ch.getValue('value');
+            if (v && !seen[v]) {
+                seen[v] = true;
+                list.push({ value: v, label: ch.getValue('label') || v });
+            }
+        }
+        return list;
+    }
+
+    // values of `field` used on the user's own transactions
+    function usedValues(table, scope, field) {
+        var list = [];
+        var ga = new GlideAggregate(table);
+        ga.addEncodedQuery(scope);
+        ga.addNotNullQuery(field);
+        ga.groupBy(field);
+        ga.query();
+        while (ga.next()) {
+            var v = ga.getValue(field);
+            if (v) {
+                list.push({ value: v, label: ga.getDisplayValue(field) || v });
+            }
+        }
+        list.sort(byLabel);
+        return list;
+    }
+
+    function fieldOptions(table, scope, field) {
+        try {
+            if (!new GlideRecord(table).isValidField(field)) {
+                return [];
+            }
+            var choices = choiceList(table, field);
+            return choices.length ? choices : usedValues(table, scope, field);
+        } catch (foErr) {
+            gs.error('Import Export Tracker - ' + table + '.' + field + ' options: ' + foErr);
+            return [];
+        }
+    }
+
+    // one filter option per name; value 'i:<import values>|e:<export values>'
+    function mergeOptions(impList, expList, sortByName) {
+        var byName = {};
+        var order = [];
+        function add(item, side) {
+            var k = String(item.label || '').replace(/^\s+|\s+$/g, '').toLowerCase();
+            if (!byName[k]) {
+                byName[k] = { label: item.label, i: [], e: [] };
+                order.push(k);
+            }
+            byName[k][side].push(encodeURIComponent(item.value));
+        }
+        (impList || []).forEach(function(x) { add(x, 'i'); });
+        (expList || []).forEach(function(x) { add(x, 'e'); });
+        var out = order.map(function(k) {
+            var o = byName[k];
+            return { label: o.label, value: 'i:' + o.i.join(',') + '|e:' + o.e.join(',') };
+        });
+        if (sortByName) { out.sort(byLabel); }
+        return out;
+    }
+
+    var beTypeChoices = mergeOptions(fieldOptions(TRX_TABLE, impScope, 'type_of_bill_of_entry'), [], false);
+    var sbTypeChoices = mergeOptions([], fieldOptions(EXP_TABLE, expScope, 'sb_type'), false);
+    var modeChoices = mergeOptions(
+        fieldOptions(TRX_TABLE, impScope, 'x_satr_project_a_0_mode_of_transport_air_sea'),
+        fieldOptions(EXP_TABLE, expScope, 'mode_of_transport'), true);
+    var customHouseChoices = mergeOptions(
+        fieldOptions(TRX_TABLE, impScope, 'x_satr_project_a_0_ice_gate_location'),
+        fieldOptions(EXP_TABLE, expScope, 'custom_port_id'), true);
+    var importStatusChoices = mergeOptions(fieldOptions(TRX_TABLE, impScope, 'agent_state'), [], false);
+    var exportStatusChoices = mergeOptions([], fieldOptions(EXP_TABLE, expScope, 'agent_state'), false);
+
+    // Filter boxes (in this order): Importer, Location, Trx No,
+    // BE/SB No, BE Type, SB Type, Mode, Custom House,
+    // Import Status, Export Status, Trx Dt
+    //   type 'typeahead' = searchable text box with a suggestion
+    //                      list (Cycle Time Analysis style), one value
+    //   type 'search'    = free-text search box, no list
+    //   type 'daterange' = Trx Dt range list + custom From / To
+    data.filterDefs = [
+        { key: 'importer',      label: 'Importer',      type: 'typeahead', options: getImporterChoices() },
+        { key: 'location',      label: 'Location',      type: 'typeahead', options: getLocationChoices() },
+        { key: 'trxNo',         label: 'Trx No',        type: 'search' },
+        { key: 'beSbNo',        label: 'BE/SB No',      type: 'search' },
+        { key: 'beType',        label: 'BE Type',       options: beTypeChoices },
+        { key: 'sbType',        label: 'SB Type',       options: sbTypeChoices },
+        { key: 'mode',          label: 'Mode',          options: modeChoices },
+        { key: 'customHouse',   label: 'Custom House',  options: customHouseChoices },
+        { key: 'importStatus',  label: 'Import Status', options: importStatusChoices },
+        { key: 'exportStatus',  label: 'Export Status', options: exportStatusChoices },
+        { key: 'trxDt',         label: 'Trx Dt',        type: 'daterange' }
+    ];
+
+
+    // ------------------------------------------------------------
+    // TRACK TAB CONTENT
+    // Embeds the "Track - Score cards" widget.
+    // ------------------------------------------------------------
+
+    /* Track tab hidden for now - widget not loaded.
+    data.trackScorecardsWidget =
+        $sp.getWidget(
+            'f57b7947932b8710a36507dbd7373c97'
+        );
+    */
+
+
+    // ------------------------------------------------------------
+    // SHIPMENTS TAB CONTENT
+    // Embeds the Shipments widget.
+    // ------------------------------------------------------------
+
+    // first load already filtered like the filter bar opens:
+    // Trx Dt = This Month (same as the Cycle Time Analysis widget)
+    data.shipmentsWidget =
+        $sp.getWidget(
+            'b58ffa932b6b4b1035c0fedfce91bf66',
+            { trackerFilters: { trxDateRange: 'this_month' } }
+        );
+
+
+    // ------------------------------------------------------------
+    // TRADE & DUTY TAB CONTENT
+    // Embeds the Trade & Duty widget.
+    // ------------------------------------------------------------
+
+    // first load already filtered like the filter bar opens
+    // (Trx Dt = This Month)
+    data.tradeDutyWidget =
+        $sp.getWidget(
+            '20567f132b238b1035c0fedfce91bfeb',
+            { trackerFilters: { trxDateRange: 'this_month' } }
+        );
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-29 05:33:19</sys_created_on>
+        <sys_id>657fecba93a70710a36507dbd7373cdd</sys_id>
+        <sys_mod_count>28</sys_mod_count>
+        <sys_name>Import_export_tracker</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_657fecba93a70710a36507dbd7373cdd</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-24 11:02:34</sys_updated_on>
+        <template><![CDATA[<div class="ctd-page">
+
+    <!-- =====================================================
+         PAGE HEADING + BREADCRUMB (same style as Itemised Ledger)
+         ===================================================== -->
+
+    <div class="ctd-breadcrumb-header">
+
+        <h1 class="ctd-page-title">{{data.pageTitle}}</h1>
+
+        <div class="ctd-breadcrumb">
+            <a href="?id={{data.homePageId}}" class="ctd-breadcrumb-link">Home</a>
+            <span class="ctd-breadcrumb-sep">&rsaquo;</span>
+            <a href="?id={{data.controlTowerPageId}}" class="ctd-breadcrumb-link">Customs Control Tower</a>
+            <span class="ctd-breadcrumb-sep">&rsaquo;</span>
+            <span class="ctd-breadcrumb-current">{{data.pageTitle}}</span>
+        </div>
+
+    </div>
+
+
+    <!-- =====================================================
+         PRIMARY TABS (same style as Itemised Ledger tabs)
+         ===================================================== -->
+
+    <div class="ctd-tab-header">
+
+        <div class="ctd-tab-container" role="tablist">
+
+            <div class="ctd-tab"
+                 ng-repeat="tab in data.tabs"
+                 ng-class="{ 'active': c.activeTab === tab.id }"
+                 ng-click="c.selectTab(tab.id)"
+                 role="tab"
+                 aria-selected="{{c.activeTab === tab.id}}">
+                {{tab.label}} <span class="ctd-tab-count" ng-if="tab.badge">({{tab.badge}})</span>
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- =====================================================
+         HORIZONTAL FILTER BAR
+         Same controls as the Cycle Time Analysis widget: type-ahead
+         (Importer, Location), search boxes (Trx No, BE/SB No) and
+         native dropdowns (the rest, Trx Dt with Custom Dt dates).
+         ===================================================== -->
+
+    <section class="ctd-filter-card" aria-label="Filters">
+
+        <div class="ctd-filter-row">
+
+            <div class="ctd-filter-field"
+                 ng-repeat="f in c.filters"
+                 ng-class="{ 'open': c.openFilterKey === f.key }">
+
+                <!-- IMPORTER / LOCATION - searchable / type-ahead
+                     (same as the Cycle Time Analysis widget) -->
+                <div class="ctd-ta-field" ng-if="f.type === 'typeahead'">
+
+                    <input type="text"
+                           class="ctd-ta-input"
+                           ng-class="{ 'has-value': f.selected.length }"
+                           autocomplete="off"
+                           placeholder="{{f.label}} ({{f.options.length}})"
+                           title="{{f.label}}"
+                           ng-model="f.searchText"
+                           ng-change="c.taInput(f)"
+                           ng-focus="c.taOpen(f)"
+                           ng-blur="c.taCloseDelayed(f)">
+
+                    <ul class="ctd-ta-dropdown"
+                        ng-if="f.dropdownOpen && c.taChoices(f).length">
+                        <li ng-repeat="item in c.taChoices(f)"
+                            ng-mousedown="c.taSelect(f, item)">{{item.label}}</li>
+                    </ul>
+
+                </div>
+
+                <!-- TRX NO / BE-SB NO - search box only (no list) -->
+                <input type="text"
+                       class="ctd-ta-input ctd-search-input"
+                       ng-if="f.type === 'search'"
+                       ng-class="{ 'has-value': f.selected.length }"
+                       autocomplete="off"
+                       placeholder="{{f.label}}"
+                       title="{{f.label}}"
+                       ng-model="f.searchText"
+                       ng-change="c.onSearchInput(f)">
+
+                <!-- PICK LISTS (BE Type, SB Type, Mode, Custom House,
+                     Import / Export Status) - native dropdown, one value,
+                     same as the Cycle Time Analysis widget's selects -->
+                <select class="ctd-native-select"
+                        ng-if="!f.type"
+                        ng-class="{ 'has-value': f.pick }"
+                        title="{{f.label}}"
+                        ng-model="f.pick"
+                        ng-change="c.onPick(f)">
+                    <option value="" disabled hidden>{{f.label}} ({{f.options.length}})</option>
+                    <option ng-repeat="opt in f.options" value="{{opt.value}}">{{opt.label}}</option>
+                </select>
+
+                <!-- TRX DT - native dropdown, same as the Cycle Time
+                     Analysis widget -->
+                <select class="ctd-native-select"
+                        ng-if="f.type === 'daterange'"
+                        ng-class="{ 'has-value': f.range }"
+                        title="{{f.label}}"
+                        ng-model="f.range"
+                        ng-change="c.onRangeChange(f)">
+                    <option value="" disabled hidden>{{f.label}}</option>
+                    <option ng-repeat="range in f.options" value="{{range.value}}">{{range.label}}</option>
+                </select>
+
+                <!-- TRX DT - Custom Dt: From / To date pickers -->
+                <div class="ctd-calendar"
+                     ng-if="f.type === 'daterange' && f.range === 'custom'"
+                     ng-click="$event.stopPropagation()">
+                    <div class="ctd-date-row">
+                        <div class="ctd-date-field">
+                            <label>From</label>
+                            <input type="date" class="ctd-date-input"
+                                   ng-model="f.from"
+                                   ng-change="c.onDateChange(f)">
+                        </div>
+                        <div class="ctd-date-field">
+                            <label>To</label>
+                            <input type="date" class="ctd-date-input"
+                                   ng-model="f.to"
+                                   ng-change="c.onDateChange(f)">
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- CLEAR FILTER (last grid cell, like the Itemised Ledger bar) -->
+            <div class="ctd-filter-clear-wrap">
+                <button type="button"
+                        class="ctd-clear-btn"
+                        ng-click="c.clearFilters()">
+                    Clear Filter
+                </button>
+            </div>
+
+        </div>
+
+        <!-- CARD FILTER - the card item clicked in a tab (same as the
+             Custom Duty Dashboard's "Graph Filter" chip) -->
+        <div class="ctd-card-filter" ng-if="c.activeCardFilter">
+            <span class="ctd-card-filter-label">{{c.activeCardFilter.title}}:</span>
+            <span class="ctd-card-filter-value" title="{{c.activeCardFilter.label}}">{{c.activeCardFilter.label}}</span>
+            <button type="button"
+                    class="ctd-card-filter-remove"
+                    ng-click="c.clearCardFilter()"
+                    aria-label="Clear card filter">&times;</button>
+        </div>
+
+    </section>
+
+
+    <!-- =====================================================
+         TAB CONTENT
+         Track -> Score cards widget (f57b7947932b8710a36507dbd7373c97)
+         ===================================================== -->
+
+    <div class="ctd-tab-content">
+
+        <!-- Track tab hidden for now
+        <div ng-show="c.activeTab === 'track'">
+            <div ng-if="data.trackScorecardsWidget">
+                <sp-widget widget="data.trackScorecardsWidget"></sp-widget>
+            </div>
+        </div>
+        -->
+
+    </div>
+
+</div>
+
+    <!-- =====================================================
+         TAB CONTENT
+         Track -> Score cards widget (f57b7947932b8710a36507dbd7373c97)
+         ===================================================== -->
+
+    <div class="ctd-tab-content">
+
+        <div ng-show="c.activeTab === 'shipments'">
+            <div ng-if="data.shipmentsWidget">
+                <sp-widget widget="data.shipmentsWidget"></sp-widget>
+            </div>
+        </div>
+
+        <div ng-show="c.activeTab === 'trade_duty'">
+            <div ng-if="data.tradeDutyWidget">
+                <sp-widget widget="data.tradeDutyWidget"></sp-widget>
+            </div>
+        </div>
+
+    </div>
+
+</div>
+
+]]></template>
+    </sp_widget>
+</record_update>

@@ -1,0 +1,905 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ui_macro">
+    <sys_ui_macro action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <category>general</category>
+        <description>Exbond Selection For invoice and </description>
+        <media_type/>
+        <name>exbond_selection</name>
+        <scoped_name>x_satr_project_a_0_exbond_selection</scoped_name>
+        <sys_class_name>sys_ui_macro</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-28 08:05:29</sys_created_on>
+        <sys_id>1c04da4a93f0df10a36507dbd7373cc2</sys_id>
+        <sys_mod_count>6</sys_mod_count>
+        <sys_name>exbond_selection</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_macro_1c04da4a93f0df10a36507dbd7373cc2</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-30 07:42:43</sys_updated_on>
+        <xml><![CDATA[<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  UI Macro: exbond_selection          (System UI > UI Macros, scope x_satr_project_a_0)
+  Shown on the transaction form by the Formatter "Ex-Bond Selection"
+  (Formatter = exbond_selection.xml, Table = Transaction, Type = Formatter),
+  placed in the Ex-Bond section.
+
+  Table of the In-Bond invoices and their items with checkboxes and an
+  Ex-Bond Qty input per item.
+    - The ticks go to the list fields invoice_exbnd / item_exbond (kept on
+      the form, hidden by this macro); the rule "Create invoice - item
+      records for exbond" creates the ex-bond invoices / items on save.
+    - Ex-Bond Qty (no extra field):
+        item already created on this ex-bond -> saved at once on its
+          exbond_quantity (Script Include updateExbondQuantities)
+        item not created yet -> kept in the browser (sessionStorage) until
+          the form is saved; after the save the form reloads, the macro
+          waits a few seconds (APPLY_DELAY), finds the new items (invoice
+          number + item code + in-bond item S. No.) and writes their
+          exbond_quantity. Items not created yet are checked again every
+          RETRY_DELAY ms, up to MAX_TRIES times.
+    - ticking an item ticks its invoice; its qty starts at the maximum
+    - ticking an invoice ticks all its items that have a balance
+    - unticking an invoice unticks its items
+    - unticking the last item of an invoice unticks the invoice
+    - Ex-Bond Qty: more than 0, at most balance + the quantity this
+      ex-bond already has; a wrong value is shown in red and not saved
+    - Sale Qty column: shown only while "Sale" is ticked on the
+      transaction; starts at the Ex-Bond Qty, more than 0 and at most the
+      Ex-Bond Qty; written to quantity_sale (Sale not ticked:
+      quantity_sale = Ex-Bond Qty, as before)
+  Data: Script Include x_satr_project_a_0.ExbondSelectionAjax
+  Reloaded by the macro itself when INBOND Trx No changes.
+  NO ampersand and NO less-than sign in the script (see the note there).
+-->
+<j:jelly trim="false" xmlns:j="jelly:core" xmlns:g="glide" xmlns:j2="null" xmlns:g2="null">
+<style>
+    .exbsel { margin: 6px 0 12px; font-size: 13px; }
+    .exbsel-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+    .exbsel-title { font-weight: 600; }
+    .exbsel-count { color: #555; }
+    .exbsel-spacer { flex: 1; }
+    .exbsel-bar button { padding: 2px 10px; }
+    .exbsel-warn { color: #b3261e; padding: 0 0 4px; }
+    .exbsel-warn:empty { display: none; }
+    .exbsel-info { color: #333; padding: 0 0 4px; }
+    .exbsel-info:empty { display: none; }
+    .exbsel-wrap { max-height: 460px; overflow: auto; border: 1px solid #d5d8dc; border-radius: 3px; }
+    .exbsel-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .exbsel-table .c-chk { width: 44px; text-align: center; }
+    .exbsel-table .c-sl { width: 80px; }
+    .exbsel-table .c-code { width: 22%; }
+    .exbsel-table .c-qty { width: 100px; }
+    .exbsel-table .c-bal { width: 90px; }
+    .exbsel-table .c-exq { width: 120px; }
+    .exbsel-table .c-sq { width: 120px; }
+    .exbsel-table .c-av { width: 130px; }
+    .exbsel-table th { position: sticky; top: 0; z-index: 1; background: #f4f5f7; text-align: left; font-weight: 600;
+        padding: 5px 8px; border-bottom: 1px solid #d5d8dc; white-space: nowrap; }
+    .exbsel-table td { padding: 4px 8px; border-bottom: 1px solid #eceef0; vertical-align: middle;
+        word-wrap: break-word; overflow-wrap: break-word; }
+    .exbsel-table .r { text-align: right; white-space: nowrap; }
+    .exbsel-table input[type=checkbox] { margin: 0; vertical-align: middle; }
+    .exbsel-inv td { background: #f9fafb; font-weight: 600; }
+    .exbsel-item.nobal td { color: #9aa0a6; }
+    .exbsel-qty { width: 90px; text-align: right; padding: 2px 6px; border: 1px solid #c4c8cc; border-radius: 3px; }
+    .exbsel-qty:disabled { background: #f1f2f3; color: #9aa0a6; }
+    .exbsel-qty.bad { border-color: #b3261e; }
+    .exbsel-msg { padding: 10px; color: #555; }
+    .exbsel-err { color: #b3261e; }
+</style>
+<div class="exbsel" id="exbsel">
+    <div class="exbsel-bar">
+        <span class="exbsel-title">In-Bond invoices / items</span>
+        <span class="exbsel-count" id="exbsel_count"></span>
+        <span class="exbsel-spacer"></span>
+        <button type="button" class="btn btn-default" id="exbsel_all">Select all with balance</button>
+        <button type="button" class="btn btn-default" id="exbsel_none">Clear</button>
+        <button type="button" class="btn btn-default" id="exbsel_reload">Refresh</button>
+    </div>
+    <div class="exbsel-warn" id="exbsel_warn"></div>
+    <div class="exbsel-info" id="exbsel_info"></div>
+    <div class="exbsel-wrap"><div id="exbsel_body"><div class="exbsel-msg">Loading...</div></div></div>
+</div>
+<script>
+// NOTE: no ampersand and no less-than sign anywhere in this script - the
+// macro XML is parsed twice by ServiceNow (Jelly phase 1 and 2), CDATA is
+// lost after the first pass. The table is built with DOM methods.
+(function() {
+    var AJAX = 'x_satr_project_a_0.ExbondSelectionAjax';
+    var FIELD_INV = 'invoice_exbnd';
+    var FIELD_ITEM = 'item_exbond';
+    var FIELD_SALE = 'sale';               // transaction checkbox: Sale Qty column shown when ticked
+    var STORE_PREFIX = 'exbsel_qty_';      // sessionStorage key + transaction sys_id
+    var APPLY_DELAY = 3000;                // ms to wait after the Save before writing the quantities
+    var RETRY_DELAY = 3000;                // ms between checks while the new items are being created
+    var MAX_TRIES = 10;                    // checks before giving up (about 30 seconds)
+    var DOT = ' · ';
+    var state = { invoices: [], invSel: {}, itemSel: {}, qty: {}, bad: {}, saleQty: {}, badSale: {},
+        pending: {}, loaded: false, tries: 0, serverSale: false };
+
+    function byId(id) {
+        return document.getElementById(id);
+    }
+
+    // New element: tag, class, text
+    function make(tag, cls, text) {
+        var el = document.createElement(tag);
+        if (cls) {
+            el.className = cls;
+        }
+        if (text !== undefined) {
+            if (text !== null) {
+                el.appendChild(document.createTextNode(String(text)));
+            }
+        }
+        return el;
+    }
+
+    function clear(el) {
+        while (el.firstChild) {
+            el.removeChild(el.firstChild);
+        }
+    }
+
+    function setText(el, text) {
+        clear(el);
+        el.appendChild(document.createTextNode(text));
+    }
+
+    function toSet(value) {
+        var set = {};
+        var parts = (value || '').split(',');
+        for (var i = 0; parts.length > i; i++) {
+            if (parts[i]) {
+                set[parts[i]] = true;
+            }
+        }
+        return set;
+    }
+
+    function num(value) {
+        return parseFloat(value) || 0;
+    }
+
+    function fmt(value) {
+        var n = parseFloat(value);
+        return isNaN(n) ? '' : n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function isEmpty(obj) {
+        for (var k in obj) {
+            if (obj.hasOwnProperty(k)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function info(text) {
+        setText(byId('exbsel_info'), text || '');
+    }
+
+    function isNewRecord() {
+        return typeof g_form.isNewRecord === 'function' ? g_form.isNewRecord() : false;
+    }
+
+    function isTrueValue(value) {
+        value = String(value).toLowerCase();
+        return value === 'true' || value === '1' || value === 'yes';
+    }
+
+    // Sale ticked? The form value when Sale is on the form, else the saved value
+    function saleOn() {
+        if (typeof g_form.hasField === 'function') {
+            if (g_form.hasField(FIELD_SALE)) {
+                return isTrueValue(g_form.getValue(FIELD_SALE));
+            }
+        }
+        return state.serverSale;
+    }
+
+    // Sale quantity of a selected item: typed value, at most the Ex-Bond Qty;
+    // nothing typed = the Ex-Bond Qty
+    function saleQtyOf(it) {
+        var exQty = num(state.qty[it.sys_id]);
+        var saleQty = num(state.saleQty[it.sys_id]);
+        if (saleQty > 0) {
+            return saleQty > exQty ? exQty : saleQty;
+        }
+        return exQty;
+    }
+
+    function clearSelection() {
+        state.invSel = {};
+        state.itemSel = {};
+        state.qty = {};
+        state.bad = {};
+        state.saleQty = {};
+        state.badSale = {};
+    }
+
+    function message(text, isError) {
+        var body = byId('exbsel_body');
+        clear(body);
+        body.appendChild(make('div', isError ? 'exbsel-msg exbsel-err' : 'exbsel-msg', text));
+        clear(byId('exbsel_count'));
+    }
+
+    // ---- quantities of items not created yet: kept in the browser ----
+    function storeKey() {
+        return STORE_PREFIX + g_form.getUniqueValue();
+    }
+
+    function readPending() {
+        try {
+            return JSON.parse(window.sessionStorage.getItem(storeKey()) || '{}') || {};
+        } catch (e) {
+            return {};
+        }
+    }
+
+    function savePending() {
+        try {
+            if (isEmpty(state.pending)) {
+                window.sessionStorage.removeItem(storeKey());
+            } else {
+                window.sessionStorage.setItem(storeKey(), JSON.stringify(state.pending));
+            }
+        } catch (e) {
+            // browser storage not available - the quantity can then only be
+            // entered after the items are created
+        }
+    }
+
+    // Most this ex-bond may take of an item: its balance + what it already has
+    function maxQty(it) {
+        return num(it.balance) + num(it.current_qty);
+    }
+
+    function findItem(itemId) {
+        for (var i = 0; state.invoices.length > i; i++) {
+            var items = state.invoices[i].items;
+            for (var j = 0; items.length > j; j++) {
+                if (items[j].sys_id === itemId) {
+                    return { item: items[j], invoice: state.invoices[i] };
+                }
+            }
+        }
+        return null;
+    }
+
+    function findInvoice(invId) {
+        for (var i = 0; state.invoices.length > i; i++) {
+            if (state.invoices[i].sys_id === invId) {
+                return state.invoices[i];
+            }
+        }
+        return null;
+    }
+
+    // What the server needs to find the ex-bond item; sale_qty 0 = same as qty
+    function entry(inv, it, qty, saleQty) {
+        return { inv_number: inv.number, inv_sl: inv.sl, item_sl: it.sl, item_code: it.code, qty: qty,
+            sale_qty: saleQty || 0 };
+    }
+
+    // Item already created on this ex-bond: write its quantities now
+    function saveExisting(found, qty, saleQty) {
+        var it = found.item;
+        sendQuantities([entry(found.invoice, it, qty, saleQty)], function(res) {
+            if (res.ok) {
+                if (res.updated) {
+                    it.balance = num(it.balance) + num(it.current_qty) - qty;
+                    it.current_qty = qty;
+                    it.current_sale_qty = saleQty || qty;
+                    info('Ex-Bond quantity ' + qty + (saleQty ? ', sale quantity ' + saleQty : '') +
+                        ' saved on item ' + found.invoice.sl + ' / ' + it.sl + '.');
+                    render();
+                }
+            }
+        });
+    }
+
+    function saleInputFor(itemId) {
+        return byId('exbsel_body').querySelector('input[data-kind="sqty"][data-id="' + itemId + '"]');
+    }
+
+    // Write quantities to ex-bond items that exist; done(res) afterwards
+    function sendQuantities(list, done) {
+        var ga = new GlideAjax(AJAX);
+        ga.addParam('sysparm_name', 'updateExbondQuantities');
+        ga.addParam('sysparm_transaction', g_form.getUniqueValue());
+        ga.addParam('sysparm_quantities', JSON.stringify(list));
+        ga.getXMLAnswer(function(answer) {
+            var res;
+            try {
+                res = JSON.parse(answer || '{}');
+            } catch (e) {
+                res = { ok: false, message: 'Ex-Bond quantities could not be saved.' };
+            }
+            if (!res.ok) {
+                setText(byId('exbsel_warn'), res.message || 'Ex-Bond quantities could not be saved.');
+            } else if (res.message) {
+                setText(byId('exbsel_warn'), res.message);
+            }
+            if (done) {
+                done(res);
+            }
+        });
+    }
+
+    // Tick an item: its quantity starts at what it had, else the maximum
+    function selectItem(it) {
+        state.itemSel[it.sys_id] = true;
+        if (!(num(state.qty[it.sys_id]) > 0)) {
+            state.qty[it.sys_id] = num(it.current_qty) || maxQty(it);
+        }
+        if (!(num(state.saleQty[it.sys_id]) > 0)) {
+            if (num(it.current_sale_qty) > 0) {
+                state.saleQty[it.sys_id] = num(it.current_sale_qty);
+            }
+        }
+        delete state.bad[it.sys_id];
+        delete state.badSale[it.sys_id];
+    }
+
+    function unselectItem(itemId) {
+        delete state.itemSel[itemId];
+        delete state.qty[itemId];
+        delete state.bad[itemId];
+        delete state.saleQty[itemId];
+        delete state.badSale[itemId];
+    }
+
+    // ---- selection -> list fields; quantities of new items -> browser ----
+    function writeSelection() {
+        var invIds = [], invDisp = [], itemIds = [], itemDisp = [], totalQty = 0, totalSale = 0, waiting = 0;
+        var sale = saleOn();
+        state.pending = {};
+        for (var i = 0; state.invoices.length > i; i++) {
+            var inv = state.invoices[i];
+            if (state.invSel[inv.sys_id]) {
+                invIds.push(inv.sys_id);
+                invDisp.push(inv.display);
+            }
+            for (var j = 0; inv.items.length > j; j++) {
+                var it = inv.items[j];
+                if (state.itemSel[it.sys_id]) {
+                    itemIds.push(it.sys_id);
+                    itemDisp.push(it.display);
+                    var q = num(state.qty[it.sys_id]);
+                    totalQty += q;
+                    totalSale += saleQtyOf(it);
+                    if (q > 0) {
+                        if (!it.ex_item) {
+                            state.pending[it.sys_id] = entry(inv, it, q, sale ? saleQtyOf(it) : 0);
+                            waiting++;
+                        }
+                    }
+                }
+            }
+        }
+        savePending();
+        if (g_form.getValue(FIELD_INV) !== invIds.join(',')) {
+            g_form.setValue(FIELD_INV, invIds.join(','), invDisp.join(','));
+        }
+        if (g_form.getValue(FIELD_ITEM) !== itemIds.join(',')) {
+            g_form.setValue(FIELD_ITEM, itemIds.join(','), itemDisp.join(','));
+        }
+        setText(byId('exbsel_count'), 'Selected: ' + invIds.length + ' invoice(s), ' + itemIds.length +
+            ' item(s), ex-bond qty ' + totalQty + (sale ? ', sale qty ' + totalSale : '') +
+            (waiting ? ' (' + waiting + ' new - saved after Save)' : ''));
+        showWarnings();
+    }
+
+    function showWarnings() {
+        var badCount = 0;
+        var id;
+        for (id in state.bad) {
+            if (state.bad[id]) {
+                badCount++;
+            }
+        }
+        for (id in state.badSale) {
+            if (state.badSale[id]) {
+                badCount++;
+            }
+        }
+        setText(byId('exbsel_warn'), badCount ?
+            badCount + ' quantity value(s) in red are not valid (Ex-Bond Qty: more than 0, at most the balance; ' +
+            'Sale Qty: more than 0, at most the Ex-Bond Qty) - the last valid quantity is kept.' : '');
+    }
+
+    function checkbox(kind, id, invId, checked, disabled) {
+        var box = make('input');
+        box.type = 'checkbox';
+        box.setAttribute('data-kind', kind);
+        box.setAttribute('data-id', id);
+        if (invId) {
+            box.setAttribute('data-inv', invId);
+        }
+        box.checked = !!checked;
+        if (disabled) {
+            box.disabled = true;
+            box.title = 'No balance left';
+        }
+        return box;
+    }
+
+    function qtyInput(it, selected) {
+        var input = make('input', state.bad[it.sys_id] ? 'exbsel-qty bad' : 'exbsel-qty');
+        input.type = 'number';
+        input.min = '0';
+        input.step = 'any';
+        input.setAttribute('data-kind', 'qty');
+        input.setAttribute('data-id', it.sys_id);
+        input.title = 'Ex-Bond quantity: more than 0, at most ' + maxQty(it) +
+            (it.ex_item ? ' (saved on the item at once)' : ' (saved on the item after Save)');
+        if (selected) {
+            input.value = state.bad[it.sys_id] ? state.bad[it.sys_id] : (state.qty[it.sys_id] || '');
+        } else {
+            input.value = '';
+            input.disabled = true;
+            input.placeholder = '-';
+        }
+        return input;
+    }
+
+    function saleInput(it, selected) {
+        var id = it.sys_id;
+        var input = make('input', state.badSale[id] ? 'exbsel-qty bad' : 'exbsel-qty');
+        input.type = 'number';
+        input.min = '0';
+        input.step = 'any';
+        input.setAttribute('data-kind', 'sqty');
+        input.setAttribute('data-id', id);
+        input.title = 'Sale quantity: more than 0, at most the Ex-Bond Qty' +
+            (it.ex_item ? ' (saved on the item at once)' : ' (saved on the item after Save)');
+        if (selected) {
+            input.value = state.badSale[id] ? state.badSale[id] : (saleQtyOf(it) || '');
+        } else {
+            input.value = '';
+            input.disabled = true;
+            input.placeholder = '-';
+        }
+        return input;
+    }
+
+    function cell(row, cls, text) {
+        var td = make('td', cls, text);
+        row.appendChild(td);
+        return td;
+    }
+
+    function render() {
+        if (!state.invoices.length) {
+            message('The In-Bond transaction has no invoices.');
+            return;
+        }
+        var sale = saleOn();
+        var table = make('table', 'exbsel-table');
+        var head = make('tr');
+        var headers = [['', 'c-chk'], ['Inv / Item', 'c-sl'], ['Invoice No / Item Code', 'c-code'], ['Description', ''],
+            ['In-Bond Qty', 'r c-qty'], ['Balance', 'r c-bal'], ['Ex-Bond Qty', 'r c-exq']];
+        if (sale) {
+            headers.push(['Sale Qty', 'r c-sq']);
+        }
+        headers.push(['AV (INR)', 'r c-av']);
+        for (var h = 0; headers.length > h; h++) {
+            head.appendChild(make('th', headers[h][1], headers[h][0]));
+        }
+        var thead = make('thead');
+        thead.appendChild(head);
+        table.appendChild(thead);
+        var tbody = make('tbody');
+
+        for (var i = 0; state.invoices.length > i; i++) {
+            var inv = state.invoices[i];
+            var invRow = make('tr', state.invSel[inv.sys_id] ? 'exbsel-inv sel' : 'exbsel-inv');
+            cell(invRow, 'c-chk').appendChild(checkbox('invoice', inv.sys_id, '', state.invSel[inv.sys_id], false));
+            cell(invRow, '', inv.sl);
+            cell(invRow, '', inv.number + (inv.date ? DOT + inv.date : ''));
+            cell(invRow, '', inv.currency + ' ' + fmt(inv.value));
+            cell(invRow, '', '');
+            cell(invRow, '', '');
+            cell(invRow, '', '');
+            cell(invRow, '', '');
+            if (sale) {
+                cell(invRow, '', '');
+            }
+            tbody.appendChild(invRow);
+
+            for (var j = 0; inv.items.length > j; j++) {
+                var it = inv.items[j];
+                var selected = !!state.itemSel[it.sys_id];
+                var noBalance = !(maxQty(it) > 0);
+                var row = make('tr', 'exbsel-item' + (noBalance ? ' nobal' : '') + (selected ? ' sel' : ''));
+                cell(row, 'c-chk ind').appendChild(checkbox('item', it.sys_id, inv.sys_id, selected, noBalance ? !selected : false));
+                cell(row, '', inv.sl + ' / ' + it.sl);
+                cell(row, '', it.code);
+                cell(row, '', it.description);
+                cell(row, 'r', it.qty + ' ' + it.uom);
+                cell(row, 'r', it.balance);
+                cell(row, 'r').appendChild(qtyInput(it, selected));
+                if (sale) {
+                    cell(row, 'r').appendChild(saleInput(it, selected));
+                }
+                cell(row, 'r', fmt(it.av));
+                tbody.appendChild(row);
+            }
+        }
+        table.appendChild(tbody);
+        var body = byId('exbsel_body');
+        clear(body);
+        body.appendChild(table);
+        writeSelection();
+    }
+
+    function onTick(box) {
+        var id = box.getAttribute('data-id');
+        var on = box.checked;
+        var inv, j;
+        info('');
+        if (box.getAttribute('data-kind') === 'invoice') {
+            inv = findInvoice(id);
+            if (!inv) {
+                return;
+            }
+            if (on) {
+                state.invSel[id] = true;
+                for (j = 0; inv.items.length > j; j++) {
+                    if (maxQty(inv.items[j]) > 0) {
+                        selectItem(inv.items[j]);
+                    }
+                }
+            } else {
+                delete state.invSel[id];
+                for (j = 0; inv.items.length > j; j++) {
+                    unselectItem(inv.items[j].sys_id);
+                }
+            }
+        } else {
+            var invId = box.getAttribute('data-inv');
+            var found = findItem(id);
+            if (on) {
+                if (found) {
+                    selectItem(found.item);
+                }
+                state.invSel[invId] = true;
+            } else {
+                unselectItem(id);
+                inv = findInvoice(invId);
+                var anyLeft = false;
+                if (inv) {
+                    for (j = 0; inv.items.length > j; j++) {
+                        if (state.itemSel[inv.items[j].sys_id]) {
+                            anyLeft = true;
+                        }
+                    }
+                }
+                if (!anyLeft) {
+                    delete state.invSel[invId];
+                }
+            }
+        }
+        render();
+    }
+
+    // Ex-Bond Qty typed: valid -> kept (existing item: saved at once), else red
+    function onQty(input) {
+        var id = input.getAttribute('data-id');
+        var found = findItem(id);
+        if (!found) {
+            return;
+        }
+        var it = found.item;
+        var value = parseFloat(input.value);
+        var valid = !isNaN(value);
+        if (valid) {
+            valid = value > 0;
+        }
+        if (valid) {
+            valid = !(value > maxQty(it));
+        }
+        if (!valid) {
+            state.bad[id] = input.value || ' ';
+            input.className = 'exbsel-qty bad';
+            writeSelection();
+            return;
+        }
+        var oldQty = num(state.qty[id]);
+        state.qty[id] = value;
+        delete state.bad[id];
+        input.className = 'exbsel-qty';
+
+        // Sale Qty follows the Ex-Bond Qty unless it was typed lower
+        var typedSale = num(state.saleQty[id]);
+        if (typedSale > 0) {
+            if (typedSale === oldQty) {
+                delete state.saleQty[id];
+            } else if (typedSale > value) {
+                state.saleQty[id] = value;
+            }
+        }
+        var saleBox = saleInputFor(id);
+        if (saleBox) {
+            if (!state.badSale[id]) {
+                saleBox.value = saleQtyOf(it);
+            }
+        }
+        writeSelection();
+
+        // Item already created on this ex-bond: write its quantities now
+        if (it.ex_item) {
+            var sale = saleOn();
+            var changed = value !== num(it.current_qty);
+            if (sale) {
+                if (saleQtyOf(it) !== num(it.current_sale_qty)) {
+                    changed = true;
+                }
+            }
+            if (changed) {
+                saveExisting(found, value, sale ? saleQtyOf(it) : 0);
+            }
+        }
+    }
+
+    // Sale Qty typed: more than 0, at most the Ex-Bond Qty, else red
+    function onSaleQty(input) {
+        var id = input.getAttribute('data-id');
+        var found = findItem(id);
+        if (!found) {
+            return;
+        }
+        var it = found.item;
+        var exQty = num(state.qty[id]);
+        var value = parseFloat(input.value);
+        var valid = !isNaN(value);
+        if (valid) {
+            valid = value > 0;
+        }
+        if (valid) {
+            valid = !(value > exQty);
+        }
+        if (!valid) {
+            state.badSale[id] = input.value || ' ';
+            input.className = 'exbsel-qty bad';
+            writeSelection();
+            return;
+        }
+        state.saleQty[id] = value;
+        delete state.badSale[id];
+        input.className = 'exbsel-qty';
+        writeSelection();
+
+        if (it.ex_item) {
+            if (value !== num(it.current_sale_qty)) {
+                saveExisting(found, exQty, value);
+            }
+        }
+    }
+
+    function selectAll(on) {
+        clearSelection();
+        info('');
+        if (on) {
+            for (var i = 0; state.invoices.length > i; i++) {
+                var inv = state.invoices[i];
+                for (var j = 0; inv.items.length > j; j++) {
+                    if (maxQty(inv.items[j]) > 0) {
+                        selectItem(inv.items[j]);
+                        state.invSel[inv.sys_id] = true;
+                    }
+                }
+            }
+        }
+        render();
+    }
+
+    function load() {
+        var intoBond = g_form.getValue('into_bond');
+        if (!intoBond) {
+            // No In-Bond: nothing can be selected - clear the old selection
+            state.invoices = [];
+            clearSelection();
+            state.pending = {};
+            savePending();
+            if (g_form.getValue(FIELD_INV)) {
+                g_form.setValue(FIELD_INV, '', '');
+            }
+            if (g_form.getValue(FIELD_ITEM)) {
+                g_form.setValue(FIELD_ITEM, '', '');
+            }
+            message('Select the INBOND Trx No to see its invoices and items.');
+            return;
+        }
+        message('Loading...');
+        var ga = new GlideAjax(AJAX);
+        ga.addParam('sysparm_name', 'getInbondLines');
+        ga.addParam('sysparm_into_bond', intoBond);
+        ga.addParam('sysparm_transaction', g_form.getUniqueValue());
+        ga.getXMLAnswer(function(answer) {
+            var res;
+            try {
+                res = JSON.parse(answer || '{}');
+            } catch (e) {
+                message('Could not read the In-Bond invoices: ' + e.message, true);
+                return;
+            }
+            if (!res.ok) {
+                message(res.message || 'Could not load the In-Bond invoices.', true);
+                return;
+            }
+            state.invoices = res.invoices || [];
+            state.serverSale = !!res.sale;
+            var sale = saleOn();
+
+            // current selection, keeping only rows of THIS In-Bond
+            var savedInv = toSet(g_form.getValue(FIELD_INV));
+            var savedItem = toSet(g_form.getValue(FIELD_ITEM));
+            var waitingQty = readPending();    // quantities typed before the last Save
+            var toApply = [];
+            var notCreated = 0;                // saved, but the ex-bond item is not there yet
+            clearSelection();
+            for (var i = 0; state.invoices.length > i; i++) {
+                var inv = state.invoices[i];
+                if (savedInv[inv.sys_id]) {
+                    state.invSel[inv.sys_id] = true;
+                }
+                for (var j = 0; inv.items.length > j; j++) {
+                    var it = inv.items[j];
+                    if (savedItem[it.sys_id]) {
+                        state.itemSel[it.sys_id] = true;
+                        var typed = waitingQty[it.sys_id];
+                        var waiting = typed ? num(typed.qty) : 0;
+                        var waitingSale = typed ? num(typed.sale_qty) : 0;
+                        if (it.ex_item) {
+                            // created now: apply the quantities typed before the Save
+                            if (waiting > 0) {
+                                var differs = waiting !== num(it.current_qty);
+                                if (sale) {
+                                    if ((waitingSale || waiting) !== num(it.current_sale_qty)) {
+                                        differs = true;
+                                    }
+                                }
+                                if (differs) {
+                                    toApply.push(entry(inv, it, waiting, sale ? waitingSale : 0));
+                                }
+                            }
+                            state.qty[it.sys_id] = waiting || num(it.current_qty) || maxQty(it);
+                            if (waitingSale || num(it.current_sale_qty)) {
+                                state.saleQty[it.sys_id] = waitingSale || num(it.current_sale_qty);
+                            }
+                        } else {
+                            state.qty[it.sys_id] = waiting || maxQty(it);
+                            if (waitingSale > 0) {
+                                state.saleQty[it.sys_id] = waitingSale;
+                            }
+                            if (waiting > 0) {
+                                notCreated++;
+                            }
+                        }
+                    }
+                }
+            }
+            state.loaded = true;
+            render();
+
+            // After a Save: the ex-bond items are being created by the copy
+            // rule. Wait a few seconds, then write the quantities; items that
+            // are not there yet are checked again every few seconds.
+            if (isNewRecord()) {
+                return;                        // not saved yet - nothing to apply
+            }
+            if (toApply.length) {
+                info('Ex-Bond quantities of ' + toApply.length + ' new item(s) will be saved in a few seconds...');
+                window.setTimeout(function() {
+                    sendQuantities(toApply, function(upd) {
+                        if (upd.ok) {
+                            info('Ex-Bond quantities saved on ' + upd.updated + ' new item(s).');
+                            reloadQuietly();
+                        }
+                    });
+                }, APPLY_DELAY);
+            } else if (notCreated) {
+                if (MAX_TRIES > state.tries) {
+                    state.tries++;
+                    info('Waiting for the new ex-bond items to be created (' + notCreated + ' item(s), check ' +
+                        state.tries + ' of ' + MAX_TRIES + ')...');
+                    window.setTimeout(load, RETRY_DELAY);
+                } else {
+                    info('');
+                    setText(byId('exbsel_warn'), 'The new ex-bond items are not created yet - press Refresh in a moment. ' +
+                        'The Ex-Bond quantities are kept and will be saved then.');
+                }
+            } else {
+                state.tries = 0;
+            }
+        });
+    }
+
+    // Reload the table (new balances), keeping the info line
+    function reloadQuietly() {
+        var text = byId('exbsel_info').textContent;
+        load();
+        window.setTimeout(function() { info(text); }, 1500);
+    }
+
+    function init() {
+        if (typeof g_form === 'undefined') {
+            return;
+        }
+        // The list fields stay on the form (so they are saved), but hidden
+        g_form.setDisplay(FIELD_INV, false);
+        g_form.setDisplay(FIELD_ITEM, false);
+
+        byId('exbsel_body').onchange = function(e) {
+            var target = e.target || e.srcElement;
+            if (target) {
+                if (target.type === 'checkbox') {
+                    onTick(target);
+                } else if (target.getAttribute('data-kind') === 'qty') {
+                    onQty(target);
+                } else if (target.getAttribute('data-kind') === 'sqty') {
+                    onSaleQty(target);
+                }
+            }
+        };
+        byId('exbsel_all').onclick = function() { selectAll(true); };
+        byId('exbsel_none').onclick = function() { selectAll(false); };
+        byId('exbsel_reload').onclick = function() { info(''); state.tries = 0; load(); };
+
+        // INBOND Trx No changed on the form: reload the table.
+        // Watched here in the macro (no client script needed):
+        //   g_form.onUserChangeValue when the form has it, plus a light
+        //   check every second (only reloads when the value really changed)
+        var lastIntoBond = g_form.getValue('into_bond');
+        function checkIntoBond() {
+            var now = g_form.getValue('into_bond');
+            if (now !== lastIntoBond) {
+                lastIntoBond = now;
+                info('');
+                state.tries = 0;
+                load();
+            }
+        }
+        // Sale ticked / unticked: show / hide the Sale Qty column
+        var lastSale = saleOn();
+        function checkSale() {
+            var now = saleOn();
+            if (now !== lastSale) {
+                lastSale = now;
+                if (state.invoices.length) {
+                    render();
+                }
+            }
+        }
+        if (typeof g_form.onUserChangeValue === 'function') {
+            g_form.onUserChangeValue(function(fieldName) {
+                if (fieldName === 'into_bond') {
+                    checkIntoBond();
+                } else if (fieldName === FIELD_SALE) {
+                    checkSale();
+                }
+            });
+        }
+        window.setInterval(function() {
+            checkIntoBond();
+            checkSale();
+        }, 1000);
+
+        load();
+    }
+
+    if (typeof addLoadEvent === 'function') {
+        addLoadEvent(init);
+    } else {
+        window.setTimeout(init, 0);
+    }
+})();
+</script>
+</j:jelly>]]></xml>
+    </sys_ui_macro>
+</record_update>

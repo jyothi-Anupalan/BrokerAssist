@@ -1,0 +1,1166 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[
+api.controller = function($scope, $rootScope) {
+    var c = this;
+
+    c.data.headerFilters = c.data.headerFilters || {};
+    c.loading = false;
+    c.filterError = '';
+
+    // =========================================================
+    // PCP HEADER FILTERS
+    // Same event as PCP Product Master and PCP PGA widgets.
+    // =========================================================
+
+    var latestRequestId = 0;
+
+    function loadFilteredData(filters) {
+        // Every change is sent; only the newest response is used
+        // (a change made while loading is no longer dropped).
+        var requestId = ++latestRequestId;
+
+        c.loading = true;
+        c.filterError = '';
+
+        c.server.get(angular.copy(filters || {}))
+            .then(function(response) {
+                if (requestId !== latestRequestId) {
+                    return;
+                }
+
+                if (response && response.data) {
+                    c.data = response.data;
+                    c.data.headerFilters = angular.copy(filters || {});
+                } else {
+                    c.filterError =
+                        'No data was returned. Please try again.';
+                }
+            })
+            .catch(function(error) {
+                console.error(
+                    'PCP Classification & Disputes: Filter load failed.',
+                    error
+                );
+
+                c.filterError =
+                    'Unable to apply filters. Please try again.';
+            })
+            .finally(function() {
+                if (requestId === latestRequestId) {
+                    c.loading = false;
+                }
+            });
+    }
+
+    var filterListener = $rootScope.$on(
+        'pcpOverviewFilters.changed',
+        function(event, filters) {
+            c.data.headerFilters = angular.copy(filters || {});
+            loadFilteredData(c.data.headerFilters);
+        }
+    );
+
+    // The tab is created when it is opened - apply the filters
+    // already selected in the PCP Header.
+    if (hasFilters($rootScope.pcpHeaderFilters)) {
+        c.data.headerFilters = angular.copy($rootScope.pcpHeaderFilters);
+        loadFilteredData(c.data.headerFilters);
+    }
+
+    function hasFilters(filters) {
+        if (!filters) {
+            return false;
+        }
+        for (var key in filters) {
+            if (filters.hasOwnProperty(key) && filters[key]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Remove the event listener when the widget is destroyed.
+    $scope.$on('$destroy', function() {
+        if (filterListener) {
+            filterListener();
+        }
+    });
+};
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>
+/* =========================================================
+   PRODUCT COMPLIANCE PROFILE
+   WIDGET 5 - CLASSIFICATION &amp; ISSUES
+   COMPLETE SCOPED CSS
+   ========================================================= */
+
+.pcp-classification-widget {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 0 8px;
+    box-sizing: border-box;
+    background: #eef1f6;
+    color: #172033;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Lato, Roboto, Helvetica, Arial, sans-serif;
+    font-size: 12px;
+    overflow: hidden;
+}
+
+.pcp-classification-widget *,
+.pcp-classification-widget *::before,
+.pcp-classification-widget *::after {
+    box-sizing: border-box;
+}
+
+/* =========================================================
+   COMMON CARD
+   ========================================================= */
+
+.pcp-classification-widget .pcp-classification-card {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    box-shadow: 0 1px 3px rgba(38, 55, 74, 0.07);
+    overflow: hidden;
+}
+
+/* =========================================================
+   CLASSIFICATION DISPUTES CARD
+   WORK IN PROGRESS ONLY
+   ========================================================= */
+
+.pcp-classification-widget .disputes-card {
+    position: relative;
+    height: 300px;
+    min-height: 300px;
+    max-height: 300px;
+    border: 1px solid #d7dee9;
+    border-radius: 4px;
+    box-shadow: none;
+    background: #ffffff;
+    overflow: hidden;
+}
+
+/* =========================================================
+   DISPUTES CARD HEADER
+   EXISTING HEADER STYLE PRESERVED
+   ========================================================= */
+
+.pcp-classification-widget .disputes-card .pcp-card-header {
+    position: relative;
+    z-index: 2;
+    background: #eaf0f8;
+}
+
+/* =========================================================
+   DISPUTES WORK IN PROGRESS CONTENT
+   Centered in the area below the header
+   ========================================================= */
+
+.pcp-classification-widget .disputes-card .disputes-wip-content {
+    position: relative;
+    width: 100%;
+    height: calc(100% - 44px);
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+/* Work in Progress watermark */
+
+.pcp-classification-widget .disputes-card .disputes-wip-watermark {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    margin: 0;
+    padding: 0;
+    color: rgba(111, 63, 160, 0.14);
+    font-family: "Lato", "Segoe UI", Arial, sans-serif;
+    font-size: 35px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    line-height: 1.2;
+    text-transform: uppercase;
+    text-align: center;
+    white-space: nowrap;
+    pointer-events: none;
+    user-select: none;
+    z-index: 1;
+}
+
+/* =========================================================
+   ASSESSMENT ACTIVITY CARD
+   ========================================================= */
+
+.pcp-classification-widget .assessment-card {
+    position: relative;
+    min-width: 0;
+    height: 450px;
+    min-height: 450px;
+    max-height: 450px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-top: 3px solid #2e7bd0;
+    border-radius: 5px;
+    box-shadow: 0 1px 3px rgba(38, 55, 74, 0.07);
+    overflow: hidden;
+}
+
+/* =========================================================
+   COMMON CARD HEADER
+   ========================================================= */
+
+.pcp-classification-widget .pcp-card-header {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 18px;
+    background: #ffffff;
+    border-bottom: none;
+    font-family: "Lato", "Segoe UI", Arial, sans-serif;
+}
+
+.pcp-classification-widget .pcp-card-header h2,
+.pcp-classification-widget .pcp-card-header h3,
+.pcp-classification-widget .pcp-card-header .card-title {
+    margin: 0;
+    padding: 0;
+    color: #30465a;
+    font-family: "Lato", "Segoe UI", Arial, sans-serif;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.pcp-classification-widget .pcp-card-header span,
+.pcp-classification-widget .pcp-card-header .card-subtitle {
+    margin: 0;
+    color: #8997a7;
+    font-family: "Lato", "Segoe UI", Arial, sans-serif;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.4;
+    text-align: right;
+    white-space: nowrap;
+}
+
+/* =========================================================
+   BOTTOM GRID
+   ========================================================= */
+
+.pcp-classification-widget .pcp-classification-bottom-grid {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+    margin-top: 10px;
+    margin-bottom: 18px;
+    align-items: stretch;
+}
+
+.pcp-classification-widget
+.pcp-classification-bottom-grid &gt; .pcp-classification-card {
+    height: 450px;
+    min-height: 450px;
+    max-height: 450px;
+    min-width: 0;
+    overflow: hidden;
+}
+
+/* =========================================================
+   ASSESSMENT ACTIVITY CHART
+   ========================================================= */
+
+.pcp-classification-widget .classification-chart {
+    display: block;
+    width: 100%;
+    height: 450px;
+    min-height: 450px;
+    max-height: 450px;
+    min-width: 0;
+    padding: 17px 18px 12px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #c4ccd8 #eef1f6;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+}
+
+.pcp-classification-widget .classification-chart::-webkit-scrollbar {
+    width: 7px;
+}
+
+.pcp-classification-widget .classification-chart::-webkit-scrollbar-track {
+    background: #eef1f6;
+}
+
+.pcp-classification-widget .classification-chart::-webkit-scrollbar-thumb {
+    background: #c4ccd8;
+    border-radius: 4px;
+}
+
+.pcp-classification-widget .classification-chart::-webkit-scrollbar-thumb:hover {
+    background: #aeb8c6;
+}
+
+/* Chart row */
+
+.pcp-classification-widget .classification-chart-row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 125px minmax(0, 1fr) 35px;
+    align-items: center;
+    gap: 9px;
+    min-height: 41px;
+    margin-bottom: 0;
+}
+
+/* Chart label */
+
+.pcp-classification-widget .classification-chart-label {
+    color: #405574;
+    font-size: 12px;
+    line-height: 1.2;
+    text-align: right;
+    white-space: nowrap;
+}
+
+/* Chart track */
+
+.pcp-classification-widget .classification-chart-track {
+    width: 100%;
+    min-width: 0;
+    height: 26px;
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(
+        to right,
+        transparent calc(25% - 1px),
+        #dfe5ed calc(25% - 1px),
+        #dfe5ed 25%,
+        transparent 25%,
+        transparent calc(50% - 1px),
+        #dfe5ed calc(50% - 1px),
+        #dfe5ed 50%,
+        transparent 50%,
+        transparent calc(75% - 1px),
+        #dfe5ed calc(75% - 1px),
+        #dfe5ed 75%,
+        transparent 75%
+    );
+}
+
+/* Chart bar */
+
+.pcp-classification-widget .classification-chart-bar {
+    height: 26px;
+    min-width: 2px;
+    position: relative;
+    z-index: 2;
+    border-radius: 0;
+    transition: width 0.25s ease;
+}
+
+.pcp-classification-widget .bar-normal {
+    background: #2e7bd0;
+}
+
+.pcp-classification-widget .bar-dispute {
+    background: #6da7e9;
+}
+
+/* Chart value */
+
+.pcp-classification-widget .classification-chart-value {
+    color: #172033;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.2;
+    text-align: left;
+    white-space: nowrap;
+}
+
+/* Chart axis */
+
+.pcp-classification-widget .classification-chart-axis {
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding-left: 134px;
+    padding-right: 44px;
+    margin-top: 5px;
+    position: static;
+}
+
+.pcp-classification-widget .classification-chart-axis::before {
+    content: none;
+}
+
+.pcp-classification-widget .classification-chart-axis span {
+    display: block;
+    flex: 0 0 0;
+    width: 0;
+    min-width: 0;
+    position: static;
+    transform: none;
+    color: #71809a;
+    font-size: 9px;
+    line-height: 1.3;
+    white-space: nowrap;
+    text-align: center;
+}
+
+.pcp-classification-widget .classification-chart-axis span:nth-child(1) {
+    text-align: left;
+}
+
+.pcp-classification-widget .classification-chart-axis span:nth-child(5) {
+    text-align: right;
+}
+
+/* Chart legend */
+
+.pcp-classification-widget .classification-chart-legend {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-top: 24px;
+    color: #405574;
+    font-size: 10px;
+}
+
+.pcp-classification-widget .classification-chart-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.pcp-classification-widget .classification-chart-legend i {
+    width: 10px;
+    height: 10px;
+    display: inline-block;
+    border-radius: 2px;
+}
+
+.pcp-classification-widget .legend-normal {
+    background: #2e7bd0;
+}
+
+.pcp-classification-widget .legend-dispute {
+    background: #6da7e9;
+}
+
+/* =========================================================
+   CLASSIFICATION HYGIENE SUPPORT STYLES
+   ========================================================= */
+
+.pcp-classification-widget .hygiene-body {
+    padding: 14px;
+}
+
+.pcp-classification-widget .hygiene-metrics {
+    width: 100%;
+}
+
+.pcp-classification-widget .hygiene-row {
+    display: grid;
+    grid-template-columns: 215px minmax(0, 1fr);
+    gap: 0;
+    min-height: 21px;
+    align-items: center;
+}
+
+.pcp-classification-widget .hygiene-row span {
+    color: #71809a;
+    font-size: 10px;
+    line-height: 1.3;
+}
+
+.pcp-classification-widget .hygiene-row strong {
+    color: #172033;
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1.3;
+}
+
+.pcp-classification-widget .classify-note {
+    margin-top: 9px;
+    padding: 9px 11px;
+    background: #f5f7fa;
+    border: 1px solid #d5dce7;
+    border-radius: 3px;
+    color: #405574;
+    font-size: 10px;
+    line-height: 1.5;
+}
+
+.pcp-classification-widget .classify-note strong {
+    color: #172033;
+    font-weight: 600;
+}
+
+/* =========================================================
+   CLASSIFICATION HYGIENE WORK IN PROGRESS CARD
+   ========================================================= */
+
+.pcp-classification-widget .hygiene-card {
+    position: relative !important;
+    width: 100% !important;
+    height: 450px !important;
+    min-height: 450px !important;
+    max-height: 450px !important;
+    padding: 20px 14px !important;
+    box-sizing: border-box !important;
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    border-top: 3px solid #6f3fa0 !important;
+    border-radius: 5px !important;
+    box-shadow: 0 1px 3px rgba(38, 55, 74, 0.07) !important;
+    overflow: hidden !important;
+}
+
+.pcp-classification-widget .hygiene-card .hygiene-wip-title {
+    margin: 0 !important;
+    padding: 0 !important;
+    color: #30465a !important;
+    font-family: "Lato", "Segoe UI", Arial, sans-serif !important;
+    font-size: 15px !important;
+    font-weight: 600 !important;
+    line-height: 1.4 !important;
+}
+
+.pcp-classification-widget .hygiene-card .hygiene-wip-subtitle {
+    margin: 4px 0 0 !important;
+    padding: 0 !important;
+    color: #8997a7 !important;
+    font-family: "Lato", "Segoe UI", Arial, sans-serif !important;
+    font-size: 13px !important;
+    font-weight: 400 !important;
+    line-height: 1.4 !important;
+}
+
+.pcp-classification-widget .hygiene-card .wip-watermark {
+    position: absolute !important;
+    top: 50% !important;
+    left: 50% !important;
+    transform: translate(-50%, -50%) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    color: rgba(111, 63, 160, 0.14) !important;
+    font-size: 30px !important;
+    font-weight: 800 !important;
+    letter-spacing: 1px !important;
+    line-height: 1.2 !important;
+    text-transform: uppercase !important;
+    white-space: nowrap !important;
+    pointer-events: none !important;
+    user-select: none !important;
+    z-index: 5 !important;
+}
+
+/* =========================================================
+   RESPONSIVE LAYOUT
+   ========================================================= */
+
+@media (max-width: 1200px) {
+    .pcp-classification-widget .pcp-classification-bottom-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 900px) {
+    .pcp-classification-widget {
+        padding-left: 8px;
+        padding-right: 8px;
+    }
+
+    .pcp-classification-widget .pcp-card-header {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 3px;
+    }
+
+    .pcp-classification-widget .pcp-card-header span,
+    .pcp-classification-widget .pcp-card-header .card-subtitle {
+        text-align: left;
+        white-space: normal;
+    }
+}
+
+@media (max-width: 600px) {
+    .pcp-classification-widget {
+        padding-left: 5px;
+        padding-right: 5px;
+    }
+
+    .pcp-classification-widget .classification-chart {
+        padding-left: 10px;
+        padding-right: 10px;
+    }
+
+    .pcp-classification-widget .classification-chart-row {
+        grid-template-columns: 105px minmax(0, 1fr) 30px;
+        gap: 7px;
+    }
+
+    .pcp-classification-widget .classification-chart-label {
+        font-size: 10px;
+    }
+
+    .pcp-classification-widget .classification-chart-axis {
+        padding-left: 112px;
+        padding-right: 37px;
+    }
+
+    .pcp-classification-widget .classification-chart-axis span {
+        font-size: 8px;
+    }
+
+    .pcp-classification-widget .hygiene-row {
+        grid-template-columns: 190px minmax(0, 1fr);
+    }
+
+    .pcp-classification-widget .hygiene-card {
+        height: 450px !important;
+        min-height: 450px !important;
+        max-height: 450px !important;
+        padding: 18px 12px !important;
+    }
+
+    .pcp-classification-widget .hygiene-card .hygiene-wip-title {
+        font-size: 15px !important;
+    }
+
+    .pcp-classification-widget .hygiene-card .hygiene-wip-subtitle {
+        font-size: 13px !important;
+    }
+
+    .pcp-classification-widget .hygiene-card .wip-watermark {
+        font-size: 18px !important;
+    }
+
+    .pcp-classification-widget .disputes-card .disputes-wip-watermark {
+        font-size: 18px;
+    }
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>pcp_classification_disputes</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>PCP Classification &amp; disputes</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal,x_satr_project_a_0.agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.special agent,x_satr_project_a_0.admin,x_satr_project_a_0.KAM,x_satr_project_a_0.Customer Support</roles>
+        <script><![CDATA[
+(function() {
+
+    // ============================================================
+    // TABLE AND INPUT
+    // ============================================================
+
+    var PRODUCT_TABLE = 'x_satr_project_a_0_product_master';
+
+    input = input || {};
+
+    // ============================================================
+    // PCP HEADER FILTERS
+    // Same seven filters as PCP Product Master.
+    // ============================================================
+
+    var HEADER_FILTER_FIELDS = [
+        { key: 'status', column: 'status' },
+        { key: 'hsn', column: 'harmonized_system_hs_code' },
+        { key: 'importer', column: 'organization' },
+        // Location = branch sys_id chosen in the PCP Header
+        // (user's u_branches), matched on the product's branch.
+        { key: 'location', column: 'branch_serial_number' },
+        { key: 'itemCode', column: 'item_code' },
+        // Item Description is a free-text search: "contains".
+        { key: 'description', column: 'item_description', contains: true },
+        { key: 'materialGroup', column: 'material_group_category' }
+    ];
+
+    var headerFilters = {};
+
+    HEADER_FILTER_FIELDS.forEach(function(config) {
+        var value = input[config.key];
+
+        headerFilters[config.key] =
+            value !== undefined && value !== null
+                ? String(value)
+                : '';
+    });
+
+    data.headerFilters = headerFilters;
+
+    // Validate the fields against the Product Master dictionary.
+    var productMeta = new GlideRecord(PRODUCT_TABLE);
+    var validHeaderFilters = [];
+
+    HEADER_FILTER_FIELDS.forEach(function(config) {
+        if (productMeta.isValidField(config.column)) {
+            validHeaderFilters.push(config);
+        } else {
+            gs.warn(
+                'PCP Classification & Disputes: Filter field "' +
+                config.column + '" does not exist on ' + PRODUCT_TABLE
+            );
+        }
+    });
+
+    function applyHeaderFilters(gr) {
+        validHeaderFilters.forEach(function(config) {
+            var value = headerFilters[config.key];
+
+            if (!value) {
+                return;
+            }
+
+            if (config.contains) {
+                gr.addQuery(config.column, 'CONTAINS', value);
+            } else {
+                gr.addQuery(config.column, value);
+            }
+        });
+    }
+
+    // ============================================================
+    // BRANCH SECURITY - LOGGED-IN USER + ACTIVE RECORDS
+    // Preserve the existing branch restriction and empty-branch
+    // allowance from your current widget.
+    // ============================================================
+
+    var userGR = new GlideRecord('sys_user');
+    var userBranches = '';
+
+    if (userGR.get(gs.getUserID())) {
+        userBranches = userGR.getValue('u_branches') || '';
+    }
+
+    // Clean the branch list.
+    var branchIds = [];
+
+    if (userBranches) {
+        var rawBranchIds = userBranches.split(',');
+
+        for (var bi = 0; bi < rawBranchIds.length; bi++) {
+            var branchId = (rawBranchIds[bi] || '')
+                .replace(/^\s+|\s+$/g, '');
+
+            if (branchId) {
+                branchIds.push(branchId);
+            }
+        }
+    }
+
+    userBranches = branchIds.join(',');
+
+    function applyBranchFilter(gr) {
+
+        if (!userBranches) {
+            gr.addQuery('sys_id', '-1');
+            return;
+        }
+
+        gr.addQuery('active', true);
+
+        // Only the logged-in user's branches. Products without a
+        // branch are no longer included - they do not belong to
+        // this user.
+        gr.addQuery(
+            'branch_serial_number',
+            'IN',
+            userBranches
+        );
+    }
+
+    // Apply the same security and header filters to every
+    // Product Master query in this widget.
+    function applyProductFilters(gr) {
+        applyBranchFilter(gr);
+        applyHeaderFilters(gr);
+    }
+
+    // ============================================================
+    // SUMMARY
+    // These are the original placeholder values. They are not
+    // database-derived, so they are intentionally preserved.
+    // ============================================================
+
+    data.summary = {
+        products: 2,
+        disputes: 4
+    };
+
+    // ============================================================
+    // CLASSIFICATION DISPUTES
+    // Preserve the existing illustrative dispute records.
+    // These are not filtered database records.
+    // ============================================================
+
+    data.disputes = [
+
+        {
+            cth: "9019.20.90",
+
+            description:
+                "CPAP / BiPAP sleep-therapy devices",
+
+            status: {
+                type: "pending",
+                symbol: "◔ ",
+                label: "Pending review"
+            },
+
+            disputes: 1,
+
+            issue:
+                "Assessing group queried 9019.20 (therapeutic respiration) vs 9018.90 (other electro-medical). Classify defence note relies on HSN EN to 90.19 (B). Query reply due 12-Sep-2026.",
+
+            duty: {
+                amount: "₹0.74 Cr",
+                type: "BCD+SWS"
+            },
+
+            last_assessed:
+                "12 Aug 2026",
+
+            next_step:
+                "File query reply with Classify defence note · consider CAAR if recurrent"
+        },
+
+        {
+            cth: "8507.60.00",
+
+            description:
+                "Lithium-ion battery packs (for medical & personal-care devices)",
+
+            status: {
+                type: "rejected",
+                symbol: "×",
+                label: "Rejected"
+            },
+
+            disputes: 3,
+
+            issue:
+                "Importer claimed 9018.90 / 8510.90 as 'parts'; group re-assessed to 8507.60 under Section Note 2(a) to Sec. XVI. Three BoEs re-assessed under s.17(5). CAAR (Mumbai) application filed 25-Aug-2026 under s.28H.",
+
+            duty: {
+                amount: "₹1.06 Cr",
+                type: "BCD+SWS"
+            },
+
+            last_assessed:
+                "08 Aug 2026",
+
+            next_step:
+                "Track CAAR ruling (s.28I: 3 months) · pay under protest, s.17(5) speaking order on file"
+        }
+
+    ];
+
+    // ============================================================
+    // ASSESSMENT ACTIVITY
+    // Live Product Master records grouped by HSN.
+    // All seven header filters are applied before aggregation.
+    // ============================================================
+
+    var hsnGroupsGa = new GlideAggregate(PRODUCT_TABLE);
+
+    applyProductFilters(hsnGroupsGa);
+
+    hsnGroupsGa.groupBy('harmonized_system_hs_code');
+    hsnGroupsGa.addAggregate('COUNT');
+    hsnGroupsGa.query();
+
+    var hsnCounts = [];
+
+    while (hsnGroupsGa.next()) {
+
+        var hsnValue = hsnGroupsGa.getValue(
+            'harmonized_system_hs_code'
+        );
+
+        if (!hsnValue) {
+            continue;
+        }
+
+        var hsnCount = parseInt(
+            hsnGroupsGa.getAggregate('COUNT'),
+            10
+        ) || 0;
+
+        if (hsnCount <= 0) {
+            continue;
+        }
+
+        var hsnLabel =
+            hsnGroupsGa.getDisplayValue(
+                'harmonized_system_hs_code'
+            ) || hsnValue;
+
+        hsnCounts.push({
+            cth: hsnLabel,
+            count: hsnCount
+        });
+    }
+
+    // Highest count first.
+    hsnCounts.sort(function(a, b) {
+        return b.count - a.count;
+    });
+
+    // Display the top 10 HSN groups.
+    hsnCounts = hsnCounts.slice(0, 10);
+
+    // Scale the chart to the visible top 10.
+    var hsnMax = 1;
+
+    hsnCounts.forEach(function(item) {
+        if (item.count > hsnMax) {
+            hsnMax = item.count;
+        }
+    });
+
+    var hsnRoundTo = hsnMax > 1000
+        ? 500
+        : (hsnMax > 100 ? 100 : 20);
+
+    var hsnAxisMax = Math.ceil(
+        hsnMax / hsnRoundTo
+    ) * hsnRoundTo;
+
+    data.assessmentAxis = [
+        0,
+        Math.round(hsnAxisMax * 0.25),
+        Math.round(hsnAxisMax * 0.50),
+        Math.round(hsnAxisMax * 0.75),
+        hsnAxisMax
+    ];
+
+    data.assessmentActivity = hsnCounts.map(function(item) {
+
+        var percent = Math.round(
+            (item.count / hsnAxisMax) * 100
+        );
+
+        return {
+            cth: item.cth,
+            count: item.count,
+
+            percent: (item.count > 0 && percent === 0)
+                ? 2
+                : percent,
+
+            // No live dispute source is linked to each HSN group.
+            hasDisputes: false
+        };
+    });
+
+    // ============================================================
+    // CLASSIFICATION HYGIENE
+    // Preserve the existing WIP placeholder.
+    // ============================================================
+
+    data.hygiene = {
+
+        approved_cth: "6 / 8",
+
+        dispute_rate: "0.66%",
+
+        caar_products: "1",
+
+        crosswalk:
+            "All CTHs on HS 2022 (8539.52 replaced 8539.50 for LED lamps)",
+
+        note:
+            '8507.60 vs "parts" — Section XVI Note 2(a): goods that are themselves headings of Ch. 84/85 classify in their own heading even if identifiable as parts of a specific machine. Defence on 9018.90 is weak; recommend accepting 8507.60 and pursuing BCD relief via origin rather than classification.'
+
+    };
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-16 12:40:52</sys_created_on>
+        <sys_id>45171ba293530b10a36507dbd7373cde</sys_id>
+        <sys_mod_count>43</sys_mod_count>
+        <sys_name>PCP Classification &amp; disputes</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_45171ba293530b10a36507dbd7373cde</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-19 13:27:43</sys_updated_on>
+        <template><![CDATA[
+<div class="pcp-classification-widget">
+
+    <!-- =====================================================
+         CLASSIFICATION DISPUTES & PENDING REVIEWS
+         WORK IN PROGRESS
+         ===================================================== -->
+
+    <div class="pcp-classification-card disputes-card">
+
+        <!-- Header - Existing UI Unchanged -->
+        <div class="pcp-card-header">
+            <h2>Classification disputes &amp; pending reviews</h2>
+
+            <!--
+            Existing subtitle preserved in comments.
+            {{c.data.summary.products}} product(s) ·
+            {{c.data.summary.disputes}} open disputes
+            -->
+        </div>
+
+        <!-- Work in Progress Content -->
+        <div class="disputes-wip-content">
+
+            <div class="disputes-wip-watermark" aria-hidden="true">
+                Work in Progress
+            </div>
+
+        </div>
+
+    </div>
+
+    <!-- =====================================================
+         BOTTOM GRID
+         ===================================================== -->
+
+    <div class="pcp-classification-bottom-grid">
+
+        <!-- ASSESSMENT ACTIVITY -->
+        <div class="pcp-classification-card assessment-card">
+
+            <div class="pcp-card-header">
+                <h2>Assessment activity</h2>
+
+                <span>
+                    BoEs assessed, trailing 12 months
+                </span>
+            </div>
+
+            <div class="classification-chart">
+
+                <div
+                    class="classification-chart-row"
+                    ng-repeat="item in c.data.assessmentActivity">
+
+                    <div class="classification-chart-label">
+                        {{item.cth}}
+                    </div>
+
+                    <div class="classification-chart-track">
+                        <div
+                            class="classification-chart-bar"
+                            ng-class="{
+                                'bar-dispute': item.hasDisputes,
+                                'bar-normal': !item.hasDisputes
+                            }"
+                            ng-style="{
+                                'width': item.percent + '%'
+                            }">
+                        </div>
+                    </div>
+
+                    <div class="classification-chart-value">
+                        {{item.count}}
+                    </div>
+
+                </div>
+
+                <!-- Empty State -->
+                <div
+                    class="classification-chart-row"
+                    ng-if="!c.data.assessmentActivity ||
+                           !c.data.assessmentActivity.length">
+
+                    <div class="classification-chart-label">
+                        No data
+                    </div>
+
+                    <div class="classification-chart-track"></div>
+
+                    <div class="classification-chart-value">
+                        0
+                    </div>
+
+                </div>
+
+                <!-- Axis -->
+                <div class="classification-chart-axis">
+                    <span
+                        ng-repeat="val in c.data.assessmentAxis track by $index">
+                        {{val}}
+                    </span>
+                </div>
+
+                <!-- Legend -->
+                <div class="classification-chart-legend">
+
+                    <span>
+                        <i class="legend-normal"></i>
+                        No disputes
+                    </span>
+
+                    <span>
+                        <i class="legend-dispute"></i>
+                        Has disputes
+                    </span>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <!-- CLASSIFICATION HYGIENE -->
+        <div class="pcp-classification-card hygiene-card">
+
+            <h2 class="hygiene-wip-title">
+                Classification Hygiene
+            </h2>
+
+            <div class="hygiene-wip-subtitle">
+                Classification accuracy and data quality checks
+            </div>
+
+            <div class="wip-watermark" aria-hidden="true">
+                Work in Progress
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

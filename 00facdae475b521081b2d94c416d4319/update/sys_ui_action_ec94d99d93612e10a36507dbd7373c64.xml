@@ -1,0 +1,3429 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_ui_action">
+    <sys_ui_action action="INSERT_OR_UPDATE">
+        <action_name/>
+        <active>false</active>
+        <client>false</client>
+        <client_script_v2><![CDATA[function onClick(g_form) {
+
+}]]></client_script_v2>
+        <comments/>
+        <condition>!current.isNewRecord()</condition>
+        <form_action>true</form_action>
+        <form_button>true</form_button>
+        <form_button_icon/>
+        <form_button_v2>false</form_button_v2>
+        <form_context_menu>false</form_context_menu>
+        <form_link>false</form_link>
+        <form_menu_button_v2>false</form_menu_button_v2>
+        <form_style/>
+        <format_for_configurable_workspace>false</format_for_configurable_workspace>
+        <hint/>
+        <isolate_script>false</isolate_script>
+        <list_action>false</list_action>
+        <list_banner_button>false</list_banner_button>
+        <list_button>false</list_button>
+        <list_button_icon/>
+        <list_choice>false</list_choice>
+        <list_context_menu>false</list_context_menu>
+        <list_link>false</list_link>
+        <list_save_with_form_button>false</list_save_with_form_button>
+        <list_style/>
+        <messages/>
+        <name>CDF FOR EXPORT</name>
+        <onclick/>
+        <order>100</order>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+
+    var CHA_Name = (gs.nil(current.export_transaction.cha_name.getDisplayValue())) ? ' ' : current.export_transaction.cha_name.getDisplayValue();
+	var SB_Type=(gs.nil(current.export_transaction.sb_type.getDisplayValue()))?"":current.export_transaction.sb_type.getDisplayValue();
+    var u_custom_port_name = (gs.nil(current.export_transaction.custom_port_id.u_custom_port_name)) ? ' ' : current.export_transaction.custom_port_id.u_custom_port_name;
+    var SB_Number = (gs.nil(current.export_transaction.sb_number)) ? ' ' : current.export_transaction.sb_number;
+    var CHA_License_Number = (gs.nil(current.cha_license_number)) ? ' ' : current.cha_license_number;
+    var GSTIN = current.gstin ? current.gstin : ' ';
+	var sb_message=""
+	if(SB_Type=="Pink-Exbond")
+	{
+		
+		sb_message="Checklist for Ex-bond Shipping Bill";
+	}
+	else
+	{
+		
+		sb_message="Checklist for Shipping Bill";
+	}
+
+    var mode_of_transport = gs.nil(current.export_transaction.mode_of_transport) ? '' : current.export_transaction.mode_of_transport.toUpperCase(); // mandatory  field
+    var sb_date = (gs.nil(current.export_transaction.sb_date.getDisplayValue())) ? '' : current.export_transaction.sb_date.getDisplayValue(); // e.g., "25-02-2025"
+
+    // 1- Split  the date string assuming it's in  format 'dd-MM-yyyy'
+    var parts = sb_date.split('-');
+    var day = parts[0];
+    var month = parts[1];
+    var year = parts[2];
+
+    function checkUndefined(value) {
+        return (value === undefined) ? '' : value;
+    }
+
+    function formatTwoDecimals(value) {
+        // if null, empty, or undefined → return as is
+        if (value === null || value === '' || value === undefined) {
+            return value;
+        }
+        //Update
+        // Handle both numbers and numeric strings
+        var num = Number(value);
+        if (isNaN(num)) {
+            return value; // not numeric (like 'KG' or 'ABC')
+        }
+
+        // toFixed(2) ensures 2 decimals; parseFloat() removes trailing zeros if needed
+        return parseFloat(num.toFixed(2));
+    }
+    var showDBKTable = false;
+    var showDEECTable = false;
+    var showEPCGTable = false;
+    var RE_EXPORT_TABLE = ``;
+    var RE_EXPORT = ``;
+    var show_REexportTable = false;
+
+
+    var grEx = new GlideRecord('x_satr_project_a_0_export_items');
+    grEx.query();
+
+    var exportItems = [];
+
+    while (grEx.next()) {
+        exportItems.push({
+            licenseNumber: grEx.getDisplayValue('license'),
+            utitilizedQuantity: grEx.getValue('utilized_quantity'),
+            unit: grEx.getDisplayValue('unit')
+        });
+    }
+    var uniqueExportItems = exportItems.filter((item, index, self) =>
+        index === self.findIndex((t) => t.licenseNumber === item.licenseNumber)
+    );
+
+    var overallFobInvoiceValue = 0;
+    var invgr = new GlideRecord('x_satr_project_a_0_export_invoice');
+    invgr.addQuery('export_transaction', current.export_transaction.sys_id);
+    invgr.orderBy('invoice_si_no');
+    invgr.query();
+    var licenseDetails = [];
+    while (invgr.next()) {
+        var sysIdOfInvoice = invgr.sys_id;
+        var productValueOfInvoice = invgr.product_value;
+        var exchange_rate = invgr.invoice_currency.u_rate_export;
+        //gs.info("ExchangeRate"+exchange_rate);
+        gs.info("hello product value" + invgr.product_value);
+        var totalFobCalculationFunction = new fobCaculation();
+        var resultTotalFob = totalFobCalculationFunction.totalFobCalculation(sysIdOfInvoice, productValueOfInvoice);
+
+        overallFobInvoiceValue += resultTotalFob * exchange_rate;
+        //overallFobInvoiceValue=overallFobInvoiceValue.toFixed(2);
+        //gs.info("fob"+resutTotalFob)
+    }
+
+    var showFactoryAddress = false;
+    var factoryAddressValue = '';
+
+    var factoryAddress = new GlideRecord('x_satr_project_a_0_egm_details');
+    factoryAddress.addQuery('export_annexure', current.export_transaction.sys_id);
+    factoryAddress.query();
+    while (factoryAddress.next()) {
+        if (factoryAddress.factory_stuffed_y_n == true) {
+            showFactoryAddress = true;
+            factoryAddressValue = factoryAddress.factory_address;
+        }
+    }
+
+    function formatDate(dateVal) {
+        if (gs.nil(dateVal)) {
+            return '';
+        }
+        var gdt = new GlideDateTime(dateVal);
+
+        // Use SimpleDateFormat with getDisplayValue()
+        var formatted = gdt.getLocalDate().getByFormat("dd-MMM-yyyy");
+        return formatted;
+    }
+
+    // Example usage
+    var date_of_mawb_mbl = (!gs.nil(current.export_transaction.date_of_mawb_mbl)) ?
+        formatDate(current.export_transaction.date_of_mawb_mbl) : ' ';
+
+    var date_of_hawb_hbl = (!gs.nil(current.export_transaction.date_of_hawb_hbl)) ?
+        formatDate(current.export_transaction.date_of_hawb_hbl) : ' ';
+
+    gs.info("MAWB Date: " + date_of_mawb_mbl); // e.g. "17-Sep-2025"
+    gs.info("HAWB Date: " + date_of_hawb_hbl); // e.g. "20-Oct-2025"
+
+
+    // Map numeric month to month name abbreviation
+    var monthNames = {
+        "01": "Jan",
+        "02": "Feb",
+        "03": "Mar",
+        "04": "Apr",
+        "05": "May",
+        "06": "Jun",
+        "07": "Jul",
+        "08": "Aug",
+        "09": "Sep",
+        "10": "Oct",
+        "11": "Nov",
+        "12": "Dec"
+    };
+
+    var monthName = monthNames[month];
+    var SV_Date;
+
+    // Construct the final string
+    if (sb_date != '') {
+        SV_Date = "dt" + day + '-' + monthName + '-' + year;
+    } else {
+        SV_Date = ' ';
+    }
+
+    var today = new Date();
+    //var none = ' ';
+
+    // Format the date as DD-MMM-YYYY (e.g., 14-May-2025)
+    var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    ];
+
+    var day1 = String(today.getDate()).padStart(2, '0');
+    var month1 = months[today.getMonth()];
+    var year1 = today.getFullYear();
+
+    var printed_on = day1 + ' ' + month1 + ' ' + year1;
+    //gs.info("Printed On: " + formattedDate);
+
+    // Calculate financial year (April to March logic)
+    var currentMonth = today.getMonth() + 1; // 0 = Jan, 3 = April
+    var fy;
+
+    if (currentMonth >= 4) {
+        // April or later: FY is current year - next year
+        fy = (year1 % 100) + '-' + ((year1 + 1) % 100);
+    } else {
+        // Jan–March: FY is previous year - current year
+        fy = ((year1 - 1) % 100) + '-' + (year1 % 100);
+    }
+
+    if (currentMonth < 10) {
+        currentMonth = '0' + currentMonth;
+    }
+    gs.info("Financial Year: " + fy);
+    var total = 0;
+    var invgr1 = new GlideRecord('x_satr_project_a_0_export_invoice');
+    invgr1.addQuery('export_transaction', current.export_transaction.sys_id);
+    invgr1.orderBy('invoice_si_no');
+    invgr1.query();
+    while (invgr1.next()) {
+        total++;
+    }
+
+    var htmlContent = `<html>
+        <head>
+            <style>
+
+			 @page {
+						margin-top: 20; /* Make room for the header */
+							 @top-right {
+									content: counter(page);
+									font-size: 11px;
+									font-family: Arial, sans-serif;
+									line-height: 3; /* pushes text downward */
+									size: A4 landscape;
+									width : 190mm;
+							
+						}
+					}
+
+
+				table.report-container {
+						width : 190mm;
+						page-break-after:always;
+					}
+
+					thead.report-header {
+						display:table-header-group;
+						width : 190mm;
+					}
+
+					.center {
+						text-align: center;
+					}
+                body {
+                    margin: 0px;
+					width : 190mm;
+                    /* Adds 20px margin around the whole page */
+                }
+
+                h1 {
+                    text-align: center;
+                    font-family: Helvetica, sans-serif;
+                    font-size: 18px;
+                    font-weight: bold;
+					width : 190mm;
+                }
+
+                h2 {
+                    text-align: center;
+                    font-family: Helvetica, sans-serif;
+                    font-size: 16px;
+                    font-weight: bold;
+                    margin: 0;
+                    padding: 0;
+					width : 190mm;
+                }
+
+                .container1 {
+                    display: flex;
+                    justify-content: space-between;
+                    /* This creates space between the two elements */
+                    font-family: Helvetica, sans-serif;
+                    font-size: 12px;
+                    margin: 0;
+                    padding: 0;
+                    width: 100%;
+					width : 190mm;
+                }
+
+                .center {
+                    flex-grow: 1;
+                    /* Makes the center text grow to take up available space */
+                    text-align: center;
+                    /* Center aligns the text */
+                }
+
+                .word1 {
+                    margin-right: 15cm;
+                    /* 5 cm gap after the first word */
+                }
+
+                .col {
+                    font-family: Helvetica, sans-serif;
+                    font-size: 10px;
+                    width: 100%;
+                    padding-left: 0;
+                    padding-right: 0;
+					
+
+                }
+
+		
+
+					.header-cell {
+					flex: 1;
+					text-align: center;
+					}
+
+                .spaceAfter {
+                    margin-bottom: 20px;
+                }
+
+				.spaceAfterCustom{
+					margin-bottom: 48px;
+				}
+
+                .spaceBefore {
+                    margin-top: 18px;
+                }
+
+                .spaceBeforeCustom {
+                    margin-top: 45px;
+                }
+
+                .bold {
+                    font-weight: bold;
+                    /* Makes the text bold */
+                }
+
+                .font {
+                    font-family: Helvetica, sans-serif;
+                    font-size: 12px;
+					border-bottom:none;
+
+                }
+
+                .left,
+                .middle,
+                .right-most {
+                    margin-right: 0;
+                    /* Reset margin-right */
+                }
+
+                .left {
+                    flex-basis: auto;
+                    /* var the width be auto based on content */
+                }
+
+                .middle {
+                    flex-basis: 5cm;
+                    /* Ensures 7cm space between the items */
+                    margin-left: 4cm;
+                    /* Ensures 4cm space before the date */
+                }
+
+                .bold-text {
+                    font-weight: bold;
+                }
+
+                .right-most {
+                    margin-left: auto;
+                    /* Pushes the element to the right */
+                    text-align: right;
+                    /* Aligns the item to the right-most part of the page */
+                }
+
+                .left-most {
+                    margin-right: auto;
+                    /* Pushes the element to the left */
+                    text-align: left;
+                    /* Aligns the item to the right-most part of the page */
+                }
+
+                /* Container to split the page into two halves */
+                .page {
+                    display: flex;
+                    width: 100%;
+                    font-family: Helvetica, sans-serif;
+                    font-size: 10px;
+                }
+
+                /* The first half section */
+                .first-half {
+                    display: flex;
+                    width: 50%;
+                }
+
+                table.table thead tr th {
+                    border: none !important;
+                    box-shadow: none;
+                    width: 49px;
+                }
+
+                table.table tbody tr td {
+                    padding-top: 1px;
+                    padding-bottom: 0.5px;
+					padding: 0;
+                }
+
+				table {
+					border-collapse: collapse;
+					width: 100%;
+				}
+               
+			   th{
+			   text-align:left !important;
+			   }
+			   table, thead, tbody, tr, td, th, caption {
+  page-break-inside: avoid !important;
+  page-break-after: auto !important;
+}
+.report-container {
+   page-break-after: always !important;
+}
+.general-details1 {
+  page-break-before: avoid !important;
+  page-break-inside: avoid !important;
+}
+                /* Styling for the grey horizontal line */        
+            </style>
+        </head>
+
+        <body >
+			<table class="report-container"   style="margin-top: 0px;">
+			<thead class="report-header" style="margin-top: 0px;">
+				<tr style="margin-top: 0px;">
+					<th class="report-header-cell" style="margin-top: 0px;">
+					<div class="style="margin-top: 0px;">
+					
+            <h3 class="center bold" style="width : 190mm;font-size: 19px; margin-top: 0px;  margin-bottom: 0px; padding-bottom: 0px;"> ${CHA_Name}</h3>
+            <h4 class="center bold" style="margin-top: 3px; margin-bottom: 0px; ">${sb_message}</h4>
+
+            <div class="container1 " id="container1" style="width : 190mm; margin-top: 5px;">
+                <div class="center"> [Custom stn: ${u_custom_port_name}]</div>
+            </div>
+            <div class="container1" style="width : 190mm; margin-top: 7px;">
+
+         <div>    <b class="bold-text ">Printed On </b> <span style="font-weight:normal !important"> ${printed_on} </span></div>
+          <div class="center">    <b class="bold-text ">AEO Registration No. </b> <span style="font-weight:normal !important">  ${CHA_License_Number} </span></div>
+                <div class="right-most ">
+                    <b class="bold-text ">AEO Role: </b> <span style="font-weight:normal !important">  LO-CUSTOMS </span>
+                </div>
+            </div>
+			<hr style="width:100%; margin-left:0;color:solid black" >
+
+			</div>
+         </th>
+      </tr>
+    </thead>
+	<tbody class="report-content" >
+      <tr>
+         <td class="report-content-cell">
+            <div class="main" style="width : 190mm;">`;
+
+    var DRAWBACK = '';
+    var THIRDPARTYTABLECONTENT = '';
+
+    var DRAWBACKTABLE = '';
+    var THIRDPARTYTABLE = ''
+    var DEECTABLECONTENT = '';
+    var DEECTABLE = '';
+    var EPCGTABLE = '';
+    var EPCGTABLECONTENT = '';
+    var VESSELDETAILS = '';
+    var PACKINGDETAILS = '';
+    var PACKINGDETAILSTABLE = '';
+    var CONTAINERDETAILS = '';
+    var VESSELDETAILSTABLE = '';
+    var CONTAINERDETAILSTABLE = '';
+    var ENDUSEINFO = [];
+    DEECTABLECONTENT = '';
+    ADDITIONALDETAILS = '';
+    RODTEPINFO = '';
+    SUPPORTINGDOCUMENTS = '';
+    var ENDUSEINFORMATION = '';
+    ENDUSEDELCARATION = '';
+    SINGLEWINDOW = '';
+    ITM = '';
+
+
+    ////// AFTER HEADER PART
+    var previousEpcgPartE = '';
+    var previousDeecPartE = '';
+    var TOTALFOB = 0;
+    var TOTALFOBFC = 0;
+    var TOTALDBKAMOUNT = 0;
+    var OVERALLTOTALRODTEPAMOUNT = 0;
+    var FORINVOICETOTALFOB = 0;
+    var IGSTTAXABLEVALUE = 0;
+    var IGSTAMOUNT = 0;
+    var DEECRESULTCONTENT = '';
+    var EPCGRESULTCONTENT = '';
+    var DECLARATIONSTABLECONTENT = '';
+
+    var COMPCESSAMOUNT = 0;
+    var isActiveRepeatingHeader = false;
+    var THIRDPARTY = ''
+    var licenseDetails = [];
+	gs.info("1427 E-sanchit");
+        var esanchitGr = new GlideRecord('x_satr_project_a_0_export_e_sanchit');
+        esanchitGr.addQuery('export_transaction', current.export_transaction.sys_id);
+        //var invoiceSysId2 = invgr.getUniqueValue();
+        esanchitGr.orderBy('invoice_serial_number.invoice_si_no');
+        esanchitGr.orderBy('item_serial_number.item_serial_number');
+        esanchitGr.query();
+        var ind = 0;
+        while (esanchitGr.next()) {
+            gs.info("E-sanchit");
+            var invoice_serial_number = esanchitGr.invoice_serial_number ? parseInt(esanchitGr.invoice_serial_number.invoice_si_no, 10) : 0;
+            //var item_serial_number_esanchitGr = esanchitGr.item_serial_number ? parseInt(esanchitGr.item_serial_number) : '0';
+            var item_serial_number_esanchitGr = parseInt(esanchitGr.getDisplayValue('item_serial_number'), 10) || 0;
+            gs.info("1439" + item_serial_number_esanchitGr);
+            var image_reference_number = esanchitGr.image_reference_number.getDisplayValue();
+            var Icagate = esanchitGr.icegate_user_id.getDisplayValue();
+            var Issuing_party_name = esanchitGr.issuing_party_name.getDisplayValue();
+            var Beneficiary_party_name = esanchitGr.beneficiary_name.getDisplayValue();
+            var Doc_Issue_date = formatDate(esanchitGr.issued_date.getDisplayValue());
+            var Doc_Ref_Number = esanchitGr.document_reference_number.getDisplayValue();
+            var File_type = esanchitGr.file_type.getDisplayValue().toLowerCase();
+            var Issuing_party_address1 = esanchitGr.issuing_party_address_1.getDisplayValue();
+            var Beneficiary_party_address1 = esanchitGr.beneficiary_address_1.getDisplayValue();
+            var Doc_expiry = esanchitGr.expiry_date.getDisplayValue();
+            var Place_of_issue = esanchitGr.place_of_issue.getDisplayValue();
+            var Issuing_party_address2 = esanchitGr.issuing_party_address_2.getDisplayValue();
+            var Beneficiary_party_address2 = esanchitGr.beneficiary_address_2.getDisplayValue();
+            var Doc_type_code = esanchitGr.document_type.getDisplayValue().split('-')[0];
+            var document_code = esanchitGr.document_code.getDisplayValue();
+            var Doc_Name = esanchitGr.document_name.getDisplayValue();
+            var Issuing_part_code = esanchitGr.issuing_party_code.getDisplayValue();
+            var Issuing_party_city = esanchitGr.issuing_party_city.getDisplayValue();
+            var Beneficiary_party_city = esanchitGr.beneficiary_city.getDisplayValue();
+            var Beneficiary_party_code = esanchitGr.beneficiary_code.getDisplayValue();
+            var Issuing_party_pin_code = esanchitGr.issuing_party_pin.getDisplayValue();
+            var Beneficiary_party_pin_code = esanchitGr.beneficiary_pin.getDisplayValue();
+            gs.info("Invoice 1462" + invoiceSerialNumber + "" + invoice_serial_number);
+
+            // if (invoiceSerialNumber == invoice_serial_number) {
+            ind++;
+            SUPPORTINGDOCUMENTS += `
+			<tr style="page-break-inside: avoid !important; page-break-after: auto; overflow: hidden;">
+				<td colspan="1" class="  font" style="padding: 2px 4px; line-height: 1;   border: none; word-break: break-all; word-wrap: break-word;  ">${invoice_serial_number}/${item_serial_number_esanchitGr}/${ind}</td>
+				<td colspan="1" class="  font" style="padding: 2px 4px; line-height: 1; border: none;  word-break: break-all; word-wrap: break-word; ">${image_reference_number ? image_reference_number :' '}</td>
+				<td colspan="1" class="  font" style="padding: 2px 4px; line-height: 1; border: none;  word-break: break-all; word-wrap: break-word; ">${Icagate ? Icagate :' '}</td>
+				<td colspan="2" class=" font" style="padding: 2px 4px; line-height: 1;   border: none;  word-break: break-all; word-wrap: break-word; ">${Issuing_party_name ? Issuing_party_name : ' '}</td>
+				<td colspan="2" class="  font" style="padding: 2px 4px; line-height: 1;  border: none;  word-break: break-all; word-wrap: break-word; ">${Beneficiary_party_name ? Beneficiary_party_name : ' '}</td>
+			</tr>
+			<tr style="page-break-inside: avoid !important; page-break-after: auto; overflow: hidden;">
+				<td colspan="1" class=" font" style="padding: 2px 4px; line-height: 1; border: none;  word-break: break-all; word-wrap: break-word; ">${Doc_Issue_date ? Doc_Issue_date : ' '}</td>
+				<td colspan="1" class=" font" style="padding: 2px 4px; line-height: 1; border: none;  word-break: break-all; word-wrap: break-word; ">${Doc_Ref_Number ? Doc_Ref_Number : ' '}</td>
+				<td colspan="1" class=" font" style="padding: 2px 4px; line-height: 1; border: none;  word-break: break-all; word-wrap: break-word; ">${File_type ? File_type : ' '}</td>
+				<td colspan="2" class=" font" style="padding: 2px 4px; line-height: 1;   border: none;  word-break: break-all; word-wrap: break-word; ">${Issuing_party_address1 ? Issuing_party_address1 : ' '}</td>
+				<td colspan="2" class=" font" style="padding: 2px 4px; line-height: 1; border: none;  word-break: break-all; word-wrap: break-word; ">${Beneficiary_party_address1 ? Beneficiary_party_address1 : ''}</td>
+			</tr>
+			<tr style="page-break-inside: avoid !important; page-break-after: auto; overflow: hidden;">
+				<td colspan="1" class=" font" style="padding: 2px 4px; line-height: 1; border: none;  word-break: break-all; word-wrap: break-word; ">${Doc_expiry ? Doc_expiry :' '}</td>
+				<td colspan="1" class=" font" style="padding: 2px 4px; line-height: 1; border: none;  word-break: break-all; word-wrap: break-word; "> </td>
+				<td colspan="1" class=" font" style="padding: 2px 4px; line-height: 1; border: none;  word-break: break-all; word-wrap: break-word; ">${Place_of_issue ? Place_of_issue :' '}</td>
+				<td colspan="2" class=" font" style="padding: 2px 4px; line-height: 1;   border: none;  word-break: break-all; word-wrap: break-word; ">${Issuing_party_address2 ? Issuing_party_address2 :' '}</td>
+				<td colspan="2" class=" font" style="padding: 2px 4px; line-height: 1;  border: none;  word-break: break-all; word-wrap: break-word; ">${Beneficiary_party_address2 ? Beneficiary_party_address2 :' '}</td>
+			</tr>
+			<tr style="page-break-inside: avoid !important; page-break-after: auto; overflow: hidden;">
+				<td colspan="1" class=" font" style="padding: 2px 4px; line-height: 1; border: none;  word-break: break-all; word-wrap: break-word; ">${Doc_type_code? Doc_type_code:' '}</td>
+				<td colspan="1" class=" font" style="padding: 2px 4px; line-height: 1; border: none;  word-break: break-all; word-wrap: break-word; ">${Doc_Name? Doc_Name:' '}</td>
+				<td colspan="1" class=" font" style="padding: 2px 4px; line-height: 1; border: none;  word-break: break-all; word-wrap: break-word; ">${Issuing_part_code?Issuing_part_code:' '}</td>
+				<td colspan="2" class=" font" style="padding: 2px 4px; line-height: 1;   border: none;  word-break: break-all; word-wrap: break-word; ">${Issuing_party_city?Issuing_party_city:' '}</td>
+				<td colspan="2" class=" font" style="padding: 2px 4px; line-height: 1;  border: none;  word-break: break-all; word-wrap: break-word; ">${Beneficiary_party_city?Beneficiary_party_city:' '}</td>
+			</tr>
+			<tr style="page-break-inside: avoid !important; page-break-after: auto; overflow: hidden;">
+				<td colspan="1" class=" font" style="padding: 2px 4px; line-height: 1; border: none;  word-break: break-all; word-wrap: break-word; "></td>
+				<td colspan="1" class=" font" style="padding: 2px 4px; line-height: 1; border: none;  word-break: break-all; word-wrap: break-word; "></td>
+				<td colspan="1" class=" font" style="padding: 2px 4px; line-height: 1; border: none;  word-break: break-all; word-wrap: break-word; ">${Beneficiary_party_code ? Beneficiary_party_code:' '}</td>
+				<td colspan="2" class=" font" style="padding: 2px 4px; line-height: 1;   border: none;  word-break: break-all; word-wrap: break-word; ">${Issuing_party_pin_code?Issuing_party_pin_code:' '}</td>
+				<td colspan="2" class=" font" style="padding: 2px 4px; line-height: 1;   border: none;  word-break: break-all; word-wrap: break-word; ">${Beneficiary_party_pin_code ?Beneficiary_party_pin_code:' '}</td>
+			</tr>
+			<tr ><td colspan="7"></td></tr>
+    `;
+            // }
+            //ind++;
+        }
+
+
+        if (SUPPORTINGDOCUMENTS == '') {
+            SUPPORTINGDOCUMENTS += `	<tr style="page-break-inside: avoid !important; page-break-after: auto; overflow: hidden;">
+				<td colspan="1" class=" font" style="padding: 2px 4px; line-height: 1;    word-break: break-all; word-wrap: break-word; ; border: none;"></td>
+				<td colspan="1" class=" font" style="padding: 2px 4px; line-height: 1;    word-break: break-all; word-wrap: break-word; ; border: none;"></td>
+				<td colspan="1" class=" font" style="padding: 2px 4px; line-height: 1;    word-break: break-all; word-wrap: break-word; ; border: none;"></td>
+				<td colspan="2" class=" font" style="padding: 2px 4px; line-height: 1;   word-break: break-all; word-wrap: break-word; ; border: none;"></td>
+				<td colspan="2" class=" font" style="padding: 2px 4px; line-height: 1;  word-break: break-all; word-wrap: break-word; ; border: none;"></td>
+			</tr>`
+        }
+
+    var invgr = new GlideRecord('x_satr_project_a_0_export_invoice');
+    invgr.addQuery('export_transaction', current.export_transaction.sys_id);
+    invgr.orderBy('invoice_si_no');
+    invgr.query();
+    var licenseDetails = [];
+    while (invgr.next()) {
+        TOTALFOBFC = 0;
+        TOTALFOB = 0;
+        var thirdparty = {};
+        thirdparty = {
+            inv: invgr.invoiceSerialNumber,
+            name: invgr.third_party_name,
+            address: invgr.third_party_address,
+            country: invgr.third_party_country
+        };
+        /*THIRDPARTY+=`
+		<!--<tr>
+						
+
+						<tr>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: normal;">${invgr.invoice_si_no?parseInt(invgr.invoice_si_no,10):''}</td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: normal;"</td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: normal;">${invgr.third_party_name?invgr.getDisplayValue("third_party_name"):''}</td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: normal;"></td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: normal;">${invgr.third_party_address?invgr.third_party_address:''}</td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: normal;"></td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: normal;">${invgr.getDisplayValue("third_party_country")?invgr.getDisplayValue("third_party_country"):''}</td>
+						</tr>-->
+`*/
+
+
+        var DECLARATIONSDESCRIPTONCONTENT = '';
+        ENDUSEINFORMATION = '';
+        var ITM = '';
+        var ITEMCOUNT = 0;
+        var TOTALPMV = 0;
+        var TOTALPMVGROSS = 0;
+        var TOTALIGST = 0;
+        var TOTALIGSTGROSS = 0;
+        var TOTALRODTEPAMOUNT = 0;
+        var licenseTableContent = '';
+        var DEECRESULT;
+        var EPCGRESULT = '';
+        var filterEPCGResult = [];
+        var filterDEECResult = [];
+
+
+        var EOUCONTENT = '';
+
+
+        var sysIdOfInvoice = invgr.sys_id;
+        var productValueOfInvoice = invgr.product_value;
+        gs.info("The invilce value" + productValueOfInvoice);
+        var totalFobCalculationFunction = new fobCaculation();
+        var resultTotalFob = totalFobCalculationFunction.totalFobCalculation(sysIdOfInvoice, productValueOfInvoice);
+
+        var modeOfTransaport1 = current.export_transaction.mode_of_transport;
+
+        if (modeOfTransaport1 == 'Sea' || modeOfTransaport1 == 'sea') {
+
+            var vesselDetails = new GlideRecord('x_satr_project_a_0_egm_details');
+            vesselDetails.addQuery('export_annexure', current.export_transaction.sys_id);
+            vesselDetails.query();
+            while (vesselDetails.next()) {
+                var factory_stuffed_y_n = vesselDetails.factory_stuffed_y_n;
+                var seal_type = vesselDetails.seal_type.getDisplayValue();
+                var sample_accompanied_y_n = vesselDetails.sample_accompanied_y_n;
+
+
+                VESSELDETAILS += `<tr>
+           <td class="font" style="padding: 2px; line-height: 1;">${factory_stuffed_y_n ? "Yes" : 'No'}</td>
+		   <td class="font" style="padding: 2px; line-height: 1;">${ seal_type ? seal_type : ''}</td>
+		   <td class="font" style="padding: 2px; line-height: 1;">${sample_accompanied_y_n ? 'Yes' : 'No'}</td>
+		   <td class="font" style="padding: 2px; line-height: 1;"></td>
+		   <td class="font" style="padding: 2px; line-height: 1;"></td>
+        </tr>`;
+
+            }
+
+            var containerDetails = new GlideRecord('x_satr_project_a_0_export_containers');
+            containerDetails.addQuery('export_transaction', current.export_transaction.sys_id);
+            containerDetails.query();
+            while (containerDetails.next()) {
+                var container_number = containerDetails.container_number;
+                var container_typeDetails = containerDetails.container_type.getDisplayValue().toString();
+                var container_size = container_typeDetails.split(" ")[0];
+                var container_type = container_typeDetails.split(" ").slice(1).join(" ");
+                var seal_number = containerDetails.seal_number;
+                var seal_types = containerDetails.seal_type;
+                var seal_date = containerDetails.seal_date;
+
+                function replacementContainerType(text) {
+                    if (text.includes('Bulk')) {
+                        return 'B'
+                    } else if (text.includes('Collapsible Flat Rack')) {
+                        return 'CFR'
+                    } else if (text.includes('Flat Rack')) {
+                        return 'FR'
+                    } else if (text.includes('Hard Top')) {
+                        return 'HT'
+                    } else if (text.includes('Open Top')) {
+                        return 'OT'
+                    } else if (text.includes('Platform')) {
+                        return 'P'
+                    } else if (text.includes('Reefer')) {
+                        return 'R'
+                    } else if (text.includes('Standard Dry')) {
+                        return 'SD'
+                    } else if (text.includes('Tank')) {
+                        return 'T'
+                    } else if (text.includes('High Cube')) {
+                        return 'HC'
+                    } else {
+                        return 'RHC'
+                    }
+                }
+
+                CONTAINERDETAILS += `<tr>
+           <td class="font" style="padding: 2px; line-height: 1;">${container_number ? container_number : ''}</td>
+		   <td class="font" style="padding: 2px; line-height: 1;">${container_type ? container_size : ''}</td>
+		   <td class="font" style="padding: 2px; line-height: 1;">${container_type ? replacementContainerType(container_type) : ''}</td>
+		   <td class="font" style="padding: 2px; line-height: 1;">${seal_number ? seal_number : ''}</td>
+		   <td class="font" style="padding: 2px; line-height: 1;">${seal_types ? seal_types : ''}</td>
+		   <td class="font" style="padding: 2px; line-height: 1;">${seal_date ? seal_date: ''}</td>
+		   <td class="font" style="padding: 2px; line-height: 1;"></td>
+        </tr>`
+
+            }
+
+        }
+
+        if (modeOfTransaport1 == 'Sea' || modeOfTransaport1 == 'sea') {
+            VESSELDETAILSTABLE += `<table class="table spaceAfter table general-details caption-top">
+					<caption class="font center" style="color:black;">
+						<b style="font-size:110%;"><u> VESSEL DETAILS
+</u></b>
+					</caption>
+					<thead style="border-top: 2px solid black; border-bottom: 2px solid black;">
+						
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Factory Stuffed</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Seal Type</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Sample Acc.</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Vessel Name</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Voyage Number</th>
+					
+						</tr>
+
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						
+					</thead>					
+						<tbody>  
+						${VESSELDETAILS}   			    
+						</tbody>									
+					</table>`;
+
+            CONTAINERDETAILSTABLE += `<table class="table spaceAfter general-details table caption-top">
+					<caption class="font center" style="color:black;">
+						<b style="font-size:110%;"><u> CONTAINER DETAILS
+</u></b>
+					</caption>
+					<thead style="border-top: 2px solid black; border-bottom: 2px solid black;">
+						
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Container No</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Size</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Type</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Seal No</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Seal Type</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Seal Date</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Seal Device ID</th>
+					
+						</tr>
+
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						
+					</thead>					
+						<tbody>  
+						${CONTAINERDETAILS}   			    
+						</tbody>									
+					</table>`;
+        }
+        var RE_EXPORT = ``;
+        TOTALFOBFC += parseFloat(resultTotalFob) || 0;
+
+        TOTALFOB = parseFloat(TOTALFOB) + TOTALFOBFC * exchange_rate;
+        TOTALFOB = TOTALFOB.toFixed(2);
+        gs.info("TOTALFOBTOTALFOB" + TOTALFOB + "TOTALFOBFCTOTALFOBFC" + TOTALFOBFC + "EXCHANGErATE" + exchange_rate);
+        var itemDetailsArray = [];
+        var ItemDetails = new GlideRecord('x_satr_project_a_0_export_item_details');
+        var invoiceSysId = invgr.getUniqueValue();
+        ItemDetails.addQuery('invoice_no', invoiceSysId);
+        ItemDetails.orderBy('invoice_si_no');
+        ItemDetails.orderBy('item_serial_number');
+        ItemDetails.query();
+        while (ItemDetails.next()) {
+            if (current.export_transaction.re_export) {
+                gs.info("hello");
+                gs.info("Reexport")
+                show_REexportTable = true;
+                var un_use = "N";
+                var use = "Y";
+                if (ItemDetails.whether_item_un_used) {
+
+                    un_use = "Y"
+                    use = "N"
+                }
+                gs.info("Com" + ItemDetails.commissioner_permission + "avali" + ItemDetails.whether_modvat_availed + "unused" + ItemDetails.port_code);
+
+
+                RE_EXPORT += `<tr style= "padding-bottom: 0px padding-top: 0px">
+                        <td colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font ">${parseInt(ItemDetails.invoice_no_of_be,10)?parseInt(ItemDetails.invoice_no_of_be,10):0}</div></td>
+                        <td colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">${parseInt(ItemDetails.item_serial_no_of_be,10)?parseInt(ItemDetails.item_serial_no_of_be,10):0}</div></td>
+                        <td colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">${ItemDetails.port_code}</div></td>
+                        <td colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">${ItemDetails.be_numbe0}</div></td>
+                        <td colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">${parseInt(ItemDetails.invoice_no_of_be,10)?parseInt(ItemDetails.invoice_no_of_be,10):0}/${parseInt(ItemDetails.item_serial_no_of_be,10)?parseInt(ItemDetails.item_serial_no_of_be,10):0}</div></td>
+						<td colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font ">${ItemDetails.drawback_amount_claimed}</div></td>
+                        <td colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">${ItemDetails.quantity_imported}</div></td>
+                        <td colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">${ItemDetails.commissioner_permission==true?"Y":"N"}</div></td>
+                        <td colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">${ItemDetails.whether_modvat_availed==true?"Y":"N"}</div></td>
+                        <td colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "> ${use}/${un_use}</div></td>
+                    </tr>
+					
+                        
+                    <tr style= "padding-bottom: 0px padding-top: 0px">
+                        <td colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font "> </div></td>
+                        <td colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "><div></td>
+                        <td colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "></div></td>
+                        <td colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">${formatDate(ItemDetails.be_date)}</div></td>
+                        <td colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "></div></td>
+						<td colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font "></div></td>
+                        <td colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "> </div></td>
+                        <td colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "> </div></td>
+                        <td colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "></div></td>
+                        <td colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "></div></td>
+						
+                    </tr>`
+
+            }
+
+            var schemeCode1 = ItemDetails.scheme_code.getDisplayValue().trim();
+
+            if (schemeCode1.includes('Free SB Involving')) {
+                var packingDetailsList = new GlideRecord('x_satr_project_a_0_egm_details');
+                packingDetailsList.addQuery('export_annexure', current.export_transaction.sys_id);
+                packingDetailsList.query();
+                while (packingDetailsList.next()) {
+                    var packingFrom = packingDetailsList.from;
+                    var packingTo = packingDetailsList.to;
+                    var packingType = packingDetailsList.type_of_packets;
+
+                    PACKINGDETAILS += `<tr>
+           <td class="font" style="padding: 2px; line-height: 1;">${packingFrom ? packingFrom : ''}</td>
+		   <td class="font" style="padding: 2px; line-height: 1;">${packingTo ? packingTo : ''}</td>
+		   <td class="font" style="padding: 2px; line-height: 1;">${packingType ? packingType : ''}</td>
+           </tr>`;
+                }
+
+            }
+
+
+            var licenseNumbers = [];
+            var licenseDetailsDeec = [];
+            var licenseDetailsEpcg = [];
+
+            if (schemeCode1.includes('DEEC') || schemeCode1.includes('Advance')) {
+                licenseNumbers = ItemDetails.deec_serial_number.getDisplayValue();
+                var licenseNumbersArray = licenseNumbers.toString().split(',');
+                var advanceLicenseSerialNumberSysID = ItemDetails.getValue('deec_serial_number_in_part_c');
+
+                var cdf = new cdfTypes();
+                DEECRESULT = cdf.processItems(ItemDetails, invgr, licenseDetailsDeec, licenseNumbers, advanceLicenseSerialNumberSysID, ItemDetails.scheme_code.getDisplayValue().trim());
+
+
+                // // 1. Load all sys_ids from export_item_details table into a Set
+                var exportDetailSysIds = new Set();
+                var grExportDetail = new GlideRecord('x_satr_project_a_0_export_item_details');
+                grExportDetail.query();
+                while (grExportDetail.next()) {
+                    exportDetailSysIds.add(grExportDetail.getUniqueValue());
+                }
+
+                // // 2. Check against DEECRESULT
+                // // Clear previous results
+                filterDEECResult = [];
+
+                DEECRESULT.forEach(function(data) {
+                    var found = false;
+                    var tempArray = data.export_item_details.toString().split(',');
+                    tempArray.forEach(function(sysIdString) {
+                        if (exportDetailSysIds.has(sysIdString)) {
+                            found = true;
+                        }
+                    });
+                    if (found && !filterDEECResult.includes(data)) {
+                        filterDEECResult.push(data);
+                    }
+                });
+                gs.info('DEECRESULT' + JSON.stringify(DEECRESULT));
+
+                if (advanceLicenseSerialNumberSysID != null) {
+                    var sampleArray = [];
+                    // --- Step 2: Match export_items and update itemPARTE ---
+                    filterDEECResult.forEach(function(data) {
+                        var sysIdArray = data.itemSerialNumberPartE.toString().split(',');
+                        sysIdArray.forEach(function(sysID) {
+                            var grExportItem = new GlideRecord('x_satr_project_a_0_export_items');
+                            grExportItem.query();
+                            while (grExportItem.next()) {
+                                var exportItemSysId = grExportItem.getUniqueValue();
+                                if (exportItemSysId.trim() == sysID.trim()) {
+                                    var obj = {};
+                                    obj.license = grExportItem.license.getDisplayValue();
+                                    obj.itemSerialNumber = grExportItem.items_serial_number.getDisplayValue();
+                                    sampleArray.push(obj);
+                                }
+                            }
+
+                        });
+                    });
+
+                    var sampleArrayList1 = [];
+                    licenseNumbersArray.forEach((licenseNo) => {
+                        var object1 = sampleArray.find((arrValue) => {
+                            return arrValue.license.trim() == licenseNo.trim()
+                        })
+                        sampleArrayList1.push(object1)
+                    });
+                    gs.info("Sample Array" + JSON.stringify(sampleArrayList1));
+                    gs.info("SampleArray1" + JSON.stringify(sampleArray));
+                    gs.info("LicenseNumber" + JSON.stringify(licenseNumbersArray));
+
+
+
+                    filterDEECResult.forEach((datum) => {
+
+                        sampleArrayList1.forEach((list1) => {
+
+                            if (datum.registrationNumber.trim() == list1.license.trim()) {
+                                //datum.partELic = '123';
+                                gs.info("746" + datum.partELic)
+                                datum.partELic = list1.itemSerialNumber;
+                                gs.info("746" + datum.partELic)
+                            }
+                        })
+                    })
+                } else {
+                    gs.info('working');
+                }
+            }
+
+            filterDEECResult.sort((a, b) => {
+                // 1️⃣ registrationNumber (string comparison)
+                if (a.registrationNumber < b.registrationNumber) return -1;
+                if (a.registrationNumber > b.registrationNumber) return 1;
+
+                // 2️⃣ invoiceNumber (numeric comparison)
+                if (a.invoiceNumber < b.invoiceNumber) return -1;
+                if (a.invoiceNumber > b.invoiceNumber) return 1;
+
+                // 3️⃣ itemNumber (numeric comparison)
+                if (a.itemNumber < b.itemNumber) return -1;
+                if (a.itemNumber > b.itemNumber) return 1;
+
+                // 4️⃣ itemSerialNumberPartC (numeric comparison)
+                const partC_A = parseInt(a.itemSerialNumberPartC) || 0;
+                const partC_B = parseInt(b.itemSerialNumberPartC) || 0;
+                return partC_A - partC_B;
+            });
+
+            var licenseNumbers1;
+            if (schemeCode1.includes('EPCG')) {
+                licenseNumbers1 = ItemDetails.epcg_serial_number.getDisplayValue();
+                var licenseNumbersArray = licenseNumbers1.toString().split(',');
+                var epcgSerialNumberSysID = ItemDetails.getValue('epcg_item_serial_number_part_c');
+
+                var cdf = new cdfTypes();
+                EPCGRESULT = cdf.processItems_epcg(ItemDetails, invgr, licenseDetailsEpcg, licenseNumbers1, epcgSerialNumberSysID);
+
+                // // 1. Load all sys_ids from export_item_details table into a Set
+                var exportDetailSysIds = new Set();
+                var grExportDetail = new GlideRecord('x_satr_project_a_0_export_item_details');
+                grExportDetail.query();
+                while (grExportDetail.next()) {
+                    exportDetailSysIds.add(grExportDetail.getUniqueValue());
+                }
+
+                // // 2. Check against DEECRESULT
+                // // Clear previous results
+                filterEPCGResult = [];
+
+                EPCGRESULT.forEach(function(data) {
+                    var found = false;
+                    var tempArray = data.export_item_details.toString().split(',');
+                    tempArray.forEach(function(sysIdString) {
+                        if (exportDetailSysIds.has(sysIdString)) {
+                            found = true;
+                        }
+                    });
+                    if (found && !filterEPCGResult.includes(data)) {
+                        filterEPCGResult.push(data);
+                    }
+                });
+
+                if (epcgSerialNumberSysID != null) {
+                    var sampleArray = [];
+                    // --- Step 2: Match export_items and update itemPARTE ---
+                    filterEPCGResult.forEach(function(data) {
+                        var sysIdArray = data.itemSerialNumberPartE.toString().split(',');
+                        sysIdArray.forEach(function(sysID) {
+                            var grExportItem = new GlideRecord('x_satr_project_a_0_export_items');
+                            grExportItem.query();
+                            while (grExportItem.next()) {
+                                var exportItemSysId = grExportItem.getUniqueValue();
+                                if (exportItemSysId.trim() == sysID.trim()) {
+                                    var obj = {};
+                                    obj.license = grExportItem.license.getDisplayValue();
+                                    obj.itemSerialNumber = grExportItem.items_serial_number.getDisplayValue();
+                                    sampleArray.push(obj);
+                                }
+                            }
+                        });
+
+                    });
+
+                    var sampleArrayList1 = [];
+                    licenseNumbersArray.forEach((licenseNo) => {
+
+                        var object1 = sampleArray.find((arrValue) => {
+                            return arrValue.license.trim() == licenseNo.trim()
+                        })
+                        sampleArrayList1.push(object1)
+
+                    })
+
+
+                    filterEPCGResult.forEach((datum) => {
+
+                        sampleArrayList1.forEach((list1) => {
+
+                            if (datum.registrationNumber.trim() == list1.license.trim()) {
+
+                                datum.partELic = list1.itemSerialNumber;
+                            }
+                        })
+
+                    })
+                } else {
+                    gs.info('working');
+                }
+
+            }
+            filterEPCGResult.sort((a, b) => {
+                // 1️⃣ registrationNumber (string comparison)
+                if (a.registrationNumber < b.registrationNumber) return -1;
+                if (a.registrationNumber > b.registrationNumber) return 1;
+
+                // 2️⃣ invoiceNumber (numeric comparison)
+                if (a.invoiceNumber < b.invoiceNumber) return -1;
+                if (a.invoiceNumber > b.invoiceNumber) return 1;
+
+                // 3️⃣ itemNumber (numeric comparison)
+                if (a.itemNumber < b.itemNumber) return -1;
+                if (a.itemNumber > b.itemNumber) return 1;
+
+                // 4️⃣ itemSerialNumberPartC (numeric comparison)
+                const partC_A = parseInt(a.itemSerialNumberPartC) || 0;
+                const partC_B = parseInt(b.itemSerialNumberPartC) || 0;
+                return partC_A - partC_B;
+            });
+
+
+            if (schemeCode1.includes('DEEC') || schemeCode1.includes('Advance')) {
+
+                var serialNumberDEEC = 0;
+
+                var lastRegistrationNumber = null;
+
+                // filterDEECResult.forEach(function(x, index2) {
+
+
+                // var currentRegNo = (x.registrationNumber || '').toString().trim().toLowerCase();
+                // var isValidRegNo = currentRegNo && currentRegNo !== 'null' && currentRegNo !== 'undefined' && currentRegNo !== '-';
+                // if (isValidRegNo && currentRegNo !== lastRegistrationNumber) {
+                //     serialNumberDEEC++;
+                //     lastRegistrationNumber = currentRegNo;
+                // }
+                // var exportItemsObj = uniqueExportItems.find((exportItem) => {
+                //     return (
+                //         exportItem.licenseNumber &&
+                //         exportItem.licenseNumber.trim() == x.registrationNumber.trim() &&
+                //         exportItem.utitilizedQuantity &&
+                //         exportItem.unit
+                //     );
+                // });
+                var lastRegistrationNumber = "";
+                var serialNumberDEEC = 0;
+                var exportIndex = -1;
+                var exportList = [];
+
+                // First get all export records once
+                //filterDEECResult.forEach(function(x){
+
+                //});
+
+                // Now loop DEEC result
+                filterDEECResult.forEach(function(x) {
+					
+                    // serialNumberDEEC++;
+
+                    var currentRegNo = (x.registrationNumber || '').toString().trim().toLowerCase();
+
+                    var isValidRegNo = currentRegNo &&
+                        currentRegNo !== 'null' &&
+                        currentRegNo !== 'undefined' &&
+                        currentRegNo !== '-';
+
+                    if (isValidRegNo && currentRegNo !== lastRegistrationNumber) {
+                        serialNumberDEEC++;
+                        lastRegistrationNumber = currentRegNo;
+                        //exportIndex++; // move to next export record
+                    }
+
+                    var exportQuanity1 = "";
+                    var exportQtyUnit1 = "";
+
+                    // if (exportList[exportIndex]) {
+                    //     exportQuanity1 = exportList[exportIndex].quantity;
+                    //     exportQtyUnit1 = exportList[exportIndex].unit;
+                    // }
+                    var gr = new GlideRecord("x_satr_project_a_0_export_item_transaction");
+
+                    gr.addQuery("item_details", ItemDetails.getValue('sys_id'));
+                    gr.addQuery("licence.edi_registration_no", x.registrationNumber);
+                    //gr.addQuery("export_item_sl_no",x.export_item_sr);
+                    //gr.orderBy("sys_created_on");
+                    gr.query();
+                    while (gr.next()) {
+
+                        var qt = gr.getValue("quantity");
+                        if (!qt) {
+                            qt = 0;
+                        }
+                        var uom = gr.getDisplayValue('uom');
+                        if (!uom) {
+                            uom = "";
+                        }
+                        gs.info("I am inside of the exportList");
+                        exportList.push({
+                            quantity: qt,
+                            unit: uom
+                        });
+                        exportQuanity1 = qt;
+                        exportQtyUnit1 = uom;
+                    }
+
+
+
+                    DEECRESULTCONTENT += '<tr>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + serialNumberDEEC + '</td>' +
+                        '<td class="font" style="padding: 2px;  width: 70px; line-height: 1;">' + x.registrationNumber + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + x.itemSerialNumberPartC + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + checkUndefined(x.partELic) + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + x.rawMaterial + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + x.quantity + ' ' + x.units + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + exportQuanity1 + ' ' + exportQtyUnit1 + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + x.indigenousImported + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + x.invoiceNumber + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + x.itemNumber + '</td>' +
+                        '</tr>' +
+
+                        '<tr>' +
+                        '<td class="font" style="padding: 0px; margin: 0px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px;  width: 70px; line-height: 1;">' + formatDate(x.registrationDate) + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '</tr>';
+
+                    //});
+
+                });
+
+            }
+
+            var EPCGRESULTCONTENT;
+            if (schemeCode1.includes('EPCG')) {
+
+                var serialNumberEPCG = 0;
+                //var lastRegistrationNumberEPCG = null;
+                var lastRegistrationNumberEPCG = "";
+                //var serialNumberDEEC = 0;
+                var exportIndex1 = -1;
+                var exportList1 = [];
+
+                // First get all export records once
+
+                filterEPCGResult.forEach(function(x, index) {
+
+
+                    var currentRegNoEPCG = (x.registrationNumber || '').toString().trim().toLowerCase();
+                    var isValidRegNoEPCG = currentRegNoEPCG && currentRegNoEPCG !== 'null' && currentRegNoEPCG !== 'undefined' && currentRegNoEPCG !== '-';
+                    if (isValidRegNoEPCG && currentRegNoEPCG !== lastRegistrationNumberEPCG) {
+                        serialNumberEPCG++;
+                        lastRegistrationNumberEPCG = currentRegNoEPCG;
+                    }
+
+                    // var exportItemsObj1 = uniqueExportItems.find((exportItem) => {
+                    //     return (
+                    //         exportItem.licenseNumber &&
+                    //         exportItem.licenseNumber.trim() == x.registrationNumber.trim() &&
+                    //         exportItem.utitilizedQuantity &&
+                    //         exportItem.unit
+                    //     );
+                    // });
+                    //  var currentRegNo = (x.registrationNumber || '').toString().trim().toLowerCase();
+
+                    // var isValidRegNo = currentRegNo &&
+                    //     currentRegNo !== 'null' &&
+                    //     currentRegNo !== 'undefined' &&
+                    //     currentRegNo !== '-';
+
+                    // if (isValidRegNo && currentRegNo !== lastRegistrationNumberEPCG) {
+                    //     serialNumberEPCG++;
+                    //     lastRegistrationNumberEPCG = currentRegNo;
+                    //     exportIndex1++; // move to next export record
+                    // }
+
+                    var exportQuanity2 = "";
+                    var exportQtyUnit2 = "";
+                    //serialNumberEPCG++;
+
+
+                    // if (exportList1[exportIndex1]) {
+                    //     exportQuanity2 = exportList1[exportIndex].quantity;
+                    //     exportQtyUnit2 = exportList1[exportIndex].unit;
+                    // }
+                    var gr = new GlideRecord("x_satr_project_a_0_export_item_transaction");
+                    gr.addQuery("item_details", ItemDetails.getValue('sys_id'));
+                    gr.addQuery("licence.edi_registration_no", x.registrationNumber);
+                    //gr.addQuery("export_item_sl_no",x.export_item_sr);
+                    //gr.orderBy("sys_created_on");
+                    gr.query();
+                    while (gr.next()) {
+						gs.info("EPCG RE"+x.registrationDate);
+                        gs.info("I am inside of the exportList");
+                        var qt1 = gr.getValue("quantity");
+                        var uom1 = gr.getDisplayValue('uom');
+                        if (!uom1) {
+                            uom1 = "";
+                        }
+                        if (!qt1) {
+                            qt1 = 0;
+                        }
+                        exportList1.push({
+                            quantity: qt1,
+                            unit: gr.getDisplayValue("uom")
+                        });
+                        exportQuanity2 = qt1;
+                        exportQtyUnit2 = uom1;
+
+                        gs.info("I am inside of the exportList" + JSON.stringify(exportList1));
+                    }
+
+
+
+                    // if (exportItemsObj1) {
+                    //     exportQuanity1 = exportItemsObj1.utitilizedQuantity ? exportItemsObj1.utitilizedQuantity + '.000' : '';
+                    //     exportQtyUnit1 = exportItemsObj1.unit ? exportItemsObj1.unit : '';
+                    // }
+
+                    EPCGRESULTCONTENT += '<tr>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + serialNumberEPCG + '</td>' +
+                        '<td class="font" style="padding: 2px;width: 100px; line-height: 1;">' + x.registrationNumber + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + x.itemSerialNumberPartC + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + checkUndefined(x.partELic) + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + x.rawMaterial + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + x.quantity + " " + x.units + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + exportQuanity2 + ' ' + exportQtyUnit2 + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + x.indigenousImported + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + x.invoiceNumber + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;">' + x.itemNumber + '</td>' +
+                        '</tr>' +
+
+                        '<tr>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px;width: 100px; line-height: 1;">' + formatDate(x.registrationDate) + '</td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '<td class="font" style="padding: 2px; line-height: 1;"></td>' +
+                        '</tr>';
+                })
+            }
+
+            if (schemeCode1.includes('EOU')) {
+                EOUCONTENT += `<div class = " font" style="margin-top:40px; display: flex;">
+				<div class =" bold" style="width: 120px"> EOU IEC </div>
+				<div class =" " style="margin-left: 0px;">${current.export_transaction.importer_exporter_code ? current.export_transaction.importer_exporter_code : '' }</div>
+				<div class=" " style="display:flex">
+				<div class ="bold" style="margin-left: 110px; width: 90px"> Branch Sno </div>
+				<div style="margin-left: 0px"> ${current.export_transaction.branch_code.getDisplayValue() ? current.export_transaction.branch_code.getDisplayValue() : ' '}</div>
+				</div>
+				 <div></div>
+				</div>`
+
+            }
+            var factoryAddressContent = '';
+            if (showFactoryAddress == true) {
+                factoryAddressContent = `<div style="display: flex;"><div class ="bold font" >  Factory Address </div>
+					<div class="font" style='margin-left:20px; width: 200px '>${factoryAddressValue} </div>  </div>`
+            }
+
+            function replacementPymtStatus(text) {
+                if (text.includes('LUT')) {
+                    return 'LUT'
+                } else if (text.includes('P-E')) {
+                    return 'P'
+                } else {
+                    return 'NA'
+                }
+            }
+
+            var invoiceSerialNumber = parseInt(invgr.invoice_si_no, 10);
+            var itemSerialNumber = parseInt(ItemDetails.item_serial_number, 10);
+            var sqc_qty = Math.round(ItemDetails.sqc_qty.getDisplayValue() * 100) / 100;
+            var scheme_code = ItemDetails.scheme_code.getDisplayValue();
+            var no_of_unit_per_quantity = ItemDetails.no_of_unit_per_quantity.getDisplayValue();
+            var reward_availed = ItemDetails.reward_availed ? 'Yes' : 'No';
+            var unit_price = ItemDetails.unit_price;
+            var igst_pymt_status = replacementPymtStatus(ItemDetails.igst_pymt_status.getDisplayValue().toUpperCase());
+            var pmv_unit = ItemDetails.pmv_unit;
+            var taxable_value_inr = 0;
+            if (igst_pymt_status == "LUT") {
+                taxable_value_inr = 0;
+            } else {
+                taxable_value_inr = ItemDetails.taxable_value_inr;
+            }
+            var present_market_value_in_inr = ItemDetails.present_market_value_in_inr;
+            var igst_amt_inr = ItemDetails.igst_amt_inr;
+
+
+            // Safe numeric conversions (always 0.00 if NaN/Infinity)
+            var unit_price1 = Number(unit_price.getValue() || 0);
+            unit_price1 = (isNaN(unit_price1) || !isFinite(unit_price1)) ? 0.00 : unit_price1;
+
+            FOBVALUEINR = 0;
+            FOBVALUEFC = 0;
+
+            var pmv_unit1 = Number(pmv_unit.getValue() || 0);
+            pmv_unit1 = (isNaN(pmv_unit1) || !isFinite(pmv_unit1)) ? 0.00 : pmv_unit1;
+
+            var taxable_value_inr1 = Number(taxable_value_inr || 0);
+            taxable_value_inr1 = (isNaN(taxable_value_inr1) || !isFinite(taxable_value_inr1)) ? 0.00 : taxable_value_inr1;
+
+            var present_market_value_in_inr1 = Number(present_market_value_in_inr.getValue() || 0);
+            present_market_value_in_inr1 = (isNaN(present_market_value_in_inr1) || !isFinite(present_market_value_in_inr1)) ? 0.00 : present_market_value_in_inr1;
+
+            var igst_amt_inr1 = Number(igst_amt_inr.getValue() || 0);
+            igst_amt_inr1 = (isNaN(igst_amt_inr1) || !isFinite(igst_amt_inr1)) ? 0.00 : igst_amt_inr1;
+
+            // Totals (same safety)
+            var pmvValue = Number(pmv_unit.getValue() || 0);
+            TOTALPMV += (isNaN(pmvValue) || !isFinite(pmvValue)) ? 0.00 : pmvValue;
+
+            var pmvGrossValue = Number(present_market_value_in_inr.getValue() || 0);
+            TOTALPMVGROSS += (isNaN(pmvGrossValue) || !isFinite(pmvGrossValue)) ? 0.00 : pmvGrossValue;
+
+            var igstValue = Number(taxable_value_inr || 0);
+            TOTALIGST += (isNaN(igstValue) || !isFinite(igstValue)) ? 0.00 : igstValue;
+
+            var igstGrossValue = Number(igst_amt_inr.getValue() || 0);
+            TOTALIGSTGROSS += (isNaN(igstGrossValue) || !isFinite(igstGrossValue)) ? 0.00 : igstGrossValue;
+
+            var itemProductValue = gs.nil(ItemDetails.product_value) ? 0 : ItemDetails.product_value;
+            var itemFreightAmountFC = gs.nil(invgr.freight_amount) ? 0 : invgr.freight_amount;
+            var itemInsuranceAmountFC = gs.nil(invgr.insurance_amount) ? 0 : invgr.insurance_amount;
+
+            FOBVALUEFC = itemProductValue - itemFreightAmountFC - itemInsuranceAmountFC;
+
+
+            FOBVALUEINR = ItemDetails.product_value * invgr.invoice_currency.u_rate_export - invgr.freight_amount * invgr.invoice_currency.u_rate_export - invgr.insurance_amount * invgr.invoice_currency.u_rate_export;
+
+
+
+            //FOR SINGLE WINDOW TABLE 
+            var rodtepClaimStatus = (ItemDetails.rodtep_claim == 'yes' || ItemDetails.rodtep_claim == 'YES') ? 'YES' : 'NO';
+            var infoType = rodtepClaimStatus == 'YES' ? 'Duty' : 'N';
+            var infoQualifier = infoType == 'Duty' ? 'Remission of Duty' : 'N';
+            var infoCode = infoType == 'Duty' ? 'RODTEPY' : 'N';
+            var claimInformation = infoType == 'Duty' ? 'Claimed' : 'N';
+            var itemUnit = infoType == 'Duty' ? ItemDetails.sqc_uom.getDisplayValue() : ' ';
+            var measurementValue = (!isNaN(Number(ItemDetails.sqc_qty)) && isFinite(Number(ItemDetails.sqc_qty))) ? Number(ItemDetails.sqc_qty) : 0;
+            var measurement = measurementValue == 0 ? "0.00" : measurementValue;
+
+
+            function safeFloat(value) {
+                var num = parseFloat(value);
+                return isNaN(num) ? 0 : num;
+            }
+
+
+            var freightAmount = safeFloat(invgr.freight_amount);
+            var freightRate = safeFloat(invgr.freight_currency.u_rate_export.getDisplayValue());
+            var insuranceAmount = safeFloat(invgr.insurance_amount);
+            var insuranceRate = safeFloat(invgr.insurance_currency.u_rate_export.getDisplayValue());
+            var invoiceRate = safeFloat(invgr.invoice_currency.u_type == 'Non-standard' ? current.export_transaction.unit_in_rupees : invgr.invoice_currency.u_rate_export.getDisplayValue());
+            var invoiceValue = safeFloat(ItemDetails.invoice_value);
+            var productValue = safeFloat(ItemDetails.product_value);
+
+            // Currency converted values
+            var invoiceFreightAmount = freightAmount * freightRate;
+            var invoiceInsuranceAmount = insuranceAmount * insuranceRate;
+            var commission_amount = invgr.commission_amount ? invgr.commission_amount : 0;
+            var commision_rate = invgr.commision_rate ? invgr.commision_rate : 0;
+            var packing_charges = invgr.packingCharges ? invgr.packingCharges : 0;
+            var invoiceValueINR = invoiceValue * invoiceRate;
+            var productValueINR = productValue * invoiceRate;
+            var exchange_rate = parseFloat(invgr.invoice_currency.u_rate_export) || 0;
+            gs.info("product" + productValueINR + "Invoiceinr" + invoiceValueINR);
+
+
+            // Avoid divide by zero
+            var itemFreightAmount = invoiceValueINR ? (invoiceFreightAmount / invoiceValueINR * productValueINR) : 0;
+            var itemInsuranceAmount = invoiceValueINR ? (invoiceInsuranceAmount / invoiceValueINR * productValueINR) : 0;
+
+            // FOB calculations
+            var fobValueINRR = invoiceValueINR - itemFreightAmount - itemInsuranceAmount;
+            //fobValueINRR=fobValueINRR-packing_charges;
+
+            // --- Actual commission ---
+            var actualCommission = (commission_amount / invoiceValue) * (productValue * invoiceRate);
+            actualCommission = parseFloat(actualCommission.toFixed(2));
+
+            var maxAllowed = parseFloat((fobValueINRR * 0.125).toFixed(2)); // 12.5% max allowed
+
+            // --- Adjust FOB dynamically based on commission ---
+            if (actualCommission > maxAllowed || commision_rate > 12.5) {
+                var difference = actualCommission - maxAllowed;
+                fobValueINRR = fobValueINRR - difference;
+                fobValueINRR = Math.max(fobValueINRR, 0); // ensure FOB never negative
+            }
+
+            var fobValueFCConverted = invoiceRate ? (fobValueINRR / invoiceRate) : 0;
+            gs.info("FOBINR" + fobValueINRR + "fob" + fobValueFCConverted);
+
+
+
+            // ITEM DETAILS fobfcValue
+            var fobvalueforeigcurrency = parseFloat(fobValueFCConverted.toFixed(2));
+            var fobfcValue = gs.nil(fobvalueforeigcurrency) ? 0.00 : parseFloat(fobvalueforeigcurrency);
+            fobfcValue = isNaN(fobfcValue) ? 0.00 : fobfcValue;
+
+            var fobvalueindiancurrecy = resultTotalFob;
+
+            // ITEM DETAILS fobvalueIC
+            var fobvalueIC = gs.nil(fobvalueindiancurrecy) ? 0.00 : parseFloat(fobvalueindiancurrecy);
+            fobvalueIC = isNaN(fobvalueIC) ? 0.00 : fobvalueIC.toFixed(2);
+            var item_value = gs.nil(ItemDetails.item_value.getDisplayValue()) ? '' : ItemDetails.item_value.getDisplayValue();
+
+
+            ITEMCOUNT += 1;
+            var nfei = " ";
+            var schemecode = ItemDetails.scheme_code.getDisplayValue().trim();
+            if (schemecode == '99 - NFEI') {
+                nfei = ItemDetails.category_if_nfei_exports.getDisplayValue();
+            } else {
+                nfei = ""
+            }
+            // var FOBINR=ItemDetails..getValue("fob_value")*exchange_rate;
+            // FOBINR=FOBINR.toFixed(2);
+            // var currentFobIC = parseFloat(ItemDetails.getValue('fob_value')) || 0;
+            // var rate = parseFloat(exchange_rate) || 0;
+            // var  rawFobFC= rawFobFC/rate;
+            var currentFobIC = parseFloat(ItemDetails.getValue('fob_value')) || 0;
+            var rate = parseFloat(exchange_rate) || 0;
+
+            // Ensure rate is not zero to avoid division by zero errors
+            if (rate > 0) {
+                // You likely want to divide the FOB value by the rate to get the Foreign Currency value
+                var rawFobFC = parseFloat(ItemDetails.getValue("fob_fc"))||0;
+            } else {
+                var rawFobFC = 0;
+            }
+
+
+            // 2. Accumulate Grand Totals (Numbers only!)
+            var TOTALFOBFC1 = 0;
+            var TOTALFOBINR = 0;
+            TOTALFOBFC1 += rawFobFC;
+            TOTALFOBINR += currentFobIC;
+            var itemDetailObject = {};
+            itemDetailObject = {
+                ITEMCOUNT: ITEMCOUNT,
+                ritc_hsn_code: ItemDetails.ritc_hsn_code.getDisplayValue(),
+                description_of_goods: ItemDetails.description_of_goods.getDisplayValue(),
+                sqc_qty: sqc_qty,
+                quantity: ItemDetails.quantity.getDisplayValue(),
+                scheme_code: scheme_code,
+                uom: ItemDetails.uom.getDisplayValue(),
+                nfei: nfei,
+                unit_price1: unit_price1,
+                no_of_unit_per_quantity: ItemDetails.no_of_unit_per_quantity,
+                item_value: item_value,
+                pmv_unit1: pmv_unit1,
+                present_market_value_in_inr1: present_market_value_in_inr1,
+                reward_availed: reward_availed,
+                // fobfcValue: fobfcValue,
+                // fobvalueIC: parseFloat(fobValueINRR).toFixed(2),
+                fobfcValue: TOTALFOBFC1.toFixed(3),
+                fobvalueIC: TOTALFOBINR.toFixed(3),
+                igst_pymt_status: igst_pymt_status,
+                igst_rate: ItemDetails.igst_rate.getDisplayValue(),
+                taxable_value_inr1: taxable_value_inr1,
+                igst_amt_inr1: igst_amt_inr1
+            };
+
+            itemDetailsArray.push(itemDetailObject);
+            gs.info(JSON.stringify(itemDetailsArray));
+
+            SINGLEWINDOW += `	
+						<tr>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">${invoiceSerialNumber}</td>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">${itemSerialNumber}</td>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">${infoType}</td>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">${infoQualifier}</td>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">${infoCode}</td>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">${claimInformation}</td>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">${measurement+'.000'}</td>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">${itemUnit}</td>
+</tr>     
+						`;
+
+        }
+        if (current.export_transaction.sb_type == 'sez_shipping_bill' || current.export_transaction.sb_type == 'pink_exbond') {
+            SINGLEWINDOW += `	
+						<tr>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">${invoiceSerialNumber}</td>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">${itemSerialNumber}</td>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">DIR</td>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">SUC</td>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">${current.export_transaction.warehouse_code.warehouse_code ? current.export_transaction.warehouse_code.warehouse_code : ''}</td>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+							<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+</tr>     
+						`;
+        }
+
+        function splitArrayIntoChunks(arr, chunkSize) {
+            var result = [];
+            for (var i = 0; i < arr.length; i += chunkSize) {
+                result.push(arr.slice(i, i + chunkSize));
+            }
+            return result;
+        }
+        var ItemDetailsHeader = `<div class="no-break">
+				<table class="table spaceAfter" style='page-break-after: auto !important; page-break-inside: avoid !important;'>
+                <caption class="font center" style="color:black;"><b style="font-size:110%;"><u>ITEM DETAILS</u></b></caption>
+                <thead style="text-align:left !important;">
+					<tr><td colspan="7" style="border-bottom:1px solid black;"></td></tr>
+                    <tr style= "padding-bottom: 0px padding-top: 0px">
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class = " font">S.No</div></th>
+    					<th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class =" font ">RITC</div</th>
+    					<th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class =" font ">Description</div></th>
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class =" font "></div></th>
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class =" font "></div></th>
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class =" font "></div></th>
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class =" font "></div></th>
+						</td>
+                    </tr>
+
+                    <tr style="padding-bottom: 0px padding-top: 0px white-space: nowrap;">
+                        <th style="padding: 2px 4px; line-height: 1;"><div style="text-align:start;" class = " font">Qty</div></th>
+                        <th style="padding: 2px 4px; line-height: 1;"><div style="text-align:start;" class = " font" style="white-space:nowrap;">Exim Scheme Code and description</div></th>
+                        <th style="padding: 2px 4px; line-height: 1;"><div style="text-align:start;" class = " font"></div></th>
+						<th style="padding: 2px 4px; line-height: 1;"><div style="text-align:start;" class = " font"></div></th>
+                        <th style="padding: 2px 4px; line-height: 1;"><div style="text-align:start;" class = " font"></div></th>
+                        <th style="padding: 2px 4px; line-height: 1;"><div style="text-align:start;" class = " font" style = "white-space: nowrap;"></div></th>
+                        <th style="padding: 2px 4px; line-height: 1"><div style="text-align:start;" class = " font" style = "white-space: nowrap;"></div></th>
+                    </tr>
+                    <tr style="padding-bottom: 0px padding-top: 0px white-space: nowrap;">
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class = " font">Unit</div></th>
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class = " font" style="white-space:nowrap;">NFEI Catg</div></th>
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class = " font" style="white-space:nowrap;">Unit Price / Unit</div></th>
+                        <th style="padding: 2px 4px; line-height: 1;"><div style="text-align:start;" class = " font"></div></th>
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class = " font" style="white-space:nowrap;">Total Value(FC)</div></th>
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class = " font" style="white-space:nowrap;"> PMV/Unit</div></th>
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class = " font" style="white-space:nowrap;"> Total PMV(INR)</div></th>
+					<tr style="padding-bottom: 0px padding-top: 0px white-space: nowrap;">
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class = " font"></div></th>
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class = " font" style="white-space:nowrap;">Reward Item</div></th>
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class = " font" style="white-space:nowrap;">FOB Val(FC)</div></th>
+                        <th style="padding: 2px 4px; line-height: 1;"><div style="text-align:start;" class = " font" style="white-space:nowrap;">FOB Val(INR)</div></th>
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class = " font" style="white-space:nowrap;">IGST Pymt Status</div></th>
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class = " font" style="white-space:nowrap;"> IGST Taxable Value </div></th>
+                        <th style="padding: 2px 4px; line-height: 1; "><div style="text-align:start;" class = " font" style="white-space:nowrap;">  IGST Amount </div></th>
+                    </tr>
+					<tr><td colspan="7" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td></tr>
+					
+                </thead >
+				<tbody>`;
+        var chunkedArray = [];
+        if (itemDetailsArray.length > 8) {
+            chunkedArray = splitArrayIntoChunks(itemDetailsArray, 8);
+        } else {
+            chunkedArray.push(itemDetailsArray);
+        }
+
+
+        var itemDetailsLength = chunkedArray.length;
+        var totalPMVGross = 0;
+        var totalIGSTGross = 0;
+        chunkedArray.forEach(function(itemDetailArr, index) {
+            var totalPMVPage = 0;
+            var totalIGSTPage = 0;
+
+            ITM += `${ItemDetailsHeader}`;
+            itemDetailArr.forEach(function(itemDetailObject) {
+                totalPMVPage += itemDetailObject.present_market_value_in_inr1;
+                totalIGSTPage += itemDetailObject.igst_amt_inr1;
+                totalPMVGross += itemDetailObject.present_market_value_in_inr1;
+                totalIGSTGross += itemDetailObject.igst_amt_inr1;
+                ITM += `
+  <tr>
+    <td class="font" style="padding:2px 4px 0 4px; line-height:1; border:none;">${itemDetailObject.ITEMCOUNT || ''}</td>
+    <td class="font" style="padding:2px 4px 0 4px; line-height:1; border:none;">${itemDetailObject.ritc_hsn_code && itemDetailObject.ritc_hsn_code !== '' ? itemDetailObject.ritc_hsn_code : ' '}</td>
+    <td colspan="4" class="font" style="padding:2px 4px 0 4px; line-height:1; border:none;">${gs.nil(itemDetailObject.description_of_goods) ? ' ' : itemDetailObject.description_of_goods}</td>
+  </tr>
+  <tr>
+    <td class="font" style="padding:0px 4px 10px 4px; line-height:1; border:none;">${gs.nil(itemDetailObject.quantity) ? ' ' : itemDetailObject.quantity}</td>
+    <td class="font" colspan="4" style="padding:0px 4px 10px 4px; line-height:1; border:none;">${gs.nil(itemDetailObject.scheme_code) ? ' ' : itemDetailObject.scheme_code}</td>
+  </tr>
+  <tr>
+    <td class="font" style="padding:0px 4px 10px 4px; line-height:1; border:none;">${itemDetailObject.uom && itemDetailObject.uom !== '' ? itemDetailObject.uom : ''}</td>
+    <td class="font" style="padding:0px 4px 10px 4px; line-height:1; border:none;">${itemDetailObject.nfei || ''}</td>
+    <td class="font" style="padding:0px 4px 10px 4px; line-height:1; border:none;">
+      ${ gs.nil(itemDetailObject.unit_price1) ? '0.00' : (itemDetailObject.unit_price1 == 0 ? '0.00' : itemDetailObject.unit_price1) }
+      ${ itemDetailObject.no_of_unit_per_quantity ? '/' + itemDetailObject.no_of_unit_per_quantity : '' }
+      ${ itemDetailObject.uom ? ' ' + itemDetailObject.uom : '' }
+    </td>
+    <td class="font" style="padding:0px 4px 10px 4px; line-height:1; border:none;"></td>
+    <td class="font" style="padding:0px 4px 10px 4px; line-height:1; border:none;">${ itemDetailObject.item_value ? itemDetailObject.item_value : '0.00' }</td>
+    <td class="font" style="padding:0px 4px 10px 4px; line-height:1; border:none;">
+      ${ gs.nil(itemDetailObject.pmv_unit1) ? '0.00' : (itemDetailObject.pmv_unit1 == 0 ? '0.00' : parseFloat(itemDetailObject.pmv_unit1).toFixed(3)) }
+    </td>
+    <td class="font" style="padding:0px 4px 10px 4px; line-height:1; border:none;">
+      ${ gs.nil(itemDetailObject.present_market_value_in_inr1) ? '0.00' : (itemDetailObject.present_market_value_in_inr1 == 0 ? '0.00' : parseFloat(itemDetailObject.present_market_value_in_inr1).toFixed(2)) }
+    </td>
+  </tr>
+  <tr>
+    <td class="font" style="padding:0px 4px 10px 4px; line-height:1; border:none;"></td>
+    <td class="font" style="padding:0px 4px 10px 4px; line-height:1; border:none;">${ itemDetailObject.reward_availed ? itemDetailObject.reward_availed : ' ' }</td>
+    <td class="font" style="padding:0px 4px 10px 4px; line-height:1; border:none;">${ itemDetailObject.fobfcValue == 0 ? '0.00' : (itemDetailObject.fobfcValue ? itemDetailObject.fobfcValue : '0.00') }</td>
+    <td class="font" style="padding:0px 4px 10px 4px; line-height:1; border:none;">${ itemDetailObject.fobvalueIC == 0 ? '0.00' : (itemDetailObject.fobvalueIC ? itemDetailObject.fobvalueIC : '0.00') }</td>
+    <td class="font" style="padding:0px 4px 10px 4px; line-height:1; border:none;">${ itemDetailObject.igst_pymt_status ? itemDetailObject.igst_pymt_status : ' ' } (${ itemDetailObject.igst_rate ? itemDetailObject.igst_rate : '' }%)</td>
+    <td class="font" style="padding:0px 4px 10px 4px; line-height:1; border:none;">
+      ${ gs.nil(itemDetailObject.taxable_value_inr1) ? '0.00' : (itemDetailObject.taxable_value_inr1 == 0 ? '0.00' : parseFloat(itemDetailObject.taxable_value_inr1).toFixed(2)) }
+    </td>
+    <td class="font" style="padding:0px 4px 10px 4px; line-height:1; border:none;">
+      ${ gs.nil(itemDetailObject.igst_amt_inr1) ? '0.00' : (itemDetailObject.igst_amt_inr1 == 0 ? '0.00' : parseFloat(itemDetailObject.igst_amt_inr1).toFixed(2)) }
+    </td>
+  </tr>`;
+            });
+
+            ITM += `</tbody>
+				<tr><td colspan="7" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td></tr>
+					<tr>
+						<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1; "></td>
+						<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class="font bold" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class ="font bold" style="padding: 4px; border: none;"></td>
+						<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class="font bold" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"> Total PMV</td>
+						<td class="font " style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">${totalPMVPage == 0 ? '0.00':  parseFloat(totalPMVPage.toFixed(2))}</td>
+					</tr>
+					<tr>
+						<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class="font bold" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class ="font bold" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class="font bold" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">Total IGST </td>
+						<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">${totalIGSTPage == 0 ? '0.00' :  parseFloat(totalIGSTPage.toFixed(2))}</td>
+					</tr>
+					<tr>
+						<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class="font bold" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class ="font bold" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class="font bold" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"> Total PMV (Gross)</td>
+						<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">${totalPMVGross == 0 ? '0.00' :  parseFloat(totalPMVGross.toFixed(2)) } </td>
+					</tr>
+					<tr>
+						<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class="font bold" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class ="font bold" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"></td>
+						<td class="font bold" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;"> Total IGST (Gross)</td>
+						<td class="font" style="padding: 4px; border: none; padding: 2px 4px; line-height: 1;">${totalIGSTGross == 0 ? '0.00' :  parseFloat(totalIGSTGross.toFixed(2))}</td>
+					</tr>
+					
+					<tr><td colspan="8" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td></tr>
+				</table>
+  `
+
+        });
+
+
+        var ITEMDETAILS1 = new GlideRecord('x_satr_project_a_0_export_item_details');
+        var invoiceSysId1 = invgr.getUniqueValue();
+        ITEMDETAILS1.addQuery('invoice_no', invoiceSysId1);
+        ITEMDETAILS1.orderBy('item_serial_number');
+        ITEMDETAILS1.query();
+        while (ITEMDETAILS1.next()) {
+            var invoice_si_no = parseInt(invgr.invoice_si_no, 10);
+            var item_serial_number = parseInt(ITEMDETAILS1.item_serial_number.getDisplayValue(), 10);
+            var sqc_qty1 = Math.round(ITEMDETAILS1.sqc_qty.getDisplayValue() * 100) / 100;
+            var sqc_qty_unit = ITEMDETAILS1.sqc_uom.getDisplayValue()
+            var u_district_code = ITEMDETAILS1.origin_district.u_district_code;
+            var origin_district = ITEMDETAILS1.origin_district.getDisplayValue();
+            var origin_state = ITEMDETAILS1.origin_state.getDisplayValue();
+            var comp_cess_amt_inr = ITEMDETAILS1.comp_cess_amt_inr.getDisplayValue();
+            var pta_fta_info = ITEMDETAILS1.pta_fta_info.getDisplayValue();
+
+            ADDITIONALDETAILS += `<tr>
+						<td class="font" >${invoice_si_no}/${item_serial_number}</td>
+						<td class="font" >${gs.nil(sqc_qty1) ? '0.00' :  parseFloat(sqc_qty1).toFixed(3)} ${sqc_qty_unit ? sqc_qty_unit : ''}</td>
+						<td class="font" > ${gs.nil(u_district_code) ? ' ' : u_district_code+' -'} ${gs.nil(origin_district) ? ' ' : origin_district}</td>
+						<td class="font" >${gs.nil(origin_state) ? ' ' : origin_state}</td>
+						<td class="font" >${gs.nil(comp_cess_amt_inr) ? '0.00' : comp_cess_amt_inr}</td>
+						<td class="font" >${gs.nil(pta_fta_info) ? ' ' : pta_fta_info}</td>
+						</tr>`;
+        }
+
+        var ItemDetails2 = new GlideRecord('x_satr_project_a_0_export_item_details');
+        var invoiceSysId2 = invgr.getUniqueValue();
+        ItemDetails2.addQuery('invoice_no', invoiceSysId2);
+        ItemDetails2.orderBy('item_serial_number');
+        ItemDetails2.query();
+        while (ItemDetails2.next()) {
+
+            var rotepInvoiceNumber = parseInt(invgr.invoice_si_no, 10);
+            var rotepItemNumber = parseInt(ItemDetails2.item_serial_number, 10);
+            var rodtep_claim = (ItemDetails2.rodtep_claim.charAt(0) + "").toUpperCase();;
+            var quantit0 = ItemDetails2.quantit0;
+            var rate = ItemDetails2.rate;
+            var cap_value = ItemDetails2.cap_value;
+            var cap_value_per_units = ItemDetails2.cap_value_per_units;
+            var rodtep_amount_inr = parseFloat(ItemDetails2.rodtep_amount_inr).toFixed(2);
+            var copyOfRodtep_amount_inr = ItemDetails2.rodtep_amount_inr;
+            TOTALRODTEPAMOUNT += Number(parseFloat(copyOfRodtep_amount_inr).toFixed(2));
+            OVERALLTOTALRODTEPAMOUNT += Number(parseFloat(copyOfRodtep_amount_inr).toFixed(2));
+
+
+            RODTEPINFO += `<tr>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> ${rotepInvoiceNumber ? rotepInvoiceNumber : ''}/${rotepItemNumber ? rotepItemNumber : ''}  </td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> ${rodtep_claim ? "RODTEP"+rodtep_claim : ' '} </td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">${gs.nil(quantit0) ?  '0.00' : parseFloat(quantit0).toFixed(2)}</td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> ${gs.nil(rate) ? '0.00' : rate} </td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> ${gs.nil(cap_value) ? '0.00' : cap_value} </td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> ${gs.nil(cap_value_per_units) ? '0.00' : cap_value_per_units}  </td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> ${gs.nil(rodtep_amount_inr) ? '0.00' : rodtep_amount_inr} </td>
+						</tr>`;
+
+
+        }
+        
+
+        // var transactionSysId = current.export_transaction.sys_id;
+        // var ItemDetails = new GlideRecord('x_satr_project_a_0_export_item_details');
+        // var transSysId = current.getValue('export_transaction');
+        // ItemDetails.addQuery('export_transaction', transSysId);
+        // ItemDetails.orderBy('invoice_si_no');
+        // ItemDetails.orderBy('item_serial_number');
+        // var invoiceSysId2 = invgr.getUniqueValue();
+        //         ItemDetails.addQuery('invoice_no', invoiceSysId2);
+        //         ItemDetails.orderBy('item_serial_number');
+        //         ItemDetails.query();
+
+        var showThirdPartyTable = false;
+        var showPackingDetails = false;
+
+        var ItemDetailsEndUseInformation = new GlideRecord('x_satr_project_a_0_export_item_details');
+        var transSysId = current.getValue('export_transaction');
+        ItemDetailsEndUseInformation.addQuery('export_transaction', transSysId);
+        ItemDetailsEndUseInformation.orderBy('invoice_si_no');
+        ItemDetailsEndUseInformation.orderBy('item_serial_number');
+        var invoiceSysId2 = invgr.getUniqueValue();
+        ItemDetailsEndUseInformation.addQuery('invoice_no', invoiceSysId2);
+        ItemDetailsEndUseInformation.orderBy('item_serial_number');
+        ItemDetailsEndUseInformation.query();
+
+        while (ItemDetailsEndUseInformation.next()) {
+            var endUseInfo = {};
+            endUseInfo.endUseInfo = ItemDetailsEndUseInformation.end_use_of_the_item.getDisplayValue();
+            endUseInfo.invoiceSerialNumber = parseInt(ItemDetailsEndUseInformation.invoice_no.invoice_si_no.getDisplayValue(), 10);
+            endUseInfo.itemSerialNumber = parseInt(ItemDetailsEndUseInformation.item_serial_number, 10);
+            endUseInfo.itemCode = ItemDetailsEndUseInformation.end_use_of_the_item.getDisplayValue().trim().split(/-(.+)/)[0];
+            endUseInfo.description = ItemDetailsEndUseInformation.end_use_of_the_item.getDisplayValue() ? ItemDetailsEndUseInformation.end_use_of_the_item.getDisplayValue().trim().split(/-(.+)/)[1] : '';
+            ENDUSEINFO.push(endUseInfo);
+
+            // DRAWBACK TABLE
+            var invoiceSerialNumberDrawback = parseInt(ItemDetailsEndUseInformation.invoice_no.invoice_si_no, 10);
+            var itemSerialNumberDrawback = parseInt(ItemDetailsEndUseInformation.item_serial_number.getDisplayValue(), 10);
+            var drawbackSerialNumber = ItemDetailsEndUseInformation.drawback.getDisplayValue();
+            var drawBackRate = ItemDetailsEndUseInformation.drawback_rate;
+            var drawBackAmount = parseFloat(ItemDetailsEndUseInformation.drawback_amount).toFixed(2);
+            var drawBackQunatity = ItemDetailsEndUseInformation.drawback_quantity;
+            var drawBackUnit = ItemDetailsEndUseInformation.drawback_serial_number.getDisplayValue();
+            TOTALDBKAMOUNT += Number(ItemDetailsEndUseInformation.drawback_amount);
+            var CONVERTEDDBKAMOUNT = parseFloat(TOTALDBKAMOUNT).toFixed(2);
+            var schemeCode1 = ItemDetailsEndUseInformation.scheme_code.getDisplayValue().trim();
+
+            if (schemeCode1.includes('Drawback')) {
+                gs.info("1559" +
+                    "Invoice Serial Number: " + invoiceSerialNumberDrawback +
+                    " | Item Serial Number: " + itemSerialNumberDrawback +
+                    " | Drawback Serial Number: " + drawbackSerialNumber +
+                    " | Drawback Rate: " + drawBackRate +
+                    " | Drawback Amount: " + drawBackAmount +
+                    " | Drawback Quantity: " + drawBackQunatity +
+                    " | Drawback Unit: " + drawBackUnit +
+                    " | Total DBK Amount: " + TOTALDBKAMOUNT +
+                    " | Converted DBK Amount: " + CONVERTEDDBKAMOUNT
+                );
+                DRAWBACK += `<tr>
+    <td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> ${invoiceSerialNumberDrawback ? invoiceSerialNumberDrawback : ' '}</td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">${itemSerialNumberDrawback ? itemSerialNumberDrawback : ' '} </td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">${drawbackSerialNumber ? drawbackSerialNumber : ' '}  </td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">${drawBackRate ? drawBackRate : '0.00'}</td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">${gs.nil(drawBackQunatity) ? '' : drawBackQunatity+'/'}  ${drawBackQunatity ? drawBackUnit  : ' '}  </td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">${gs.nil(drawBackAmount) ? '0.00': drawBackAmount}</td>
+						</tr>
+
+						<tr>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">0.00</td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+						</tr>`;
+            }
+
+
+            if (ItemDetailsEndUseInformation.third_party_export == true) {
+                showThirdPartyTable = true;
+            }
+
+
+            if (showThirdPartyTable == true) {
+
+                var thirdPartyInvoiceNumber = parseInt(invgr.invoice_si_no, 10);
+
+                var thirdPartyItemNumber = parseInt(ItemDetailsEndUseInformation.item_serial_number, 10);
+
+                var IEC = ItemDetailsEndUseInformation.ie_code ? ItemDetailsEndUseInformation.ie_code : '';
+
+                var exporterName = ItemDetailsEndUseInformation.name_third.getDisplayValue() ? ItemDetailsEndUseInformation.name_third.getDisplayValue() : '';
+
+                var thirdPartyAddress = ItemDetailsEndUseInformation.address_third ? ItemDetailsEndUseInformation.address_third : '';
+
+                var thirdPartyRegistrationNumber = ItemDetailsEndUseInformation.registration_number_thir0 ? ItemDetailsEndUseInformation.registration_number_thir0 : '';
+
+
+                THIRDPARTYTABLECONTENT +=
+                    '<tr>' +
+                    '<td class="font" style="padding: 2px; line-height: 1;">' + thirdPartyInvoiceNumber + '</td>' +
+                    '<td class="font" style="padding: 2px; line-height: 1;">' + thirdPartyItemNumber + '</td>' +
+                    '<td class="font" style="padding: 2px; line-height: 1;">' + IEC + '</td>' +
+                    '<td class="font" style="padding: 2px; line-height: 1;">' + exporterName + '</td>' +
+                    '<td class="font" style="padding: 2px; line-height: 1;">' + thirdPartyAddress + '</td>' +
+                    '<td class="font" style="padding: 2px; line-height: 1;">' + thirdPartyRegistrationNumber + '</td>' +
+                    '</tr>';
+
+
+            }
+
+
+
+            var schemeCode = ItemDetailsEndUseInformation.scheme_code.getDisplayValue().trim();
+
+            if (schemeCode.includes('Drawback')) {
+                showDBKTable = true;
+            }
+
+            if (schemeCode.includes('DEEC') || schemeCode.includes('Advance')) {
+                showDEECTable = true;
+            }
+
+            if (schemeCode1.includes('Free SB Involving')) {
+                showPackingDetails = true;
+            }
+
+            if (schemeCode.includes('EPCG')) {
+                showEPCGTable = true;
+            }
+            // if(ItemDetailsEndUseInformation.third_party_export == true){
+            //    showThirdPartyTable = true;
+            // }
+        }
+
+        var DRAWBACKTABLE = '';
+
+        if (showDBKTable == true) {
+
+            DRAWBACKTABLE += `<table class="table spaceAfter general-details table caption-top">
+					<caption class="font center" style="color:black;">
+						<b style="font-size:110%;"><u> DBK DETAILS
+</u></b>
+					</caption>
+					<thead style="border-top: 2px solid black; border-bottom: 2px solid black;">
+						
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Inv No</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Item No </th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">DBK Sl No</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Custom Rate</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">DBK Rate</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">DBK Qty / Unit</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">DBK Amount</th>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; line-height: 1;">Custom SPE </th>
+						<th class="font" style="padding: 2px; line-height: 1;">DBK SPE</th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+		
+						</tr>
+
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						
+					</thead>					
+						<tbody>     
+			          ${DRAWBACK}
+						</tbody>
+						<tr>
+						
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td  style="border-bottom: 1px solid black;"></td>
+						                    
+						</tr>
+								<tr>
+							<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">${CONVERTEDDBKAMOUNT ? CONVERTEDDBKAMOUNT : '0.00'}</td>
+						</tr>
+					
+					</table>`;
+        }
+
+
+        if (showPackingDetails == true) {
+            PACKINGDETAILSTABLE += `<table class="table spaceAfter general-details table caption-top">
+					<caption class="font center" style="color:black;">
+						<b style="font-size:110%;"><u> PACKING DETAILS
+</u></b>
+					</caption>
+					<thead style="border-top: 2px solid black; border-bottom: 2px solid black;">
+						
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Package From</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Package To</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Package Kind</th>					
+						</tr>
+
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						
+					</thead>					
+						<tbody>  
+						${PACKINGDETAILS}   			    
+						</tbody>									
+					</table>`;
+
+
+        }
+
+
+        if (showThirdPartyTable == true) {
+
+            THIRDPARTYTABLE += `
+       <table class="table spaceAfter table caption-top">
+					<caption class="font center" style="color:black;">
+						<b style="font-size:110%;"><u>THIRD PARTY DETAILS</u></b>
+					</caption>
+					<thead style="border-top: 2px solid black; border-bottom: 2px solid black;">
+						
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Inv SNo</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Item SN</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">IEC</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Exporter Name</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Address</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Regn. No.</th>
+						</tr>
+
+					
+
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						
+					</thead>
+					
+						<tbody>
+					     ${THIRDPARTYTABLECONTENT}
+						</tbody>
+					</table>
+
+`;
+        }
+
+
+        var DistinctEndUseInfo = ENDUSEINFO.filter(function(obj, index, self) {
+            return index === self.findIndex(function(o) {
+                return o.itemCode == obj.itemCode;
+            });
+        });
+        DistinctEndUseInfo.forEach(function(x) {
+            x.invoiceItemNumbers = [];
+        });
+        DistinctEndUseInfo.forEach(function(x) {
+            ENDUSEINFO.forEach(function(y) {
+                if ((x.endUseInfo == y.endUseInfo)) {
+                    x.invoiceItemNumbers.push({
+                        invoiceSerialNumber: y.invoiceSerialNumber,
+                        itemSerialNumber: y.itemSerialNumber
+                    });
+                }
+            });
+        });
+
+        var distinctEndUseInfo = [];
+        var seen = {};
+
+        ENDUSEINFO.forEach(function(item) {
+            if (!seen[item.itemCode]) {
+                seen[item.itemCode] = true;
+                distinctEndUseInfo.push(item);
+            }
+        });
+
+        distinctEndUseInfo.forEach(function(x) {
+            var invoiceItems = (x.invoiceItemNumbers || [])
+                .map(obj => obj.invoiceSerialNumber + "/" + obj.itemSerialNumber)
+                .join(", ");
+
+
+            ENDUSEINFORMATION += `<tr>		
+        <td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">${x.itemCode}</td>
+        <td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">${ItemDetailsEndUseInformation.end_use_of_the_item.getDisplayValue() ? invoiceItems : ''}</td>
+    </tr>`;
+
+            ENDUSEDELCARATION += `<tr>
+<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">${x.itemCode} </td>
+<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">${x.description}
+</td>
+<td ></td>
+<td ></td>
+<td ></td>
+<td ></td>
+<td ></td>
+		</tr>  `;
+
+        });
+
+        var DeclarationContents = [];
+
+        var exportDeclaration = new GlideRecord('x_satr_project_a_0_export_declaration');
+        var transSysId1 = current.getValue('export_transaction');
+        exportDeclaration.addQuery('transaction', transSysId1);
+        exportDeclaration.orderBy('invoice_si_no');
+        exportDeclaration.orderBy('item_serial_number');
+        exportDeclaration.query();
+
+        while (exportDeclaration.next()) {
+            var object = {
+                type: exportDeclaration.type,
+                code: exportDeclaration.code.getDisplayValue().trim().split(/-(.+)/)[0],
+                remarks: exportDeclaration.code.u_remarks.getDisplayValue(),
+                invoiceSerialNumber: exportDeclaration.invoice_serial_number.invoice_si_no.getDisplayValue(),
+                itemSerialNumber: exportDeclaration.item_serial_number.item_serial_number.getDisplayValue(),
+                transactions: exportDeclaration.transaction.getDisplayValue(),
+            };
+            var DeclaratinCheckInvoiceSerialNumber = exportDeclaration.invoice_serial_number.invoice_si_no ? exportDeclaration.invoice_serial_number.invoice_si_no : false;
+            var checkInvoiceSerialNumber = invgr.invoice_si_no ? invgr.invoice_si_no : false;
+
+            if (DeclaratinCheckInvoiceSerialNumber == checkInvoiceSerialNumber) {
+                DeclarationContents.push(object);
+            }
+
+        }
+
+        var DistinctDeclaration = DeclarationContents.filter(function(obj, index, self) {
+            return index === self.findIndex(function(o) {
+                return o.code == obj.code;
+            });
+        });
+
+        DistinctDeclaration.forEach(function(x) {
+            x.invoiceItemNumbers = [];
+        });
+        DistinctDeclaration.forEach(function(x) {
+            DeclarationContents.forEach(function(y) {
+                if ((x.code == y.code)) {
+                    var convertedInvoiceSerialNumber = parseFloat(y.invoiceSerialNumber, 10);
+                    var convertedItemNumber = parseFloat(y.itemSerialNumber, 10);
+                    x.invoiceItemNumbers.push({
+                        invoiceSerialNumber: convertedInvoiceSerialNumber,
+                        itemSerialNumber: (convertedItemNumber === undefined || convertedItemNumber === null || isNaN(convertedItemNumber)) ? '' : convertedItemNumber
+                    });
+                }
+            });
+        });
+
+        var newDistinctEndUseInfo = [];
+        var seen1 = {};
+
+        DistinctDeclaration.forEach(function(item) {
+            if (!seen1[item.code]) {
+                seen1[item.code] = true;
+                newDistinctEndUseInfo.push(item);
+            }
+        });
+
+        newDistinctEndUseInfo.forEach(function(x) {
+            var invoiceItems = (x.invoiceItemNumbers || [])
+                .map(obj => obj.invoiceSerialNumber + "/" + obj.itemSerialNumber)
+                .join(", ");
+
+            function listTheRemarks() {
+                var text = x.remarks;
+
+                var parts = text.split("1.");
+                var arr = [];
+
+                arr.push(parts[0].trim());
+
+                var numberedText = "1." + parts[1];
+
+                var tempArr = [];
+                var remaining = numberedText;
+
+                for (var i = 2; i <= 20; i++) {
+                    var marker = i + ".";
+                    if (remaining.indexOf(marker) > -1) {
+                        var splitParts = remaining.split(marker);
+                        tempArr.push(splitParts[0].trim());
+                        remaining = i + "." + splitParts[1];
+                    } else {
+                        break;
+                    }
+                }
+
+                tempArr.push(remaining.trim());
+
+                arr = arr.concat(tempArr);
+
+                var html = `<ul style="list-style-type:none; margin-top: 0px; padding-top: 0px;" >`;
+                arr.forEach(function(item) {
+                    html += "<li style='margin-top: 0px; padding-top: 0px;' >" + item + "</li>";
+                });
+                html += "</ul>";
+                return html
+            }
+
+            DECLARATIONSTABLECONTENT += `<tr>		
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">${x.type ? x.type :' '} </td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">${x.code ? x.code : ' '} </td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">${invoiceItems}</td>
+		<td ></td>
+        <td></td>
+        <td></td>
+        <td></td>
+				</tr> `;
+
+            DECLARATIONSDESCRIPTONCONTENT += `<tr>							
+						<td class="font" style="padding: 2px; vertical-align: top; line-height: 1; white-space: nowrap;">${x.code ? x.code : ' '} </td>
+						<td class="font" style="padding: 2px;vertical-align: top; line-height: 1; word-break:break-word;">${listTheRemarks()}</td>
+						<td   ></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>					</tr> `;
+
+
+        });
+
+        var invoice_si_number = parseInt(invgr.invoice_si_no, 10);
+        var INSURANCERATE = invgr.insurance_rate ? invgr.insurance_rate : '0.00';
+        var FREIGHTRATE = invgr.freight_rate ? invgr.freight_rate : '0.00';
+        var DISCOUNTRATE = invgr.discount_on_fob_rate ? invgr.discount_on_fob_rate : '0.00';
+        var COMMSIONRATE = invgr.commission_rate ? invgr.commission_rate + ' %' : '0.00';
+        var OTHERDEDUCTION = invgr.other_deductions_rate ? invgr.other_deductions_rate : '0.00';
+        COMPCESSAMOUNT = invgr.discount_on_fob_rate_amount ? invgr.discount_on_fob_rate_amount : '0.00';
+        var USDVALUEINR = invgr.invoice_currency.u_type == 'Non-standard' ? current.export_transaction.unit_in_rupees : invgr.invoice_currency.u_rate_export.getDisplayValue();
+        var INVOICEVALUEINR1 = parseFloat((invgr.invoice_value.getDisplayValue() * USDVALUEINR).toFixed(2)).toFixed(2);
+        gs.info("INVOICEVALUEINR1" + INVOICEVALUEINR1);
+        var FOBVALUEINR = invgr.packing_fob_value * USDVALUEINR;
+        var natureOfPayment = invgr.nature_of_payment.getDisplayValue() ? invgr.nature_of_payment.getDisplayValue() : ' ';
+        var marks_nos = current.export_transaction.marks_nos;
+        var insuranceAmount = gs.nil(invgr.insurance_amount) ? '0.00' : invgr.insurance_amount;
+        var freightAmount = gs.nil(invgr.freight_amount) ? '0.00' : invgr.freight_amount;
+        var discountAmount = gs.nil(invgr.discount_on_fob_rate_amount) ? '0.00' : invgr.discount_on_fob_rate_amount;
+        var commissionAmount = gs.nil(invgr.commission_amount) ? '0.00' : invgr.commission_amount;
+        var otherDeductionAmount = gs.nil(invgr.other_deductions_amount) ? '0.00' : invgr.other_deductions_amount;
+        var packingCharges = gs.nil(invgr.packing_fob_value) ? '0.00' : invgr.packing_fob_value;
+
+        var invoiceCurrency = current.export_transaction.exchange_rate.getValue() == 'non_standard' ? current.export_transaction.currency_code_name.getDisplayValue() : invgr.invoice_currency.getDisplayValue();
+
+        var invoiceRateGeneral = current.export_transaction.exchange_rate.getValue() == 'non_standard' ? current.export_transaction.unit_in_rupees.getDisplayValue() : invgr.invoice_currency.u_rate_export.getDisplayValue();
+
+        // find the position of "[" and "]"
+        var start = natureOfPayment.indexOf("[") + 1;
+        var end = natureOfPayment.indexOf("]");
+
+        // extract the text between them
+        var natureOfPaymentOutput = natureOfPayment.substring(start, end);
+
+        function replacementUnitPriceIncludes(text) {
+            if (text.includes('Freight & Insurance')) {
+                return 'Freight & Insurance'
+            } else if (text.includes('Freight')) {
+                return 'Freight'
+            } else if (text.includes('CI')) {
+                return 'Insurance'
+            } else {
+                return 'None'
+            }
+
+        }
+
+        function replacementNatureOfContractText(text) {
+            if (text.includes('CIF')) {
+                return 'CIF'
+            } else if (text.includes('FOB')) {
+                return 'FOB'
+            } else if (text.includes('CF')) {
+                return 'C&F'
+            } else {
+                return 'CIF'
+            }
+        }
+
+
+        if (isActiveRepeatingHeader) {
+            htmlContent += `	<table class="report-container"   style="margin-top: 0px;page-break-before: always !important;">
+			<thead class="report-header" style="margin-top: 0px;">
+				<tr style="margin-top: 0px;">
+					<th class="report-header-cell" style="margin-top: 0px;">
+					<div class="style="margin-top: 0px;">
+					
+            <h3 class="center bold" style="width : 190mm;font-size: 19px; margin-top: 0px;  margin-bottom: 0px; padding-bottom: 0px;"> ${CHA_Name}</h3>
+            <h4 class="center bold" style="margin-top: 3px; margin-bottom: 0px; ">Checklist for Shipping Bill</h4>
+
+            <div class="container1 " id="container1" style="width : 190mm; margin-top: 5px;">
+                <div class="center"> [Custom stn: ${u_custom_port_name
+}]</div>
+            </div>
+            <div class="container1" style="width : 190mm; margin-top: 7px;">
+
+         <div>    <b class="bold-text ">Printed On </b> <span style="font-weight:normal !important"> ${printed_on} </span></div>
+          <div class="center">    <b class="bold-text ">AEO Registration No. </b> <span style="font-weight:normal !important">  ${CHA_License_Number} </span></div>
+                <div class="right-most ">
+                    <b class="bold-text ">AEO Role: </b> <span style="font-weight:normal !important">  LO-CUSTOMS </span>
+                </div>
+            </div>
+			<hr style="width:100%; margin-left:0;color:solid black" >
+
+			</div>
+         </th>
+      </tr>
+    </thead>
+	<tbody class="report-content" >
+      <tr>
+         <td class="report-content-cell">
+            <div class="main" style="width : 190mm;">`;
+
+        }
+
+        htmlContent += `
+				<div class="container" >
+
+                <div style="display: flex" >
+                    <div class="columnone" style ="flex:1">
+
+					   <div class="font" style="margin-bottom:4px; display:flex">
+    <div class="bold-text"  style="flex: 0 0 35%;">SB No. / Date</div>
+    <div class="font" 
+       style="flex: 0 0 65%;">
+      ${SB_Number} ${SV_Date}
+    </div>
+  </div>
+  
+
+  				   <div class="font" style="margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">Job No</div>
+    <div class="font" 
+         style="flex: 0 0 65%;">
+     EXP/${mode_of_transport}/${invgr.export_transaction.number ? invgr.export_transaction.number: ' '}/${currentMonth}/${fy}
+    </div>
+  </div>
+
+
+					     <div class="font"  style ="display: flex">
+					 <div class="bold-text" style="flex: 0 0 35%;">CHA </div> <br/>
+				       <div class=" style= "margin-left: 98px; flex: 0 0 65%"> ${CHA_License_Number} ${CHA_Name}</div>		
+                      </div>
+
+			  					<div class="font bold-text" style = "white-space: nowrap;"> EXPORTER DETAILS </div>
+
+									 <div class="font"  style ="display: flex">
+										<div style="flex: 0 0 35%;"> 
+										 ${current.export_transaction.importer_exporter_code ?  current.export_transaction.importer_exporter_code : ''}  </div>
+				       <div style="flex: 0 0 65%; display: flex">  GSTIN: ${GSTIN}</div>
+					   </div>	  
+					   
+					     <div class="font"  style ="display: flex;">
+					 <div  style="flex: 0 0 35%;">
+					 PAN No: ${invgr.export_transaction.exporter_name.pan_number ? invgr.export_transaction.exporter_name.pan_number :' '} 
+					 </div> 
+					
+				       <div class=" style= "margin-left: 0px;flex: 0 0 65%;">
+					    Exporter Type: ${current.export_transaction.merchant_manufacturer.getDisplayValue() ? current.export_transaction.merchant_manufacturer.getDisplayValue().includes('Manufacturer') ? 'Manufacturer' : 'Merchant' : ' '}
+					   </div>		
+                      </div>
+					  <div class="font">  ${gs.nil(current.export_transaction.exporter_name.getDisplayValue()) ? " ": current.export_transaction.exporter_name.getDisplayValue()} </div>
+					  <div class="font">Branch Ser #${current.branch_serial_number ? current.branch_serial_number : ' '}</div>
+					  <div class="font" style="width: 270px; white-space: normal; overflow-wrap: break-word; word-break: break-word;">${current.export_transaction.exporter_address ? current.export_transaction.exporter_address : ''}</div>
+
+  <div class="font">
+  <!-- Port Of Loading -->
+  <div class="" style="margin-bottom:4px;margin-top:15px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">Port Of Loading</div>
+    <div class="font" 
+         style=" flex: 0 0 65%">
+      ${current.export_transaction.port_of_loading ? current.export_transaction.port_of_loading.getDisplayValue() : ' '}
+    </div>
+  </div>
+
+  <!-- Port Of Discharge -->
+  <div class="" style="margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">Port Of Discharge</div>
+    <div class="font" style="white-space:normal; word-break:break-word; flex: 0 0 65%;">
+      ${current.export_transaction.port_of_discharg0 ? current.export_transaction.port_of_discharg0.getDisplayValue() : ' '}
+    </div>
+  </div>
+
+  <!-- Port Of Destination -->
+  <div class="" style="margin-bottom:4px; display:flex">
+    <div class=" bold-text" style="flex: 0 0 35%;">Port Of Destination</div>
+    <div class=" font" style="white-space:normal; word-break:break-word; flex: 0 0 65%;">
+      ${current.export_transaction.port_of_destinatio0 ? current.export_transaction.port_of_destinatio0.getDisplayValue() : ' '}
+    </div>
+  </div>
+
+  <!-- Discharge Country -->
+  <div class="" style="margin-bottom:4px; display:flex">
+    <div class=" bold-text" style="flex: 0 0 35%;">Discharge Country</div>
+    <div class="font" style="white-space:normal; word-break:break-word; flex: 0 0 65%;">
+      ${current.export_transaction.country_of_discharg0 ? current.export_transaction.country_of_discharg0.getDisplayValue() : ' '}
+    </div>
+  </div>
+
+  <!-- Country of Destination -->
+  <div class="" style="margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">Country of Dest</div>
+    <div class=" font" style="white-space:normal; word-break:break-word;flex: 0 0 65%;">
+      ${current.export_transaction.country_of_final_destinatio0 ? current.export_transaction.country_of_final_destinatio0.getDisplayValue() : ' '}
+    </div>
+  </div>
+
+  <!-- Master AWB No -->
+  <div class="" style="margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">Master AWB No</div>
+    <div class=" font" style="flex: 0 0 65%;">${current.export_transaction.mawb_mbl_no ? current.export_transaction.mawb_mbl_no : ' '}  ${date_of_mawb_mbl ? "dt. "+date_of_mawb_mbl: ''}</div>
+  </div>
+
+  <!-- House AWB No -->
+  <div class="" style="margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">House AWB No</div>
+    <div class=" font" style="flex: 0 0 65%;">${current.export_transaction.hawb_hbl_no ? current.export_transaction.hawb_hbl_no : ' '} ${date_of_hawb_hbl ? "dt. "+date_of_hawb_hbl: ''}</div>
+  </div>
+
+  <!-- Rotation No/Dt -->
+  <div class="" style="margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">EGM No/Dt.</div>
+    <div class=" font" style="flex: 0 0 65%;">
+      ${current.export_transaction.egm_no ? current.export_transaction.egm_no.getValue() : ' '} 
+	  ${current.export_transaction.egm_no ? '/' : ' '} 
+      ${current.export_transaction.egm_date ? formatDate(current.export_transaction.egm_date): ' '}
+    </div>
+  </div>
+
+  <!-- State of Origin -->
+  <div class="" style="margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">State of Origin</div>
+    <div class="font" style="flex: 0 0 65%;">${current.export_transaction.state_of_origin.getDisplayValue() ? current.export_transaction.state_of_origin.getDisplayValue() : ' '}</div>
+  </div>
+
+  <!-- Ad. Code -->
+  <div class="" style="margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">Ad. Code</div>
+    <div class="font" style="flex: 0 0 65%;">${current.export_transaction.authorized_dealer_code_of_the_bank.getDisplayValue() ? current.export_transaction.authorized_dealer_code_of_the_bank.getDisplayValue() : ' '}</div>
+  </div>
+
+  <!-- Forex Bank A/c No -->
+  <div class="" style="margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">Forex Bank A/c No</div>
+    <div class="font" style="flex: 0 0 65%;"> </div>
+  </div>
+
+  <!-- RBI Waiver No/Dt -->
+  <div class="" style="margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">RBI Waiver No/Dt</div>
+    <div class=" font" style="flex: 0 0 65%;">${current.export_transaction.rbi_waiver_number ? current.export_transaction.rbi_waiver_number : ' '}
+	${current.export_transaction.rbi_waiver_date ? "dt. "+formatDate(current.export_transaction.rbi_waiver_date) : ''}</div>
+  </div>
+
+  <!-- DBK Bank A/c No -->
+  <div class="" style="margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">DBK Bank A/c No</div>
+    <div class=" font" style="flex: 0 0 65%;">${current.export_transaction.authorized_dealer_code_of_the_bank.bank_dealer_a_c_no
+.getDisplayValue() ? current.export_transaction.authorized_dealer_code_of_the_bank.bank_dealer_a_c_no.getDisplayValue() : ' '} </div>
+  </div>
+
+  <!-- Invoice Details Header -->
+  <div class="" style="margin-top:25px; margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">Invoice Detail</div>
+    <div class=" font" style="flex: 0 0 65%;">${invoice_si_number ? invoice_si_number : ' '} / ${total}</div>
+  </div>
+
+  <!-- Inv. No -->
+  <div class="" style="margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">Inv. No</div>
+    <div class=" font" style="flex: 0 0 65%;">${invgr.invoice_number ? invgr.invoice_number : ' '}</div>
+  </div>
+
+  <!-- Inv. Date -->
+  <div class="" style="margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">Inv. Date</div>
+    <div class=" font" style="flex: 0 0 65%;">${invgr.invoice_date ? formatDate(invgr.invoice_date) : ' ' }</div>
+  </div>
+
+  <!-- Nature of contract -->
+  <div class="" style="margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">Nature of contract</div>
+    <div class=" font" flex: 0 0 65%;>${invgr.terms_of_invoice.getDisplayValue() ?  replacementNatureOfContractText(invgr.terms_of_invoice.getDisplayValue()) : ' '}</div>
+  </div>
+
+  <!-- Unit Price Includes -->
+  <div style="margin-bottom:4px; display:flex">
+    <div class="bold-text" style="flex: 0 0 35%;">Unit Price Includes</div>
+    <div class=" font" style="white-space:nowrap; flex: 0 0 65%;">${invgr.whether_the_unit_price_includes.getDisplayValue() ? replacementUnitPriceIncludes(invgr.whether_the_unit_price_includes.getDisplayValue()) : ' '}</div>
+  </div>
+
+</div>
+
+
+                          <div class=" font" style ="display: flex ; width: 100%" >
+                            <div class=" font bold">
+                                 Inv. Currenc
+                            </div>
+                            <div class=" font" style ="margin-left: 12px">
+                                ${invoiceCurrency ? invoiceCurrency : ' '}
+                            </div>
+                            <div class=" font bold" style ="white-space:nowrap; margin-left: 28px">
+                                 Exch. Rate
+                            </div>
+							<div class="font" style ="white-space:nowrap; margin-left: 12px">
+                            ${invoiceCurrency == ' ' ? ' ': '1'}  ${invoiceCurrency ? invoiceCurrency : ''} = ${invoiceRateGeneral ?  formatTwoDecimals(invoiceRateGeneral)  : '0'} INR
+                            </div>
+                        </div>
+
+
+				<div class="font" style="display:flex; width:100%;">
+  <div style="flex: 0 0 35%; margin-top: 10px;"></div>
+
+  <div style="flex: 0 0 65%; ">
+  <div style="display:flex; margin-top: 10px;  width:100%; ">
+    <div class="font bold" style="white-space:nowrap; flex: 1;  padding:0 10px; ">Rate</div>
+    <div class="font bold" style="white-space:nowrap; flex: 1;  padding:0 10px; ">Currency</div>
+    <div class="font bold" style="white-space:nowrap; flex: 1;  padding:0 10px; ">Amount</div>
+  </div>
+   </div>
+</div>
+
+<div class="font" style="display:flex; width:100%;">
+  <!-- Left 35% column -->
+  <div style="flex: 0 0 35%;">
+    <div class="font bold" style="margin-bottom:2px; white-space:nowrap;">Insurance</div>
+    <div class="font bold" style="margin-bottom:2px; white-space:nowrap;">Freight</div>
+    <div class="font bold" style="margin-bottom:2px; white-space:nowrap;">Discount</div>
+    <div class="font bold" style="margin-bottom:2px; white-space:nowrap;">Commission</div>
+    <div class="font bold" style="margin-bottom:2px; white-space:nowrap;">Other Deduction</div>
+    <div class="font bold" style="margin-bottom:2px; white-space:nowrap;">Packing Charges</div>
+  </div>
+
+  <!-- Right 65% column -->
+  <div style="flex: 0 0 65%;">
+    <!-- Template for all rows -->
+    <div class="font" style="display:flex; width:100%; margin-top:2px;">
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">${INSURANCERATE}</div>
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">
+        ${invgr.insurance_currency.getDisplayValue() ? insuranceAmount == "0.00" ? ' ' : invgr.insurance_currency.getDisplayValue() : ' '}
+      </div>
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">
+        ${insuranceAmount == "0.00" ? '' : invgr.insurance_amount}
+      </div>
+    </div>
+
+    <div class="font" style="display:flex; width:100%; margin-top:2px;">
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">${FREIGHTRATE}</div>
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">
+        ${invgr.freight_currency.getDisplayValue() ? freightAmount == "0.00" ? ' ' : invgr.freight_currency.getDisplayValue() : ' '}
+      </div>
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">
+        ${freightAmount == "0.00" ? '' : invgr.freight_amount}
+      </div>
+    </div>
+
+    <div class="font" style="display:flex; width:100%; margin-top:2px;">
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">${DISCOUNTRATE}</div>
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">
+        ${invgr.fob_currency.getDisplayValue() ? discountAmount == "0.00" ? ' ' : invgr.fob_currency.getDisplayValue() : ' '}
+      </div>
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">
+        ${discountAmount == "0.00" ? '' : invgr.discount_on_fob_rate_amount}
+      </div>
+    </div>
+
+    <div class="font" style="display:flex; width:100%; margin-top:2px;">
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">${COMMSIONRATE}</div>
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">
+        ${invgr.commission_currency.getDisplayValue() ? commissionAmount == "0.00" ? ' ' : invgr.commission_currency.getDisplayValue() : ' '}
+      </div>
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">
+        ${commissionAmount == "0.00" ? '' : invgr.commission_amount}
+      </div>
+    </div>
+
+    <div class="font" style="display:flex; width:100%; margin-top:2px;">
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">${OTHERDEDUCTION}</div>
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">
+        ${invgr.other_deductions_currency.getDisplayValue() ? otherDeductionAmount == "0.00" ? " " : invgr.other_deductions_currency.getDisplayValue() : ' '}
+      </div>
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">
+        ${otherDeductionAmount == "0.00" ? '' : invgr.other_deductions_amount}
+      </div>
+    </div>
+
+    <div class="font" style="display:flex; width:100%; margin-top:2px;">
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;"></div>
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">
+	  ${invgr.fob_currency.getDisplayValue() ? packingCharges == "0.00" ? ' ' : invgr.fob_currency.getDisplayValue() : ''}</div>
+      <div style="flex:1; padding:0 10px; text-align:left; white-space:nowrap;">
+        ${gs.nil(invgr.packing_fob_value) ? '' : invgr.packing_fob_value}
+      </div>
+    </div>
+
+  </div>
+</div>
+
+
+                        </div>
+
+
+                    <div class="columntwo font" style ="flex:1">
+									<div style="display:flex">
+                                        <div class="font bold">Party Ref</div>
+										
+                                <div class="font">
+                                    <div class="font" style="margin-left: 30px">${invgr.invoice_number ? invgr.invoice_number : ' '}</div>
+                                </div>
+                            </div>
+
+                                        <div class="font bold" style="margin-top: 10px">Consignee</div>
+                                        <div class="font" style="white-space: normal;margin-top:1px; word-wrap: break-word; word-break: break-word;">${invgr.consignee_name.getDisplayValue() ? invgr.consignee_name.getDisplayValue() : ' '}</div>
+										<div class ="font  " style="width:200px;margin-top:10px; background-color: '#0000FF' "> ${invgr.consignee_address ? invgr.consignee_address : ' '}
+											${invgr.consignee_country.getDisplayValue() ? invgr.consignee_country.getDisplayValue() : ' '} </div><br/>
+
+
+    <div class=" " style="margin-top:0px;margin-bottom:4px;  display:flex"> 
+        <div class="font bold" style="flex: 0 0 40%;;magin-top: 0px ">Nature of Cargo</div>
+        <div style="flex: 0 0 60%;">${current.export_transaction.nature_of_cargo.getDisplayValue() ? current.export_transaction.nature_of_cargo.getDisplayValue() : ' '}</div>
+    </div>
+
+    <div class="" style="margin-bottom:4px; display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">Total Packages</div>
+        <div style="flex: 0 0 60%;">${current.export_transaction.total_no_of_packages ? current.export_transaction.total_no_of_packages+" "+current.export_transaction.pkg_code.getDisplayValue() : ' '}</div>
+    </div>
+
+    <div style="margin-bottom:4px;  display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">No Of Cntnrs</div>
+        <div style="flex: 0 0 60%;"></div>
+    </div>
+
+    <div style="margin-bottom:4px;  display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">Loose pkts.</div>
+        <div style="flex: 0 0 60%;">${current.export_transaction.no_of_loose_packets ? current.export_transaction.no_of_loose_packets : ' ' }</div>
+    </div>
+
+    <div style="margin-bottom:4px;  display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">Gross Weight</div>
+        <div style="flex: 0 0 60%;">${current.export_transaction.gross_weight ?   parseFloat(current.export_transaction.gross_weight).toFixed(3)+' KGS' : ' '}</div>
+    </div>
+
+    <div style="margin-bottom:4px; display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">Net Weight</div>
+        <div style="flex: 0 0 60%;">${current.export_transaction.net_weight ? parseFloat(current.export_transaction.net_weight).toFixed(3) +' KGS' : ' '}</div>
+    </div>
+
+    <div style="margin-bottom:4px;  display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">Total FOB (INR)</div>
+        <div style="flex: 0 0 60%;">${ TOTALFOB == 0 ? '0.00' : TOTALFOB }</div>
+    </div>
+
+    <div style="margin-bottom:4px; display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">IGST Taxable Value (INR)</div>
+        <div style="flex: 0 0 60%;">${(gs.nil(TOTALIGST) || isNaN(parseFloat(TOTALIGST)))  ? '0.00' : TOTALIGST == 0 ? '0.00' :  parseFloat(TOTALIGST.toFixed(2))  }
+		</div>
+    </div>
+
+    <div style="margin-bottom:4px;  display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">IGST Amount (INR)</div>
+        <div style="flex: 0 0 60%;"> ${ (gs.nil(TOTALIGSTGROSS) || isNaN(parseFloat(TOTALIGSTGROSS))) ? '0.00' : TOTALIGSTGROSS == 0 ? '0.00' : parseFloat(TOTALIGSTGROSS.toFixed(2)) }</div>
+    </div>
+
+    <div style="margin-bottom:4px; display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">Comp. Cess (INR)</div>
+        <div style="flex: 0 0 60%;">  ${ (gs.nil(COMPCESSAMOUNT) || isNaN(parseFloat(COMPCESSAMOUNT)))  ? '0.00' : COMPCESSAMOUNT == 0 ? '0.00' :  parseFloat(COMPCESSAMOUNT.toFixed(2)) }</div>
+    </div>
+
+    <div style="margin-bottom:4px; display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">DBK+STR (INR)</div>
+        <div style="flex: 0 0 60%;"> ${(gs.nil(CONVERTEDDBKAMOUNT) || isNaN(parseFloat(CONVERTEDDBKAMOUNT))) ? '0.00' : CONVERTEDDBKAMOUNT == 0 ? '0.00' : CONVERTEDDBKAMOUNT  }</div>
+    </div>
+
+    <div style="margin-bottom:4px; display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">STR Amount (INR)</div>
+        <div style="flex: 0 0 60%;">0.00</div>
+    </div>
+
+    <div style="margin-bottom:4px; display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">Total DBK (INR)</div> 
+        <div style="flex: 0 0 60%;">${(gs.nil(CONVERTEDDBKAMOUNT) || isNaN(parseFloat(CONVERTEDDBKAMOUNT))) ? '0.00' : CONVERTEDDBKAMOUNT == 0 ? '0.00' : CONVERTEDDBKAMOUNT }</div>
+    </div>
+
+    <div style="margin-bottom:4px; display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">RODTEP Amount (INR)</div>
+        <div style="flex: 0 0 60%;">${(gs.nil(OVERALLTOTALRODTEPAMOUNT) || isNaN(parseFloat(OVERALLTOTALRODTEPAMOUNT))) ? '0.00' : OVERALLTOTALRODTEPAMOUNT == 0 ? '0.00' : parseFloat(OVERALLTOTALRODTEPAMOUNT.toFixed(2)) } </div>
+    </div>
+
+	    <div style="margin-bottom:4px; display:flex; margin-top: 20px">
+        <div class="font bold" style="flex: 0 0 40%;">
+		Inv. Value
+		</div>
+        <div style="flex: 0 0 60%;"> 
+		  ${invgr.invoice_currency.getDisplayValue() ? invgr.invoice_currency.getDisplayValue() : ' '} 
+										${gs.nil(invgr.invoice_value )  ? '0.00' : invgr.invoice_value  == 0 ? '0.00' : parseFloat(invgr.invoice_value).toFixed(2)||'0.000' }
+										 (${(gs.nil(INVOICEVALUEINR1) || isNaN(parseFloat(INVOICEVALUEINR1)))  ? '0.00' : INVOICEVALUEINR1  == 0 ? '0.00' : INVOICEVALUEINR1+' INR'})
+		</div>
+    </div>
+
+	
+	   <div style="margin-bottom:4px; display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">
+		FOB Value
+		</div>
+        <div style="flex: 0 0 60%;">
+		 ${invgr.invoice_currency.getDisplayValue() ? invgr.invoice_currency.getDisplayValue() : ' '} 	${(gs.nil(TOTALFOBFC) || isNaN(parseFloat(TOTALFOBFC)))  ? '0.00' : TOTALFOBFC  == 0 ? '0.00' :  parseFloat(TOTALFOBFC).toFixed(2) } 
+									   (${ (gs.nil(TOTALFOB) || isNaN(parseFloat(TOTALFOB)))  ? '0.00' : TOTALFOB  == 0 ? '0.00' : TOTALFOB+' INR'}) </div>
+    </div>
+
+		<div style="margin-bottom:4px; display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">Exp Contract No.</div>
+        <div style="flex: 0 0 60%;"> ${invgr.contract_number ? invgr.contract_number : ' '}</div>
+    </div>
+
+        <div style="display:flex">
+        <div class="font bold" style="flex: 0 0 40%;">Exp Contract Date</div>
+        <div style="flex: 0 0 60%;">  </div>
+    </div>
+
+
+                      
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+		<div class="parentcontainer"  style= "display: flex; width:100%; margin-top: 10px; ">
+								<div class="font bold" style ="white-space:nowrap; flex:1" >
+                                 Nature of Payment
+								 <span style="margin-left: 45px ; font-weight:normal; white-space: normal">
+							   ${natureOfPaymentOutput ? natureOfPaymentOutput : ''}
+							   </ span>
+                            	</div>
+							 
+								<div class="font bold" style ="white-space:nowrap; flex:1 ">
+                                Period Of Payment 
+								<span style="margin-left: 35px ; font-weight:normal; white-space: normal"> 
+								 ${invgr.period_of_payment_as_per_contract_in_days ? invgr.period_of_payment_as_per_contract_in_days+' days' : ' ' }  </span>
+                            	</div>	
+								
+								
+		</div>			
+
+							
+								
+							<div style="display:flex; width:100%; margin-top:2px" > 
+								<div class="font bold"   style ="white-space:nowrap;">
+                                Marks and Nos 
+                            	</div>
+								<div  class="font"  style="margin-left:45px; margin-right:20px; font-weight:normal; white-space: normal; overflow-wrap: break-word; word-break: break-word;">${marks_nos ? marks_nos : ''}</div>                        
+							</div>
+
+                             <div class="" style="display:flex; width:100%; margin-top:20px">
+
+							 <div style="flex:1;">
+                               <div style="display:flex">
+							   <div class = "font bold" style="width:30%;">
+								<div>Buyer's Name & </div>
+								<div>Address</div>
+								</div>
+								 <div class = "font"  style=" width:70%;">
+								 <div style="white-space: normal; word-wrap: break-word; word-break: break-word;">
+								        ${invgr.buyer_name.getDisplayValue() ? invgr.buyer_name.getDisplayValue() : '' }${invgr.buyer_if_other_than_consignee == false ? 'SAME AS CONSIGNEE' : ''}
+								</div>
+								 <div style="white-space: normal; word-wrap: break-word; word-break: break-word;">
+								${invgr.buyer_address ? invgr.buyer_address : ' ' }
+								</div>
+								 </div>
+								 </div>
+								 ${EOUCONTENT}
+							 </div>
+
+					
+							  <div class = "font">
+				
+
+				</div>
+							
+                              
+
+							 <div style="flex:1">
+                        	<div class="font bold" style = "margin-left:40px;"> AEO Code</div>
+									<div class="font bold" style = "margin-left:40px;"> AEO Country</div>
+									<div class="font bold" style = "margin-left:40px;"> AEO Role</div>
+									<div class="font bold" style = "white-space: nowrap; margin-left:40px;"> Third Party Name & Addr.</div>
+									<div class="font" style="white-space: normal;margin-left:40px; word-wrap: break-word; word-break: break-word;">
+								${invgr.third_party_name.getDisplayValue() ? invgr.third_party_name.getDisplayValue() : ' '}
+								</div>
+									<div class="font" style="white-space: normal;margin-left:40px; word-wrap: break-word; word-break: break-word;">
+								${invgr.third_party_address ? invgr.third_party_address : ' '}
+								</div>
+									<div class="font" style="white-space: normal; margin-left:40px; word-wrap: break-word; word-break: break-word;">
+								${invgr.third_party_country.getDisplayValue() ? invgr.third_party_country.getDisplayValue() : ' '}
+								</div>
+							 </div>
+							 
+							 </div>
+							
+							
+								${factoryAddressContent}
+							
+                        </div>
+							
+						</div>
+
+		</div>
+					
+				<br /> 
+			
+				${ITM} 				
+				
+     </tbody>
+	</table>
+				</body>
+			</html>
+			</ div>
+	`;
+
+
+        isActiveRepeatingHeader = true;
+        // showDEECTable = 0;
+        //  showEPCGTable = 0;
+        //  showDBKTable = 0;
+        //  showDBKTable = false;
+        //  showDEECTable = false;
+        //  showEPCGTable = false;
+        //  showThirdPartyTable = false;
+        //   THIRDPARTYTABLE = '';
+        //  THIRDPARTYTABLECONTENT = '';
+        //      DEECTABLECONTENT = '';
+        //      ADDITTINGDOCUMENTS = '';
+        // 	 ENDUSEINFORMATION = ''; 
+        //      ENDUSEDELCARATION = '';
+        //      SINGLEWINDOW = '';
+        //      ITM = '';
+        //  DRAWBACK = '';
+        //  DRAWBACKTABLE = '';
+        //  DEECTABLECONTENT = '';
+        //  DEECTABLE='';
+        //  EPCIONALDETAILS = '';
+        //      RODTEPINFO = '';
+        //      SUPPORGTABLE='';
+        //  TOTALFOBFC = 0;
+        //  TOTALFOB = 0;
+
+    }
+
+    if (show_REexportTable == true) {
+        RE_EXPORT_TABLE += `<table class="table spaceAfter table general-details caption-top">
+   <caption class="font center" style="color:black;"><b style="font-size:110%;"><u>RE-EXPORT DETAILS</u></b></caption>
+                     <thead>
+                    <tr><td colspan="15" style="border-bottom:1px solid black;"></td></tr>
+                    <tr style= "padding-bottom: 0px padding-top: 0px">
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font "> Inv No</div></th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">Item No/</div</th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">Port Code </div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">BENo/</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">BE Inv/</div></th>
+						<th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font "> DBK Val</div></th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "> Qty. Imp</div></th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "> Commissioner</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">Input Credit</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "> Pers. Use /</div></th>
+                    </tr>
+					
+                        
+                    <tr style= "padding-bottom: 0px padding-top: 0px">
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font "> </div></th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">ReExport SN</div</th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "></div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">Date</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">Item SNo</div></th>
+						<th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font ">Claimed</div></th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "> </div></th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "> Availed</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">Input Credit</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">Item Un-Use</div></th>
+						
+                    </tr>
+					<tr><td colspan="15" style="border-bottom:1px solid black;"></td></tr>
+					</thead>
+					<tbody>
+					${RE_EXPORT}
+					</tbody>
+					</table>`
+
+    }
+
+    if (showDEECTable == true) {
+        DEECTABLE += `
+				<div class="no-break">
+				<table class="table spaceAfter general-details table " style='page-break-inside: avoid;'>
+					<caption class="font center" style="color:black;">
+						<b style="font-size:110%;"><u>DEEC DETAILS</u></b>
+					</caption>
+					<thead style="border-top: 2px solid black; border-bottom: 2px solid black;">
+						
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 0px; margin: 0px; line-height: 1; white-space: nowrap;">Sr No</th>
+						<th class="font" style="padding: 2px; width: 70px; line-height: 1; white-space: nowrap;">Regn No</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Item SNo</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Item SNo</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Raw Material</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Quantity</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Export Quantity</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Indigenous/</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Inv No</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Item No</th>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 0px; margin: 0px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px;  width: 70px; line-height: 1;">Date</th>
+						<th class="font" style="padding: 2px; line-height: 1;">(Part-C)</th>
+						<th class="font" style="padding: 2px; line-height: 1;">(Part-E)</th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; line-height: 1;">Imported</th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						</tr>
+
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						
+					</thead>					
+						<tbody>
+					 ${DEECRESULTCONTENT}
+						</tbody>
+					</table> `;
+    }
+
+    if (showEPCGTable == true) {
+
+        EPCGTABLE += `<table class="table general-details spaceAfter table caption-top">
+					<caption class="font center" style="color:black;">
+						<b style="font-size:110%;"><u>EPCG DETAILS</u></b>
+					</caption>
+					<thead style="border-top: 2px solid black; border-bottom: 2px solid black;">
+						
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Sr No</th>
+						<th class="font" style="padding: 2px; width: 100px; line-height: 1; white-space: nowrap;">Regn No</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Item SNo</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Item SNo</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Raw Material</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Quantity</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Export Quantity</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Indigenous/</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Inv No</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Item No</th>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; width: 100px; line-height: 1;">Date</th>
+						<th class="font" style="padding: 2px; line-height: 1;">(Part-C)</th>
+						<th class="font" style="padding: 2px; line-height: 1;">(Part-E)</th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; line-height: 1;">Imported</th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						</tr>
+
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						
+					</thead>
+					
+						<tbody>
+					     ${EPCGRESULTCONTENT}
+						</tbody>
+					</table>`;
+    }
+    htmlContent += `	<table class=""   style="margin-top: 0px;">
+			<thead class="report-header" style="margin-top: 0px;">
+			
+    </thead>
+	<tbody class="report-content" >
+        
+	         ${DEECTABLE}
+            ${EPCGTABLE}  
+
+		${PACKINGDETAILSTABLE}
+
+	${ DRAWBACKTABLE}
+					${VESSELDETAILSTABLE}
+					${CONTAINERDETAILSTABLE}
+					
+					${THIRDPARTYTABLE}
+
+					<table class="table spaceAfter general-details  caption-top">
+					<caption class="font center" style="color:black;">
+						<b style="font-size:110%;"><u> Additional Details</u></b>
+					</caption>
+					<thead style="border-top: 2px solid black; border-bottom: 2px solid black;">
+						
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> Inv/Item</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> SQC Qty/Unit</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> Origin District</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Origin State</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> Comp. Cess</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> PTA/FTA</th>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1;"> Sl.N</th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						<th class="font" style="padding: 2px; line-height: 1;">Amount(INR)</th>
+						<th class="font" style="padding: 2px; line-height: 1;"></th>
+						</tr>	
+					
+						<tr>
+						<td colspan="6" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>			
+					</thead>
+					
+						<tbody> 
+				       ${ADDITIONALDETAILS}  
+						</tbody>
+					</table>
+
+				
+			
+
+					<table class="table spaceAfter table general-details caption-top">
+					<caption class="font center" style="color:black;">
+						<b style="font-size:110%;"><u> SINGLE WINDOW - Additional Product Information </u></b>
+					</caption>
+					<thead style="border-top: 2px solid black; border-bottom: 2px solid black;">
+						
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> Inv No</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> Item No</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">  Info Type</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">  Info Qualifier</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">  Info Code</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">  Information</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> Measurement</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> Unit</th>
+						</tr>
+
+
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						
+					</thead>
+					<tbody>
+	               ${SINGLEWINDOW}
+				   </tbody>
+					</table>
+
+			<table class="table spaceAfter table general-details caption-top">
+					<caption class="font center" style="color:black;">
+						<b style="font-size:110%;"><u>  END USE INFORMATION </u></b>
+					</caption>
+					<thead style="border-top: 2px solid black; border-bottom: 2px solid black;">
+						
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> Code</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Inv / Item Sr.No</th>
+						</tr>
+
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						
+					</thead>
+						<tbody>  
+					${ENDUSEINFORMATION}     
+						</tbody>
+					</table>
+	<table class="table spaceAfter table general-details caption-top">
+					
+					<thead style="border-top: 2px solid black; border-bottom: 2px solid black;">
+							<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> Decl. Cod</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Description</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></th>
+						</tr>
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						
+					</thead>				
+						<tbody>  
+                        ${ENDUSEDELCARATION} 
+						</tbody>
+					</table>
+
+			<table class="table spaceAfter table general-details caption-top">
+					<caption class="font center" style="color:black;">
+						<b style="font-size:110%;"><u>  RODTEP Info</u></b>
+					</caption>
+					<thead style="border-top: 2px solid black; border-bottom: 2px solid black;">
+						
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> Inv/Item Sr</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">  Claim Status</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">  Quantity</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> Rate (in%)</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Cap Value</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">  No. of Units</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">  RODTEP Amount (INR)</th>
+						</tr>
+
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						
+					</thead>
+					
+						<tbody> 
+					${RODTEPINFO}
+					</tbody>
+						<tr>
+						
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td  style="border-bottom: 1px solid black;"></td>
+						                    
+						</tr>
+							<tr>
+							<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+											<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></td>
+						<td class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">${ parseFloat(TOTALRODTEPAMOUNT).toFixed(2)}</td>
+						</tr>
+					</table>
+
+
+		<table class="table spaceAfter table general-details caption-top">
+					<caption class="font center" style="color:black;">
+						<b style="font-size:110%;"><u>  DECLARATIONS </u></b>
+					</caption>
+					<thead style="border-top: 2px solid black; border-bottom: 2px solid black;">
+						
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Decl. Typ</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Decl. Cod</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Inv / Item Sr.No</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></th>
+						
+						</tr>
+
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						
+					</thead>
+						<tbody>  
+				${DECLARATIONSTABLECONTENT}	     
+						</tbody>
+					</table>
+						<table class="table spaceAfter general-details">
+					
+					<thead style="border-top: 2px solid black; border-bottom: 2px solid black;">
+							<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"> Decl. Cod</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Declaration</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></th>
+						</tr>
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						
+					</thead>				
+						<tbody>  
+					${DECLARATIONSDESCRIPTONCONTENT}					</tbody>
+					</table>
+					<!-- <table class="table spaceAfter table caption-top">
+					<caption class="font center" style="color:black;">
+						<b style="font-size:110%;"><u>THIRD PARTY DETAILS</u></b>
+					</caption>
+					<thead style="border-top: 2px solid black; border-bottom: 2px solid black;">
+						
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+
+						<tr>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Inv SNo</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Name</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Address</th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;"></th>
+						<th class="font" style="padding: 2px; line-height: 1; white-space: nowrap;">Country</th>
+						</tr>
+
+					
+
+						<tr>
+						<td colspan="10" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td>
+						</tr>
+						
+					</thead>
+					
+						<tbody>
+						${THIRDPARTY}
+					    
+						</tbody>
+					</table>-->
+
+	<table class="table spaceAfter table general-details caption-top">
+   <caption class="font center" style="color:black;"><b style="font-size:110%;"><u>SUPPORTING DOCUMENTS</u></b></caption>
+      
+                <thead>
+                    <tr style="page-break-inside: avoid !important; page-break-after: auto; overflow: hidden;"><td colspan="7" style="border-bottom:1px solid black;"></td></tr>
+                    <tr style= "padding-bottom: 0px; padding-top: 0px; page-break-inside: avoid !important; page-break-after: auto; overflow: hidden;">
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font "> Inv/Item/SrNo.</div></th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "> Image Ref.No.(IRN</div</th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "> ICEGATE ID</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font ">Issuing Party Name</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class =" font "> Beneficiary Party Name</div></th>
+
+                        </td>
+                    </tr>
+
+                    <tr style="padding-bottom: 0px; padding-top: 0px; page-break-inside: avoid !important; page-break-after: auto; overflow: hidden;">
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font"> Doc Issue Date</div></th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font">Doc Ref.No.</div></th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font">File Type</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font"> Issuing Party Add1</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font"> Beneficiary Party Add1</div></th>
+                       
+                    </tr>
+                    <tr style="padding-bottom: 0px; padding-top: 0px; page-break-inside: avoid !important; page-break-after: auto; overflow: hidden; ">
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font"> Doc Expiry Dat</div></th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font"> Doc Uploaded On</div></th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font"> Place of Issue</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font"> Issuing Party Add2</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font"> Beneficiary Party Add2</div></th>
+                       
+                    </tr>
+                    <tr style="padding-bottom: 0px; padding-top: 0px; page-break-inside: avoid !important; page-break-after: auto; overflow: hidden; ">
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font">  Doc Type Code</div></th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font"> Doc Name</div></th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font">  Issuing Party Code</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font">  Issuing Party City</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = " font">  Beneficiary Party City</div></th>
+                       
+                    </tr>
+                    <tr style="padding-bottom: 0px; padding-top: 0px; page-break-inside: avoid !important; page-break-after: auto; overflow: hidden; ">
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = "font"> </div></th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = "font"></div></th>
+                        <th colspan="1" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = "font">  Beneficiary Party Code</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = "font">  Issuing Party Pin Code</div></th>
+                        <th colspan="2" style="padding: 2px 4px; line-height: 1; white-space: nowrap;"><div class = "font">  Beneficiary Party Pin Code</div></th>
+                       
+                    </tr>
+                    <tr style="page-break-inside: avoid !important; page-break-after: auto; overflow: hidden;"><td colspan="7" style="border-bottom:1px solid black; padding: 0; line-height: 1;"></td></tr>
+                    
+                </thead > 
+                
+                <tbody> 
+				${SUPPORTINGDOCUMENTS}					
+				</tbody>
+				 </table>
+				 ${RE_EXPORT_TABLE}
+
+				 
+
+				 <div style="margin-top: 20px;" class="font bold">
+				DECLARATION
+				<ol style="padding-left: 16px; margin-top: 5px; font-weight:normal;" class="font">
+					<li>I/We declare that the particulars given herein are true and are correct.</li>
+					<li>
+					I/We undertake to abide by the provisions of Foreign Exchange Management Act, 1999, 
+					as amended from time to time, including realisation or repatriation of foreign exchange 
+					to or from India.
+					</li>
+				</ol>
+
+				<p style="margin-top: 20px;" class="font bold">
+					Signature of Exporter/CHA with date
+				</p>
+				</div>
+
+			</div>
+          </td>
+       </tr>
+     </tbody>
+	</table>`
+
+    var pdfTemplate = htmlContent;
+
+var tableName = current.getTableName();
+var rec_sys = current.getUniqueValue();
+var fileName = 'CDF-export-' + current.getValue('number');
+
+var pdff = new sn_pdfgeneratorutils.PDFGenerationAPI();
+var result = pdff.convertToPDF(
+    pdfTemplate,
+    tableName,
+    rec_sys,
+    fileName
+);
+
+if (result.success) {
+    gs.info('CDF PDF generated successfully for ' + current.getDisplayValue());
+} else {
+    gs.error('CDF PDF generation failed: ' + result.message);
+}
+
+var url = current.getTableName() + '.do?sys_id=' + current.getUniqueValue();
+})(current, previous);]]></script>
+        <show_form_icon_only>false</show_form_icon_only>
+        <show_insert>false</show_insert>
+        <show_list_icon_only>false</show_list_icon_only>
+        <show_multiple_update>false</show_multiple_update>
+        <show_query>false</show_query>
+        <show_update>true</show_update>
+        <sys_class_name>sys_ui_action</sys_class_name>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-15 14:26:52</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>ec94d99d93612e10a36507dbd7373c64</sys_id>
+        <sys_mod_count>1198</sys_mod_count>
+        <sys_name>CDF FOR EXPORT</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_action_ec94d99d93612e10a36507dbd7373c64</sys_update_name>
+        <sys_updated_by>subash@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-09-16 11:19:52</sys_updated_on>
+        <table>x_satr_project_a_0_annexure_export</table>
+        <ui11_compatible>true</ui11_compatible>
+        <ui16_compatible>false</ui16_compatible>
+    </sys_ui_action>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>ec94d99d93612e10a36507dbd7373c64</id>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-15 14:26:52</sys_created_on>
+        <sys_id>82ed9d5593a12e10a36507dbd7373c07</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>nishitha.kannan@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-15 14:26:52</sys_updated_on>
+        <table>sys_ui_action</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

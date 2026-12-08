@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>false</action_insert>
+        <action_query>true</action_query>
+        <action_update>false</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_transaction</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Logged-In users Transaciton's</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /* null for query rules */) {
+
+    // Table: x_satr_project_a_0_transaction
+    var ORG_FIELD = 'organization_name';                   // Importer Name
+    var BRANCH_FIELD = 'x_satr_project_a_0_importer_name'; // Branch Sl No
+    var MATCH_BOTH = true;
+
+    if (!gs.isInteractive() && gs.getUserID() == '5136503cc611227c0183e96598c4f706') {
+        return;
+    }
+
+    // Admin users
+    if (gs.hasRole('admin')) {
+        return;
+    }
+
+    // Agent users can see all transactions
+    if (gs.hasRole('x_satr_project_a_0.agent')) {
+        return;
+    }
+
+    function cleanList(value) {
+        return (value || '').split(',')
+            .map(function(v) {
+                return v.replace(/^\s+|\s+$/g, '');
+            })
+            .filter(function(v) {
+                return !!v;
+            })
+            .join(',');
+    }
+
+    function denyAll() {
+        current.addQuery('sys_id', '-1');
+    }
+
+    var userGR = new GlideRecord('sys_user');
+
+    if (!userGR.get(gs.getUserID())) {
+        denyAll();
+        return;
+    }
+
+    // Internal (agent-side) users also see transactions without an Importer
+    // Name, e.g. the ones created by email-to-ticket. Customers never do.
+    var isCustomer = userGR.getValue('sys_class_name') == 'customer_contact';
+    var showUnassigned = !isCustomer;
+
+    var branches = cleanList(userGR.getValue('u_branches'));
+    var organizations = cleanList(userGR.getValue('u_organization'));
+
+    if (!branches || (MATCH_BOTH && !organizations)) {
+        if (showUnassigned) {
+            // no branch / organization set up: only the unassigned ones
+            current.addQuery(ORG_FIELD, 'ISEMPTY');
+        } else {
+            denyAll();
+        }
+        return;
+    }
+
+    // (branch IN list AND organization IN list) OR Importer Name is empty
+    //  = (branch IN list OR empty) AND (organization IN list OR empty)
+    var branchCond = current.addQuery(BRANCH_FIELD, 'IN', branches);
+    if (showUnassigned) {
+        branchCond.addOrCondition(ORG_FIELD, 'ISEMPTY');
+    }
+
+    if (MATCH_BOTH) {
+        var orgCond = current.addQuery(ORG_FIELD, 'IN', organizations);
+        if (showUnassigned) {
+            orgCond.addOrCondition(ORG_FIELD, 'ISEMPTY');
+        }
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-13 09:41:50</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>e84fa9132bfb4f1035c0fedfce91bfa1</sys_id>
+        <sys_mod_count>9</sys_mod_count>
+        <sys_name>Logged-In users Transaciton's</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_e84fa9132bfb4f1035c0fedfce91bfa1</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-02 13:14:21</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=e84fa9132bfb4f1035c0fedfce91bfa1"/>
+</record_update>

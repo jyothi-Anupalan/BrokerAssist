@@ -1,0 +1,344 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>public</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.Template_BE_FormatTextBeAmend</api_name>
+        <caller_access/>
+        <client_callable>true</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>Template_BE_FormatTextBeAmend</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var Template_BE_FormatTextBeAmend = Class.create();
+Template_BE_FormatTextBeAmend.prototype = Object.extendsObject(global.AbstractAjaxProcessor, {
+    formatTextbeAmend: function() {
+
+        gs.info('AMEND SI CALLED');
+        var groupSeparator = String.fromCharCode(29);
+        var lineSeparator = String.fromCharCode(13);
+        // var lineSeparator = "\r\n";
+        var message_type = '';
+        var t_p = 'P';
+        var message_id = 'CACHI01_A';
+
+        var today = new GlideDate();
+        var todayF = JSON.stringify(today);
+        todayF = todayF.replace(/-/g, '');
+        todayF = todayF.replace(/"/g, '');
+
+        var year = todayF.slice(0, 4);
+
+        var time = new GlideTime();
+        var timeF = time.getByFormat('hh:mm');
+        timeF = timeF.replace(/:/g, '');
+
+        var transaction = this.getParameter('sysparm_transaction');
+        // var annexure = this.getParameter('sysparm_annexure');
+        var annexure = '';
+        var reason = this.getParameter('sysparm_reason');
+        var amendment_code = this.getParameter('sysparm_amendment_code');
+        var irn_delete = this.getParameter('sysparm_irn');
+        gs.info('AMEND parameters received');
+
+        message_type = amendment_code.slice(0, 1);
+        var amendment_reason = this.getParameter('sysparm_amendment_reason');
+        gs.info('AMEND REASON: ' + reason);
+        gs.info('AMEND AMD CODE: ' + amendment_code);
+        gs.info("AMEND AMD TEXT: " + amendment_reason);
+
+        var gr_transaction = new GlideRecord('x_satr_project_a_0_transaction');
+        gr_transaction.addQuery('sys_id', transaction);
+        gr_transaction.query();
+        if (gr_transaction.next()) {
+            gs.info('AMEND TRANSACTION PRESENT:');
+            annexure = gr_transaction.annexure;
+            var control_number = gr_transaction.number;
+            control_number = control_number.slice(3, 10);
+
+            var control_date = gr_transaction.sys_created_on;
+            var control_DATE = new GlideDateTime(control_date);
+
+            var controlDate = JSON.stringify(control_DATE);
+            controlDate = controlDate.replace(/-/g, '');
+            controlDate = controlDate.replace(/"/g, '');
+            controlDate = controlDate.substring(0, 8);
+
+
+            var be_number = gr_transaction.be_number || '';
+            gs.info('be_name :' + be_number);
+            var be_date = gr_transaction.getDisplayValue('be_date') || '';
+
+            if (be_date) {
+                // Keep only the date part
+                be_date = be_date.split(' ')[0]; // 02-08-2026
+
+                // Convert DD-MM-YYYY to YYYYMMDD
+                var parts = be_date.split('-');
+                be_date = parts[2] + parts[1] + parts[0];
+            }
+
+            gs.info('Formatted BE Date: ' + be_date);
+            gs.info('be_date2 :' + be_date);
+            var icegate_id = gr_transaction.x_satr_project_a_0_ice_gate_id.u_icegate_id;
+            var port = gr_transaction.x_satr_project_a_0_ice_gate_location.u_custom_port_id;
+            var cha_licence = gr_transaction.x_satr_project_a_0_cha_license_no;
+        }
+
+        var header = "HREC" + groupSeparator + "ZZ" + groupSeparator + icegate_id + groupSeparator + "ZZ" + groupSeparator + port + groupSeparator + "ICES1_5" + groupSeparator + t_p + groupSeparator + groupSeparator + message_id + groupSeparator + control_number + groupSeparator + todayF + groupSeparator + timeF + lineSeparator;
+        gs.info('AMEND HEADER AMD: ' + header);
+
+        // var amendment_code = '';
+        // var amendment_reason = '';
+        var amendment_request_letter_number = be_number;
+
+        var table_igms = '';
+        if (amendment_code == 'A_PBEIGM' || amendment_code == 'A_IGM') {
+            table_igms += "<TABLE>IGMS" + lineSeparator;
+            var gr_igm_details = new GlideRecord('x_satr_project_a_0_igm_detail');
+            gr_igm_details.addQuery('igm', transaction);
+            gr_igm_details.query();
+            while (gr_igm_details.next()) {
+                gs.info('AMEND IGM PRESENT');
+                var igm_number = '';
+                if (gr_igm_details.igm_no) {
+                    igm_number = gr_igm_details.igm_no;
+                }
+                var igm_date = '';
+                if (gr_igm_details.igm_date) {
+                    igm_date = gr_igm_details.igm_date;
+                    igm_date = igm_date.replace(/-/g, '');
+                }
+                var inward_date = '';
+                if (gr_igm_details.inward_date) {
+                    inward_date = gr_igm_details.inward_date;
+                    inward_date = inward_date.replace(/-/g, '');
+                }
+                var gateway_igm_number = '';
+                var gateway_igm_date = '';
+                var gateway_portCode = '';
+
+                gs.info('AMEND IGM HALFWAY');
+                var mawb_date = '';
+                if (gr_igm_details.mawb_mbl_dt) {
+                    mawb_date = gr_igm_details.mawb_mbl_dt;
+                    mawb_date = mawb_date.replace(/-/g, '');
+                }
+                var hawb_date = '';
+                if (gr_igm_details.hawb_hbl_dt) {
+                    hawb_date = gr_igm_details.hawb_hbl_dt;
+                    hawb_date = hawb_date.replace(/-/g, '');
+                }
+                var mawb_number = 'NOMAWB';
+                if (gr_igm_details.mawb_mbl_no) {
+                    mawb_number = gr_igm_details.mawb_mbl_no;
+                }
+                var hawb_number = '';
+                if (gr_igm_details.hawb_hbl_no) {
+                    hawb_number = gr_igm_details.hawb_hbl_no;
+                }
+                var total_pkgs = '';
+                // if (gr_igm_details.total_number_of_packages) {
+                //     total_pkgs = gr_igm_details.total_number_of_packages;
+                // }
+                // total_pkgs = parseInt(total_pkgs, 10).toString().padStart(8, '0');
+                var pkgs_unit = '';
+                if (gr_igm_details.packages_unit) {
+                    pkgs_unit = gr_igm_details.packages_unit.getDisplayValue();
+                }
+                var gross_wt = '';
+                // if (gr_igm_details.gross_weight) {
+                //     gross_wt = gr_igm_details.gross_weight;
+                // }
+                var gross_wt_unit = '';
+                // if (gr_igm_details.gross_weight_unit) {
+                //     gross_wt_unit = gr_igm_details.gross_weight_unit.getDisplayValue();
+                // }
+                var marks_nos = '';
+                if (gr_igm_details.marks_nos) {
+                    marks_nos = gr_igm_details.marks_nos;
+                    marks_nos = marks_nos.replace(/[\r\n]+/g, ' ');
+                }
+                var marks_nos2 = '';
+                var marks_nos3 = '';
+
+                table_igms += message_type + groupSeparator + port + groupSeparator + '' + groupSeparator + '' + groupSeparator + be_number + groupSeparator + be_date + groupSeparator + igm_number + groupSeparator + igm_date + groupSeparator + inward_date + groupSeparator + gateway_igm_number + groupSeparator + gateway_igm_date + groupSeparator + gateway_portCode + groupSeparator + mawb_number + groupSeparator + mawb_date + groupSeparator + hawb_number + groupSeparator + hawb_date + groupSeparator + total_pkgs + groupSeparator + gross_wt + groupSeparator + gross_wt_unit + groupSeparator + pkgs_unit + groupSeparator + marks_nos + groupSeparator + marks_nos2 + groupSeparator + marks_nos3 + lineSeparator;
+            }
+        }
+
+        var table_amend = "<TABLE>AMEND" + lineSeparator;
+        gs.info('AMEND DECLARING AMEND');
+        table_amend += message_type + groupSeparator + port + groupSeparator + control_number + groupSeparator + controlDate + groupSeparator + be_number + groupSeparator + be_date + groupSeparator + amendment_code + groupSeparator + amendment_reason + groupSeparator + amendment_request_letter_number + groupSeparator + todayF + lineSeparator;
+        gs.info('AMEND TABLE AMEND: ' + table_amend);
+
+        var table_statement = '';
+
+        if (amendment_code == 'S_STMT') {
+            table_statement += "<TABLE>STATEMENT" + lineSeparator;
+
+            var gr_dec_utg_rem = new GlideRecord('x_satr_project_a_0_declaration');
+            gr_dec_utg_rem.addQuery('transaction', transaction);
+            //gr_dec_utg_rem.addQuery('be_flag', false);
+            gr_dec_utg_rem.addQuery('be_level', 'amend');
+            gr_dec_utg_rem.orderBy('invoice_sr_no');
+            gr_dec_utg_rem.orderBy('item_sr_no');
+            gr_dec_utg_rem.query();
+            while (gr_dec_utg_rem.next()) {
+                var inv_sl_no = gr_dec_utg_rem.invoice_sr_no.invoice_si_no || '0';
+                if (/^0[1-9]$/.test(inv_sl_no)) {
+                    inv_sl_no = inv_sl_no.slice(1);
+                }
+                var item_serial_no = gr_dec_utg_rem.item_sr_no.item_serial_no || '0';
+                if (/^0[1-9]$/.test(item_serial_no)) {
+                    item_serial_no = item_serial_no.slice(1);
+                }
+                var dec = gr_dec_utg_rem.code.u_declaration_name || '';
+                var dec_type = '';
+                if (gr_dec_utg_rem.type == 'Declaration') {
+                    dec_type = 'DEC';
+
+                } else if (gr_dec_utg_rem.type == 'remarks') {
+                    dec_type = 'REM';
+                } else if (gr_dec_utg_rem.type == 'undertaking') {
+                    dec_type = 'UTG';
+                }
+                var dec_text = gr_dec_utg_rem.remarks || '';
+                var dec_number = be_number;
+                var dec_date = be_date;
+                // var dec_number = gr_dec_utg_rem.be_number || '';
+                // var dec_date = '';
+                // var dec_date_trim = gr_dec_utg_rem.getDisplayValue('be_date') || '';
+                // if (dec_date_trim) {
+                //     var datePart = dec_date_trim.split(' ')[0]; // 03-06-2026
+                //     var parts = datePart.split('-');
+                //     dec_date = parts[2] + parts[1] + parts[0];
+                //     gs.info('be date' + dec_date);
+                // }
+
+
+                //gr_dec_utg_rem.be_flag = true;
+                gr_dec_utg_rem.update();
+
+                table_statement += message_type + groupSeparator + port + groupSeparator + control_number + groupSeparator + controlDate + groupSeparator + "B" + groupSeparator +
+                    dec_number + groupSeparator + dec_date + groupSeparator + inv_sl_no + groupSeparator + item_serial_no + groupSeparator + dec_type + groupSeparator + dec + groupSeparator + dec_text + lineSeparator;
+            }
+        }
+
+        var table_supporting_docs = '';
+
+
+        if (amendment_code == 'S_DOCS') {
+            table_supporting_docs += "<TABLE>SUPPORTINGDOCS" + lineSeparator;
+
+            var gr = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+            gr.addQuery('transaction_name', transaction);
+            //gr.addQuery('be_flag', false);
+            gr.addQuery('be_level', 'amend');
+            gr.orderBy('invoice_serial_number');
+            gr.query();
+            while (gr.next()) {
+                gs.info('AMEND E-SANCHIT TABLE LOOP');
+                var icegate_userid = gr.icegate_user_id.getDisplayValue() || '';
+                var irn = gr.image_ref_number || '';
+                var drn = gr.document_ref_number || '';
+                var doc_type = gr.document_type.u_code || '';
+                var file_type = gr.file_type || '';
+
+                var doc_issued_date = gr.issue_date || '';
+                doc_issued_date = doc_issued_date.replace(/-/g, '');
+                var doc_expiry_date = gr.expiry_date || '';
+                doc_expiry_date = doc_expiry_date.replace(/-/g, '');
+
+                var issuing_party_name = gr.issuing_party_name.getDisplayValue() || '';
+                var issuing_party_address1 = gr.issuing_party_address_1 || '';
+                var issuing_party_address2 = gr.issuing_party_address_2 || '';
+
+                var beneficiary_name = gr.beneficiary_name.getDisplayValue() || '';
+                var beneficiary_code = '';
+                var beneficiary_address_1 = gr.beneficiary_address_1 || '';
+                var beneficiary_address_2 = gr.beneficiary_address_2 || '';
+                var beneficiary_city = gr.beneficiary_city.getDisplayValue() || '';
+                var beneficiary_pin = gr.beneficiary_pin || '';
+                var beneficiary_iec = gr.beneficiary_code || '';
+                var invoice_serial_number = '0';
+                var item_serial_number = '0';
+
+                if (gr.invoice_serial_number) {
+                    invoice_serial_number = gr.invoice_serial_number.invoice_si_no;
+                    if (/^0[1-9]$/.test(invoice_serial_number)) {
+                        invoice_serial_number = invoice_serial_number.slice(1);
+                    }
+                }
+                if (gr.item_serial_number) {
+                    item_serial_number = gr.item_serial_number.item_serial_no;
+                    if (/^0[1-9]$/.test(item_serial_number)) {
+                        item_serial_number = item_serial_number.slice(1);
+                    }
+                }
+                var issuing_party_code = '';
+                var issuing_party_city = '';
+                var issuing_party_pin = '';
+                var place_of_issue = gr.place_of_issue.getDisplayValue() || '';
+
+                gs.info('AMEND BEFORE APPENDING SUPPORTING DOCS');
+                table_supporting_docs += message_type + groupSeparator + port + groupSeparator + "" + groupSeparator + "" + groupSeparator + be_number + groupSeparator + be_date + groupSeparator + "E" + groupSeparator + invoice_serial_number + groupSeparator + item_serial_number + groupSeparator + cha_licence + groupSeparator + beneficiary_iec + groupSeparator + icegate_userid + groupSeparator + irn + groupSeparator + doc_type + groupSeparator + issuing_party_code + groupSeparator + issuing_party_name + groupSeparator + issuing_party_address1 + groupSeparator + issuing_party_address2 + groupSeparator + issuing_party_city + groupSeparator + issuing_party_pin + groupSeparator + drn + groupSeparator + place_of_issue + groupSeparator + doc_issued_date + groupSeparator + doc_expiry_date + groupSeparator + beneficiary_code + groupSeparator + beneficiary_name + groupSeparator + beneficiary_address_1 + groupSeparator + beneficiary_address_2 + groupSeparator + beneficiary_city + groupSeparator + beneficiary_pin + groupSeparator + file_type + lineSeparator;
+                gs.info('FIRE CONTENT E-SANCH: ' + table_supporting_docs);
+                //gr.be_flag = true;
+                gr.update();
+            }
+        }
+        if (amendment_code == 'D_DOCS') {
+            table_supporting_docs += "<TABLE>SUPPORTINGDOCS" + lineSeparator;
+            gs.info('AMEND IRN ids:' + irn_delete);
+            var gr = new GlideRecord('x_satr_project_a_0_d_docs');
+            gr.addEncodedQuery('sys_idIN' + irn_delete);
+            gr.query();
+            while (gr.next()) {
+                var icegate_userid = gr.icegate_id.getDisplayValue();
+                var irn = gr.irn;
+
+                gs.info('AMEND BEFORE APPENDING SUPPORTING DOCS');
+                table_supporting_docs += message_type + groupSeparator + port + groupSeparator + "" + groupSeparator + "" + groupSeparator + be_number + groupSeparator + be_date + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + icegate_userid + groupSeparator + irn + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + groupSeparator + "" + lineSeparator;
+                gs.info('AMEND CONTENT E-SANCH: ' + table_supporting_docs);
+            }
+
+        }
+
+        gs.info('AMEND E-SANCHIT ENDED LOOP');
+
+        var footer = "<END-BE>" + lineSeparator + "TREC" + groupSeparator + control_number;
+
+        var be_amd = header + table_igms + table_amend + table_statement + table_supporting_docs + footer;
+        gs.info('AMEND: be: ' + be_amd);
+
+        var rec = new GlideRecord('x_satr_project_a_0_annexure');
+        rec.get(annexure);
+
+        var attachment = new GlideSysAttachment();
+        var attachRec = attachment.write(rec, control_number + year + '.beamd', "text/plain", be_amd);
+        gs.info('AMEND_attachment: ' + attachRec);
+        var rec_be = new GlideRecord('x_satr_project_a_0_annexure');
+        rec_be.get(annexure);
+        rec_be.setValue('be_signed', 'false');
+        rec_be.setValue('be_attachment', attachRec);
+        rec_be.update();
+
+        return attachRec;
+
+    },
+
+    type: 'Template_BE_FormatTextBeAmend'
+});]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-07 07:59:52</sys_created_on>
+        <sys_id>51ff5ad12bbf031035c0fedfce91bfe8</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>Template_BE_FormatTextBeAmend</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_51ff5ad12bbf031035c0fedfce91bfe8</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-07 07:59:52</sys_updated_on>
+    </sys_script_include>
+</record_update>

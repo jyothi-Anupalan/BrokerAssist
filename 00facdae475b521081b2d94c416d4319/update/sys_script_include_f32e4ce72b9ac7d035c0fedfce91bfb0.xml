@@ -1,0 +1,546 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.EWayBillIntegration</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>EWayBillIntegration</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var AAICLAS02 = Class.create();
+
+AAICLAS02.prototype = {
+
+    initialize: function() {},
+
+    callAAICLA02: function(
+
+        igmSysId,
+
+        igmNumber,
+
+        transactionSysId,
+
+        awbNumber,
+
+        hawbNumber,
+
+        location
+
+    ) {
+
+        var apiResponse = null;
+
+        var responseBody = '';
+
+        var httpStatus = '';
+
+        try {
+
+            igmSysId = String(igmSysId || '');
+
+            igmNumber = String(igmNumber || '');
+
+            transactionSysId = String(transactionSysId || '');
+
+            awbNumber = String(awbNumber || '').trim();
+
+            hawbNumber = String(hawbNumber || '').trim();
+
+            location = String(location || '').trim();
+
+            if (!igmSysId) {
+
+                gs.error('AAICLA02: IGM Detail sys_id is missing.');
+
+                return null;
+
+            }
+
+            if (!awbNumber || !hawbNumber) {
+
+                gs.error(
+
+                    'AAICLA02: AWB or HAWB is empty. IGM No: ' +
+
+                    igmNumber
+
+                );
+
+                return null;
+
+            }
+
+            var restMessage = new sn_ws.RESTMessageV2('x_satr_project_a_0.AAICLA02', 'AAICLA02 POST');
+
+            restMessage.setStringParameterNoEscape(
+
+                'awb_number',
+
+                awbNumber
+
+            );
+
+            restMessage.setStringParameterNoEscape(
+
+                'hawb_number',
+
+                hawbNumber
+
+            );
+
+            restMessage.setStringParameterNoEscape(
+
+                'location',
+
+                location
+
+            );
+
+            var response = restMessage.execute();
+
+            // ===== FIX 1 (CRITICAL): responseBody/httpStatus were declared but
+
+            // never assigned in your version - every call fell through to
+
+            // "Empty response received" and returned null unconditionally.
+
+            // Restored the missing reads from the response object. =====
+
+            responseBody = response.getBody();
+
+            httpStatus = response.getStatusCode();
+
+            gs.info(
+
+                'AAICLA02 HTTP Status BR : ' + httpStatus
+
+            );
+
+            if (!responseBody) {
+
+                gs.error('Empty response received.');
+
+                return null;
+
+            }
+
+            apiResponse = JSON.parse(responseBody);
+
+            if (
+
+                apiResponse.error === true ||
+
+                apiResponse.error === 'true'
+
+            ) {
+
+                return apiResponse;
+
+            }
+
+            if (parseInt(httpStatus, 10) != 200) {
+
+                return apiResponse;
+
+            }
+
+            var trackingData =
+
+                this._getTrackingData(apiResponse);
+
+            if (!trackingData) {
+
+                return apiResponse;
+
+            }
+
+            this._processTrackingData(
+
+                igmSysId,
+
+                igmNumber,
+
+                trackingData
+
+            );
+
+            return apiResponse;
+
+        } catch (ex) {
+
+            gs.error(
+
+                'AAICLA02 Integration Error : ' +
+
+                (ex.message || ex)
+
+            );
+
+            return apiResponse;
+
+        }
+
+    },
+
+    _processTrackingData: function(
+
+        igmSysId,
+
+        igmNumber,
+
+        trackingData
+
+    ) {
+
+        var awb = trackingData.AWB_DETAILS || {};
+
+        var igm = trackingData.IGM_DETAILS[0] || {};
+
+        var gp = trackingData.GP_DETAILS[0] || {};
+
+        var loc = trackingData.LOC_DETAILS[0] || {};
+
+        var doList = trackingData.DO_DETAILS || [];
+
+        var doAirline = {};
+
+        var doForwarder = {};
+
+        for (var i = 0; i < doList.length; i++) {
+
+            var doDetails = doList[i] || {};
+
+            if (String(doDetails.HawbNo) == "0") {
+
+                doAirline = doDetails;
+
+            }
+
+            if (String(doDetails.HawbNo) == String(awb.HawbNo)) {
+
+                doForwarder = doDetails;
+
+            }
+
+        }
+
+        this._updateIGM(
+
+            igmSysId,
+
+            igmNumber,
+
+            awb,
+
+            igm,
+
+            doAirline,
+
+            doForwarder,
+
+            gp,
+
+            loc
+
+        );
+
+    },
+
+    _updateIGM: function(
+
+        igmSysId,
+
+        igmNumber,
+
+        awb,
+
+        igm,
+
+        doAirline,
+
+        doForwarder,
+
+        gp,
+
+        loc
+
+    ) {
+
+        gs.info('AAICLA02: Entered _updateIGM()');
+
+        var igmGr = new GlideRecord(
+
+            'x_satr_project_a_0_igm_detail'
+
+        );
+
+        if (!igmGr.get(igmSysId)) {
+
+            return false;
+
+        }
+
+        igmGr.setWorkflow(false);
+
+        igmGr.setValue('igm_no', awb.IgmNo || '');
+
+        igmGr.setValue('arrival_pkgs', awb.ArrivedPackages || '');
+
+        igmGr.setValue('arrival_wt', awb.ArrivedWeight || '');
+
+        igmGr.setValue('chargeable_wt', awb.ChargeableWeight || '');
+
+        igmGr.setValue('damaged_pkgs', awb.DamagedPackages || '');
+
+        igmGr.setValue(
+
+            'flight_number',
+
+            igm.FlightNo || ''
+
+        );
+
+        // ===== FIX 2: flight_dt uses convertDate-only logic (no time component
+
+        // in source: "20/12/2021"), so no IST->UTC shift applies here. Left as
+
+        // plain string - confirm this field is type "Date" not "Date/Time" on
+
+        // the table. If it's Date/Time, change this the same way as segg_dt below. =====
+
+        igmGr.setValue(
+
+            'flight_dt',
+
+            this.convertDateTime(igm.FlightDate)
+
+        );
+
+        // ===== FIX 3 (TIMEZONE): Previously passed the raw IST string straight
+
+        // into setValue(), which ServiceNow stores as if it were already UTC.
+
+        // That's why values were landing 5:30 off (IST offset) once displayed
+
+        // back to an IST session. Now routed through _toUtcGlideDateTime()
+
+        // which subtracts 19800 seconds (5:30:00) to store the correct UTC
+
+        // instant, so it displays correctly in any session timezone. =====
+
+        igmGr.setValue(
+
+            'segg_dt',
+
+            this._toUtcGlideDateTime(
+
+                this.convertDateTime(igm.SegregationDate)
+
+            )
+
+        );
+
+        gs.info('Segregation Status1 = ' + igm.SegregationStatus);
+
+        igmGr.setValue(
+
+            'segg_status',
+
+            igm.SegregationStatus || ''
+
+        );
+
+        // ===== FIX 4 (TIMEZONE): same correction as segg_dt above. =====
+
+        igmGr.setValue(
+
+            'ata',
+
+            this._toUtcGlideDateTime(
+
+                this.convertDateTime(igm.ATA)
+
+            )
+
+        );
+
+        // ===== FIX 5 (TIMEZONE): same correction as segg_dt above. =====
+
+        igmGr.setValue(
+
+            'do_issued_airline_dt',
+
+            this._toUtcGlideDateTime(
+
+                this.convertDateTime(doAirline.DODate)
+
+            )
+
+        );
+
+        // ===== FIX 6 (TIMEZONE): same correction as segg_dt above. =====
+
+        igmGr.setValue(
+
+            'do_issued_fwd_dt',
+
+            this._toUtcGlideDateTime(
+
+                this.convertDateTime(doForwarder.DODate)
+
+            )
+
+        );
+
+        igmGr.setValue(
+
+            'forwarder_details',
+
+            doForwarder.DOIssuedBy ||
+
+            doForwarder.DOIssuedTo ||
+
+            ''
+
+        );
+
+        igmGr.setValue(
+
+            'delivered_pkgs',
+
+            gp.DeliveryPackages || ''
+
+        );
+
+        //igmGr.setValue(
+
+        //  'location',
+
+        //  loc.Location || ''
+
+        //);
+
+        igmGr.setValue(
+
+            'gp_no',
+
+            gp.GatePassNo || ''
+
+        );
+
+        igmGr.setValue(
+
+            'acmes_error_message',
+
+            ''
+
+        );
+
+        igmGr.update();
+
+        gs.info('IGM Detail Record Updated Successfully');
+
+        return true;
+
+    },
+
+    _getTrackingData: function(apiResponse) {
+
+        if (
+
+            apiResponse.data &&
+
+            apiResponse.data.ImportTrackingData
+
+        ) {
+
+            return apiResponse.data.ImportTrackingData;
+
+        }
+
+        return null;
+
+    },
+
+    convertDateTime: function(dateTimeValue) {
+
+        if (!dateTimeValue) {
+
+            return '';
+
+        }
+
+        var parts = String(dateTimeValue).split(' ');
+
+        var date = parts[0].split('/');
+
+        if (date.length != 3) {
+
+            return '';
+
+        }
+
+        var time = (parts.length > 1) ? parts[1] : '00:00:00';
+
+        if (time.length == 5) {
+
+            time += ':00';
+
+        }
+
+        return date[2] + '-' + date[1] + '-' + date[0] + ' ' + time;
+
+    },
+
+    // ===== FIX 7 (NEW): converts an IST-local "yyyy-MM-dd HH:mm:ss" string
+
+    // (as produced by convertDateTime) into a GlideDateTime holding the
+
+    // correct UTC instant. GlideDateTime.setValue() assumes the string it's
+
+    // given is UTC, so we subtract 19800 seconds (5 hours 30 minutes) to
+
+    // correct for the IST source data. Returns null for empty input so
+
+    // setValue() on the GlideRecord just clears the field instead of
+
+    // erroring on a bad object. =====
+
+    _toUtcGlideDateTime: function(istDateTimeStr) {
+
+        if (!istDateTimeStr) {
+
+            return null;
+
+        }
+
+        var gdt = new GlideDateTime();
+
+        gdt.setValue(istDateTimeStr);
+
+        gdt.addSeconds(-19800);
+
+        return gdt;
+
+    },
+
+    type: 'AAICLAS02'
+
+};]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-31 07:34:25</sys_created_on>
+        <sys_id>f32e4ce72b9ac7d035c0fedfce91bfb0</sys_id>
+        <sys_mod_count>11</sys_mod_count>
+        <sys_name>EWayBillIntegration</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_f32e4ce72b9ac7d035c0fedfce91bfb0</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-05 06:21:10</sys_updated_on>
+    </sys_script_include>
+</record_update>

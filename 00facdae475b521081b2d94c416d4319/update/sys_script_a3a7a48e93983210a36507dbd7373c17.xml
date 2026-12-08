@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>false</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_invoice_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_invoice_details">invoice_si_no=01^ORapplicable_for_the_invoicesCHANGESFROMtrue^applicable_for_the_invoices=true^miscellaneous_charges_amountVALCHANGES^NQapplicable_for_the_invoicesCHANGESFROMtrue^EQ<item endquery="false" field="invoice_si_no" goto="false" newquery="false" operator="=" or="false" value="01"/>
+            <item endquery="false" field="applicable_for_the_invoices" goto="false" newquery="false" operator="CHANGESFROM" or="true" value="true"/>
+            <item endquery="false" field="applicable_for_the_invoices" goto="false" newquery="false" operator="=" or="false" value="true"/>
+            <item endquery="false" field="miscellaneous_charges_amount" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item endquery="false" field="applicable_for_the_invoices" goto="false" newquery="true" operator="CHANGESFROM" or="false" value="true"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Split value for misc amount change</name>
+        <order>1000</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+    if (current.applicable_for_the_invoices) {
+
+
+        var txn = current.transaction_number.sys_id;
+        gs.info('UPDATE SPLITTING triggered');
+
+        var invTotal = 0;
+        var freightTotal = 0;
+        var insuranceTotal = 0;
+        var newMisc = 0;
+
+        // if ((!current.miscellaneous_charges) && current.miscellaneous_charges_amount.changes()) {
+        newMisc = parseFloat(current.miscellaneous_charges_amount) * parseFloat(current.miscellaneous_charges_currenc0.u_rate_import);
+        gs.info('CHECKING SPLIT NEW MISC: ' + newMisc);
+        // }
+
+        var gr = new GlideRecord('x_satr_project_a_0_invoice_details');
+        gr.addQuery('transaction_number', txn);
+        gr.query();
+        while (gr.next()) {
+            invTotal += parseFloat(gr.invoice_value) * gr.exchange_rate;
+            // if (!gr.freight_rate) {
+            //     freightTotal += parseFloat(gr.freight_amoun0) * gr.freight_currency.u_rate_import;
+            // }
+            // if (!gr.insurance_rate) {
+            //     insuranceTotal += parseFloat(gr.insurance_amoun0) * gr.insurance_currency.u_rate_import;
+            // }
+        }
+        gs.info('CHECKING SPLIT total invoice: ' + invTotal);
+        gs.info('CHECKING SPLIT total freight: ' + freightTotal);
+        gs.info('CHECKING SPLIT total insurance: ' + insuranceTotal);
+
+        var gr1 = new GlideRecord('x_satr_project_a_0_invoice_details');
+        gr1.addQuery('transaction_number', txn);
+        gr1.query();
+        while (gr1.next()) {
+
+            var updatedMisc = ((newMisc / invTotal) * (parseFloat(gr1.invoice_value) * parseFloat(gr1.exchange_rate))) / parseFloat(gr1.miscellaneous_charges_currenc0.u_rate_import);
+            gs.info('CHECKING SPLIT - current invoice value is: ' + gr1.invoice_value);
+            gs.info('CHECKING SPLIT - INVOICE READ IS: ' + gr1.invoice_si_no);
+            gs.info('CHECKING SPLIT - new value for misc: ' + updatedMisc);
+            gr1.miscellaneous_charges_amount = updatedMisc;
+            gs.info('CHECKING SPLIT - UPDATED MISC: ' + gr1.miscellaneous_charges_amount);
+            gr1.update();
+            // gr1.export_insurance = "1349";
+            // gr1.update();
+        }
+        // var gr2= new GlideRecord('x_satr_project_a_0_invoice_details');
+        // gr2.addQuery('transaction_number', txn);
+        // gr2.addQuery('invoice_si_no','01');
+        // gr2.query();
+        // if(gr2.next()){
+        // 	//var n= gr2.invoice_number;
+        // 	gr2.export_insurance ="03948";
+        // 	gr2.update();
+        // 	// gr2.export_insurance = "2732"
+        // 	// //gr2.invoice_number = n;
+        // 	// gr2.update();
+        // }
+    } 
+    
+
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-10-01 11:20:09</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>a3a7a48e93983210a36507dbd7373c17</sys_id>
+        <sys_mod_count>60</sys_mod_count>
+        <sys_name>Split value for misc amount change</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_a3a7a48e93983210a36507dbd7373c17</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-24 12:13:30</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=a3a7a48e93983210a36507dbd7373c17"/>
+</record_update>

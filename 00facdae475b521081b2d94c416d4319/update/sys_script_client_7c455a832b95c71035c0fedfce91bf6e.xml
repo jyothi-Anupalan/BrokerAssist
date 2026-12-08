@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description>Organization Type = Vendor &gt; Hide Users, Import E-Sanchit, RepositoryExport, E-Sanchit Repository, AD Code, Bonds and Certificates, Warehouses, Schemes and Licences, Product Master, SVB Master, Insurance Tabs, and also  dispaly importer type choices based on vendor.</description>
+        <field/>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Related list for vendor type of org</name>
+        <order/>
+        <script><![CDATA[function onLoad() {
+
+    if (g_form.isNewRecord()) {
+        g_form.setDisplay('status', false);
+    }
+
+    var type = g_form.getValue('organization_type');
+
+    var relatedLists = [
+        'sys_user',
+        'x_satr_project_a_0_e_sanchit_master',
+        'x_satr_project_a_0_export_e_sanchit',
+        'x_satr_project_a_0_bank_master',
+        'x_satr_project_a_0_bond',
+        'x_satr_project_a_0_warehouse',
+        'x_satr_project_a_0_license',
+        'x_satr_project_a_0_product_master',
+        'x_satr_project_a_0_relationship_master'
+    ];
+
+    if (type == 'vendor') {
+
+        // Hide related lists
+        relatedLists.forEach(function(listName) {
+            g_form.hideRelatedList(listName);
+        });
+
+        // Vendor = Others
+        g_form.setValue('entity_type', 'O-others');
+
+        // Store the existing value BEFORE clearing the choices
+        var currentIncorporateType = g_form.getValue('importer_type');
+
+        // Rebuild Vendor choices
+        g_form.clearOptions('importer_type');
+
+        g_form.addOption('importer_type', '', '--None--');
+        g_form.addOption('importer_type', 'P-private', 'P-Private');
+        g_form.addOption('importer_type', 'P-llp', 'P-LLP');
+        g_form.addOption('importer_type', 'P-partnership', 'P-Partnership');
+        g_form.addOption('importer_type', 'P-proprietor', 'P-Proprietor');
+
+        // Restore previously selected value
+        if (
+            currentIncorporateType == 'P-private' ||
+            currentIncorporateType == 'P-llp' ||
+            currentIncorporateType == 'P-partnership' ||
+            currentIncorporateType == 'P-proprietor'
+        ) {
+            g_form.setValue('importer_type', currentIncorporateType);
+        }
+
+        // Sales person hidden for Vendor
+        g_form.setDisplay('sales_person', false);
+        g_form.setMandatory('sales_person', false);
+
+    } else {
+
+        // Show related lists
+        relatedLists.forEach(function(listName) {
+            g_form.showRelatedList(listName);
+        });
+
+        // Sales person visible and mandatory
+        g_form.setDisplay('sales_person', true);
+        g_form.setMandatory('sales_person', true);
+    }
+
+    // State mandatory logic
+    if (type != 'consignor') {
+        g_form.setMandatory('u_state', true);
+    } else {
+        g_form.setMandatory('u_state', false);
+    }
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-06-10 11:05:35</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>7c455a832b95c71035c0fedfce91bf6e</sys_id>
+        <sys_mod_count>50</sys_mod_count>
+        <sys_name>Related list for vendor type of org</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_7c455a832b95c71035c0fedfce91bf6e</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-19 12:55:16</sys_updated_on>
+        <table>x_satr_project_a_0_organization_directory</table>
+        <type>onLoad</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>false</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_export_item_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_export_item_details">deec_serial_number_in_part_cISNOTEMPTY^ORdfia_import_item_sr_noISNOTEMPTY^ORepcg_item_serial_number_part_cISNOTEMPTY^ORdfrc_item_serial_numberISNOTEMPTY^EQ<item endquery="false" field="deec_serial_number_in_part_c" goto="false" newquery="false" operator="ISNOTEMPTY" or="false" value=""/>
+            <item endquery="false" field="dfia_import_item_sr_no" goto="false" newquery="false" operator="ISNOTEMPTY" or="true" value=""/>
+            <item endquery="false" field="epcg_item_serial_number_part_c" goto="false" newquery="false" operator="ISNOTEMPTY" or="true" value=""/>
+            <item endquery="false" field="dfrc_item_serial_number" goto="false" newquery="false" operator="ISNOTEMPTY" or="true" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Export Items BR For Export Transaction</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+	// Add your code here
+
+	var item_sys_id = current.sys_id;
+    var deec_serial_number = current.deec_serial_number_in_part_c ||'';
+    var dfia_serial_number = current.dfia_import_item_sr_no|| '';
+    var epcg_serial_number = current.epcg_item_serial_number_part_c || '';
+	var dfrc_serial_number = current.dfrc_item_serial_number || '';
+
+    if (!item_sys_id) {
+        gs.error("Missing parameter: item_sys_id");
+        return "Error: Missing item_sys_id";
+    }
+
+    // Combine all three serial number fields into one comma-separated string
+    var allSerials = [deec_serial_number, dfia_serial_number, epcg_serial_number, dfrc_serial_number]
+        .filter(Boolean)
+        .join(',');
+
+    if (!allSerials) {
+        gs.info("No serial numbers provided for update.");
+        return "No serial numbers to process.";
+    }
+
+    // Convert combined serial numbers to array
+    var exportItemsArray = allSerials.split(',')
+        .map(function(e) { return e.trim(); })
+        .filter(Boolean);
+
+    // -----------------------------------------
+    // STEP 1: Remove item_sys_id from any records
+    // -----------------------------------------
+    var removeGR = new GlideRecord('x_satr_project_a_0_export_items');
+    removeGR.addQuery('export_item_details', 'CONTAINS', item_sys_id);
+    removeGR.query();
+    while (removeGR.next()) {
+        var existingList = (removeGR.getValue('export_item_details') || '')
+            .split(',')
+            .map(function(e) { return e.trim(); })
+            .filter(Boolean);
+
+        var cleanedList = existingList.filter(function(e) { return e !== item_sys_id; });
+
+        removeGR.setValue('export_item_details', cleanedList.join(','));
+        removeGR.update();
+        gs.info("Removed " + item_sys_id + " from record " + removeGR.number);
+    }
+
+    // -----------------------------------------
+    // STEP 2: Add item_sys_id to all records in exportItemsArray
+    // -----------------------------------------
+    exportItemsArray.forEach(function(targetSysId) {
+        var addGR = new GlideRecord('x_satr_project_a_0_export_items');
+        if (addGR.get(targetSysId)) {
+            var currentList = (addGR.getValue('export_item_details') || '')
+                .split(',')
+                .map(function(e) { return e.trim(); })
+                .filter(Boolean);
+
+            var updatedSet = new Set(currentList);
+            updatedSet.add(item_sys_id);
+
+            addGR.setValue('export_item_details', Array.from(updatedSet).join(','));
+            addGR.update();
+            gs.info("Added " + item_sys_id + " to record " + addGR.number);
+        } else {
+            gs.warn("No record found for sys_id: " + targetSysId);
+        }
+    });
+
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-09-01 09:18:10</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>67aba5182b77a21035c0fedfce91bf3a</sys_id>
+        <sys_mod_count>4</sys_mod_count>
+        <sys_name>Export Items BR For Export Transaction</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_67aba5182b77a21035c0fedfce91bf3a</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2026-01-13 13:35:43</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=67aba5182b77a21035c0fedfce91bf3a"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>67aba5182b77a21035c0fedfce91bf3a</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-09-01 09:18:10</sys_created_on>
+        <sys_id>b68ca1182b77a21035c0fedfce91bfb4</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-09-01 09:18:10</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

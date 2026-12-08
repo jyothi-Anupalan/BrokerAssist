@@ -1,0 +1,324 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($location, $rootScope) {
+  var c = this;
+
+  c.navigateTo = function(type) {
+    var filterStr = '';
+
+    switch (type) {
+      case 'assess':
+        filterStr = 'customer_state IN10';
+        break;
+      case 'duty':
+        filterStr = 'customer_state IN12^active=true';
+        break;
+			case 'exam':
+        filterStr = 'customer_state IN13^active=true';
+        break;
+      case 'ooc':
+        filterStr = 'customer_state IN14^active=true';
+        break;
+      case 'reware':
+        filterStr = 'customer_state IN17^active=true';
+        break;
+    }
+
+    // 1. Send BOTH a base_filter (for the search boxes to remember) 
+    //    and a filter (for the table to use)
+    $location.search({
+      id: 'daily_status_report', // Reverted to correct Page ID
+      base_filter: filterStr,
+      filter: filterStr
+    });
+
+    // 2. Broadcast with a Capital 'F'
+    $rootScope.$broadcast('data_table.setFilter', filterStr);
+  };
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.card-container {
+  display: flex;
+  //flex-wrap: wrap; /* Allow wrapping on small screens */
+  gap: 12px;
+  width: 100%;
+  margin: 1px 0;
+  padding-bottom: 8px;
+}
+
+.info-card {
+  border-radius: 12px;
+  padding: 20px;
+  flex: 1 1 260px; /* Grow and shrink with minimum width of 260px */
+  max-width: calc(50% - 12px); /* Two cards per row on medium screens */
+  transition: all 0.3s ease-in-out;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  cursor: pointer;
+  color: #222;
+  margin-bottom: 12px;
+}
+
+.info-title {
+  font-size: clamp(16px, 2vw, 18px); /* Responsive font size */
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+  color: inherit;
+}
+
+.info-title i {
+  font-size: clamp(16px, 2vw, 18px);
+  margin-right: 8px;
+}
+
+.info-number {
+  font-size: clamp(24px, 4vw, 32px); /* Responsive font size */
+  font-weight: 700;
+  margin-top: 4px;
+  color: inherit;
+}
+
+/* Color themes per card */
+.info-card:nth-child(1) { background-color: #e8f0fe; color: #2d3e5f; }
+.info-card:nth-child(2) { background-color: #fff8dc; color: #d97706; }
+.info-card:nth-child(3) { background-color: #fce7f3; color: #be185d; }
+.info-card:nth-child(4) { background-color: #ebf9ef; color: #1c9f92; }
+.info-card:nth-child(5) { background-color: #ede7f6; color: #4a148c; }
+
+/* Hover Effects */
+.info-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+
+/* Media Queries for different screen sizes */
+@media (max-width: 768px) {
+  .info-card {
+    flex: 1 1 calc(50% - 12px); /* Two cards per row */
+    max-width: calc(50% - 12px);
+    padding: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .card-container {
+    flex-direction: column; /* Stack cards vertically on very small screens */
+  }
+  
+  .info-card {
+    flex: 1 1 100%;
+    max-width: 100%;
+    min-width: 0; /* Allow full width */
+  }
+  
+  .info-number {
+    font-size: 28px; /* Slightly larger on small screens */
+  }
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>agent_state_custom_card</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Agent State custom card</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.agent,x_satr_project_a_0.Customer Support,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.special agent</roles>
+        <script><![CDATA[(function() {
+  /* populate the 'data' object */
+  var userGR = new GlideRecord('sys_user');
+  var userBranches = "";
+  if (userGR.get(gs.getUserID())) {
+    userBranches = userGR.getValue('u_branches');
+  }
+
+  function applyBranchFilter(gr) {
+    if (userBranches) {
+      gr.addEncodedQuery('x_satr_project_a_0_importer_nameIN' + userBranches + '^active=true');
+    } else {
+      gr.addQuery('sys_id', '-1');
+    }
+  }
+
+  var TABLE_NAME = 'x_satr_project_a_0_transaction';
+
+  // Returns count of records in `stateValue` where time since last
+  // entering that state exceeds `hoursThreshold` hours.
+  function getOverdueCount(stateValue, hoursThreshold) {
+    var thresholdGdt = new GlideDateTime();
+    thresholdGdt.addSeconds(-hoursThreshold * 3600);
+    var thresholdStr = thresholdGdt.getValue(); // 'yyyy-MM-dd HH:mm:ss'
+
+    // 1. Get sys_ids of records currently in this state (respecting branch filter)
+    var gr = new GlideRecord(TABLE_NAME);
+    gr.addQuery('customer_state', stateValue);
+    applyBranchFilter(gr);
+    gr.query();
+
+    var sysIds = [];
+    var createdMap = {};
+    while (gr.next()) {
+      var id = gr.getUniqueValue();
+      sysIds.push(id);
+      createdMap[id] = gr.getValue('sys_created_on');
+    }
+
+    if (sysIds.length === 0) return 0;
+
+    // 2. Find the most recent audit entry for customer_state changes on these records
+    var auditGr = new GlideRecord('sys_audit');
+    auditGr.addQuery('tablename', TABLE_NAME);
+    auditGr.addQuery('fieldname', 'customer_state');
+    auditGr.addQuery('documentkey', 'IN', sysIds.join(','));
+    auditGr.orderByDesc('sys_created_on');
+    auditGr.query();
+
+    var lastChangeMap = {};
+    while (auditGr.next()) {
+      var docKey = auditGr.getValue('documentkey');
+      // First hit per doc wins because we ordered DESC by sys_created_on
+      if (!lastChangeMap[docKey]) {
+        lastChangeMap[docKey] = auditGr.getValue('sys_created_on');
+      }
+    }
+
+    // 3. Count records where time-in-state exceeds threshold
+    var overdue = 0;
+    for (var i = 0; i < sysIds.length; i++) {
+      var sid = sysIds[i];
+      var stateEnteredTime = lastChangeMap[sid] || createdMap[sid]; // fallback if no audit row
+      if (stateEnteredTime <= thresholdStr) {
+        overdue++;
+      }
+    }
+    return overdue;
+  }
+
+  // Assessment Jobs
+  var assessGr = new GlideAggregate(TABLE_NAME);
+  assessGr.addEncodedQuery('customer_state IN10');
+  applyBranchFilter(assessGr);
+  assessGr.addAggregate('COUNT');
+  assessGr.query();
+  data.assessCount = assessGr.next() ? assessGr.getAggregate('COUNT') : 0;
+  data.assessOverdue = getOverdueCount('10', 4); // 4 hrs SLA
+
+  // Duty Payment Jobs
+  var dutyGr = new GlideAggregate(TABLE_NAME);
+  dutyGr.addEncodedQuery('customer_state IN12');
+  applyBranchFilter(dutyGr);
+  dutyGr.addAggregate('COUNT');
+  dutyGr.query();
+  data.dutyCount = dutyGr.next() ? dutyGr.getAggregate('COUNT') : 0;
+  data.dutyOverdue = getOverdueCount('12', 2); // 2 hrs SLA
+
+  // Examination Jobs
+  var examGr = new GlideAggregate(TABLE_NAME);
+  examGr.addEncodedQuery('customer_state IN13');
+  applyBranchFilter(examGr);
+  examGr.addAggregate('COUNT');
+  examGr.query();
+  data.examCount = examGr.next() ? examGr.getAggregate('COUNT') : 0;
+  data.examOverdue = getOverdueCount('13', 3); // 3 hrs SLA
+
+  // OOC Jobs
+  var oocGr = new GlideAggregate(TABLE_NAME);
+  oocGr.addEncodedQuery('customer_state IN14');
+  applyBranchFilter(oocGr);
+  oocGr.addAggregate('COUNT');
+  oocGr.query();
+  data.oocCount = oocGr.next() ? oocGr.getAggregate('COUNT') : 0;
+  data.oocOverdue = getOverdueCount('14', 4); // 4 hrs SLA
+
+  // Rewarehousing Jobs
+  var rwhGr = new GlideAggregate(TABLE_NAME);
+  rwhGr.addEncodedQuery('customer_state IN17');
+  applyBranchFilter(rwhGr);
+  rwhGr.addAggregate('COUNT');
+  rwhGr.query();
+  data.rwhCount = rwhGr.next() ? rwhGr.getAggregate('COUNT') : 0;
+  data.rwhOverdue = getOverdueCount('17', 7 * 24); // 7 days SLA
+
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-15 12:09:43</sys_created_on>
+        <sys_id>26c376da930a8350a36507dbd7373c00</sys_id>
+        <sys_mod_count>17</sys_mod_count>
+        <sys_name>Agent State custom card</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_26c376da930a8350a36507dbd7373c00</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-23 11:49:49</sys_updated_on>
+        <template><![CDATA[<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+<div class="card-container" ng-if="user.logged_in || data.hasLogin">
+  
+  <!-- Assessment Card -->
+  <div class="info-card" ng-click="c.navigateTo('assess')">
+    <div class="info-title">
+      <i class="fa fa-file-text-o"></i> B/E Processed Jobs
+    </div>
+    <div class="info-number">{{data.assessCount}}</div>
+    <div class="info-overdue">
+      <i class="fas fa-exclamation-triangle"></i> {{data.assessOverdue}} jobs over 4 hours
+    </div>
+  </div>
+  
+  <!-- Duty Payment Card -->
+  <div class="info-card" ng-click="c.navigateTo('duty')">
+    <div class="info-title">
+      <i class="fas fa-money-check-alt"></i> Duty Payment Jobs
+    </div>
+    <div class="info-number">{{data.dutyCount}}</div>
+  	<div class="info-overdue">
+      <i class="fas fa-exclamation-triangle"></i> {{data.dutyOverdue}} jobs over 2 hours
+    </div>
+  </div>
+  
+  <!-- Examination Card -->
+  <div class="info-card" ng-click="c.navigateTo('exam')">
+    <div class="info-title">
+      <i class="fas fa-clipboard-list"></i> B/E Examination Jobs
+    </div>
+    <div class="info-number">{{data.examCount}}</div>
+  	<div class="info-overdue">
+      <i class="fas fa-exclamation-triangle"></i> {{data.examOverdue}} jobs over 3 hours
+    </div>
+  </div>
+  
+  <!-- OOC Card -->
+  <div class="info-card" ng-click="c.navigateTo('ooc')">
+    <div class="info-title">
+      <i class="fas fa-stamp"></i> B/E OOC Jobs
+    </div>
+    <div class="info-number">{{data.oocCount}}</div>
+    <div class="info-overdue">
+      <i class="fas fa-exclamation-triangle"></i> {{data.oocOverdue}} jobs over 4 hours
+    </div>
+  </div>
+  
+  <!-- Rewarehousing Card -->
+  <div class="info-card" ng-click="c.navigateTo('reware')">
+    <div class="info-title">
+      <i class="fas fa-warehouse"></i> Rewarehousing Jobs
+    </div>
+    <div class="info-number">{{data.rwhCount}}</div>
+    <div class="info-overdue">
+      <i class="fas fa-exclamation-triangle"></i> {{data.rwhOverdue}} jobs over 7 days
+    </div>
+  </div>
+
+</div>]]></template>
+    </sp_widget>
+</record_update>

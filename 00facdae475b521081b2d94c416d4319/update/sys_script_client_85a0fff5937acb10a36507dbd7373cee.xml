@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field>organization_name</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>onChangeBEType</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+
+    if (isLoading) {
+        return;
+    }
+
+    var FIELD = 'type_of_bill_of_entry';
+
+    // Importer cleared: nothing to choose
+    if (!newValue) {
+        g_form.clearValue(FIELD);
+        g_form.clearOptions(FIELD);
+        g_form.setReadOnly(FIELD, true);
+        return;
+    }
+
+    g_form.setReadOnly(FIELD, false);
+    g_form.clearValue(FIELD);
+
+    var ga = new GlideAjax('x_satr_project_a_0.OrganizationBETypeAjax');
+    ga.addParam('sysparm_name', 'getBETypes');
+    ga.addParam('sysparm_org_id', newValue);
+
+    ga.getXMLAnswer(function(answer) {
+
+        console.log('BE Type Response = ' + answer);
+
+        // another importer picked meanwhile
+        if (g_form.getValue('organization_name') !== newValue) {
+            return;
+        }
+
+        var beTypes = [];
+        try {
+            beTypes = answer ? JSON.parse(answer) : [];
+        } catch (e) {
+            beTypes = [];
+        }
+
+        // nothing came back: keep the current options instead of an empty list
+        if (!beTypes || !beTypes.length) {
+            console.warn('BE Type: no BE types returned for this importer ' +
+                '(blocked call or none configured) - options left unchanged');
+            return;
+        }
+
+        g_form.clearOptions(FIELD);
+        for (var i = 0; i < beTypes.length; i++) {
+            g_form.addOption(FIELD, beTypes[i].value, beTypes[i].label);
+        }
+    });
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-20 10:12:32</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>85a0fff5937acb10a36507dbd7373cee</sys_id>
+        <sys_mod_count>4</sys_mod_count>
+        <sys_name>onChangeBEType</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_85a0fff5937acb10a36507dbd7373cee</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-03 06:45:47</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

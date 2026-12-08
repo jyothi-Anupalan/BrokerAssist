@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_item_details_bonds_and_certificates</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>	Initialize Certificate Item Quantities</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[
+(function executeRule(current, previous) {
+
+    function getNumericValue(value) {
+
+        if (value === null || value === undefined || value === '') {
+            return 0;
+        }
+
+        value = String(value);
+
+        if (value.indexOf(';') !== -1) {
+            var parts = value.split(';');
+            value = parts[parts.length - 1];
+        }
+
+        value = value.replace(/,/g, '');
+        value = value.replace(/[^\d.-]/g, '');
+
+        var number = parseFloat(value);
+
+        return isNaN(number) ? 0 : number;
+    }
+
+    // INSERT: Initialize certificate values
+
+    if (current.operation() == 'insert') {
+
+        var quantity = getNumericValue(
+            current.getValue('qty')
+        );
+
+        var dutySaved = getNumericValue(
+            current.getValue('duty_saved')
+        );
+
+        current.setValue('drawn_quantity', 0);
+        current.setValue('balance_quantity', quantity);
+
+        current.setValue('drawn_amount', 0);
+        current.setValue('balance_amount', dutySaved);
+    }
+
+    // UPDATE: Recalculate quantity balance
+
+    if (
+        current.operation() == 'update' &&
+        current.qty.changes()
+    ) {
+
+        var totalQuantity = getNumericValue(
+            current.getValue('qty')
+        );
+
+        var drawnQuantity = getNumericValue(
+            current.getValue('drawn_quantity')
+        );
+
+        current.setValue(
+            'balance_quantity',
+            totalQuantity - drawnQuantity
+        );
+    }
+
+    // UPDATE: Recalculate amount balance
+
+    if (
+        current.operation() == 'update' &&
+        current.duty_saved.changes()
+    ) {
+
+        var totalDutySaved = getNumericValue(
+            current.getValue('duty_saved')
+        );
+
+        var drawnAmount = getNumericValue(
+            current.getValue('drawn_amount')
+        );
+
+        current.setValue(
+            'balance_amount',
+            totalDutySaved - drawnAmount
+        );
+    }
+
+})(current, previous);
+]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhuri@cargomen.com</sys_created_by>
+        <sys_created_on>2026-12-02 10:08:48</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>7cf513db2b7c1b1035c0fedfce91bfe4</sys_id>
+        <sys_mod_count>6</sys_mod_count>
+        <sys_name>	Initialize Certificate Item Quantities</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_7cf513db2b7c1b1035c0fedfce91bfe4</sys_update_name>
+        <sys_updated_by>madhuri@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-12-03 11:03:28</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=7cf513db2b7c1b1035c0fedfce91bfe4"/>
+</record_update>

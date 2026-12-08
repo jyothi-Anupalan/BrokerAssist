@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>standard</category>
+        <client_script><![CDATA[function($scope, $timeout, $element) {
+  var eventNames = {
+    setBreadcrumbs: 'widget-filter-breadcrumbs.setBreadcrumbs'
+  };
+
+  // Initialize scope variables
+  $scope.showFilter = false;
+  $scope.filterMsg = $scope.data.showMsg;
+  $scope.isFilterApplied = false;
+
+  // Debounce function for performance
+  function debounce(func, wait) {
+    var timeout;
+    return function() {
+      var context = this, args = arguments;
+      clearTimeout(timeout);
+      timeout = setTimeout(function() {
+        func.apply(context, args);
+      }, wait);
+    };
+  }
+
+  // Filter adjustment
+  $scope.adjustFilter = function(breadcrumb, remove) {
+    var newQuery = remove ? breadcrumb.ifRemoved : breadcrumb.value;
+    $scope.$emit('widget-filter-breadcrumbs.queryModified', massageEncodedQuery(newQuery));
+    $scope.isFilterApplied = true;
+  };
+
+  // Toggle filter visibility
+  $scope.clickFilter = function() {
+    $scope.showFilter = !$scope.showFilter;
+    $scope.filterMsg = $scope.showFilter ? $scope.data.hideMsg : $scope.data.showMsg;
+    
+    // Focus on first filter input when opened
+    if ($scope.showFilter) {
+      $timeout(function() {
+        var firstInput = $element.find('.filter-container input').first();
+        if (firstInput.length) firstInput.focus();
+      }, 100);
+    }
+  };
+
+  // Apply filter explicitly
+  $scope.applyFilter = function() {
+    $scope.$broadcast("snfilter:run_filter");
+    $scope.showFilter = false;
+    $scope.filterMsg = $scope.data.showMsg;
+    $scope.isFilterApplied = true;
+  };
+
+  // Reset filter
+  $scope.resetFilter = function() {
+    $scope.$broadcast("snfilter:reset_filter");
+    $scope.$emit('widget-filter-breadcrumbs.queryModified', '');
+    $scope.isFilterApplied = false;
+  };
+
+  // Event listeners
+  $scope.$on(eventNames.setBreadcrumbs, function(e, data, newQuery) {
+    $scope.data = data;
+    $scope.$broadcast("snfilter:initialize_query", massageEncodedQuery(newQuery));
+    $scope.isFilterApplied = !!newQuery;
+  });
+
+  $scope.$on("snfilter:update_query", debounce(function(e, query) {
+    e.stopPropagation();
+    e.preventDefault();
+    $scope.$emit('widget-filter-breadcrumbs.queryModified', massageEncodedQuery(query));
+    $scope.isFilterApplied = true;
+  }, 300));
+
+  $scope.$on("snbreadcrumbs:toggle_filter", function(e) {
+    e.stopPropagation();
+    e.preventDefault();
+    $scope.showFilter = false;
+    $scope.filterMsg = $scope.data.showMsg;
+    $element.find('#filterToggle').focus();
+  });
+
+  $scope.$on("snfilter:run_filter", function(e) {
+    $element.find('#filterToggle').focus();
+  });
+
+  // Helper function
+  function massageEncodedQuery(query) {
+    return (query) ? query.replace(/CONTAINS/g, "LIKE").replace(/DOES NOT CONTAIN/g, "NOT LIKE") : query;
+  }
+}]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* Enhanced CSS */
+.breadcrumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 15px 0;
+  padding: 10px;
+  background: #f5f5f5;
+  border-radius: 4px;
+}
+
+.filter-toggle-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: white;
+  transition: all 0.2s;
+}
+
+.filter-toggle-btn:hover {
+  background: #f0f0f0;
+}
+
+.filter-icon {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background-image: url('data:image/svg+xml;utf8,&lt;svg ... &gt;&lt;/svg&gt;');
+}
+
+.breadcrumb-trail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sp-breadcrumb-link {
+  padding: 4px 8px;
+  background: #e9ecef;
+  border-radius: 4px;
+  color: #495057;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.2s;
+}
+
+.sp-breadcrumb-link:hover {
+  background: #dee2e6;
+}
+
+.sp-breadcrumb-link.active {
+  background: #007bff;
+  color: white;
+}
+
+.remove-condition {
+  margin-left: 4px;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  opacity: 0.7;
+}
+
+.remove-condition:hover {
+  opacity: 1;
+}
+
+.filter-container {
+  margin: 10px 0;
+  padding: 15px;
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+}
+
+.filter-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 15px;
+  padding-top: 15px;
+  border-top: 1px solid #eee;
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id/>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {  }]]></link>
+        <name>Copy of Filter Breadcrumbs</name>
+        <option_schema>[{"hint":"Table to be used to generate breadcrumbs","name":"table","section":"Data","label":"Table","type":"string"},{"name":"query","section":"Data","label":"Query","type":"string"},{"hint":"If enabled, a filter button prompt will be added to the breadcrumb list","name":"enable_filter","default_value":"false","section":"Behavior","label":"Enable Filter","type":"boolean"}]</option_schema>
+        <public>true</public>
+        <roles/>
+        <script><![CDATA[// Server Script - Add more context to breadcrumbs
+(function() {
+  var table = options.table || input.table;
+  var query = options.query || input.query || "";
+  
+  // Get breadcrumbs with additional context
+  data.breadcrumbs = $sp.getFilterBreadcrumbs(table, query, null).map(function(crumb) {
+    return {
+      label: crumb.label,
+      value: crumb.value,
+      ifRemoved: crumb.ifRemoved,
+      field: crumb.field,       // Add field info
+      operator: crumb.operator, // Add operator info
+      displayValue: crumb.displayValue // Add display value
+    };
+  });
+  
+  data.enable_filter = input.enable_filter || options.enable_filter == true || options.enable_filter == "true";
+  data.showMsg = gs.getMessage('Show filter');
+  data.hideMsg = gs.getMessage('Hide filter');
+  data.filterTitle = gs.getMessage('Filter Options');
+  data.applyLabel = gs.getMessage('Apply');
+  data.resetLabel = gs.getMessage('Reset');
+
+  if (data.enable_filter) {
+    data.filterWidget = $sp.getWidget('sn-desktop-filter', {
+      table: table,
+      initialQuery: query,
+      showTitle: false // Let the parent component handle the title
+    });
+  }
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-05-29 09:08:05</sys_created_on>
+        <sys_id>8d3b90312b31e61035c0fedfce91bf84</sys_id>
+        <sys_mod_count>2</sys_mod_count>
+        <sys_name>Copy of Filter Breadcrumbs</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_8d3b90312b31e61035c0fedfce91bf84</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-05-29 09:15:10</sys_updated_on>
+        <template><![CDATA[<!-- HTML - Add more intuitive controls -->
+<div class="breadcrumbs">
+  <button type="button"
+          role="button"
+          id="filterToggle"
+          ng-show="data.enable_filter"
+          ng-click="clickFilter()"
+          class="icon-filter btn btn-link filter-toggle-btn"
+          aria-expanded="{{showFilter}}">
+    <span class="filter-icon"></span>
+    <span class="filter-label">{{filterMsg}}</span>
+  </button>
+  
+  <div class="breadcrumb-trail">
+    <span ng-repeat="crumb in data.breadcrumbs track by crumb.value">
+      <span class="breadcrumb-separator" ng-if="!$first">›</span>
+      <a href="javascript:void(0)" 
+         class="sp-breadcrumb-link" 
+         ng-click="adjustFilter(crumb, false)"
+         ng-class="{active: $last}">
+         {{crumb.label}}
+         <span class="remove-condition" ng-click="adjustFilter(crumb, true); $event.stopPropagation()" 
+               title="Remove this condition">×</span>
+      </a>
+    </span>
+  </div>
+</div>
+
+<div class="filter-container" ng-if="data.enable_filter" ng-show="showFilter" ng-class="{expanded: showFilter}">
+  <sp-widget widget="data.filterWidget"></sp-widget>
+  <div class="filter-actions">
+    <button class="btn btn-primary" ng-click="applyFilter()">Apply</button>
+    <button class="btn btn-default" ng-click="resetFilter()">Reset</button>
+  </div>
+</div>]]></template>
+    </sp_widget>
+</record_update>

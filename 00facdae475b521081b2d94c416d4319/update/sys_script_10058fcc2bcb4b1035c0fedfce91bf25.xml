@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>false</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_item_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Product master Notification</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous) {
+
+    // =====================================================
+    // 1. Product Master must NOT be found
+    // =====================================================
+
+    if (current.getValue('pm_found') == '1') {
+        return;
+    }
+
+
+    // =====================================================
+    // 2. Transaction must exist
+    // =====================================================
+
+    if (!current.getValue('transaction')) {
+        return;
+    }
+
+
+    // =====================================================
+    // 3. Get Parent Transaction
+    // =====================================================
+
+    var parentTransaction = new GlideRecord(
+        'x_satr_project_a_0_transaction'
+    );
+
+    if (!parentTransaction.get(current.getValue('transaction'))) {
+        return;
+    }
+
+
+    // =====================================================
+    // 4. Check Transaction-level notification flag
+    // =====================================================
+
+    if (parentTransaction.getValue('product_master_notification') == 'true') {
+        return;
+    }
+
+
+    // =====================================================
+    // 5. Get Primary Contact
+    // =====================================================
+
+    var contact = '';
+
+    // -----------------------------------------------------
+    // Option A:
+    // Primary contact directly on Transaction
+    // -----------------------------------------------------
+
+    if (parentTransaction.primary_contact &&
+        parentTransaction.primary_contact.email) {
+
+        contact = parentTransaction.primary_contact.getValue();
+
+    }
+
+
+    // -----------------------------------------------------
+    // Option B:
+    // Primary contact inside Importer
+    // -----------------------------------------------------
+
+    else if (
+        parentTransaction.x_satr_project_a_0_importer_name &&
+        parentTransaction.x_satr_project_a_0_importer_name.primary_contact &&
+        parentTransaction.x_satr_project_a_0_importer_name.primary_contact.email
+    ) {
+
+        contact =
+            parentTransaction
+                .x_satr_project_a_0_importer_name
+                .primary_contact
+                .getValue();
+    }
+
+
+    // =====================================================
+    // 6. Contact not found
+    // =====================================================
+
+    if (!contact) {
+
+        gs.error(
+            'Product Master notification: Primary contact not found for Transaction ' +
+            parentTransaction.getDisplayValue('number')
+        );
+
+        return;
+    }
+
+
+    // =====================================================
+    // 7. Check if notification already exists
+    // =====================================================
+
+    var existingNotification = new GlideRecord(
+        'x_satr_project_a_0_notifications'
+    );
+
+    existingNotification.addQuery(
+        'import_transaction',
+        parentTransaction.getUniqueValue()
+    );
+
+    existingNotification.setLimit(1);
+    existingNotification.query();
+
+
+    // -----------------------------------------------------
+    // Notification already exists
+    // -----------------------------------------------------
+
+    if (existingNotification.next()) {
+
+        // Make sure Transaction flag is also updated
+        parentTransaction.setValue(
+            'product_master_notification',
+            true
+        );
+
+        parentTransaction.update();
+
+        return;
+    }
+
+
+    // =====================================================
+    // 8. Mark notification as sent BEFORE inserting
+    // =====================================================
+
+    parentTransaction.setValue(
+        'product_master_notification',
+        true
+    );
+
+    parentTransaction.update();
+
+
+    // =====================================================
+    // 9. Create ONE notification
+    // =====================================================
+
+    var not = new GlideRecord(
+        'x_satr_project_a_0_notifications'
+    );
+
+    not.initialize();
+
+
+    // Customer / Primary Contact
+    not.setValue(
+        'user',
+        contact
+    );
+
+
+    // Parent Transaction
+    not.setValue(
+        'import_transaction',
+        parentTransaction.getUniqueValue()
+    );
+
+
+    // Description
+    not.setValue(
+        'description',
+        'Transaction ' +
+        parentTransaction.getDisplayValue('number') +
+        ' is kept on hold because Product Master is not available for one or more items.'
+    );
+
+
+    // Transaction URL
+    not.setValue(
+        'url',
+        '/acp?id=form&table=x_satr_project_a_0_transaction&sys_id=' +
+        parentTransaction.getUniqueValue() +
+        '&view=mobile'
+    );
+
+
+    // Insert notification
+    not.insert();
+
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-27 06:42:14</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>10058fcc2bcb4b1035c0fedfce91bf25</sys_id>
+        <sys_mod_count>3</sys_mod_count>
+        <sys_name>Product master Notification</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_10058fcc2bcb4b1035c0fedfce91bf25</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-27 07:03:22</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=10058fcc2bcb4b1035c0fedfce91bf25"/>
+</record_update>

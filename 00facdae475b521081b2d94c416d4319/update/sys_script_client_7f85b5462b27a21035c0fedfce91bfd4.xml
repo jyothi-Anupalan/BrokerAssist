@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>false</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field>rodtep_claim</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>OnchageOfRodtepCalculations</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+
+
+    // if (isLoading) return;
+    // if (g_scratchpad.rodtepToggleRunning) return;
+
+    // g_scratchpad.rodtepToggleRunning = true;
+
+    // var fields = [
+    //     'rodtep_amount_inr',
+    //     'quantit0',
+    //     'cap_value',
+    //     'cap_unit_of_measurement',
+    //     'rate',
+    //     'unit_of_measurement',
+    //     'cap_value_per_units'
+    // ];
+
+    // if (!g_scratchpad.rodtepBackup)
+    //     g_scratchpad.rodtepBackup = {};
+
+    // // backup when leaving YES
+    // if (oldValue === 'yes' && (newValue === 'no' || newValue === 'not_applicable')) {
+    //     fields.forEach(function(f) {
+    //         if (g_scratchpad.rodtepBackup[f] === undefined) {
+    //             g_scratchpad.rodtepBackup[f] = g_form.getValue(f);
+    //         }
+    //     });
+    // }
+
+    // // NO / NA
+    // if (newValue === 'no' || newValue === 'not_applicable') {
+    //     fields.forEach(function(f) {
+    //         g_form.setValue(f, '');
+    //         g_form.setReadOnly(f, true);
+    //     });
+    // }
+
+    // // YES
+    // else if (newValue === 'yes') {
+    //     fields.forEach(function(f) {
+    //         if (g_scratchpad.rodtepBackup[f] !== undefined) {
+    //             g_form.setValue(f, g_scratchpad.rodtepBackup[f]);
+    //         }
+    //         g_form.setReadOnly(f, false);
+    //     });
+    // }
+
+    // setTimeout(function() {
+    //     g_scratchpad.rodtepToggleRunning = false;
+
+    //     // run calculation ONCE
+    //     if (typeof calculateRodtep === 'function') {
+    //         calculateRodtep();
+    //     }
+    // }, 0);
+
+    // Temporary storage for last YES values
+    if (isLoading) return;
+
+    var rateField = 'rate';
+    var amountField = 'rodtep_amount_inr';
+
+    // NO / NA → clear and make read-only
+    if (newValue !== 'yes') {
+        g_form.setValue(rateField, '');
+        g_form.setValue(amountField, '');
+        g_form.setReadOnly(rateField, true);
+        g_form.setReadOnly(amountField, true);
+
+        g_form.addInfoMessage("RODTEP Claim set to NO/NA → Rate and Amount cleared and read-only.");
+        return;
+    }
+
+    // YES → make fields editable first
+    g_form.setReadOnly(rateField, false);
+    g_form.setReadOnly(amountField, false);
+
+    var schemeCode = g_form.getValue('scheme_code');
+    var hsn = g_form.getValue('ritc_hsn_code');
+    var transaction = g_form.getValue('export_transaction');
+
+    if (!schemeCode || !hsn) return;
+
+    // Get scheme reference
+    g_form.getReference('scheme_code', function (schemeRef) {
+        if (!schemeRef) return;
+
+        var desc = (schemeRef.u_scheme_description || '').toLowerCase();
+
+        // Get transaction reference
+        g_form.getReference('export_transaction', function (transRef) {
+            if (!transRef) return;
+
+            var sbType = (transRef.sb_type || '').toLowerCase();
+
+            // NFEI → force NO/NA
+            if (desc === 'nfei') {
+                g_form.setValue('rodtep_claim', 'no');
+                g_form.setValue('igst_pymt_status', 'na_not_applicable');
+                g_form.setValue(rateField, '');
+                g_form.setValue(amountField, '');
+                g_form.setReadOnly(rateField, true);
+                g_form.setReadOnly(amountField, true);
+
+                g_form.addInfoMessage("NFEI scheme → RODTEP Claim set to NO, Rate and Amount cleared.");
+                return;
+            }
+
+            // Get HSN reference
+            g_form.getReference('ritc_hsn_code', function (hsnRef) {
+                if (!hsnRef) return;
+
+                var hsnCode = (hsnRef.u_hsn_code || hsnRef.name || '').toString().trim();
+
+                var useSchemeMethod =
+                    desc.includes('advance') ||
+                    desc.includes('deec') ||
+                    desc.includes('eou') ||
+                    sbType.includes('sez');
+
+                var gaMethod = useSchemeMethod
+                    ? 'rodtepAutopopulationSchemeCode'
+                    : 'rodtepAutopopulation';
+
+                var ga = new GlideAjax('LoadDetails');
+                ga.addParam('sysparm_name', gaMethod);
+                ga.addParam('sysparm_hsn', hsnCode);
+
+                if (!useSchemeMethod)
+                    ga.addParam('sysparm_transaction', transaction);
+
+                ga.getXMLAnswer(function (response) {
+                    if (!response) return;
+
+                    var obj = JSON.parse(response);
+                    if (!obj) return;
+
+                    // Make sure fields are editable before setting values
+                    g_form.setReadOnly(rateField, false);
+                    g_form.setReadOnly(amountField, false);
+
+                    // Set cap value
+                    g_form.setValue('cap_value', obj.u_cap_rs_per_uqc || '');
+
+                    // Set rate
+                    var rate = 0;
+                    if (obj.u_rate_as_age_of_fob) {
+                        rate = parseFloat(obj.u_rate_as_age_of_fob || 0).toFixed(1);
+                        g_form.setValue(rateField, rate);
+                    }
+
+                    // Calculate rodtep amount
+                    var capValue = parseFloat(obj.u_cap_rs_per_uqc || 0);
+                    var qty = parseFloat(g_form.getValue('quantit0') || 0);
+                    var rodtepAmount = capValue > 0 ? capValue * qty : qty * parseFloat(rate || 0);
+                    g_form.setValue(amountField, rodtepAmount.toFixed(4));
+
+                    g_form.addInfoMessage("RODTEP Claim YES → Rate and Amount recalculated successfully.");
+                });
+            });
+        });
+    });
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-25 10:14:20</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>7f85b5462b27a21035c0fedfce91bfd4</sys_id>
+        <sys_mod_count>129</sys_mod_count>
+        <sys_name>OnchageOfRodtepCalculations</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_7f85b5462b27a21035c0fedfce91bfd4</sys_update_name>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2026-01-08 19:34:58</sys_updated_on>
+        <table>x_satr_project_a_0_export_item_details</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

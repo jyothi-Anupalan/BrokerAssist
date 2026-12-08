@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>false</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_item_details</collection>
+        <condition>current.exbond_quantity.changes() || current.item_value.changes()</condition>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Delete_items_Exbond</name>
+        <order>200</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+    var P = 'x_satr_project_a_0_';
+    var intoBond = current.transaction.into_bond + '';
+    var invSl = current.getValue('inbond_inv_sl_no');
+    var itemSl = current.getValue('inbond_item_sl_no');
+
+    // ---------------------------------------------------------------
+    // 1. Balance of the in-bond line
+    // ---------------------------------------------------------------
+    if (intoBond && invSl && itemSl) {
+        var src = new GlideRecord(P + 'item_details');
+        src.addQuery('invoice_item.transaction_number', intoBond);
+        src.addQuery('invoice_item.invoice_si_no', invSl);
+        src.addQuery('item_serial_no', itemSl);
+        src.setLimit(1);
+        src.query();
+        var hasSource = src.next();
+
+        // Ex-bond quantity of every ex-bond line of this in-bond line
+        var used = 0;
+        var agg = new GlideAggregate(P + 'item_details');
+        agg.addQuery('transaction.into_bond', intoBond);
+        agg.addQuery('inbond_inv_sl_no', invSl);
+        agg.addQuery('inbond_item_sl_no', itemSl);
+        agg.addAggregate('SUM', 'exbond_quantity');
+        agg.setGroup(false);
+        agg.query();
+        if (agg.next()) {
+            used = parseFloat(agg.getAggregate('SUM', 'exbond_quantity')) || 0;
+        }
+
+        var inbondQty = hasSource ? (parseFloat(src.getValue('quantit0')) || 0) :
+            (parseFloat(current.getValue('inbond_quantity')) || 0);
+        var balance = Math.max(0, inbondQty - used);
+
+        var ex = new GlideRecord(P + 'item_details');
+        ex.addQuery('transaction.into_bond', intoBond);
+        ex.addQuery('inbond_inv_sl_no', invSl);
+        ex.addQuery('inbond_item_sl_no', itemSl);
+        ex.query();
+        var linesSet = 0;
+        while (ex.next()) {
+            if (parseFloat(ex.getValue('balance_quantity')) !== balance ||
+                parseFloat(ex.getValue('exbond_balance_quantity')) !== balance) {
+                ex.setValue('balance_quantity', balance);
+                ex.setValue('exbond_balance_quantity', balance);
+                ex.setWorkflow(false);
+                ex.update();
+                linesSet++;
+            }
+        }
+        gs.info('ExBond balance: ' + invSl + '/' + itemSl + ' | in-bond qty ' + inbondQty + ' | taken ' + used +
+            ' | balance ' + balance + ' | ex-bond lines set ' + linesSet + ' | in-bond line found ' + hasSource);
+
+        if (hasSource && parseFloat(src.getValue('exbond_balance_quantity')) !== balance) {
+            src.setValue('exbond_balance_quantity', balance);
+            src.setWorkflow(false);
+            src.update();
+        }
+
+        if (hasSource) {
+            // In-bond invoice: can it still be ex-bonded? Yes while ANY of its
+            // items has a balance left, no when none has (one query)
+            var inInvoiceId = src.getValue('invoice_item');
+            var left = new GlideRecord(P + 'item_details');
+            left.addQuery('invoice_item', inInvoiceId);
+            left.addQuery('exbond_balance_quantity', '>', 0);
+            left.setLimit(1);
+            left.query();
+            var hasBalance = left.hasNext();
+            var inInvoice = new GlideRecord(P + 'invoice_details');
+            if (inInvoice.get(inInvoiceId)) {
+                var flagNow = inInvoice.getValue('ex_bond_balance');
+                if ((flagNow == '1' || flagNow == 'true') !== hasBalance) {
+                    inInvoice.setValue('ex_bond_balance', hasBalance);
+                    inInvoice.setWorkflow(false);
+                    inInvoice.update();
+                }
+                gs.info('ExBond balance: in-bond invoice ' + inInvoice.getValue('invoice_number') +
+                    ' | items with balance left: ' + (hasBalance ? 'yes' : 'none') + ' | ex_bond_balance = ' + hasBalance);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // 2. Ex-bond invoice value = sum of its remaining lines
+    //    (freight / insurance / misc follow by the invoice rule)
+    // ---------------------------------------------------------------
+    var invoiceId = current.getValue('invoice_item');
+    if (!invoiceId) {
+        return;
+    }
+    var total = 0;
+    var sum = new GlideAggregate(P + 'item_details');
+    sum.addQuery('invoice_item', invoiceId);
+    sum.addAggregate('SUM', 'item_value');
+    sum.setGroup(false);
+    sum.query();
+    if (sum.next()) {
+        total = parseFloat(sum.getAggregate('SUM', 'item_value')) || 0;   // 0 when no lines are left
+    }
+
+    var inv = new GlideRecord(P + 'invoice_details');
+    if (inv.get(invoiceId) && parseFloat(inv.getValue('invoice_value')) !== parseFloat(total.toFixed(4))) {
+        inv.setValue('invoice_value', total.toFixed(4));
+        inv.update();
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-27 05:41:12</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>7910053b2bc4175035c0fedfce91bfc3</sys_id>
+        <sys_mod_count>1</sys_mod_count>
+        <sys_name>Delete_items_Exbond</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_7910053b2bc4175035c0fedfce91bfc3</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-27 05:41:32</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=7910053b2bc4175035c0fedfce91bfc3"/>
+</record_update>

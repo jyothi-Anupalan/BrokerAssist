@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description>Organization Type = Vendor &gt; Hide Users, Import E-Sanchit, RepositoryExport, E-Sanchit Repository, AD Code, Bonds and Certificates, Warehouses, Schemes and Licences, Product Master, SVB Master, Insurance Tabs, and also  dispaly importer type choices based on vendor.</description>
+        <field>organization_type</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name> Related list for vendor type of org</name>
+        <order/>
+        <script><![CDATA[// function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+//   //UPDATE
+//     if (isLoading) {
+//         return;
+//     }
+
+
+//     var type = newValue;
+
+//     var relatedLists = [
+//         'sys_user',
+//         'x_satr_project_a_0_e_sanchit_master',
+//         'x_satr_project_a_0_export_e_sanchit',
+//         'x_satr_project_a_0_bank_master',
+//         'x_satr_project_a_0_bond',
+//         'x_satr_project_a_0_warehouse',
+//         'x_satr_project_a_0_license',
+//         'x_satr_project_a_0_product_master',
+//         'x_satr_project_a_0_relationship_master'
+//     ];
+
+//     if (type == 'vendor') {
+
+//         relatedLists.forEach(function(listName) {
+//             g_form.hideRelatedList(listName);
+//         });
+
+//         g_form.setSectionDisplay('insurance', false);
+
+//         g_form.setValue('entity_type', 'O-others');
+//         g_form.clearOptions('importer_type');
+//         g_form.addOption('importer_type', '', '--None--');
+//         g_form.addOption('importer_type', 'p_private', 'P-Private');
+//         g_form.addOption('importer_type', 'llp', 'P-LLP');
+//        // g_form.addOption('importer_type', 'limited', 'P-Limited');
+//         g_form.addOption('importer_type', 'partnership', 'P-Partnership');
+//         g_form.addOption('importer_type', 'proprietor', 'P-Proprietor');
+
+//         g_form.setMandatory('sales_person', false);
+//         g_form.setDisplay('sales_person', false);
+//     } else {
+
+//         relatedLists.forEach(function(listName) {
+//             g_form.showRelatedList(listName);
+//         });
+
+//         //g_form.setSectionDisplay('insurance', true);
+//         g_form.clearOptions('importer_type');
+//         g_form.addOption('importer_type', '', '--None--');
+
+//         g_form.addOption('importer_type', 'p_private', 'P-Private');
+//         g_form.addOption('importer_type', 'llp', 'P-LLP');
+//         g_form.addOption('importer_type', 'limited', 'P-Limited');
+//         g_form.addOption('importer_type', 'partnership', 'P-Partnership');
+//         g_form.addOption('importer_type', 'proprietor', 'P-Proprietor');
+//         g_form.addOption('importer_type', 'j_jobbing', 'J-Jobbing');
+//         g_form.addOption('importer_type', 'r_repair', 'R-Repair');
+//         g_form.addOption('importer_type', 'e_exhibition', 'E-Exhibition');
+//         g_form.addOption('importer_type', 'd_destruction', 'D-Destruction');
+//         g_form.addOption('importer_type', 't_sample_testing', 'T-Sample Testing');
+//         g_form.addOption('importer_type', 's_ship_store_cruise_ship_purchase', 'S-Ship Store, Cruise Ship Purchase');
+//         g_form.addOption('importer_type', 'v_vessels_charter_vessels_vessel_repair', 'V-Vessels/Charter Vessels/Vessel Repair');
+//         g_form.addOption('importer_type', 'a_new_aircraft', 'A-New Aircraft');
+//         g_form.setValue('entity_type', '');
+
+//         g_form.setDisplay('sales_person', true);
+//         g_form.setMandatory('sales_person', true);
+//     }
+
+//     if (type !== 'consignor') {
+//         g_form.setMandatory('u_state', true);
+//     } else {
+//         g_form.setMandatory('u_state', false);
+//     }
+// }
+
+function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+
+    if (isLoading) {
+        return;
+    }
+
+    var type = newValue;
+
+    var relatedLists = [
+        'sys_user',
+        'x_satr_project_a_0_e_sanchit_master',
+        'x_satr_project_a_0_export_e_sanchit',
+        'x_satr_project_a_0_bank_master',
+        'x_satr_project_a_0_bond',
+        'x_satr_project_a_0_warehouse',
+        'x_satr_project_a_0_license',
+        'x_satr_project_a_0_product_master',
+        'x_satr_project_a_0_relationship_master'
+    ];
+
+    if (type == 'vendor') {
+
+        relatedLists.forEach(function(listName) {
+            g_form.hideRelatedList(listName);
+        });
+
+        g_form.setSectionDisplay('insurance', false);
+
+        g_form.setValue('entity_type', 'O-others');
+
+        // Only rebuild the option list if it isn't already the vendor-restricted
+        // set. This prevents the same 4 options from being appended a second
+        // time when both the onChange and onLoad versions of this rebuild run
+        // within the same form lifecycle (e.g. change -> save -> reload).
+        var control = g_form.getControl('importer_type');
+        var alreadyVendorList = control && control.options && control.options.length === 5;
+
+        if (!alreadyVendorList) {
+            var currentIncorporateType = g_form.getValue('importer_type');
+
+            g_form.clearOptions('importer_type');
+            g_form.addOption('importer_type', '', '--None--');
+            g_form.addOption('importer_type', 'P-private', 'P-Private');
+            g_form.addOption('importer_type', 'P-llp', 'P-LLP');
+            g_form.addOption('importer_type', 'P-partnership', 'P-Partnership');
+            g_form.addOption('importer_type', 'P-proprietor', 'P-Proprietor');
+
+            var vendorIncorporateTypes = ['P-private', 'P-llp', 'P-partnership', 'P-proprietor'];
+            if (currentIncorporateType && vendorIncorporateTypes.indexOf(currentIncorporateType) !== -1) {
+                g_form.setValue('importer_type', currentIncorporateType);
+            }
+        }
+
+        g_form.setMandatory('sales_person', false);
+        g_form.setDisplay('sales_person', false);
+
+
+
+    } else {
+
+        // Show related lists
+        relatedLists.forEach(function(listName) {
+            g_form.showRelatedList(listName);
+        });
+
+        // Non-vendor must not retain Vendor entity type
+        g_form.setValue('entity_type', '');
+
+        // Restore ALL incorporation type choices
+        g_form.clearOptions('importer_type');
+        g_form.addOption('importer_type', '', '--None--');
+        g_form.addOption('importer_type', 'P-private', 'P-Private');
+        g_form.addOption('importer_type', 'P-llp', 'P-LLP');
+        g_form.addOption('importer_type', 'P-limited', 'P-Limited');
+        g_form.addOption('importer_type', 'P-partnership', 'P-Partnership');
+        g_form.addOption('importer_type', 'P-proprietor', 'P-Proprietor');
+        g_form.addOption('importer_type', 'J_jobbing', 'J-Jobbing');
+        g_form.addOption('importer_type', 'R_repair', 'R-Repair');
+        g_form.addOption('importer_type', 'E_exhibition', 'E-Exhibition');
+        g_form.addOption('importer_type', 'D_destruction', 'D-Destruction');
+        g_form.addOption('importer_type', 'T_sample_testing', 'T-Sample Testing');
+        g_form.addOption('importer_type', 'S_ship_store_cruise_ship_purchase', 'S-Ship Store, Cruise Ship Purchase');
+        g_form.addOption('importer_type', 'V_vessels_charter_vessels_vessel_repair', 'V-Vessels/Charter Vessels/Vessel Repair');
+        g_form.addOption('importer_type', 'A_new_aircraft', 'A-New Aircraft');
+
+        // Sales person required for non-vendor
+        g_form.setDisplay('sales_person', true);
+        g_form.setMandatory('sales_person', true);
+    }
+
+    // State mandatory logic
+    if (type !== 'consignor') {
+        g_form.setMandatory('u_state', true);
+    } else {
+        g_form.setMandatory('u_state', false);
+    }
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-06-10 10:52:06</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>448fc2472b55c71035c0fedfce91bfc9</sys_id>
+        <sys_mod_count>50</sys_mod_count>
+        <sys_name> Related list for vendor type of org</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_448fc2472b55c71035c0fedfce91bfc9</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-19 13:00:33</sys_updated_on>
+        <table>x_satr_project_a_0_organization_directory</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

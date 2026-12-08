@@ -1,0 +1,298 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ws_operation">
+    <sys_ws_operation action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <consumes>application/json,application/xml,text/xml</consumes>
+        <consumes_customized>false</consumes_customized>
+        <default_operation_uri/>
+        <enforce_acl/>
+        <http_method>GET</http_method>
+        <name>LSGetData</name>
+        <operation_script><![CDATA[(function process( /*RESTAPIRequest*/ request, /*RESTAPIResponse*/ response) {
+
+    var responseBody = {};
+    //
+    // Read optional mode_of_transport parameter
+    var transportMode = request.queryParams.mode_of_transport ?
+        request.queryParams.mode_of_transport[0] : '';
+
+    var transactionList = [];
+
+    var gr = new GlideRecord('x_satr_project_a_0_transaction');
+
+    // Only transactions having ICE gate location
+	gr.addQuery("active",true);
+    gr.addQuery(
+        "x_satr_project_a_0_ice_gate_location",
+        "!=",
+        ""
+    );
+
+    // Exclude completed transactions
+    gr.addQuery('ls_status', 'NOT IN', 'Created,Completed');
+    gr.addQuery('agent_state', 'NOT IN', '28,1,2');
+
+    // Created from 17-Aug-2026
+    gr.addQuery(
+        'sys_created_on',
+        '>=',
+        '2026-08-31 00:00:00'
+    );
+
+    // Optional filter by transport mode
+    if (transportMode) {
+        gr.addQuery(
+            'x_satr_project_a_0_mode_of_transport_air_sea',
+            transportMode
+        );
+    }
+
+    // Limit query to 10 records
+    gr.setLimit(50);
+
+    gr.query();
+
+    while (gr.next()) {
+
+        var transactionSysId = gr.getUniqueValue();
+
+        // --------------------------------------------------
+        // 1. Fetch Container Details
+        // --------------------------------------------------
+
+        var containerList = [];
+
+        var con = new GlideRecord(
+            "x_satr_project_a_0_containers"
+        );
+
+        con.addQuery(
+            "transaction",
+            transactionSysId
+        );
+
+        con.query();
+
+        while (con.next()) {
+
+            containerList.push({
+                "container_number": con.getValue("container_number"),
+                "container_type": con.getValue("container_type"),
+                "seal_number": con.getValue("seal_number"),
+                "type": con.getValue("type")
+            });
+        }
+
+        // --------------------------------------------------
+        // 2. Fetch Child IGM / Shipment Details
+        // --------------------------------------------------
+
+        var igmList = [];
+
+        var igmGr = new GlideRecord(
+            "x_satr_project_a_0_igm_detail"
+        );
+
+        igmGr.addQuery(
+            "igm",
+            transactionSysId
+        );
+
+        igmGr.query();
+
+        while (igmGr.next()) {
+
+            igmList.push({
+
+                "flight_number": igmGr.getValue('flight_number'),
+
+                "flight_date": igmGr.getValue('flight_dt'),
+
+                "igm_number": igmGr.getValue('igm_no'),
+
+                "igm_date": igmGr.getValue('igm_date'),
+
+                "mawb_number": igmGr.getValue('mawb_mbl_no'),
+
+                "mawb_date": igmGr.getValue('mawb_mbl_dt'),
+
+                "hawb_number": igmGr.getValue('hawb_hbl_no'),
+
+                "hawb_date": igmGr.getValue('hawb_hbl_dt'),
+
+                "package": igmGr.getValue(
+                    "total_number_of_packages"
+                ),
+
+                "gross_weight": igmGr.getValue('gross_weight'),
+
+                "chargeable_weight": igmGr.getValue('chargeable_wt'),
+
+                "voyage_no": igmGr.getValue("voyage_no"),
+
+                "gatepass_no": igmGr.getValue("gp_no"),
+
+                "gatepass_date": igmGr.getValue("gp_dt"),
+
+                "port_of_reporting": igmGr.getValue(
+                    "x_satr_project_a_0_port_of_shipment"
+                ),
+
+                "InWard_Date": igmGr.getValue("inward_date")
+            });
+        }
+
+        // --------------------------------------------------
+        // 3. Fetch Invoice Details
+        // --------------------------------------------------
+
+        var invoiceList = [];
+
+        var invoiceGr = new GlideRecord(
+            "x_satr_project_a_0_invoice_details"
+        );
+
+        invoiceGr.addQuery(
+            'transaction_number',
+            transactionSysId
+        );
+
+        invoiceGr.query();
+
+        while (invoiceGr.next()) {
+
+            invoiceList.push({
+
+                "invoice_number": invoiceGr.getValue('invoice_number'),
+
+                "currency": invoiceGr.getDisplayValue(
+                    'invoice_currency'
+                ),
+
+                "invoice_date": invoiceGr.getValue("invoice_date"),
+
+                "value": invoiceGr.getValue('invoice_value')
+            });
+        }
+
+        // --------------------------------------------------
+        // 4. Push Transaction Details
+        // --------------------------------------------------
+
+        transactionList.push({
+
+            "sys_id": transactionSysId,
+
+            "SEZ_Custom_House": gr.getDisplayValue(
+                "x_satr_project_a_0_ice_gate_location"
+            ),
+
+            "SEZ_Joint_filling": gr.getValue(
+                "x_satr_project_a_0_joint_filing"
+            ),
+
+            "SEZ_Remarks": gr.getValue("remark1"),
+
+            "SEZ_Source_of_port": gr.getValue(
+                "x_satr_project_a_0_source_of_import"
+            ),
+
+            "transport_mode": gr.getDisplayValue(
+                'x_satr_project_a_0_mode_of_transport_air_sea'
+            ),
+
+            "custom_house": gr.getDisplayValue(
+                'x_satr_project_a_0_ice_gate_location'
+            ),
+
+            "be_type": gr.getValue(
+                'type_of_bill_of_entry'
+            ),
+
+            "importer": gr.getDisplayValue(
+                'organization_name'
+            ),
+
+            "branch": gr.getDisplayValue(
+                'x_satr_project_a_0_importer_name'
+            ),
+
+            "import_ref_number": gr.getValue('number'),
+
+            "terms": gr.getDisplayValue(
+                'terms_of_invoice'
+            ),
+
+            "place": gr.getDisplayValue(
+                'x_satr_project_a_0_country_of_origin_if_same_for_all_goods_of_consignment'
+            ),
+
+            "port_of_loading": gr.getDisplayValue(
+                "x_satr_project_a_0_port_of_shipment"
+            ),
+
+            "container_details": containerList,
+
+            "igm_details": igmList,
+
+            "invoice_details": invoiceList
+        });
+    }
+
+    // --------------------------------------------------
+    // 5. Final Response
+    // --------------------------------------------------
+
+    if (transactionList.length > 0) {
+
+        responseBody = {
+
+            "status": "success",
+
+            "count": transactionList.length,
+
+            "data": transactionList
+        };
+
+        response.setStatus(200);
+
+    } else {
+
+        responseBody = {
+
+            "status": "error",
+
+            "message": "No transaction records found."
+        };
+
+        response.setStatus(200);
+    }
+
+    return responseBody;
+
+})(request, response);]]></operation_script>
+        <operation_uri>/api/x_satr_project_a_0/fetchltransactions</operation_uri>
+        <produces>application/json,application/xml,text/xml</produces>
+        <produces_customized>false</produces_customized>
+        <relative_path>/</relative_path>
+        <request_example/>
+        <requires_acl_authorization>true</requires_acl_authorization>
+        <requires_authentication>true</requires_authentication>
+        <requires_snc_internal_role>true</requires_snc_internal_role>
+        <short_description/>
+        <support_trailing_slash>false</support_trailing_slash>
+        <sys_class_name>sys_ws_operation</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-17 07:16:31</sys_created_on>
+        <sys_id>a3dc67fc2b36071035c0fedfce91bfc0</sys_id>
+        <sys_mod_count>37</sys_mod_count>
+        <sys_name>LSGetData</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ws_operation_a3dc67fc2b36071035c0fedfce91bfc0</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-13 08:31:03</sys_updated_on>
+        <web_service_definition display_value="fetchLTransactions">352bab3c2b36071035c0fedfce91bf26</web_service_definition>
+        <web_service_version/>
+    </sys_ws_operation>
+</record_update>

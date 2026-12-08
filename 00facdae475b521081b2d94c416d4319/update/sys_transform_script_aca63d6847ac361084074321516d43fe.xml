@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_transform_script">
+    <sys_transform_script action="INSERT_OR_UPDATE">
+        <active>false</active>
+        <map display_value="PRODUCT MASTER EXCEL SHEET">9e975b402ba8f2108fe3f271de91bfb3</map>
+        <order>100</order>
+        <script><![CDATA[(function transformRow(source, target, map, log, isUpdate) {
+
+    gs.info("=== Transform Script Started ===");
+
+    var hsn = source.u_harmonsized_system_hs_code || "";
+    var bcd = source.u_bcd_notn_ || "";
+    var bcd_si = source.u_bcd__sl_no_ || "";
+
+    gs.info("HSN: " + hsn + " | BCD: " + bcd + " | BCD SI: " + bcd_si);
+
+    if (bcd) {
+        var levels = [hsn, hsn.substring(0, 6), hsn.substring(0, 4), hsn.substring(0, 2)];
+
+        for (var i = 0; i < levels.length; i++) {
+            var level = levels[i];
+            if (!level) continue;
+
+            gs.info("Checking Level: " + level);
+
+            var gr = new GlideRecord('u_basic_duty_notification');
+            var query = 'u_tariff_headingSTARTSWITH' + level +
+                        '^u_tariff_headingENDSWITH' + level +
+                        '^u_notn_no=' + bcd +
+                        '^u_serial_number=' + bcd_si;
+
+            gs.info("Encoded Query: " + query);
+            gr.addEncodedQuery(query);
+            gr.query();
+
+            if (gr.next()) {
+                // Update the target field values — NO need to call target.update()
+                target.u_bcd = gr.sys_id;
+                target.u_bcd__sl_no_ = gr.u_serial_number;
+
+                gs.info("✅ Matched Record Found | u_bcd: " + target.u_bcd + " | Serial: " + target.u_bcd__sl_no_);
+                break;
+            }
+        }
+    } else {
+        gs.info("❌ BCD value missing, skipping record");
+    }
+
+    gs.info("=== Transform Script Completed ===");
+
+})(source, target, map, log, action === "update");
+]]></script>
+        <sys_class_name>sys_transform_script</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-10-09 11:28:00</sys_created_on>
+        <sys_id>aca63d6847ac361084074321516d43fe</sys_id>
+        <sys_mod_count>4</sys_mod_count>
+        <sys_name>onAfter</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_transform_script_aca63d6847ac361084074321516d43fe</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-10-09 13:00:48</sys_updated_on>
+        <when>onAfter</when>
+    </sys_transform_script>
+</record_update>

@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_ui_action">
+    <sys_ui_action action="INSERT_OR_UPDATE">
+        <action_name>re_extract</action_name>
+        <active>true</active>
+        <client>false</client>
+        <client_script_v2><![CDATA[function onClick(g_form) {
+
+}]]></client_script_v2>
+        <comments/>
+        <condition>current.getValue('doc_intel_status') == 'fetched' &amp;&amp; !gs.action.getGlideURI().toString().startsWith('api/now/sp')</condition>
+        <form_action>true</form_action>
+        <form_button>true</form_button>
+        <form_button_icon/>
+        <form_button_v2>false</form_button_v2>
+        <form_context_menu>false</form_context_menu>
+        <form_link>false</form_link>
+        <form_menu_button_v2>false</form_menu_button_v2>
+        <form_style/>
+        <format_for_configurable_workspace>false</format_for_configurable_workspace>
+        <hint/>
+        <isolate_script>false</isolate_script>
+        <list_action>false</list_action>
+        <list_banner_button>false</list_banner_button>
+        <list_button>false</list_button>
+        <list_button_icon/>
+        <list_choice>false</list_choice>
+        <list_context_menu>false</list_context_menu>
+        <list_link>false</list_link>
+        <list_save_with_form_button>false</list_save_with_form_button>
+        <list_style/>
+        <messages/>
+        <name>ReExtract</name>
+        <onclick/>
+        <order>100</order>
+        <script><![CDATA[(function executeAction(current, action) {
+
+  var tableName = 'x_satr_project_a_0_invoice_details';
+    var invoice = new GlideRecord(tableName);
+    invoice.addQuery('transaction_number',current.sys_id);
+    invoice.query();
+
+
+    try {
+        while (invoice.next()) {
+			gs.info("iop");
+            var gsa = new GlideSysAttachment();
+            //===================================================================================
+            // STEP 1: Latest PDF on the invoice record
+            //===================================================================================
+
+            var pdfGR = new GlideRecord('sys_attachment');
+            pdfGR.addQuery('table_name', tableName);
+            pdfGR.addQuery('table_sys_id', invoice.sys_id);
+            pdfGR.addQuery('file_name', 'ENDSWITH', '.pdf');
+            //pdfGR.orderByDesc('sys_created_on');
+            pdfGR.query();
+			
+
+
+            //===================================================================================      
+            // STEP 2: Read existing PDF
+            //===================================================================================
+
+
+            while (pdfGR.next()) {
+				gs.info("ghj");
+                var oldPdfId = pdfGR.getUniqueValue();
+                var fileName = pdfGR.getValue('file_name');
+                var contentType = pdfGR.getValue('content_type');
+                var stream = gsa.getContentStream(oldPdfId);
+
+                //===================================================================================
+                // STEP 3: Delete old parsed_data.json
+                //===================================================================================
+
+                var deleteGR = new GlideRecord('sys_attachment');
+                deleteGR.addQuery('table_name', tableName);
+                deleteGR.addQuery('table_sys_id', invoice.getValue('sys_id'));
+                deleteGR.addQuery('file_name', 'CONTAINS', '.json');
+                deleteGR.query();
+
+                while (deleteGR.next()) {
+					
+                    gsa.deleteAttachment(deleteGR.getUniqueValue());
+                }
+
+                //===================================================================================
+                // STEP 4: Create new PDF attachment on the INVOICE record
+				//===================================================================================
+
+                var newAttachmentId = gsa.writeContentStream(invoice, fileName, contentType, stream);
+
+                if (!newAttachmentId) {
+                    gs.addErrorMessage('Failed to create the new PDF.');
+                  //  action.setRedirectURL(current);
+                   // return;
+                }
+
+				//===================================================================================
+                // STEP 5 : Delete old pdf
+				//===================================================================================
+
+				var deleteGRpdf = new GlideRecord('sys_attachment');
+                deleteGRpdf.addQuery('table_name', tableName);
+                deleteGRpdf.addQuery('table_sys_id', invoice.getValue('sys_id'));
+				deleteGRpdf.addQuery('file_name','CONTAINS','.pdf');
+				deleteGRpdf.query();
+				if(deleteGRpdf.next()){
+					gsa.deleteAttachment(deleteGRpdf.getUniqueValue());
+				}
+            }
+
+        }
+		
+		current.setValue('doc_intel_status','not_yet_fetched');
+		current.setValue('api_response_time','');
+		current.update();
+		
+		action.setRedirectURL(current);
+
+
+    } catch (e) {
+        gs.error('ReExtract Error: ' + e.message);
+        gs.addErrorMessage('ReExtract failed: ' + e.message);
+    }
+
+ 
+
+})(current, action);]]></script>
+        <show_form_icon_only>false</show_form_icon_only>
+        <show_insert>false</show_insert>
+        <show_list_icon_only>false</show_list_icon_only>
+        <show_multiple_update>false</show_multiple_update>
+        <show_query>false</show_query>
+        <show_update>true</show_update>
+        <sys_class_name>sys_ui_action</sys_class_name>
+        <sys_created_by>madhuri@cargomen.com</sys_created_by>
+        <sys_created_on>2026-11-21 07:06:48</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>1631cabb2ba49f1035c0fedfce91bf5c</sys_id>
+        <sys_mod_count>39</sys_mod_count>
+        <sys_name>ReExtract</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_action_1631cabb2ba49f1035c0fedfce91bf5c</sys_update_name>
+        <sys_updated_by>tharun@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-11-26 12:47:04</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <ui11_compatible>true</ui11_compatible>
+        <ui16_compatible>false</ui16_compatible>
+    </sys_ui_action>
+</record_update>

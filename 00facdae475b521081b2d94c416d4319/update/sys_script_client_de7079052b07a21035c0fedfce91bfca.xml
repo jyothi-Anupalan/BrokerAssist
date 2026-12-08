@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field>scheme_type</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Make duties zero if EOU scheme</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+    if (isLoading) {
+        return;
+    }
+    var scheme = g_form.getDisplayValue('scheme_type');
+    if (scheme == 'EOU - Export Oriented Unit') {
+        var bcd = g_form.getValue('bcd_amount').replace(/,/g, '');
+        var sws = g_form.getValue('social_welfare_surch_amount').replace(/,/g, '');
+        var igst = g_form.getValue('igst_amount').replace(/,/g, '');
+
+        g_form.setValue('bcd_amount', 0.00);
+        g_form.setValue('social_welfare_surch_amount', 0.00);
+        g_form.setValue('igst_amount', 0.00);
+
+        var duty_foregone = parseFloat(bcd) + parseFloat(sws) + parseFloat(igst);
+        g_form.setValue('foregone_duty', duty_foregone.toFixed(4));
+
+    }
+    //Type appropriate comment here, and begin script below
+  
+   // Check RODTEP
+
+    if (scheme == 'RODTEP - Remission of Duties and Taxes on') {
+
+        // Get BCD amount
+        var bcd = parseFloat(
+            (g_form.getValue('bcd_amount') || '0').replace(/,/g, '')
+        ) || 0;
+
+        // Get existing Foregone Duty
+        var foregoneDuty = parseFloat(
+            (g_form.getValue('foregone_duty') || '0').replace(/,/g, '')
+        ) || 0;
+
+        // Add BCD to existing Foregone Duty
+        var totalForegoneDuty = foregoneDuty + bcd;
+
+        // Make BCD zero
+        g_form.setValue('bcd_amount', '0.00');
+
+        // Set updated Foregone Duty
+        g_form.setValue(
+            'foregone_duty',
+            totalForegoneDuty.toFixed(4)
+        );
+    }
+
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-28 10:51:23</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>de7079052b07a21035c0fedfce91bfca</sys_id>
+        <sys_mod_count>9</sys_mod_count>
+        <sys_name>Make duties zero if EOU scheme</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_de7079052b07a21035c0fedfce91bfca</sys_update_name>
+        <sys_updated_by>subash@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-09-25 07:53:44</sys_updated_on>
+        <table>x_satr_project_a_0_item_details</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

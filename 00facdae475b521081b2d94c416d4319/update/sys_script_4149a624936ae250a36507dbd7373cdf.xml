@@ -1,0 +1,441 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>false</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_invoice_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_invoice_details">applicable_for_the_invoices=true^EQ<item endquery="false" field="applicable_for_the_invoices" goto="false" newquery="false" operator="=" or="false" value="true"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Split Values between Invoices</name>
+        <order>50</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+
+    // var txnGR = new GlideRecord('x_satr_project_a_0_transaction');
+
+    // gs.addInfoMessage("Transaction fetched: " + txnGR.sys_id);
+
+    // // current.terms_of_paymnet = txnGR.terms_of_payment;
+    // // current.nature_of_transaction = txnGR.nature_of_transaction;
+    // current.freight_currency = txnGR.freight_currency;
+    // current.freight_amoun0 = txnGR.freight_amount;
+
+    var txn = current.transaction_number;
+
+
+    // gs.addInfoMessage('Split script triggered');
+
+
+    var invTotal = parseFloat(current.invoice_value) * current.invoice_currency.u_rate_import;
+
+    var freightTotal = parseFloat(current.freight_amoun0) * current.freight_currency.u_rate_import;
+    var insuranceTotal = parseFloat(current.insurance_amoun0) * current.insurance_currency.u_rate_import;
+    var miscTotal = parseFloat(current.miscellaneous_charges_amount) * current.miscellaneous_charges_currenc0.u_rate_import;
+    var containerTotal = parseFloat(current.cost_of_containers_amount) * current.cost_of_containers_currency.u_rate_import;
+    var brokerageTotal = parseFloat(current.brokerage_and_commissions_amount) * current.brokerage_and_commissions_currency.u_rate_import;
+    var handlingTotal = parseFloat(current.handling_charges_amount) * current.handling_charges_currency.u_rate_import;
+    var packingTotal = parseFloat(current.cost_of_packing_amount) * current.cost_of_containers_currency.u_rate_import;
+    var documentTotal = parseFloat(current.documentation_amount) * current.documentation_currency.u_rate_import;
+    var goodsTotal = parseFloat(current.cost_of_goods_and_services_amount) * current.cost_of_goods_and_services_currency.u_rate_import;
+    var royaltiesTotal = parseFloat(current.royalties_and_licence_fees) * current.royalties_and_licence_fees_currency.u_rate_import;
+    var proceedTotal = parseFloat(current.value_of_proceeds_which_accrue_amount) * current.value_of_proceeds_which_accrue_currency.u_rate_import;
+    var warrantyTotal = parseFloat(current.cost_of_warranty_services_amount) * current.cost_of_containers_currency.u_rate_import;
+    var otherTotal = parseFloat(current.other_cost_or_payment_amount) * current.other_charges_and_payments_currency.u_rate_import;
+    var chargesTotal = parseFloat(current.other_charges_amount) * current.other_charges_and_payments_currency.u_rate_import;
+    var carriageTotal = parseFloat(current.other_charges_related_to_the_carriage_of_goods_amount) * current.other_charges_related_to_the_carriage_of_goods_currency.u_rate_import;
+
+    // var invTotal = 0.00;
+
+    // var freightTotal = 0.00;
+    // var insuranceTotal = 0.00;
+    // var miscTotal = 0.00;
+    // var containerTotal = 0.00;
+    // var brokerageTotal =0.00;
+    // var handlingTotal = 0.00;
+    // var packingTotal = 0.00;
+    // var documentTotal = 0.00;
+    // var goodsTotal = 0.00;
+    // var royaltiesTotal =0.00;
+    // var proceedTotal =0.00;
+    // var warrantyTotal = 0.00;
+    // var otherTotal = 0.00;
+    // var chargesTotal = 0.00;
+    // var carriageTotal = 0.00;
+
+    //Looping through invoices of the transaction and summing up each charges
+    var gr = new GlideRecord('x_satr_project_a_0_invoice_details');
+    gr.addQuery('transaction_number', txn);
+    gr.query();
+    while (gr.next()) {
+
+        invTotal += parseFloat(gr.invoice_value) * gr.invoice_currency.u_rate_import;
+        gs.info('SPLIT first loop invoice total: ' + invTotal);
+        freightTotal += parseFloat(gr.freight_amoun0) * gr.freight_currency.u_rate_import;
+        gs.info('SPLIT first loop freight total: ' + freightTotal);
+        insuranceTotal += parseFloat(gr.insurance_amoun0) * gr.insurance_currency.u_rate_import;
+        gs.info('SPLIT first loop insurance total: ' + insuranceTotal);
+        miscTotal += parseFloat(gr.miscellaneous_charges_amount) * gr.miscellaneous_charges_currenc0.u_rate_import;
+        gs.info('SPLIT first loop misc total: ' + miscTotal);
+        containerTotal += parseFloat(gr.cost_of_containers_amount) * gr.cost_of_containers_currency.u_rate_import;
+        // gs.info('SPLIT container total: ' + containerTotal);
+        brokerageTotal += parseFloat(gr.brokerage_and_commissions_amount) * gr.brokerage_and_commissions_currency.u_rate_import;
+        // gs.info('SPLIT brokerage total: ' + brokerageTotal);
+        handlingTotal += parseFloat(gr.handling_charges_amount) * gr.handling_charges_currency.u_rate_import;
+        // gs.info('SPLIT handling total: ' + handlingTotal);
+        packingTotal += parseFloat(gr.cost_of_packing_amount) * gr.cost_of_packing_currency.u_rate_import;
+        // gs.info('SPLIT packing total: ' + packingTotal);
+        documentTotal += parseFloat(gr.documentation_amount) * gr.documentation_currency.u_rate_import;
+        // gs.info('SPLIT document total: ' + documentTotal);
+        goodsTotal += parseFloat(gr.cost_of_goods_and_services_amount) * gr.cost_of_goods_and_services_currency.u_rate_import;
+        // gs.info('SPLIT goods total: ' + goodsTotal);
+        royaltiesTotal += parseFloat(gr.royalties_and_licence_fees) * gr.royalties_and_licence_fees_currency.u_rate_import;
+        // gs.info('SPLIT royalties total: ' + royaltiesTotal);
+        proceedTotal += parseFloat(gr.value_of_proceeds_which_accrue_amount) * gr.value_of_proceeds_which_accrue_currency.u_rate_import;
+        // gs.info('SPLIT proceed total: ' + proceedTotal);
+        warrantyTotal += parseFloat(gr.cost_of_warranty_services_amount) * gr.cost_of_warranty_services_currency.u_rate_import;
+        // gs.info('SPLIT warranty total: ' + warrantyTotal);
+        otherTotal += parseFloat(gr.other_cost_or_payment_amount) * gr.other_cost_or_payment_currency.u_rate_import;
+        // gs.info('SPLIT other total: ' + otherTotal);
+        chargesTotal += parseFloat(gr.other_charges_amount) * gr.other_charges_and_payments_currency.u_rate_import;
+        // gs.info('SPLIT charges total: ' + chargesTotal);
+        carriageTotal += parseFloat(gr.other_charges_related_to_the_carriage_of_goods_amount) * gr.other_charges_related_to_the_carriage_of_goods_currency.u_rate_import;
+        // gs.info('SPLIT carriage total: ' + carriageTotal);
+    }
+
+    // gs.info('Split Inv Total - '+invTotal);
+    // gs.info('Split Freight Total - '+freightTotal);
+    // gs.info('Split Insurance Total - '+insuranceTotal);
+    // gs.info('Split Miscellaneous total - '+miscTotal);
+    // gs.info('Split container total - '+containerTotal);
+    // gs.info('Split Brokerage total - '+brokerageTotal);
+    // gs.info('Split Hnadling total - '+handlingTotal);
+    // gs.info('Split Packing total - '+packingTotal);
+    // gs.info('Split Document total - '+documentTotal);
+    // gs.info('Split Gooods total - '+goodsTotal);
+    // gs.info('Split Royalties total - '+royaltiesTotal);
+    // gs.info('Split Proceed total - '+proceedTotal);
+    // gs.info('Split Warramty total - '+warrantyTotal);
+    // gs.info('Split Other total - '+otherTotal);
+    // gs.info('Split charges total - '+chargesTotal);
+    // gs.info('Split Carriage total - '+carriageTotal); 
+
+    var gr1 = new GlideRecord('x_satr_project_a_0_invoice_details');
+    gr1.addQuery('transaction_number', txn);
+    //gr1.addEncodedQuery('sys_id!=' + current.sys_id);
+    gr1.orderBy('invoice_si_no');
+    gr1.query();
+    while (gr1.next()) {
+        gs.info('SPLIT Second loop invoice sys_id:' + gr1.sys_id);
+        var sum = 0.00;
+
+        var conv_inv = parseFloat(gr1.invoice_value) * gr1.invoice_currency.u_rate_import;
+
+        //Set the ratio to split Second loop each charge
+        var ratio = conv_inv / invTotal;
+        // gs.info('Ratio - '+ratio);
+        // gs.info('Conv_inv - '+conv_inv);
+        gs.info('SPLIT Second loop ratio: ' + ratio);
+        //Assign the charges based on ratio for other invoices of this transaction if rate is not present
+        if (!current.freight_rate) {
+            gs.info('SPLIT Second loop FREIGHT RATE NOT PRESENT');
+            var freight = ratio * freightTotal;
+            var converted_freight = freight / gr1.freight_currency.u_rate_import;
+            gs.info('Split Second loop converted freight - ' + converted_freight);
+            gr1.freight_amoun0 = converted_freight.toFixed(4);
+            gr1.freight_rate = '';
+        }
+
+        if (!current.insurance_rate) {
+            var insurance = ratio * insuranceTotal;
+            var converted_insurance = insurance / gr1.insurance_currency.u_rate_import;
+            gs.addInfoMessageinfo('Split Second loop converted Insurance - ' + converted_insurance);
+            gr1.insurance_amoun0 = converted_insurance.toFixed(4);
+            gr1.insurance_rate = '';
+        }
+
+        if (!current.miscellaneous_charges) {
+            var misc = ratio * miscTotal;
+            sum += misc;
+            var converted_misc = misc / gr1.miscellaneous_charges_currenc0.u_rate_import;
+            gr1.miscellaneous_charges_amount = converted_misc.toFixed(4);
+        }
+
+        if (!current.cost_of_containers) {
+            var container = ratio * containerTotal;
+            sum += container;
+            var converted_container = container / gr1.cost_of_containers_currency.u_rate_import;
+            gr1.cost_of_containers_amount = converted_container.toFixed(4);
+        }
+
+        if (!current.brokerage_and_commissions) {
+            var brokerage = ratio * brokerageTotal;
+            sum += brokerage;
+            var converted_brokerage = brokerage / gr1.brokerage_and_commissions_currency.u_rate_import;
+            gr1.brokerage_and_commissions_amount = converted_brokerage.toFixed(4);
+        }
+
+        if (!current.handling_charges_rate_i) {
+            var handling = ratio * handlingTotal;
+            sum += handling;
+            var converted_handling = handling / gr1.handling_charges_currency.u_rate_import;
+            gr1.handling_charges_amount = converted_handling.toFixed(4);
+        }
+
+        if (!current.cost_of_packing) {
+            var packing = ratio * packingTotal;
+            sum += packing;
+            var converted_packing = packing / gr1.cost_of_packing_currency.u_rate_import;
+            gr1.cost_of_packing_amount = converted_packing.toFixed(4);
+        }
+
+        if (!current.documentation) {
+            var document = ratio * documentTotal;
+            sum += document;
+            var converted_document = document / gr1.documentation_currency.u_rate_import;
+            gr1.documentation_amount = converted_document.toFixed(4);
+        }
+
+        if (!current.cost_of_goods_and_services_rate) {
+            var goods = ratio * goodsTotal;
+            sum += goods;
+            var converted_goods = goods / gr1.cost_of_goods_and_services_currency.u_rate_import;
+            gr1.cost_of_goods_and_services_amount = converted_goods.toFixed(4);
+        }
+
+        if (!current.royalties_and_licence_fees_rate) {
+            var royalties = ratio * royaltiesTotal;
+            sum += royalties;
+            var converted_royaltied = royalties / gr1.royalties_and_licence_fees_currency.u_rate_import;
+            gr1.royalties_and_licence_fees = converted_royaltied.toFixed(4);
+        }
+
+        if (!current.value_of_proceeds_which_accrue_rate_in) {
+            var proceeds = ratio * proceedTotal;
+            sum += proceeds;
+            var converted_proceeds = proceeds / gr1.value_of_proceeds_which_accrue_currency.u_rate_import;
+            gr1.value_of_proceeds_which_accrue_amount = converted_proceeds.toFixed(4);
+        }
+
+        if (!current.cost_of_warranty_services_rate_in) {
+            var warranty = ratio * warrantyTotal;
+            sum += proceeds;
+            var converted_warranty = warranty / gr1.cost_of_warranty_services_currency.u_rate_import;
+            gr1.cost_of_warranty_services_amount = converted_warranty.toFixed(4);
+        }
+
+        if (!current.other_cost_or_payment_rate) {
+            var other = ratio * otherTotal;
+            sum += other;
+            var converted_other = other / gr1.other_cost_or_payment_currency.u_rate_import;
+            gr1.other_cost_or_payment_amount = converted_other.toFixed(4);
+        }
+
+        if (!current.other_charges_rate) {
+            var charges = ratio * chargesTotal;
+            sum += charges;
+            var converted_charges = charges / gr1.other_charges_and_payments_currency.u_rate_import;
+            gr1.other_charges_amount = converted_charges.toFixed(4);
+        }
+
+        if (!current.other_charges_related_to_the_carriage_of_goods) {
+            var carriage = ratio * carriageTotal;
+            sum += carriage;
+            var converted_carriage = carriage / gr1.other_charges_related_to_the_carriage_of_goods_currency.u_rate_import;
+            gr1.other_charges_related_to_the_carriage_of_goods_amount = converted_carriage.toFixed(4);
+        }
+        //gs.addInfoMessage('Sum from split - '+sum);
+        if (current.freight_rate) {
+            var frei = sum + conv_inv;
+            var frei_rate = frei * current.freight_rate / 100;
+            var frei_curr = frei_rate / current.freight_currency.u_rate_import;
+            gr.freight_amoun0 = frei_curr.toFixed(4);
+        }
+
+        if (current.insurance_rate) {
+            var ins = sum + conv_inv;
+            var ins_rate = ins * current.insurance_rate / 100;
+            var ins_curr = ins_rate / current.insurance_currency.u_rate_import;
+            gr.insurance_amoun0 = ins_curr.toFixed(4);
+        }
+
+
+        gr1.setWorkflow(false);
+        gr1.update();
+        gr1.setWorkflow(true);
+        // gr1.export_freight = 10;
+        // gr1.export_insurance = '566';
+        gr1.update();
+
+
+        // var itemgr = new GlideRecord('x_satr_project_a_0_item_details');
+        // itemgr.addQuery('transaction', current.transaction_number);
+        // itemgr.addQuery('invoice_item', gr1.sys_id);
+        // itemgr.query();
+        // while (itemgr.next()) {
+        //     gs.addInfoMessage('Update triggered');
+        //     itemgr.assessable_value_inr += 0.000001;
+        //     itemgr.update();
+        // }
+
+    }
+
+    //ratio for current record
+    var ratio1 = (parseFloat(current.invoice_value) * current.invoice_currency.u_rate_import) / invTotal;
+    //gs.addInfoMessage('Split Ratio for current record - '+ratio1);
+    //assign the split charge based on ratio for current record
+    if (!current.freight_rate) {
+        var freight1 = ratio1 * freightTotal;
+        var conv_freight = freight1 / current.freight_currency.u_rate_import;
+        current.freight_amoun0 = conv_freight.toFixed(4);
+    }
+
+    if (!current.insurance_rate) {
+        var insurance1 = ratio1 * insuranceTotal;
+        var conv_insurance = insurance1 / current.insurance_currency.u_rate_import;
+        current.insurance_amoun0 = conv_insurance.toFixed(4);
+    }
+
+    if (!current.miscellaneous_charges_amount) {
+        var misc1 = ratio1 * miscTotal;
+        var conv_misc = misc1 / current.miscellaneous_charges_currenc0.u_rate_import;
+        current.miscellaneous_charges_amount = conv_misc.toFixed(4);
+    }
+
+    if (!current.cost_of_containers) {
+        var container1 = ratio1 * containerTotal;
+        var convContainer = container1 / current.cost_of_containers_currency.u_rate_import;
+        current.cost_of_containers_amount = convContainer.toFixed(4);
+    }
+
+    if (!current.brokerage_and_commissions) {
+        var brokerage1 = ratio1 * brokerageTotal;
+        var convBrokerage = brokerage1 / current.brokerage_and_commissions_currency.u_rate_import;
+        current.brokerage_and_commissions_amount = convBrokerage.toFixed(4);
+    }
+
+    if (!current.handling_charges_rate_i) {
+        var handling1 = ratio1 * handlingTotal;
+        var convHandling = handling1 / current.handling_charges_currency.u_rate_import;
+        current.handling_charges_amount = convHandling.toFixed(4);
+    }
+
+    if (!current.cost_of_packing) {
+        var packing1 = ratio1 * packingTotal;
+        var convPacking = packing1 / current.cost_of_packing_currency.u_rate_import;
+        current.cost_of_packing_amount = convPacking.toFixed(4);
+    }
+
+    if (!current.documentation) {
+        var document1 = ratio1 * documentTotal;
+        var convDocument = document1 / current.documentation_currency.u_rate_import;
+        current.documentation_amount = convDocument.toFixed(4);
+    }
+
+    if (!current.cost_of_goods_and_services_rate) {
+        var goods1 = ratio1 * goodsTotal;
+        var convGoods = goods1 / current.cost_of_goods_and_services_currency.u_rate_import;
+        current.cost_of_goods_and_services_amount = convGoods.toFixed(4);
+    }
+
+    if (!current.royalties_and_licence_fees_rate) {
+        var royalties1 = ratio1 * royaltiesTotal;
+        var convRoyalties = royalties1 / current.royalties_and_licence_fees_currency.u_rate_import;
+        current.royalties_and_licence_fees = convRoyalties.toFixed(4);
+    }
+
+    if (!current.value_of_proceeds_which_accrue_rate_in) {
+        var proceeds1 = ratio1 * proceedTotal;
+        var convProceeds = proceeds1 / current.value_of_proceeds_which_accrue_currency.u_rate_import;
+        current.value_of_proceeds_which_accrue_amount = convProceeds.toFixed(4);
+    }
+
+    if (!current.cost_of_warranty_services_rate_in) {
+        var warranty1 = ratio1 * warrantyTotal;
+        var convWarranty = warranty1 / current.cost_of_warranty_services_currency.u_rate_import;
+        current.cost_of_warranty_services_amount = convWarranty.toFixed(4);
+    }
+
+    if (!current.other_cost_or_payment_rate) {
+        var other1 = ratio1 * otherTotal;
+        var convOther = other1 / current.other_cost_or_payment_currency.u_rate_import;
+        current.other_cost_or_payment_amount = convOther.toFixed(4);
+    }
+
+    if (!current.other_charges_rate) {
+        var charges1 = ratio1 * chargesTotal;
+        var convCharges = charges1 / current.other_charges_and_payments_currency.u_rate_import;
+        current.other_charges_amount = convCharges.toFixed(4);
+    }
+
+    if (!current.other_charges_related_to_the_carriage_of_goods) {
+        var carriage1 = ratio1 * carriageTotal;
+        var convCarriage = carriage1 / current.other_charges_related_to_the_carriage_of_goods_currency.u_rate_import;
+        current.other_charges_related_to_the_carriage_of_goods_amount = convCarriage.toFixed(4);
+    }
+
+
+  var gr2 = new GlideRecord('x_satr_project_a_0_invoice_details');
+        gr2.addQuery('transaction_number', txn);
+        gr2.addQuery('invoice_si_no', '01');
+        gr2.query();
+        if (gr2.next()) {
+            //var n= gr2.invoice_number;
+            gr2.export_insurance = "03948";
+            gr2.update();
+            // gr2.export_insurance = "2732"
+            // //gr2.invoice_number = n;
+            // gr2.update();
+        }
+		
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-02 05:16:35</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>4149a624936ae250a36507dbd7373cdf</sys_id>
+        <sys_mod_count>111</sys_mod_count>
+        <sys_name>Split Values between Invoices</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_4149a624936ae250a36507dbd7373cdf</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-20 10:46:19</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=4149a624936ae250a36507dbd7373cdf"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>4149a624936ae250a36507dbd7373cdf</id>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-02 05:16:35</sys_created_on>
+        <sys_id>514ce2e4936ae250a36507dbd7373c8c</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>nishitha.kannan@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-07-02 05:16:35</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

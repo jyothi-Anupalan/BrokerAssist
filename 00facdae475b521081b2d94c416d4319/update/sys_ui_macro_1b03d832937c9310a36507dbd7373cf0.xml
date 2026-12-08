@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ui_macro">
+    <sys_ui_macro action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <category>general</category>
+        <description>Displays a scrolling notice banner on the Transaction form when a client&#13;
+(customer contact) has checked FTA/PTA, Re-Import, or Schemes.&#13;
+&#13;
+- Checks if the record was last updated by a customer contact (sys_user&#13;
+  with class customer_contact).&#13;
+- If yes, shows a message for each checked flag (FTA/PTA  / Re-Import / Schemes)&#13;
+  prompting the agent to take necessary action.&#13;
+- Banner is hidden when the record is last updated by an agent.&#13;
+- Uses phase 2 Jelly (g2:evaluate / j2:if) so the banner reflects the latest&#13;
+  Updated by value on every form load.&#13;
+- Used by the "client_flag_scrolling_banner" UI Formatter on&#13;
+  x_satr_project_a_0_transaction.</description>
+        <media_type/>
+        <name>client_flag_scrolling_banner</name>
+        <scoped_name>x_satr_project_a_0_client_flag_scrolling_banner</scoped_name>
+        <sys_class_name>sys_ui_macro</sys_class_name>
+        <sys_created_by>tharun@cargomen.com</sys_created_by>
+        <sys_created_on>2026-11-30 07:29:27</sys_created_on>
+        <sys_id>1b03d832937c9310a36507dbd7373cf0</sys_id>
+        <sys_mod_count>140</sys_mod_count>
+        <sys_name>client_flag_scrolling_banner</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_macro_1b03d832937c9310a36507dbd7373cf0</sys_update_name>
+        <sys_updated_by>tharun@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-12-03 07:05:47</sys_updated_on>
+        <xml><![CDATA[<?xml version="1.0" encoding="utf-8" ?>
+<j:jelly trim="false" xmlns:j="jelly:core" xmlns:g="glide" xmlns:j2="null" xmlns:g2="null">
+
+    <g2:evaluate var="jvar_msg" jelly="true">
+        var messages = [];
+        try {
+            var recordId = '';
+            if (typeof current != 'undefined' &amp;&amp; current &amp;&amp; !current.isNewRecord())
+                recordId = current.getUniqueValue();
+            if (!recordId)
+                recordId = RP.getParameterValue('sys_id');
+
+            var gr = new GlideRecord('x_satr_project_a_0_transaction');
+            if (recordId &amp;&amp; recordId != '-1' &amp;&amp; gr.get(recordId)) {
+                var user1 = new GlideRecord('sys_user');
+                user1.addQuery('user_name', gr.getValue('sys_updated_by'));
+                user1.addQuery('sys_class_name', 'customer_contact');
+                user1.setLimit(1);
+                user1.query();
+
+                if (user1.hasNext()) {
+                    if (gr.getValue('fta') == '1')
+                        messages.push('FTA is marked as true by client. Take necessary action.');
+                    if (gr.getValue('reimport') == '1')
+                        messages.push('Re-Import is marked as true by client. Take necessary action.');
+                    if (gr.getValue('schemes') == '1')
+                        messages.push('Schemes is marked as true by client. Take necessary action.');
+                }
+            }
+        } catch (e) {
+            gs.error('Client checkbox banner macro failed: ' + e);
+        }
+        messages.join(' | ');
+    </g2:evaluate>
+
+    <j2:if test="$[!empty(jvar_msg)]">
+        <style>
+            @keyframes scrollNotice {
+                from { transform: translateX(100%); }
+                to   { transform: translateX(-100%); }
+            }
+            .scroll-notice-wrap {
+                overflow: hidden;
+                background: #fff3cd;
+                border: 1px solid #ffe69c;
+                padding: 8px 0;
+                margin: 4px 0 10px 0;
+            }
+            .scroll-notice-wrap span {
+                display: inline-block;
+                white-space: nowrap;
+                font-weight: bold;
+                color: #856404;
+                animation: scrollNotice 15s linear infinite;
+            }
+        </style>
+        <div class="scroll-notice-wrap">
+            <span>$[jvar_msg]</span>
+        </div>
+    </j2:if>
+
+</j:jelly>]]></xml>
+    </sys_ui_macro>
+</record_update>

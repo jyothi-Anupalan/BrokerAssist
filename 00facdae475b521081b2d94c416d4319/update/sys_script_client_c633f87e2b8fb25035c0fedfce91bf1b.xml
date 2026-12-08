@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description>Get AD code when scheme code is not NFEI </description>
+        <field>scheme_code</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Get AD code when sheme is not NEFI</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+
+    if (isLoading) {
+        return;
+    }
+
+    var scheme_code = g_form.getDisplayValue('scheme_code');
+    var adCodeField = 'authorized_dealer_code_of_the_bank';
+
+    //g_form.addInfoMessage('Scheme code is: ' + scheme_code);
+
+
+    if (scheme_code == '99' || scheme_code == '99 - NFEI') {
+
+        g_form.setValue(adCodeField, '');
+        g_form.setReadOnly(adCodeField, true);
+        //g_form.addInfoMessage('Cleared and set readonly');
+
+    } else {
+
+        g_form.setReadOnly(adCodeField, false);
+
+        var branch = g_form.getValue('branch_serial_number');
+
+        // if (!branch) {
+        //     g_form.setValue(adCodeField, '');
+        //     return;
+        // }
+
+        var ga = new GlideAjax('LoadDetails');
+        ga.addParam('sysparm_name', 'loadADcode');
+        ga.addParam('sysparm_branch', branch);
+
+        ga.getXMLAnswer(function(response) {
+            if (response) {
+                g_form.setValue(adCodeField, response);
+            } else {
+                g_form.addInfoMessage('No AD code for this branch');
+            }
+        });
+    }
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-02-17 13:24:14</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>c633f87e2b8fb25035c0fedfce91bf1b</sys_id>
+        <sys_mod_count>16</sys_mod_count>
+        <sys_name>Get AD code when sheme is not NEFI</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_c633f87e2b8fb25035c0fedfce91bf1b</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-02-17 16:47:28</sys_updated_on>
+        <table>x_satr_project_a_0_export_annexure</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

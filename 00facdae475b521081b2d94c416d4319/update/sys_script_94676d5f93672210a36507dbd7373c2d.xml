@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>false</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_export_item_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_export_item_details">deec_serial_numberISNOTEMPTY^ORdfia_serial_numberISNOTEMPTY^ORepcg_serial_numberISNOTEMPTY^EQ<item endquery="false" field="deec_serial_number" goto="false" newquery="false" operator="ISNOTEMPTY" or="false" value=""/>
+            <item endquery="false" field="dfia_serial_number" goto="false" newquery="false" operator="ISNOTEMPTY" or="true" value=""/>
+            <item endquery="false" field="epcg_serial_number" goto="false" newquery="false" operator="ISNOTEMPTY" or="true" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>ExportItemsForItem</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+    var exportSysId = current.getUniqueValue();
+
+    // Info messages for debugging
+    // gs.addInfoMessage("DFIA raw: " + current.dfia_serial_number);
+    // gs.addInfoMessage("DEEC raw: " + current.deec_serial_number);
+    // gs.addInfoMessage("EPCG raw: " + current.epcg_serial_number);
+
+    // Collect licenses
+    var licenseList = []
+        .concat(collectLicenses(current.dfia_serial_number))
+        .concat(collectLicenses(current.deec_serial_number))
+        .concat(collectLicenses(current.epcg_serial_number));
+
+    licenseList = Array.from(new Set(licenseList)); // unique
+
+    //gs.addInfoMessage("Final License List: " + JSON.stringify(licenseList));
+
+    // STEP 1: Remove exportSysId from any export_items where it exists
+    var removeGR = new GlideRecord('x_satr_project_a_0_export_items');
+    removeGR.addQuery('export_item_details', 'CONTAINS', exportSysId);
+    removeGR.query();
+
+    while (removeGR.next()) {
+        var arr = (removeGR.export_item_details + "").split(',')
+            .map(function(id){ return id.trim(); })
+            .filter(function(id){ return id && id != exportSysId; });
+
+        removeGR.export_item_details = arr.join(',');
+        removeGR.update();
+
+        //gs.addInfoMessage("Removed ExportSysId " + exportSysId + " from " + removeGR.number);
+    }
+
+    // STEP 2: Add exportSysId to export_items with matching licenses
+    licenseList.forEach(function(licenseId){
+        var schemeGR = new GlideRecord('x_satr_project_a_0_export_items');
+        schemeGR.addQuery('license', licenseId);
+        schemeGR.query();
+
+        while (schemeGR.next()) {
+            var existingArr = (schemeGR.export_item_details + "").split(',').filter(Boolean);
+
+            if (existingArr.indexOf(exportSysId) === -1) {
+                existingArr.push(exportSysId);
+                schemeGR.export_item_details = existingArr.join(',');
+                schemeGR.update();
+
+               // gs.addInfoMessage("✅ Added ExportSysId " + exportSysId + " to Export Item " + schemeGR.number);
+            }
+        }
+    });
+
+    // Helper
+    function collectLicenses(fieldVal) {
+        if (!fieldVal) return [];
+        var raw = fieldVal.toString();
+        if (raw.indexOf(',') > -1) {
+            return raw.split(',').map(function(id) { return id.trim(); }).filter(Boolean);
+        } else {
+            return [raw.trim()];
+        }
+    }
+
+})(current, previous);
+]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-29 06:25:01</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>94676d5f93672210a36507dbd7373c2d</sys_id>
+        <sys_mod_count>9</sys_mod_count>
+        <sys_name>ExportItemsForItem</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_94676d5f93672210a36507dbd7373c2d</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-09-01 07:07:45</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=94676d5f93672210a36507dbd7373c2d"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>94676d5f93672210a36507dbd7373c2d</id>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-29 06:25:00</sys_created_on>
+        <sys_id>5528ed1f93672210a36507dbd7373c06</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-08-29 06:25:00</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

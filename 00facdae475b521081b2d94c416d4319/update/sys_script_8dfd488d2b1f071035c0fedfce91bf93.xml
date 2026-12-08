@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_export_e_sanchit</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Create Invoice on Document Type Update</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[
+(function executeRule(current, previous) {
+
+    gs.info("========== E-SANCHIT INVOICE BR START ==========");
+    gs.info("E-Sanchit Sys ID: " + current.getUniqueValue());
+    gs.info("Document Type: " + current.getDisplayValue("document_type"));
+    gs.info("Export Transaction: " + current.getValue("export_transaction"));
+
+
+    // =========================================================
+    // 1. CHECK DOCUMENT TYPE
+    // =========================================================
+
+    if (gs.nil(current.getValue("document_type"))) {
+        gs.info("E-Sanchit BR: Document Type is empty. No Invoice created.");
+        return;
+    }
+
+    // If this is an update and Document Type was already present,
+    // do not create an invoice again.
+    if (previous && !gs.nil(previous.getValue("document_type"))) {
+        gs.info("E-Sanchit BR: Document Type was already present. Skipping.");
+        return;
+    }
+
+
+    // =========================================================
+    // 2. VALIDATE DOCUMENT TYPE CODE
+    // =========================================================
+
+    var documentType = current.document_type.u_code + "";
+
+    gs.info("E-Sanchit BR: Document Type Code = " + documentType);
+
+    if (documentType != "380000" && documentType != "331000") {
+        gs.info("E-Sanchit BR: Unsupported document type. No Invoice created.");
+        return;
+    }
+
+
+    // =========================================================
+    // 3. CHECK EXPORT TRANSACTION
+    // =========================================================
+
+    var transactionSysId = current.getValue("export_transaction");
+
+    if (gs.nil(transactionSysId)) {
+        gs.error("E-Sanchit BR: Export Transaction is empty.");
+        return;
+    }
+
+
+    // =========================================================
+    // 4. CHECK FOR EXISTING INVOICE FOR THIS E-SANCHIT
+    // =========================================================
+
+    var existingInvoice = new GlideRecord(
+        "x_satr_project_a_0_export_invoice"
+    );
+
+    existingInvoice.addQuery("e_sanchit", current.getUniqueValue());
+    existingInvoice.setLimit(1);
+    existingInvoice.query();
+
+    if (existingInvoice.next()) {
+        gs.info(
+            "E-Sanchit BR: Invoice already exists for this E-Sanchit. " +
+            "Invoice: " + existingInvoice.getDisplayValue("number")
+        );
+        return;
+    }
+
+
+    // =========================================================
+    // 5. RETRIEVE EXPORT TRANSACTION
+    // =========================================================
+
+    var transactionGR = new GlideRecord(
+        "x_satr_project_a_0_export_annexure"
+    );
+
+    var transactionFound = transactionGR.get(transactionSysId);
+
+    if (!transactionFound) {
+        gs.error(
+            "E-Sanchit BR: Transaction lookup failed. Sys ID: " +
+            transactionSysId +
+            ". Invoice creation will continue without copied values."
+        );
+    }
+
+
+    // =========================================================
+    // 6. CREATE INVOICE — PRESERVE EXISTING LOGIC
+    // =========================================================
+
+    var newInvoice = new GlideRecord(
+        "x_satr_project_a_0_export_invoice"
+    );
+
+    newInvoice.initialize();
+
+    newInvoice.setValue(
+        "e_sanchit",
+        current.getUniqueValue()
+    );
+
+    newInvoice.setValue(
+        "export_transaction",
+        transactionSysId
+    );
+
+
+    // =========================================================
+    // 7. COPY INCOTERMS, FREIGHT AND INSURANCE
+    // Only when the Transaction record was found
+    // =========================================================
+
+    if (transactionFound) {
+
+        // Transaction inco_terms -> Invoice terms_of_invoice
+        // Choice values confirmed to match:
+        // 1_fob, 2_cif, 3_cf, 4_ci
+
+        var incoTerms = transactionGR.getValue("inco_terms");
+
+        if (!gs.nil(incoTerms)) {
+            newInvoice.setValue("terms_of_invoice", incoTerms);
+        }
+
+
+        // Transaction freight_currency -> Invoice freight_currency
+
+        var freightCurrency =
+            transactionGR.getValue("freight_currency");
+
+        if (!gs.nil(freightCurrency)) {
+            newInvoice.setValue("freight_currency", freightCurrency);
+        }
+
+
+        // Transaction freight -> Invoice freight_amount
+        // Preserve zero values too.
+
+        var freight = transactionGR.getValue("freight");
+
+        if (freight !== null && freight !== "") {
+            newInvoice.setValue("freight_amount", freight);
+        }
+
+
+        // Transaction insurance_currency -> Invoice insurance_currency
+
+        var insuranceCurrency =
+            transactionGR.getValue("insurance_currency");
+
+        if (!gs.nil(insuranceCurrency)) {
+            newInvoice.setValue("insurance_currency", insuranceCurrency);
+        }
+
+
+        // Transaction insurance -> Invoice insurance_amount
+        // Preserve zero values too.
+
+        var insurance = transactionGR.getValue("insurance");
+
+        if (insurance !== null && insurance !== "") {
+            newInvoice.setValue("insurance_amount", insurance);
+        }
+
+
+        gs.info("E-Sanchit BR: Transaction values prepared for Invoice.");
+        gs.info("Incoterms: " + incoTerms);
+        gs.info("Freight Currency: " + freightCurrency);
+        gs.info("Freight: " + freight);
+        gs.info("Insurance Currency: " + insuranceCurrency);
+        gs.info("Insurance: " + insurance);
+    }
+
+
+    // =========================================================
+    // 8. INSERT INVOICE
+    // =========================================================
+
+    var invoiceSysId = newInvoice.insert();
+
+    if (!invoiceSysId) {
+        gs.error("E-Sanchit BR: Invoice insert FAILED.");
+        return;
+    }
+
+
+    // =========================================================
+    // 9. VERIFY CREATED INVOICE
+    // =========================================================
+
+    gs.info("========== INVOICE CREATED SUCCESSFULLY ==========");
+    gs.info("Invoice Sys ID: " + invoiceSysId);
+    gs.info("Invoice Number: " + newInvoice.getDisplayValue("number"));
+    gs.info("Terms of Invoice: " + newInvoice.getValue("terms_of_invoice"));
+    gs.info("Freight Currency: " + newInvoice.getValue("freight_currency"));
+    gs.info("Freight Amount: " + newInvoice.getValue("freight_amount"));
+    gs.info("Insurance Currency: " + newInvoice.getValue("insurance_currency"));
+    gs.info("Insurance Amount: " + newInvoice.getValue("insurance_amount"));
+
+
+    // =========================================================
+    // 10. COPY ATTACHMENTS — PRESERVE EXISTING LOGIC
+    // =========================================================
+
+    try {
+
+        GlideSysAttachment.copy(
+            "x_satr_project_a_0_export_annexure",
+            transactionSysId,
+            "x_satr_project_a_0_export_invoice",
+            invoiceSysId.toString()
+        );
+
+        gs.info("E-Sanchit BR: Attachment copied to Invoice.");
+
+    } catch (ex) {
+
+        gs.error(
+            "E-Sanchit BR: Attachment copy failed: " + ex.message
+        );
+    }
+
+    gs.info("========== E-SANCHIT INVOICE BR END ==========");
+
+})(current, previous);
+]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhuri@cargomen.com</sys_created_by>
+        <sys_created_on>2026-09-11 06:18:28</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>8dfd488d2b1f071035c0fedfce91bf93</sys_id>
+        <sys_mod_count>31</sys_mod_count>
+        <sys_name>Create Invoice on Document Type Update</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_8dfd488d2b1f071035c0fedfce91bf93</sys_update_name>
+        <sys_updated_by>madhuri@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-10-15 06:08:53</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=8dfd488d2b1f071035c0fedfce91bf93"/>
+</record_update>

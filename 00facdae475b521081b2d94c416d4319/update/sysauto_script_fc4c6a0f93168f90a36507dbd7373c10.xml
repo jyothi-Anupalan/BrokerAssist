@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sysauto_script">
+    <sysauto_script action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <advanced>true</advanced>
+        <business_calendar/>
+        <condition/>
+        <conditional>false</conditional>
+        <entered_run_end/>
+        <entered_run_start/>
+        <entered_time>1970-01-01 04:00:00</entered_time>
+        <max_drift/>
+        <name>AAICLA02Refresh</name>
+        <offset/>
+        <offset_type>0</offset_type>
+        <repeat_every/>
+        <run_as display_value="Dharani Samarla">2382d1ae2b1a43d035c0fedfce91bf5a</run_as>
+        <run_as_tz/>
+        <run_dayofmonth>1</run_dayofmonth>
+        <run_dayofweek>1</run_dayofweek>
+        <run_daysofweek/>
+        <run_end/>
+        <run_month>1</run_month>
+        <run_period>1970-01-01 04:00:00</run_period>
+        <run_start/>
+        <run_time>1969-12-31 22:30:00</run_time>
+        <run_type>periodically</run_type>
+        <run_weekinmonth>1</run_weekinmonth>
+        <script><![CDATA[(function executeAAICLA02Refresh() {
+
+    var totalIgmCount = 0;
+    var eligibleCount = 0;
+    var skippedCompletedCount = 0;
+    var skippedTransactionCount = 0;
+    var successCount = 0;
+    var failureCount = 0;
+
+    var igmGr =new sn_ws.RESTMessageV2('x_satr_project_a_0.AAICLA02', 'AAICLA02 POST');
+    igmGr.addNotNullQuery('mawb_mbl_no');
+    igmGr.addNotNullQuery('hawb_hbl_no');
+    igmGr.addNotNullQuery('location');
+    igmGr.addNotNullQuery('igm');
+
+    igmGr.query();
+
+    totalIgmCount = igmGr.getRowCount();
+
+    gs.info(
+        'AAICLA02 Scheduled Job started. ' +
+        'IGM records found: ' + totalIgmCount
+    );
+
+    while (igmGr.next()) {
+
+        var igmSysId = igmGr.getUniqueValue();
+        var igmNumber = igmGr.getValue('number') || '';
+        var transactionSysId = igmGr.getValue('igm') || '';
+        var awbNumber = igmGr.getValue('mawb_mbl_no') || '';
+        var hawbNumber = igmGr.getValue('hawb_hbl_no') || '';
+        var location = igmGr.getValue('location') || '';
+
+        // Skip if mandatory values are empty
+        if (!awbNumber || !hawbNumber || !location) {
+
+            gs.info(
+                'AAICLA02 Scheduled Job skipped. ' +
+                'Mandatory data missing. ' +
+                'IGM: ' + igmNumber +
+                ', AWB: ' + awbNumber +
+                ', HAWB: ' + hawbNumber +
+                ', Location: ' + location
+            );
+
+            continue;
+        }
+
+        var transactionGr = new GlideRecord('x_satr_project_a_0_transaction');
+
+        if (!transactionGr.get(transactionSysId)) {
+
+            skippedTransactionCount++;
+
+            gs.error(
+                'AAICLA02 Scheduled Job skipped. Transaction not found. ' +
+                'IGM: ' + igmNumber +
+                ', Transaction Sys ID: ' + transactionSysId
+            );
+
+            continue;
+        }
+
+        var transactionNumber =
+            transactionGr.getValue('number') || transactionSysId;
+
+        var agentState =
+            transactionGr.getDisplayValue('agent_state') || '';
+
+        var customHouse =
+            transactionGr.getDisplayValue('x_satr_project_a_0_ice_gate_location') || '';
+
+        // Run only for Chennai (INMAA4)
+        if (customHouse.indexOf('INMAA4') == -1) {
+
+            gs.info(
+                'AAICLA02 Scheduled Job skipped. ' +
+                'Custom House is not Chennai. ' +
+                'Transaction: ' + transactionNumber +
+                ', Custom House: ' + customHouse
+            );
+
+            continue;
+        }
+
+        // Skip if Agent State is Completed
+        if (agentState == 'Completed') {
+
+            skippedCompletedCount++;
+
+            gs.info(
+                'AAICLA02 Scheduled Job skipped because Agent State is Completed. ' +
+                'Transaction: ' + transactionNumber +
+                ', Custom House: ' + customHouse
+            );
+
+            continue;
+        }
+
+        eligibleCount++;
+
+        try {
+
+            gs.info(
+                'AAICLA02 API Scheduled Job Triggered. ' +
+                'IGM: ' + igmNumber +
+                ', Transaction: ' + transactionNumber +
+                ', Agent State: ' + agentState +
+                ', Custom House: ' + customHouse +
+                ', AWB: ' + awbNumber +
+                ', HAWB: ' + hawbNumber +
+                ', Location: ' + location
+            );
+
+            var integration = new AAICLAS02();
+
+            var apiResponse = integration.callAAICLA02(
+                igmSysId,
+                igmNumber,
+                transactionSysId,
+                awbNumber,
+                hawbNumber,
+                location
+            );
+
+            if (!apiResponse) {
+
+                failureCount++;
+
+                gs.error(
+                    'AAICLA02 Scheduled Job received no response. ' +
+                    'IGM: ' + igmNumber +
+                    ', Transaction: ' + transactionNumber
+                );
+
+                continue;
+            }
+
+            if (
+                apiResponse.error === true ||
+                apiResponse.error === 'true'
+            ) {
+
+                failureCount++;
+
+                gs.error(
+                    'AAICLA02 API Error. ' +
+                    'IGM: ' + igmNumber +
+                    ', Transaction: ' + transactionNumber +
+                    ', Custom House: ' + customHouse +
+                    ', Message: ' + (apiResponse.message || '')
+                );
+
+                continue;
+            }
+
+            successCount++;
+
+            gs.info(
+                'AAICLA02 Scheduled Job completed successfully. ' +
+                'IGM: ' + igmNumber +
+                ', Transaction: ' + transactionNumber +
+                ', Custom House: ' + customHouse
+            );
+
+        } catch (ex) {
+
+            failureCount++;
+
+            gs.error(
+                'AAICLA02 Scheduled Job Exception. ' +
+                'IGM: ' + igmNumber +
+                ', Transaction: ' + transactionNumber +
+                ', Custom House: ' + customHouse +
+                ', Error: ' + (ex.message || ex)
+            );
+        }
+    }
+
+    gs.info(
+        'AAICLA02 Scheduled Job Completed. ' +
+        'Total: ' + totalIgmCount +
+        ', Eligible: ' + eligibleCount +
+        ', Success: ' + successCount +
+        ', Failed: ' + failureCount +
+        ', Skipped Completed: ' + skippedCompletedCount +
+        ', Skipped Transaction Missing: ' + skippedTransactionCount
+    );
+
+})();]]></script>
+        <sys_class_name>sysauto_script</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-30 05:51:03</sys_created_on>
+        <sys_id>fc4c6a0f93168f90a36507dbd7373c10</sys_id>
+        <sys_mod_count>12</sys_mod_count>
+        <sys_name>AAICLA02Refresh</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sysauto_script_fc4c6a0f93168f90a36507dbd7373c10</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-05 05:55:48</sys_updated_on>
+        <time_zone>Asia/Kolkata</time_zone>
+        <upgrade_safe>false</upgrade_safe>
+    </sysauto_script>
+</record_update>

@@ -1,0 +1,1342 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.ConsignmentNoteGenerator</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>ConsignmentNoteGenerator</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var ConsignmentNoteGenerator = Class.create();
+ConsignmentNoteGenerator.prototype = {
+
+    initialize: function() {},
+
+    generate: function(transactionSysId) {
+
+        var current = new GlideRecord('x_satr_project_a_0_transaction');
+
+        if (!current.get(transactionSysId)) {
+
+            gs.error(
+                '[Consignment Note] Transaction not found: ' +
+                transactionSysId
+            );
+
+            return false;
+        }
+
+
+        // ------------------------------------------------------
+        // HTML TEMPLATE
+        // ------------------------------------------------------
+
+        var htmlTemplate =
+            '<!DOCTYPE html>' +
+            '<html lang="en">' +
+            '<head>' +
+            '<meta charset="UTF-8">' +
+            '<title>Consignment Note / Delivery Challan</title>' +
+
+            '<style>' +
+
+            '  @page { size: A4 portrait; margin: 6mm 8mm; }' +
+
+            '  :root {' +
+            '    --ink:#17212b;' +
+            '    --muted:#536273;' +
+            '    --line:#7d8791;' +
+            '    --line-dark:#303942;' +
+            '    --soft:#f3f5f7;' +
+            '    --accent:#1f4e79;' +
+            '  }' +
+
+            '  * { box-sizing: border-box; }' +
+
+            '  html, body {' +
+            '    margin:0;' +
+            '    padding:0;' +
+            '    background:#e9edf1;' +
+            '    color:var(--ink);' +
+            '    font-family:Arial,Helvetica,sans-serif;' +
+            '    font-size:9.5px;' +
+            '    -webkit-print-color-adjust:exact;' +
+            '    print-color-adjust:exact;' +
+            '  }' +
+
+            '  .page {' +
+            '    width:190mm;' +
+            '    height:277mm;' +
+            '    margin:12px auto;' +
+            '    padding:7mm 7.5mm 6mm;' +
+            '    background:#fff;' +
+            '    position:relative;' +
+            '    box-shadow:0 2px 14px rgba(0,0,0,.12);' +
+            '    overflow:hidden;' +
+            '    page-break-after:avoid;' +
+            '    page-break-inside:avoid;' +
+            '  }' +
+
+            '  .header {' +
+            '    text-align:center;' +
+            '    padding-bottom:6px;' +
+            '    border-bottom:2px solid var(--accent);' +
+            '  }' +
+
+            '  .company {' +
+            '    color:var(--accent);' +
+            '    font-size:17px;' +
+            '    font-weight:800;' +
+            '    letter-spacing:.15px;' +
+            '    line-height:1.2;' +
+            '  }' +
+
+            '  .address {' +
+            '    margin-top:4px;' +
+            '    color:var(--muted);' +
+            '    font-size:8.5px;' +
+            '    line-height:1.4;' +
+            '  }' +
+
+            '  .title-row {' +
+            '    display:grid;' +
+            '    grid-template-columns:31mm 1fr 31mm;' +
+            '    align-items:center;' +
+            '    gap:5mm;' +
+            '    margin:9px 0 6px;' +
+            '  }' +
+
+            '  .title {' +
+            '    text-align:center;' +
+            '    color:var(--ink);' +
+            '    font-size:12px;' +
+            '    font-weight:800;' +
+            '    letter-spacing:.35px;' +
+            '    line-height:1.2;' +
+            '  }' +
+
+            '  .copy {' +
+            '    min-height:16px;' +
+            '    padding:4px 6px;' +
+            '    background:var(--soft);' +
+            '    border:1px solid #c7cdd3;' +
+            '    border-radius:3px;' +
+            '    color:var(--muted);' +
+            '    font-size:8.5px;' +
+            '    font-weight:700;' +
+            '    text-align:center;' +
+            '  }' +
+
+            '  table {' +
+            '    width:100%;' +
+            '    border-collapse:collapse;' +
+            '    table-layout:fixed;' +
+            '  }' +
+
+            '  td, th {' +
+            '    border:1px solid var(--line);' +
+            '    padding:4px 5px;' +
+            '    vertical-align:middle;' +
+            '    line-height:1.3;' +
+            '    height:20px;' +
+            '  }' +
+
+            '  .label {' +
+            '    background:var(--soft);' +
+            '    color:#27333e;' +
+            '    font-weight:700;' +
+            '  }' +
+
+            '  .value {' +
+            '    background:#fff;' +
+            '  }' +
+
+            '  .address-cell {' +
+            '    height:60px;' +
+            '    vertical-align:top;' +
+            '    line-height:1.4;' +
+            '  }' +
+
+            '  .address-cell div:first-child {' +
+            '    color:#17212b;' +
+            '    font-weight:800;' +
+            '    margin-bottom:3px;' +
+            '  }' +
+
+            '  .address-cell div:last-child {' +
+            '    margin-top:4px;' +
+            '    font-weight:700;' +
+            '  }' +
+
+            '  .marks {' +
+            '    height:34px;' +
+            '    vertical-align:top;' +
+            '    line-height:1.4;' +
+            '  }' +
+
+            '  .package-cell {' +
+            '    padding:0 !important;' +
+            '    height:28px;' +
+            '    white-space:nowrap;' +
+            '  }' +
+
+            '  .package-number {' +
+            '    display:inline-block;' +
+            '    width:50%;' +
+            '    padding:4px 5px;' +
+            '    vertical-align:middle;' +
+            '  }' +
+
+            '  .package-unit {' +
+            '    display:inline-block;' +
+            '    width:50%;' +
+            '    line-height:3.3;' +
+            '    padding:4px 5px;' +
+            '    border-left:1px solid #7d8791;' +
+            '    vertical-align:middle;' +
+            '  }' +
+
+            '  .delivery-title {' +
+            '    margin:10px 0 0;' +
+            '    padding:6px 7px;' +
+            '    border:1px solid var(--line);' +
+            '    border-bottom:0;' +
+            '    background:var(--soft);' +
+            '    color:#27333e;' +
+            '    font-size:9px;' +
+            '    font-weight:800;' +
+            '  }' +
+
+            '  .delivery-title::after {' +
+            '    content:"";' +
+            '    display:block;' +
+            '    height:20px;' +
+            '  }' +
+
+            '  .ack {' +
+            '    margin-top:14px;' +
+            '    padding:7px 0;' +
+            '    border-top:1px solid #c5cbd1;' +
+            '    font-size:9px;' +
+            '    color:#303942;' +
+            '  }' +
+
+            '  .footer {' +
+            '    margin-top:14px;' +
+            '    font-size:9px;' +
+            '    font-weight:800;' +
+            '  }' +
+
+            '  .signature {' +
+            '    width:62mm;' +
+            '    height:30px;' +
+            '    margin-top:10px;' +
+            '    border-bottom:1px solid var(--line-dark);' +
+            '  }' +
+
+            '  .signature-line {' +
+            '    margin-top:5px;' +
+            '    font-size:9px;' +
+            '    font-weight:700;' +
+            '  }' +
+
+            '  tr {' +
+            '    page-break-inside:avoid;' +
+            '  }' +
+
+            '  @media screen {' +
+            '    .page {' +
+            '      border-radius:2px;' +
+            '    }' +
+            '  }' +
+
+            '  @media print {' +
+            '    html, body {' +
+            '      background:#fff;' +
+            '    }' +
+
+            '    .page {' +
+            '      width:auto;' +
+            '      height:auto;' +
+            '      margin:0;' +
+            '      padding:0;' +
+            '      box-shadow:none;' +
+            '    }' +
+            '  }' +
+
+            '</style>' +
+
+            '</head>' +
+
+            '<body>' +
+
+            '<div class="page">' +
+
+            '  <div class="header">' +
+
+            '    <div class="company">' +
+            'Cargomen Logistics India Private Limited' +
+            '</div>' +
+
+            '    <div class="address">' +
+            '1-10-98/33, Project Kamadhenu Lane 3, Street 3, ' +
+            '<br>Dwarakadas Colony, Telangana 500016' +
+            '</div>' +
+
+            '  </div>' +
+
+            '  <div class="title-row">' +
+
+            '    <div class="copy">' +
+            'BE No. {{be_no}}' +
+            '</div>' +
+
+            '    <div class="title">' +
+            'CONSIGNMENT NOTE / DELIVERY CHALLAN' +
+            '</div>' +
+
+            '    <div class="copy">' +
+            'Original / Duplicate' +
+            '</div>' +
+
+            '  </div>' +
+
+            '  <table>' +
+
+            '    <colgroup>' +
+            '      <col style="width:17%">' +
+            '      <col style="width:33%">' +
+            '      <col style="width:17%">' +
+            '      <col style="width:33%">' +
+            '    </colgroup>' +
+
+            '    <tr>' +
+            '      <td class="label">BE No.</td>' +
+            '      <td class="value">{{be_no}}</td>' +
+            '      <td class="label">BE Dt.</td>' +
+            '      <td class="value">{{be_date}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">Job No.</td>' +
+            '      <td class="value">{{job_no}}</td>' +
+            '      <td class="label">Received Date</td>' +
+            '      <td class="value">{{received_date}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">Consignment<br>Type</td>' +
+            '      <td class="value">{{consignment_type}}</td>' +
+            '      <td class="label">Custom House</td>' +
+            '      <td class="value">{{custom_house}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">Type of B/E</td>' +
+            '      <td class="value">{{be_type}}</td>' +
+            '      <td class="label">Air/Sea</td>' +
+            '      <td class="value">{{transport_mode}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+
+            '      <td class="label">' +
+            'Importer /<br>' +
+            'Consignee Name &<br>' +
+            'Address<br>' +
+            'GST No.' +
+            '</td>' +
+
+            '      <td class="address-cell">' +
+
+            '        <div>' +
+            '<b>{{consignee_name}}</b>' +
+            '</div>' +
+
+            '        <div>' +
+            '{{consignee_address}}' +
+            '</div>' +
+
+            '        <div>' +
+            '{{consignee_city_state_pin}}' +
+            '</div>' +
+
+            '        <br>' +
+
+            '        <div>' +
+            '{{gst_no}}' +
+            '</div>' +
+
+            '      </td>' +
+
+            '      <td class="label">P.O. No</td>' +
+
+            '      <td class="value">{{po_no}}</td>' +
+
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">Destination<br>Port</td>' +
+            '      <td class="value">{{destination_port}}</td>' +
+            '      <td class="label">Load Port</td>' +
+            '      <td class="value">{{load_port}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">B/L / AWB<br>No.</td>' +
+            '      <td class="value">{{bl_awb_no}}</td>' +
+            '      <td class="label">Dated</td>' +
+            '      <td class="value">{{bl_awb_date}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">HAWB No.</td>' +
+            '      <td class="value">{{hawb_no}}</td>' +
+            '      <td class="label">Dated</td>' +
+            '      <td class="value">{{hawb_date}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">No Of<br>Containers</td>' +
+            '      <td class="value">{{container_count}}</td>' +
+            '      <td class="label">Container Size</td>' +
+            '      <td class="value">{{container_size}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">Vehicle No</td>' +
+            '      <td class="value">{{vehicle_no}}</td>' +
+            '      <td class="label">Vehicle Type</td>' +
+            '      <td class="value">{{vehicle_type}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">Container<br>Nos</td>' +
+            '      <td class="value" colspan="3">{{container_nos}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">Container<br>Seal Nos</td>' +
+            '      <td class="value" colspan="3">{{container_seal_nos}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+
+            '      <td class="label">' +
+            'No. of<br>Packages' +
+            '</td>' +
+
+            '      <td class="value package-cell">' +
+
+            '        <span class="package-number">' +
+            '{{packages}}' +
+            '</span>' +
+
+            '        <span class="package-unit">' +
+            '{{package_unit}}' +
+            '</span>' +
+
+            '      </td>' +
+
+            '      <td class="label">Gross Weight</td>' +
+
+            '      <td class="value">{{gross_weight}}</td>' +
+
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">Invoice No.</td>' +
+            '      <td class="value">{{invoice_no}}</td>' +
+            '      <td class="label">Dated</td>' +
+            '      <td class="value">{{invoice_date}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">Product /<br>HSN</td>' +
+            '      <td class="value" colspan="3">{{product_hsn}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">Invoice Value</td>' +
+            '      <td class="value">{{invoice_value}}</td>' +
+            '      <td class="label">Exch. Rate</td>' +
+            '      <td class="value">{{exchange_rate}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">CIF Value<br>(INR)</td>' +
+            '      <td class="value">{{cif_value}}</td>' +
+            '      <td class="label">Duty Assbl Val<br>(INR)</td>' +
+            '      <td class="value">{{duty_assessable_value}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">Total Duty (INR)</td>' +
+            '      <td class="value">{{total_duty}}</td>' +
+            '      <td class="label">IGST (INR)</td>' +
+            '      <td class="value">{{igst}}</td>' +
+            '    </tr>' +
+
+            '    <tr>' +
+            '      <td class="label">Marks & Nos.</td>' +
+            '      <td class="value marks">{{marks_nos}}</td>' +
+            '      <td class="value"></td>' +
+            '      <td class="value"></td>' +
+            '    </tr>' +
+
+            '  </table>' +
+
+            '  <div class="delivery-title">' +
+            'Delivery Address Other than Importer Address:' +
+            '</div>' +
+
+            '  <div class="ack">' +
+            'Kindly Acknowledge the receipt of the material on duplicate copy of .' +
+            '</div>' +
+
+            '  <div class="footer">' +
+            'For {{company_short_name}}' +
+            '</div>' +
+
+            '  <div class="signature">' +
+            '{{signature_image}}' +
+            '</div>' +
+
+            '  <div class="signature-line">' +
+            'Signature' +
+            '</div>' +
+
+            '</div>' +
+
+            '</body>' +
+            '</html>';
+
+
+        // ------------------------------------------------------
+        // TRANSACTION-LEVEL FIELDS
+        // ------------------------------------------------------
+
+        var beNumber =
+            current.getValue('be_number');
+        var receivedDate =
+            current.getDisplayValue('sys_created_on');
+
+        var beDate =
+            current.getDisplayValue('be_date');
+
+        var beType =
+            current.getDisplayValue('type_of_bill_of_entry');
+
+        var transportMode =
+            current.getValue(
+                'x_satr_project_a_0_mode_of_transport_air_sea'
+            );
+
+        var consignmentType =
+            current.getValue(
+                'x_satr_project_a_0_lcl_fcl'
+            );
+
+        var customHouse =
+            current.getDisplayValue(
+                'x_satr_project_a_0_ice_gate_location'
+            );
+        var destinationPort =
+            current.getDisplayValue(
+                'x_satr_project_a_0_ice_gate_location'
+            );
+        var loadPort =
+            current.getDisplayValue(
+                'x_satr_project_a_0_port_of_origin'
+            );
+        var customHouseEmail = "";
+        var port = new GlideRecord("u_customs_port");
+
+        if (port.get(current.getValue("x_satr_project_a_0_ice_gate_location"))) {
+
+            customHouseEmail = port.getValue("u_port_operations");
+
+            gs.info(
+                '[Consignment Note] Custom House: ' +
+                port.getDisplayValue() +
+                ' | Operations Email: ' +
+                customHouseEmail
+            );
+        }
+        var consigneeName =
+            current.getDisplayValue(
+                'organization_name'
+            );
+
+        var consigneeAddress =
+            current.getValue(
+                'x_satr_project_a_0_address_ip'
+            );
+
+        var consigneeCity =
+            current.getDisplayValue(
+                'x_satr_project_a_0_importer_name.city'
+            );
+
+        var consigneeState =
+            current.getDisplayValue(
+                'x_satr_project_a_0_importer_name.state'
+            );
+
+        var consigneePin =
+            current.x_satr_project_a_0_importer_name.pin.toString();
+
+        var gstNo =
+            current.getValue(
+                'x_satr_project_a_0_gstin'
+            );
+        var deliveryaddress = current.getValue('delivery_address_1') || '';
+        var totalDuty =
+            current.getValue('total_duty');
+
+        var totalCIFValue =
+            current.getValue('total_assessable_value');
+
+        var totalAssessableValue =
+            current.getValue('total_assessable_value');
+
+        var totalIgst =
+            current.getValue('total_igst');
+
+        var jobNo =
+            current.getValue('number');
+
+
+        // ------------------------------------------------------
+        // IGM-LEVEL FIELDS
+        // AWB No / AWB Date / Packages / Package Unit / Gross Weight
+        // are taken from ALL IGM records (oldest first), separated by " / ".
+        // HAWB No / HAWB Date / Marks & Nos stay from the FIRST
+        // CREATED IGM record only.
+        // ------------------------------------------------------
+
+        var blAwbNo = '';
+        var blAwbDate = '';
+        var hawbNo = '';
+        var hawbDate = '';
+
+        var packages = '';
+        var packageUnit = '';
+        var grossWeight = '';
+        var marksNos = '';
+
+        var blAwbNoList = [];
+        var blAwbDateList = [];
+        var packagesList = [];
+        var packageUnitList = [];
+        var grossWeightList = [];
+
+        var gr_igm =
+            new GlideRecord(
+                'x_satr_project_a_0_igm_detail'
+            );
+
+        gr_igm.addQuery(
+            'igm',
+            current.getUniqueValue()
+        );
+
+        gr_igm.orderBy('sys_created_on');
+
+        gr_igm.query();
+
+        var isFirstIgm = true;
+
+        while (gr_igm.next()) {
+
+            if (isFirstIgm) {
+
+                hawbNo =
+                    gr_igm.getValue('hawb_hbl_no');
+
+                hawbDate =
+                    gr_igm.getDisplayValue('hawb_hbl_dt');
+
+                marksNos =
+                    gr_igm.getValue(
+                        'marks_nos'
+                    );
+
+                isFirstIgm = false;
+            }
+
+            blAwbNoList.push(
+                gr_igm.getValue('mawb_mbl_no') || ''
+            );
+
+            blAwbDateList.push(
+                gr_igm.getDisplayValue('mawb_mbl_dt') || ''
+            );
+
+            packagesList.push(
+                gr_igm.getValue(
+                    'total_number_of_packages'
+                ) || ''
+            );
+
+            packageUnitList.push(
+                gr_igm.getDisplayValue(
+                    'packages_unit'
+                ) || ''
+            );
+
+            grossWeightList.push(
+                gr_igm.getValue(
+                    'gross_weight'
+                ) || ''
+            );
+        }
+
+        // Join with " / ". If every IGM has this value empty,
+        // keep it empty so the required-field validation still catches it.
+        function joinIgmValues(list) {
+
+            for (var j = 0; j < list.length; j++) {
+
+                if (String(list[j]).trim() !== '') {
+                    return list.join(' / ');
+                }
+            }
+
+            return '';
+        }
+
+        blAwbNo =
+            joinIgmValues(blAwbNoList);
+
+        blAwbDate =
+            joinIgmValues(blAwbDateList);
+
+        packages =
+            joinIgmValues(packagesList);
+
+        packageUnit =
+            joinIgmValues(packageUnitList);
+
+        grossWeight =
+            joinIgmValues(grossWeightList);
+
+
+        // ------------------------------------------------------
+        // INVOICE-LEVEL FIELDS
+        // If multiple records exist, always take the FIRST
+        // CREATED one (not the latest).
+        // ------------------------------------------------------
+
+        var invoiceNo = '';
+        var invoiceDate = '';
+        var invoiceValue = '';
+        var exchangeRate = '';
+        var poNo = '';
+
+        var gr_invoice =
+            new GlideRecord(
+                'x_satr_project_a_0_invoice_details'
+            );
+
+        gr_invoice.addQuery(
+            'transaction_number',
+            current.getUniqueValue()
+        );
+
+        gr_invoice.orderBy('sys_created_on');
+
+        gr_invoice.query();
+
+        if (gr_invoice.next()) {
+
+            invoiceNo =
+                gr_invoice.getValue(
+                    'invoice_number'
+                );
+
+            invoiceDate =
+                gr_invoice.getDisplayValue(
+                    'invoice_date'
+                );
+
+            invoiceValue =
+                gr_invoice.getValue(
+                    'invoice_value'
+                );
+
+            exchangeRate =
+                gr_invoice.getValue(
+                    'exchange_rate'
+                );
+
+            poNo =
+                gr_invoice.getValue(
+                    'po_no'
+                );
+        }
+
+
+        // ------------------------------------------------------
+        // ITEM-LEVEL FIELDS
+        // If multiple records exist, always take the FIRST
+        // CREATED one (not the latest).
+        // ------------------------------------------------------
+
+        var productHsn = '';
+
+        var gr_item =
+            new GlideRecord(
+                'x_satr_project_a_0_item_details'
+            );
+
+        gr_item.addQuery(
+            'transaction',
+            current.getUniqueValue()
+        );
+
+        gr_item.orderBy('sys_created_on');
+
+        gr_item.query();
+
+        if (gr_item.next()) {
+
+            productHsn =
+                gr_item.getDisplayValue('hsn') +
+                ' - ' +
+                gr_item.getValue(
+                    'item_description'
+                );
+        }
+
+
+        // ------------------------------------------------------
+        // CONTAINER-LEVEL FIELDS
+        // Only for SEA. For AIR these four values stay empty.
+        // ------------------------------------------------------
+
+        var containerCount = '';
+        var containerNos = '';
+        var containerSealNos = '';
+        var containerSize = '';
+
+        if (transportMode === 'SEA') {
+
+            var containerNosList = [];
+            var containerSealList = [];
+            var containerSizeList = [];
+
+            var gr_container =
+                new GlideRecord(
+                    'x_satr_project_a_0_containers'
+                );
+
+            gr_container.addQuery(
+                'transaction',
+                current.getUniqueValue()
+            );
+
+            gr_container.query();
+
+            while (gr_container.next()) {
+
+                containerNosList.push(
+                    gr_container.getValue(
+                        'container_number'
+                    )
+                );
+
+                containerSealList.push(
+                    gr_container.getValue(
+                        'seal_number'
+                    )
+                );
+
+                containerSizeList.push(
+                    gr_container.getDisplayValue(
+                        'container_type'
+                    )
+                );
+            }
+
+            containerCount =
+                containerNosList.length;
+
+            containerNos =
+                containerNosList.join(', ');
+
+            containerSealNos =
+                containerSealList.join(', ');
+
+            containerSize =
+                containerSizeList.join(', ');
+        }
+
+
+        // ------------------------------------------------------
+        // VALIDATION
+        // ------------------------------------------------------
+
+        var requiredFields = [{
+                label: 'BE No.',
+                value: beNumber
+            },
+            {
+                label: 'BE Dt.',
+                value: beDate
+            },
+            {
+                label: 'Job No.',
+                value: jobNo
+            },
+            {
+                label: 'Received Date',
+                value: receivedDate
+            },
+            {
+                label: 'Custom House',
+                value: customHouse
+            },
+            {
+                label: 'Type of B/E',
+                value: beType
+            },
+            {
+                label: 'Air/Sea',
+                value: transportMode
+            },
+            {
+                label: 'Consignee Name',
+                value: consigneeName
+            },
+            {
+                label: 'Consignee Address',
+                value: consigneeAddress
+            },
+            {
+                label: 'Consignee City',
+                value: consigneeCity
+            },
+            {
+                label: 'Consignee State',
+                value: consigneeState
+            },
+            {
+                label: 'Consignee Pin',
+                value: consigneePin
+            },
+            {
+                label: 'GST No.',
+                value: gstNo
+            },
+            {
+                label: 'Destination Port',
+                value: destinationPort
+            },
+            {
+                label: 'Load Port',
+                value: loadPort
+            },
+            {
+                label: 'No. of Packages',
+                value: packages
+            },
+            {
+                label: 'Package Unit',
+                value: packageUnit
+            },
+            {
+                label: 'Gross Weight',
+                value: grossWeight
+            },
+            {
+                label: 'Invoice No.',
+                value: invoiceNo
+            },
+            {
+                label: 'Invoice Dated',
+                value: invoiceDate
+            },
+            {
+                label: 'Product / HSN',
+                value: productHsn
+            },
+            {
+                label: 'Invoice Value',
+                value: invoiceValue
+            },
+            {
+                label: 'Exch. Rate',
+                value: exchangeRate
+            },
+            {
+                label: 'CIF Value (INR)',
+                value: totalCIFValue
+            },
+            {
+                label: 'Duty Assbl Val (INR)',
+                value: totalAssessableValue
+            },
+            {
+                label: 'Total Duty (INR)',
+                value: totalDuty
+            },
+            {
+                label: 'IGST (INR)',
+                value: totalIgst
+            },
+            {
+                label: 'Marks & Nos.',
+                value: marksNos
+            }
+        ];
+
+        if (transportMode === 'SEA') {
+
+            requiredFields.push({
+                label: 'No Of Containers',
+                value: containerCount
+            }, {
+                label: 'Container Size',
+                value: containerSize
+            }, {
+                label: 'Container Nos',
+                value: containerNos
+            });
+
+            // Container Seal Nos is mandatory only for FCL consignments.
+            // For LCL it is not required, so the Consignment Note is
+            // generated even when the seal number is empty.
+            if (consignmentType === 'FCL') {
+
+                requiredFields.push({
+                    label: 'Container Seal Nos',
+                    value: containerSealNos
+                });
+            }
+        }
+
+        var missingFields = [];
+
+        for (var i = 0; i < requiredFields.length; i++) {
+
+            var fieldValue = requiredFields[i].value;
+
+            if (
+                fieldValue === null ||
+                fieldValue === undefined ||
+                String(fieldValue).trim() === ''
+            ) {
+                missingFields.push(requiredFields[i].label);
+            }
+        }
+
+        if (missingFields.length > 0) {
+
+            var errorMessage =
+                'Consignment Note not generated.<br>' +
+                'The following required field(s) are empty:<br><br>';
+
+            for (var m = 0; m < missingFields.length; m++) {
+
+                errorMessage +=
+                    (m + 1) + '. ' + missingFields[m] + '<br>';
+            }
+
+            gs.addErrorMessage(errorMessage);
+
+            gs.info(
+                '[Consignment Note] VALIDATION FAILED | Missing fields: ' +
+                missingFields.join(', ')
+            );
+
+            return false;
+        }
+
+
+        // ------------------------------------------------------
+        // CONSIGNEE CELL ADDRESS
+        // Delivery address (if present) replaces the consignee
+        // address; otherwise show consignee address + city/state/pin.
+        // ------------------------------------------------------
+
+        var consigneeAddressLine;
+        var consigneeCityStatePinLine;
+
+        if (deliveryaddress) {
+
+            consigneeAddressLine = deliveryaddress;
+            consigneeCityStatePinLine = consigneeCity +
+                ', ' +
+                consigneeState +
+                ' - ' +
+                consigneePin;
+
+        } else {
+
+            consigneeAddressLine = consigneeAddress;
+
+            consigneeCityStatePinLine =
+                consigneeCity +
+                ', ' +
+                consigneeState +
+                ' - ' +
+                consigneePin;
+        }
+
+
+        // ------------------------------------------------------
+        // TOKEN VALUES
+        // ------------------------------------------------------
+
+        var tokenValues = {
+
+            be_no: beNumber,
+
+            be_date: beDate,
+
+            job_no: jobNo,
+
+            received_date: receivedDate,
+
+            consignment_type: consignmentType,
+
+            custom_house: customHouse,
+
+            be_type: beType,
+
+            transport_mode: transportMode,
+
+            consignee_name: consigneeName,
+
+            consignee_address: consigneeAddressLine,
+
+            consignee_city_state_pin: consigneeCityStatePinLine,
+
+            gst_no: gstNo,
+
+            po_no: poNo,
+
+            destination_port: destinationPort,
+
+            load_port: loadPort,
+
+            bl_awb_no: blAwbNo,
+
+            bl_awb_date: blAwbDate,
+
+            hawb_no: hawbNo,
+
+            hawb_date: hawbDate,
+
+            container_count: containerCount,
+
+            container_size: containerSize,
+
+            vehicle_no: '',
+
+            vehicle_type: '',
+
+            container_nos: containerNos,
+
+            container_seal_nos: containerSealNos,
+
+            packages: packages,
+
+            package_unit: packageUnit,
+
+            gross_weight: grossWeight,
+
+            invoice_no: invoiceNo,
+
+            invoice_date: invoiceDate,
+
+            product_hsn: productHsn,
+
+            invoice_value: invoiceValue,
+
+            exchange_rate: exchangeRate,
+
+            cif_value: totalCIFValue,
+
+            duty_assessable_value: totalAssessableValue,
+
+            total_duty: totalDuty,
+
+            igst: totalIgst,
+
+            marks_nos: marksNos,
+
+            company_short_name: 'Cargomen Logistics India Pvt Ltd',
+
+            signature_image: ''
+        };
+
+
+        // ------------------------------------------------------
+        // RENDER
+        // ------------------------------------------------------
+
+        function escapeHtml(str) {
+
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+        }
+
+
+        var htmlContent =
+            htmlTemplate;
+
+
+        for (var token in tokenValues) {
+
+            var value =
+                tokenValues[token];
+
+            if (
+                value === null ||
+                value === undefined
+            ) {
+                value = '';
+            }
+
+            value =
+                escapeHtml(value);
+
+            var pattern =
+                new RegExp(
+                    '{{' +
+                    token +
+                    '}}',
+                    'g'
+                );
+
+            htmlContent =
+                htmlContent.replace(
+                    pattern,
+                    value
+                );
+        }
+
+
+        // ------------------------------------------------------
+        // GENERATE PDF AND ATTACH TO TRANSACTION RECORD
+        // ------------------------------------------------------
+
+        var pdfTemplate =
+            htmlContent;
+
+        var tableName =
+            current.getTableName();
+
+        var recSysId =
+            current.getUniqueValue();
+
+        var fileName =
+            'Consignment-Note-' +
+            jobNo;
+
+
+        gs.info(
+            '[Consignment Note] PDF TABLE = ' +
+            tableName
+        );
+
+        gs.info(
+            '[Consignment Note] PDF SYS_ID = ' +
+            recSysId
+        );
+
+        gs.info(
+            '[Consignment Note] PDF FILE NAME = ' +
+            fileName
+        );
+
+
+        try {
+
+            var pdff =
+                new sn_pdfgeneratorutils.PDFGenerationAPI();
+
+            pdff.convertToPDF(
+                pdfTemplate,
+                tableName,
+                recSysId,
+                fileName
+            );
+
+            gs.info(
+                '[Consignment Note] PDF CONVERT CALL COMPLETED (no exception thrown)'
+            );
+
+        } catch (pdfEx) {
+
+            gs.error(
+                '[Consignment Note] EXCEPTION during PDF generation: ' +
+                pdfEx.message
+            );
+
+            return false;
+        }
+
+
+        // ------------------------------------------------------
+        // FIRE EVENT FOR EMAIL NOTIFICATION TO CUSTOM HOUSE
+        //
+        // The email itself (with the Consignment Note PDF and
+        // BE / BE Amendment file as attachments) is sent by a
+        // Notification listening for this event, using the
+        // Mail Script "attach_consignment_documents" to pick
+        // the correct files.
+        // ------------------------------------------------------
+
+        // if (!customHouseEmail) {
+
+        //     gs.addInfoMessage(
+        //         '[Consignment Note] EMAIL SKIPPED - Custom House has no Email ID set.'
+        //     );
+
+        //     gs.info(
+        //         '[Consignment Note] EMAIL SKIPPED | Custom House has no Email ID | Transaction: ' +
+        //         recSysId
+        //     );
+
+        //     return true;
+        // }
+
+        // gs.eventQueue(
+        //     'x_satr_project_a_0.consignment.note',
+        //     current,
+        //     jobNo,
+        //     customHouseEmail,
+        // );
+
+        // gs.info(
+        //     '[Consignment Note] EVENT QUEUED | Event: x_satr_project_a_0.consignment.note | To: ' +
+        //     customHouseEmail +
+        //     ' | Transaction: ' + recSysId
+        // );
+
+        return true;
+    },
+
+    type: 'ConsignmentNoteGenerator'
+};]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-18 09:02:34</sys_created_on>
+        <sys_id>f4a7301b2b97cb1035c0fedfce91bfe1</sys_id>
+        <sys_mod_count>28</sys_mod_count>
+        <sys_name>ConsignmentNoteGenerator</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_f4a7301b2b97cb1035c0fedfce91bfe1</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-07 13:52:48</sys_updated_on>
+    </sys_script_include>
+</record_update>

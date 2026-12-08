@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_import_transaction_task</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Transaction remarks from  task</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /* null when async */) {
+
+    // --------------------------------------------------
+    // Make sure Transaction is selected
+    // --------------------------------------------------
+
+    if (!current.getValue('transaction')) {
+        return;
+    }
+
+
+    // --------------------------------------------------
+    // Get the related Transaction
+    // --------------------------------------------------
+
+    var transactionGR = new GlideRecord(
+        'x_satr_project_a_0_transaction'
+    );
+
+    if (!transactionGR.get(current.getValue('transaction'))) {
+        return;
+    }
+
+
+    // --------------------------------------------------
+    // STEP 1: Update Transaction Remarks
+    // --------------------------------------------------
+
+    var remarks = '';
+
+    remarks +=
+        'Task Number: ' +
+        current.getValue('number') +
+        '\n';
+
+    // Check whether Short Description exists
+    if (current.isValidField('short_description')) {
+
+        remarks +=
+            'Short Description: ' +
+            current.getValue('short_description') +
+            '\n';
+    }
+
+    remarks +=
+        'Remarks: ' +
+        current.getValue('description');
+
+
+    transactionGR.setValue(
+        'remarks',
+        remarks
+    );
+
+    transactionGR.update();
+
+
+    // --------------------------------------------------
+    // STEP 2: Update Item Details HSN
+    // --------------------------------------------------
+
+    var itemSysId = current.getValue('item_details');
+
+    if (!itemSysId) {
+        return;
+    }
+
+
+    var items = new GlideRecord(
+        'x_satr_project_a_0_item_details'
+    );
+
+    items.addQuery(
+        'transaction',
+        current.getValue('transaction')
+    );
+
+    items.addQuery(
+        'sys_id',
+        itemSysId
+    );
+
+    items.setLimit(1);
+
+    items.query();
+
+
+    if (items.next()) {
+
+        items.setValue(
+            'hsn',
+            current.getValue('hsn')
+        );
+
+        items.update();
+    }
+
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhuri@cargomen.com</sys_created_by>
+        <sys_created_on>2026-09-03 11:15:18</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>541508a293cb0b10a36507dbd7373c7c</sys_id>
+        <sys_mod_count>6</sys_mod_count>
+        <sys_name>Transaction remarks from  task</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_541508a293cb0b10a36507dbd7373c7c</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-05 07:27:06</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=541508a293cb0b10a36507dbd7373c7c"/>
+</record_update>

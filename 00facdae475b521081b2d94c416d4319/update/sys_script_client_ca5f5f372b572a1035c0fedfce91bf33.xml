@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description>Calculate fob</description>
+        <field>product_value</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>FOBValueCalc</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+    if (isLoading || newValue === '') {
+        return;
+    }
+
+    //var productValue = parseFloat(g_form.getValue('product_value')) || 0;
+    //var currency = invoice.invoice_currency || '';
+    var productValue = parseFloat(g_form.getValue('product_value'));
+    var invoice = g_form.getValue('invoice_no');
+    var exportGa = new GlideAjax('LoadDetails');
+    exportGa.addParam('sysparm_name', 'fobCalculation');
+    exportGa.addParam('sysparm_invoice', invoice);
+    exportGa.addParam('sysparm_productValue', productValue);
+    exportGa.getXMLAnswer(function(response) {
+        var fob = response;
+        fob = parseFloat(fob);
+        g_form.setValue('fob_value', fob.toFixed(4));
+
+        g_form.getReference('invoice_no', function(invoice) {
+            var currency = invoice.invoice_currency || '';
+
+            var exportRate = new GlideAjax('LoadDetails');
+            exportRate.addParam('sysparm_name', 'getExportRate');
+            exportRate.addParam('sysparm_rate', currency);
+
+            exportRate.getXMLAnswer(function(rateResponse) {
+                var rate = parseFloat(rateResponse) || 0;
+
+                if (rate > 0) {
+                    var fob_fc = fob / rate;
+					//g_form.addErrorMessage(fob_fc);
+                    g_form.setValue('fob_fc', fob_fc);
+                } else {
+                    g_form.setValue('fob_fc', "0.0000");
+                    console.warn('Export Rate is 0 or invalid for currency: ' + currency);
+                }
+            });
+        });
+    });
+
+
+
+//Type appropriate comment here, and begin script below  commented by venu
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-18 18:11:27</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>ca5f5f372b572a1035c0fedfce91bf33</sys_id>
+        <sys_mod_count>29</sys_mod_count>
+        <sys_name>FOBValueCalc</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_ca5f5f372b572a1035c0fedfce91bf33</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-05-11 13:05:04</sys_updated_on>
+        <table>x_satr_project_a_0_export_item_details</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

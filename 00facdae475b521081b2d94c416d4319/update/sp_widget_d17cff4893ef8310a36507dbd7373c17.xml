@@ -1,0 +1,6327 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller($scope, $timeout, $rootScope) {
+
+    var c = this;
+
+
+    // ============================================================
+    // CURRENT FILTERS
+    // ============================================================
+
+    c.currentFilters = {
+
+        importer: '',
+        branch: '',
+        mode: '',
+        port: '',
+        beNo: '',
+
+        chargeType: '',
+        slaBreach: '',
+        accountability: '',
+
+        cha: '',
+        forwarder: '',
+        jobs: '',
+
+        trxDateRange: 'this_month',
+        trxDateFrom: '',
+        trxDateTo: ''
+
+    };
+
+
+    // ============================================================
+    // LOADING STATE
+    // ============================================================
+
+    c.loading = false;
+
+
+    // ============================================================
+    // BAR TOOLTIP
+    // ============================================================
+
+    c.tooltip = {
+
+        visible: false,
+
+        day: '',
+
+        count: 0,
+
+        status: '',
+
+        left: 0,
+
+        top: 0
+
+    };
+
+
+    // ============================================================
+    // FORMAT INDIAN CURRENCY
+    // ============================================================
+
+    c.formatIndianCurrency = function(value) {
+
+        var amount = parseFloat(value);
+
+        if (isNaN(amount)) {
+
+            amount = 0;
+
+        }
+
+        return '₹' + amount.toLocaleString(
+            'en-IN',
+            {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            }
+        );
+
+    };
+
+
+    // ============================================================
+    // NORMALIZE FILTERS
+    // ============================================================
+
+    function normalizeFilters(payload) {
+
+        payload = payload || {};
+
+
+        return {
+
+            importer:
+                payload.importer || '',
+
+            branch:
+                payload.branch || '',
+
+            mode:
+                payload.mode || '',
+
+            port:
+                payload.port || '',
+
+            beNo:
+                payload.beNo || '',
+
+            chargeType:
+                payload.chargeType || '',
+
+            slaBreach:
+                payload.slaBreach || '',
+
+            accountability:
+                payload.accountability || '',
+
+            cha:
+                payload.cha || '',
+
+            forwarder:
+                payload.forwarder || '',
+
+            jobs:
+                payload.jobs || '',
+
+            trxDateRange:
+                typeof payload.trxDateRange !== 'undefined'
+                    ? payload.trxDateRange
+                    : '',
+
+            trxDateFrom:
+                payload.trxDateFrom || '',
+
+            trxDateTo:
+                payload.trxDateTo || ''
+
+        };
+
+    }
+
+
+    // ============================================================
+    // SHOW BAR TOOLTIP
+    // ============================================================
+
+    c.showBarTooltip = function(
+        $event,
+        stage,
+        bar
+    ) {
+
+        if (!bar) {
+
+            return;
+
+        }
+
+
+        // ========================================================
+        // GET BAR POSITION
+        // ========================================================
+
+        var element =
+            $event.currentTarget;
+
+        var rect =
+            element.getBoundingClientRect();
+
+
+        // ========================================================
+        // GET DAY
+        // ========================================================
+
+        var day = '';
+
+
+        if (
+            typeof bar.day !== 'undefined' &&
+            bar.day !== null
+        ) {
+
+            day = bar.day;
+
+        }
+        else if (
+            typeof bar.label !== 'undefined' &&
+            bar.label !== null
+        ) {
+
+            day = String(bar.label)
+                .replace('d', '')
+                .trim();
+
+        }
+
+
+        // ========================================================
+        // GET COUNT
+        // ========================================================
+
+        var count =
+            parseInt(
+                bar.count,
+                10
+            );
+
+
+        if (isNaN(count)) {
+
+            count = 0;
+
+        }
+
+
+        // ========================================================
+        // SERVER IS THE SOURCE OF TRUTH
+        // ========================================================
+        //
+        // Server Script sends:
+        //
+        // isBreach = true  -> light bar -> breach (bucket majority)
+        // isBreach = false -> dark bar  -> within SLA (bucket majority)
+        //
+        // withinCount / breachCount are each bucket's own exact
+        // per-record breach-flag split, so a bar whose jobs are not
+        // ALL the same (e.g. one job within SLA, one genuinely
+        // breaching, both rounding into the same day) shows the
+        // real split instead of a single word that would mislabel
+        // part of the bucket - this is what keeps this tooltip in
+        // agreement with the "X within SLA / Y breach" footer.
+        //
+        // Do NOT infer breach from the CSS class here.
+        // ========================================================
+
+        var withinInBucket =
+            parseInt(
+                bar.withinCount,
+                10
+            );
+
+        var breachInBucket =
+            parseInt(
+                bar.breachCount,
+                10
+            );
+
+
+        if (isNaN(withinInBucket)) {
+
+            withinInBucket = 0;
+
+        }
+
+        if (isNaN(breachInBucket)) {
+
+            breachInBucket = 0;
+
+        }
+
+
+        // ========================================================
+        // STORE TOOLTIP DATA
+        // ========================================================
+
+        c.tooltip.day =
+            day;
+
+        c.tooltip.count =
+            count;
+
+        if (
+            breachInBucket === 0
+        ) {
+
+            c.tooltip.status =
+                'within SLA';
+
+        }
+        else if (
+            withinInBucket === 0
+        ) {
+
+            c.tooltip.status =
+                'breach';
+
+        }
+        else {
+
+            // Mixed bucket: show the real split rather than a
+            // single word that would understate or overstate how
+            // many of this bar's jobs are actually breaching.
+            c.tooltip.status =
+                withinInBucket +
+                ' within SLA, ' +
+                breachInBucket +
+                ' breach';
+
+        }
+
+
+        // ========================================================
+        // POSITION TOOLTIP
+        // ========================================================
+
+        c.tooltip.left =
+            rect.left +
+            (rect.width / 2);
+
+        c.tooltip.top =
+            rect.top - 8;
+
+
+        // ========================================================
+        // SHOW TOOLTIP
+        // ========================================================
+
+        c.tooltip.visible = true;
+
+        $scope.$evalAsync();
+
+    };
+
+
+    // ============================================================
+    // HIDE BAR TOOLTIP
+    // ============================================================
+
+    c.hideBarTooltip = function() {
+
+        c.tooltip.visible = false;
+
+    };
+
+
+    // ============================================================
+    // LOAD LIVE DISTRIBUTION DATA
+    // ============================================================
+
+    function loadDistribution() {
+
+        c.loading = true;
+
+
+        // Hide tooltip while new data is loading
+
+        c.tooltip.visible = false;
+
+
+        c.server.get({
+
+            importer:
+                c.currentFilters.importer,
+
+            branch:
+                c.currentFilters.branch,
+
+            mode:
+                c.currentFilters.mode,
+
+            port:
+                c.currentFilters.port,
+
+            beNo:
+                c.currentFilters.beNo,
+
+            chargeType:
+                c.currentFilters.chargeType,
+
+            slaBreach:
+                c.currentFilters.slaBreach,
+
+            accountability:
+                c.currentFilters.accountability,
+
+            cha:
+                c.currentFilters.cha,
+
+            forwarder:
+                c.currentFilters.forwarder,
+
+            jobs:
+                c.currentFilters.jobs,
+
+            trxDateRange:
+                c.currentFilters.trxDateRange,
+
+            trxDateFrom:
+                c.currentFilters.trxDateFrom,
+
+            trxDateTo:
+                c.currentFilters.trxDateTo
+
+        }).then(
+
+            function(response) {
+
+                if (
+                    response &&
+                    response.data
+                ) {
+
+                    /*
+                     * Server response contains:
+                     *
+                     * stages
+                     * filteredJobs
+                     * exposureByAccountability
+                     * exposureByBranch
+                     * exposureByChaAddress
+                     * exposureByForwarder
+                     * totalChargeExposure
+                     *
+                     * angular.extend() updates the existing
+                     * widget data without replacing the
+                     * controller object.
+                     */
+
+                    angular.extend(
+                        c.data,
+                        response.data
+                    );
+
+                }
+
+
+                c.loading = false;
+
+            },
+
+            function() {
+
+                c.loading = false;
+
+            }
+
+        );
+
+    }
+
+
+    // ============================================================
+    // FILTER WIDGET EVENT
+    // ============================================================
+    //
+    // Existing Cycle Time Filter Widget emits:
+    //
+    // cycleTimeFilters.changed
+    //
+    // This Distribution & SLA widget listens to the same event.
+    //
+    // ============================================================
+
+    var filterEvent =
+        $rootScope.$on(
+
+            'cycleTimeFilters.changed',
+
+            function(
+                event,
+                payload
+            ) {
+
+                c.currentFilters =
+                    normalizeFilters(
+                        payload
+                    );
+
+
+                loadDistribution();
+
+            }
+
+        );
+
+
+    // ============================================================
+    // CLICK FILTER - report-card rows
+    // ============================================================
+    //
+    // Clicking a row asks the Cycle Time Filters widget to filter
+    // the whole dashboard by it (same behaviour as the Custom Duty
+    // DashBoard). Clicking the selected row again removes it.
+    //   Exposure by accountability tag  -> importer
+    //   Exposure by branch              -> branch (Location)
+    //   Exposure by Custom Broker House -> cha
+    //   Exposure by Forwarder           -> forwarder
+    //   Histogram bar                   -> the jobs in that bar
+    // ============================================================
+
+    c.selectExposure = function(key, item) {
+
+        if (!item || !item.id) {
+
+            return;     // "Unspecified" rows have nothing to filter by
+
+        }
+
+
+        $rootScope.$broadcast(
+            'cycleTimeFilters.select',
+            {
+                key: key,
+                value: item.id,
+                label: item.label
+            }
+        );
+
+    };
+
+
+    // histogram bar -> only the jobs in that bar
+    c.selectBar = function(stage, bar) {
+
+        if (!bar || !bar.jobIds) {
+
+            return;
+
+        }
+
+
+        var title =
+            String(stage.title || '')
+                .replace(/^Count of Job No by\s*/i, '');
+
+
+        c.hideBarTooltip();
+
+
+        $rootScope.$broadcast(
+            'cycleTimeFilters.select',
+            {
+                key: 'jobs',
+                value: bar.jobIds,
+                label:
+                    title + ' · ' + bar.label + ' d (' +
+                    bar.count + (bar.count === 1 ? ' job)' : ' jobs)')
+            }
+        );
+
+    };
+
+
+    c.isBarSelected = function(bar) {
+
+        return !!(
+            bar &&
+            bar.jobIds &&
+            c.currentFilters.jobs === bar.jobIds
+        );
+
+    };
+
+
+    c.isExposureSelected = function(key, item) {
+
+        return !!(
+            item &&
+            item.id &&
+            c.currentFilters[key] === item.id
+        );
+
+    };
+
+
+    // ============================================================
+    // CLEANUP EVENT LISTENER
+    // ============================================================
+
+    $scope.$on(
+
+        '$destroy',
+
+        function() {
+
+            if (filterEvent) {
+
+                filterEvent();
+
+            }
+
+
+            c.tooltip.visible = false;
+
+        }
+
+    );
+
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>
+/* =========================================================
+   DISTRIBUTION &amp; SLA DASHBOARD
+   ========================================================= */
+
+* {
+    box-sizing: border-box !important;
+}
+
+/* HTML / BODY */
+
+html,
+body {
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+body {
+    background: #ffffff !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Lato, Roboto, Helvetica, Arial, sans-serif !important;
+    overflow-x: hidden !important;
+}
+
+/* SERVICENOW WIDGET WRAPPERS */
+
+.widget-content,
+.panel-body,
+.panel,
+.sp-widget {
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+.panel {
+    border: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+}
+
+/* MAIN DASHBOARD */
+
+.custom-dashboard {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 0 0 20px 0 !important;
+    background: #ffffff !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+/* DASHBOARD CONTENT */
+
+.dashboard-content {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 10px 0 20px 0 !important;
+    background: transparent !important;
+}
+
+/* SECTION HEADING */
+
+.section-heading {
+    width: 100% !important;
+    margin: 0 0 4px 0 !important;
+    padding: 0 !important;
+    display: flex !important;
+    align-items: baseline !important;
+    gap: 6px !important;
+    color: #344054 !important;
+    font-size: 18px !important;
+    font-weight: 600 !important;
+    line-height: 24px !important;
+}
+
+.heading-note {
+    color: #667085 !important;
+    font-size: 13px !important;
+    font-weight: 400 !important;
+    line-height: 18px !important;
+}
+
+/* STAGE GRID */
+
+.stage-grid {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 16px !important;
+}
+
+/* STAGE CARD */
+
+.stage-card {
+    position: relative !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 250px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    border: 1px solid #d9e0e8 !important;
+    border-radius: 4px !important;
+    box-shadow: 0 1px 5px rgba(16, 24, 40, 0.06) !important;
+    overflow: hidden !important;
+}
+
+/* TOP HORIZONTAL COLOR LINE */
+
+.stage-color-line {
+    width: 100% !important;
+    height: 3px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: block !important;
+    flex-shrink: 0 !important;
+}
+
+/* SIX CYCLE STAGE COLORS */
+
+.stage-line-blue {
+    background: #2F80ED !important;
+    background-color: #2F80ED !important;
+}
+
+.stage-line-teal {
+    background: #27A89E !important;
+    background-color: #27A89E !important;
+}
+
+.stage-line-purple {
+    background: #7C5CFF !important;
+    background-color: #7C5CFF !important;
+}
+
+.stage-line-magenta {
+    background: #C62D87 !important;
+    background-color: #C62D87 !important;
+}
+
+.stage-line-orange {
+    background: #F36F21 !important;
+    background-color: #F36F21 !important;
+}
+
+.stage-line-darkblue {
+    background: #167A95 !important;
+    background-color: #167A95 !important;
+}
+
+/* STAGE CARD CONTENT */
+
+.stage-card-content {
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 16px !important;
+    background: #ffffff !important;
+}
+
+/* STAGE TITLE */
+
+.stage-title {
+    margin: 0 0 7px 0 !important;
+    padding: 0 !important;
+    color: #344054 !important;
+    font-size: 15px !important;
+    font-weight: 600 !important;
+    line-height: 21px !important;
+}
+
+/* STAGE STAT */
+
+.stage-stat {
+    margin: 0 0 12px 0 !important;
+    padding: 0 !important;
+    color: #667085 !important;
+    font-size: 13px !important;
+    font-weight: 400 !important;
+    line-height: 18px !important;
+}
+
+/* HISTOGRAM */
+
+.histogram {
+    width: 100% !important;
+    min-height: 105px !important;
+    margin: 0 !important;
+    padding: 10px 4px 0 4px !important;
+    display: flex !important;
+    align-items: flex-end !important;
+    justify-content: center !important;
+    gap: 8px !important;
+    border-bottom: 1px solid #e4e7ec !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+}
+
+.histogram-many {
+    justify-content: flex-start !important;
+    gap: 6px !important;
+    overflow-x: hidden !important;
+    overflow-y: hidden !important;
+}
+
+/* BAR WRAPPER */
+
+.bar-wrapper {
+    position: relative !important;
+    min-width: 24px !important;
+    height: 95px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 4px !important;
+    cursor: pointer !important;
+}
+
+/* BAR */
+
+.bar {
+    width: 16px !important;
+    min-height: 2px !important;
+    border-radius: 2px 2px 0 0 !important;
+}
+
+.bar-wrapper span {
+    color: #667085 !important;
+    font-size: 10px !important;
+    line-height: 14px !important;
+    white-space: nowrap !important;
+}
+
+/* HISTOGRAM BASE COLORS */
+
+.bar-empty {
+    background: #d0d5dd !important;
+}
+
+/* FILING → BE */
+
+.bar-blue {
+    background: #2F80ED !important;
+}
+
+.bar-light-blue {
+    background: #DCEEF7 !important;
+}
+
+/* BE → ASSESSMENT */
+
+.bar-teal {
+    background: #27A89E !important;
+}
+
+.bar-teal-light {
+    background: #BFEAE6 !important;
+}
+
+/* IGM → DUTY PAYMENT */
+
+.bar-purple {
+    background: #7C5CFF !important;
+}
+
+.bar-light-purple {
+    background: #D9CCEF !important;
+}
+
+/* LANDING → OOC */
+
+.bar-magenta {
+    background: #C62D87 !important;
+}
+
+.bar-light-magenta {
+    background: #F4E4ED !important;
+}
+
+/* LANDING → DELIVERY */
+
+.bar-orange {
+    background: #F36F21 !important;
+}
+
+.bar-light-orange {
+    background: #EF8751 !important;
+}
+
+/* OOC → DELIVERED */
+
+.bar-darkblue {
+    background: #167A95 !important;
+}
+
+.bar-grayblue {
+    background: #55A0B4 !important;
+}
+
+/* STAGE FOOTER */
+
+.stage-footer {
+    width: 100% !important;
+    margin: 10px 0 0 0 !important;
+    padding: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    color: #475467 !important;
+    font-size: 12px !important;
+    line-height: 17px !important;
+}
+
+.breach {
+    color: #D92D20 !important;
+}
+
+.stage-deferred {
+    margin: 6px 0 0 0 !important;
+    color: #7C5CFF !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    line-height: 16px !important;
+}
+
+/* CHARGE EXPOSURE SECTION */
+
+.exposure-heading {
+    margin-top: 15px !important;
+    margin-bottom: 4px !important;
+}
+
+/* EXPOSURE GRID */
+
+.exposure-grid {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 16px !important;
+}
+
+/* EXPOSURE CARD */
+
+.exposure-card {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 200px !important;
+    max-height: 200px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    border: 1px solid #d9e0e8 !important;
+    border-radius: 4px !important;
+    box-shadow: 0 1px 4px rgba(16, 24, 40, 0.04) !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+}
+
+/* EXPOSURE TOP HORIZONTAL COLOR LINE */
+
+.exposure-color-line {
+    width: 100% !important;
+    height: 3px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: block !important;
+    flex-shrink: 0 !important;
+}
+
+/* EXPOSURE BY ACCOUNTABILITY */
+
+.exposure-line-accountability {
+    background: #C2185B !important;
+}
+
+/* EXPOSURE BY BRANCH */
+
+.exposure-line-branch {
+    background: #E2601F !important;
+}
+
+/* EXPOSURE BY CUSTOM BROKER HOUSE */
+
+.exposure-line-cha-address {
+    background: #27A89E !important;
+}
+
+/* EXPOSURE BY FORWARDER DETAILS */
+
+.exposure-line-forwarder {
+    background: #7C5CFF !important;
+}
+
+/* EXPOSURE CARD HEADER */
+
+.exposure-card-header {
+    width: 100% !important;
+    flex-shrink: 0 !important;
+    margin: 0 !important;
+    padding: 12px 14px 7px 14px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    background: #ffffff !important;
+    border-bottom: none !important;
+    color: #46515c !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    line-height: 20px !important;
+}
+
+/* EXPOSURE LIST */
+
+.exposure-list {
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 3px 14px 7px 14px !important;
+    background: #ffffff !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    flex: 1 1 auto !important;
+}
+
+/* EXPOSURE SCROLLBAR */
+
+.exposure-list::-webkit-scrollbar {
+    width: 7px !important;
+}
+
+.exposure-list::-webkit-scrollbar-track {
+    background: #f1f3f5 !important;
+    border-radius: 4px !important;
+}
+
+.exposure-list::-webkit-scrollbar-thumb {
+    background: #b8c0c8 !important;
+    border-radius: 4px !important;
+}
+
+.exposure-list::-webkit-scrollbar-thumb:hover {
+    background: #929ba5 !important;
+}
+
+/* FIREFOX SCROLLBAR */
+
+.exposure-list {
+    scrollbar-width: thin !important;
+    scrollbar-color: #b8c0c8 #f1f3f5 !important;
+}
+
+/* EXPOSURE ROW */
+
+.exposure-row {
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 5px 0 5px 0 !important;
+    background: #ffffff !important;
+}
+
+.exposure-row + .exposure-row {
+    margin-top: 2px !important;
+}
+
+/* EXPOSURE ROW TOP */
+
+.exposure-row-top {
+    width: 100% !important;
+    min-height: 20px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 10px !important;
+}
+
+/* EXPOSURE NAME */
+
+.exposure-name {
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    color: #4f5b66 !important;
+    font-size: 13px !important;
+    font-weight: 400 !important;
+    line-height: 19px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+/* EXPOSURE TOTAL AMOUNT */
+
+.exposure-total {
+    flex-shrink: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    color: #46515c !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    line-height: 19px !important;
+    white-space: nowrap !important;
+}
+
+/* EXPOSURE PROGRESS BAR */
+
+.exposure-progress {
+    width: 100% !important;
+    height: 12px !important;
+    margin: 3px 0 0 0 !important;
+    padding: 0 !important;
+    display: block !important;
+    background: #e9eef2 !important;
+    border-radius: 6px !important;
+    overflow: hidden !important;
+}
+
+/* EXPOSURE PROGRESS VALUE */
+
+.exposure-progress-fill {
+    display: block !important;
+    height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 6px !important;
+    min-width: 2px !important;
+    transition: width 0.25s ease !important;
+}
+
+/* ACCOUNTABILITY EXPOSURE BAR */
+
+.exposure-accountability-fill {
+    background: #C2185B !important;
+}
+
+/* BRANCH EXPOSURE BAR */
+
+.exposure-branch-fill {
+    background: #E2601F !important;
+}
+
+/* CUSTOM BROKER HOUSE EXPOSURE BAR */
+
+.exposure-cha-address-fill {
+    background: #27A89E !important;
+}
+
+/* FORWARDER EXPOSURE BAR */
+
+.exposure-forwarder-fill {
+    background: #7C5CFF !important;
+}
+
+/* EXPOSURE META / DETAILS */
+
+.exposure-meta {
+    width: 100% !important;
+    margin: 2px 0 0 0 !important;
+    padding: 0 !important;
+    color: #97a2ad !important;
+    font-size: 11px !important;
+    font-weight: 400 !important;
+    line-height: 15px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+/* EXPOSURE NO DATA */
+
+.exposure-no-data {
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 20px 8px !important;
+    color: #98A2B3 !important;
+    font-size: 14px !important;
+    font-weight: 400 !important;
+    line-height: 18px !important;
+    text-align: center !important;
+}
+
+/* STAGE DOTS */
+
+.stage-dot {
+    display: inline-block !important;
+    width: 8px !important;
+    height: 8px !important;
+    margin-right: 7px !important;
+    border-radius: 50% !important;
+    vertical-align: middle !important;
+}
+
+.stage-dot.blue {
+    background: #2F80ED !important;
+}
+
+.stage-dot.teal {
+    background: #27A89E !important;
+}
+
+.stage-dot.purple {
+    background: #7C5CFF !important;
+}
+
+.stage-dot.magenta {
+    background: #C62D87 !important;
+}
+
+.stage-dot.orange {
+    background: #F36F21 !important;
+}
+
+.stage-dot.darkblue {
+    background: #167A95 !important;
+}
+
+/* EFFICIENCY */
+
+.efficiency {
+    min-width: 100px !important;
+}
+
+.efficiency strong {
+    display: block !important;
+    margin: 0 0 4px 0 !important;
+    color: #344054 !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    line-height: 16px !important;
+}
+
+/* PROGRESS BAR */
+
+.progress {
+    width: 100% !important;
+    height: 5px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #eaecf0 !important;
+    border-radius: 4px !important;
+    overflow: hidden !important;
+}
+
+.progress-fill {
+    height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 4px !important;
+}
+
+/* PROGRESS COLORS */
+
+.blue-bg {
+    background: #2F80ED !important;
+}
+
+.teal-bg {
+    background: #27A89E !important;
+}
+
+.purple-bg {
+    background: #7C5CFF !important;
+}
+
+.magenta-bg {
+    background: #C62D87 !important;
+}
+
+.orange-bg {
+    background: #F36F21 !important;
+}
+
+.darkblue-bg {
+    background: #167A95 !important;
+}
+
+/* DELTA */
+
+.delta {
+    font-weight: 600 !important;
+}
+
+.delta.positive {
+    color: #027A48 !important;
+}
+
+.delta.negative {
+    color: #D92D20 !important;
+}
+
+/* STATUS */
+
+.status {
+    display: inline-block !important;
+    padding: 4px 8px !important;
+    border-radius: 12px !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    line-height: 15px !important;
+    white-space: nowrap !important;
+}
+
+.status.on-target {
+    color: #027A48 !important;
+    background: #ECFDF3 !important;
+}
+
+.status.watch {
+    color: #B54708 !important;
+    background: #FFFAEB !important;
+}
+
+.status.below-target {
+    color: #B42318 !important;
+    background: #FEF3F2 !important;
+}
+
+/* HISTOGRAM BAR TOOLTIP */
+
+.histogram-tooltip {
+    position: fixed !important;
+    z-index: 99999 !important;
+    transform: translate(-50%, -100%) !important;
+    background: #ffffff !important;
+    border: 1px solid #333333 !important;
+    border-radius: 0 !important;
+    padding: 7px 10px !important;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15) !important;
+    white-space: nowrap !important;
+    pointer-events: none !important;
+    color: #222222 !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Lato, Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 13px !important;
+    font-weight: 400 !important;
+    line-height: 18px !important;
+}
+
+.histogram-tooltip strong {
+    color: #222222 !important;
+    font-weight: 500 !important;
+}
+
+.histogram-tooltip span {
+    color: #222222 !important;
+    font-weight: 400 !important;
+}
+
+/* DESKTOP */
+
+@media (min-width: 1201px) {
+    .stage-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+
+    .exposure-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+}
+
+/* MEDIUM */
+
+@media (max-width: 1200px) {
+    .stage-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+
+    .exposure-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+}
+
+/* TABLET */
+
+@media (max-width: 800px) {
+    .stage-grid {
+        grid-template-columns: 1fr !important;
+    }
+
+    .exposure-grid {
+        grid-template-columns: 1fr !important;
+        gap: 14px !important;
+    }
+
+    .section-heading {
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 2px !important;
+    }
+}
+
+/* MOBILE */
+
+@media (max-width: 500px) {
+    .dashboard-content {
+        padding: 8px 0 15px 0 !important;
+    }
+
+    .section-heading {
+        margin-top: 20px !important;
+    }
+
+    .heading-note {
+        font-size: 12px !important;
+        line-height: 17px !important;
+    }
+
+    .stage-card-content {
+        padding: 13px !important;
+    }
+
+    .stage-title {
+        font-size: 14px !important;
+    }
+
+    .stage-stat {
+        font-size: 12px !important;
+    }
+
+    .exposure-card {
+        height: 350px !important;
+        max-height: 350px !important;
+    }
+
+    .exposure-card-header {
+        padding: 10px 13px 6px 13px !important;
+        font-size: 13px !important;
+        border-bottom: none !important;
+    }
+
+    .exposure-list {
+        height: auto !important;
+        max-height: none !important;
+        padding: 3px 13px 8px 13px !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+    }
+
+    .exposure-row {
+        padding: 5px 0 5px 0 !important;
+    }
+
+    .exposure-name {
+        font-size: 12px !important;
+    }
+
+    .exposure-total {
+        font-size: 12px !important;
+    }
+
+    .exposure-progress {
+        height: 11px !important;
+        margin-top: 3px !important;
+    }
+
+    .exposure-progress-fill {
+        min-width: 2px !important;
+    }
+
+    .exposure-meta {
+        font-size: 10px !important;
+        line-height: 14px !important;
+        margin-top: 2px !important;
+    }
+}
+
+/* =========================================================
+   FINAL STAGE COLOR RULES
+   Normal bars = strong stage color
+   Breach bars = light stage color
+   ========================================================= */
+
+/* 1. FILING → BE */
+
+.stage-card.stage-filing .stage-color-line {
+    background: #2F80ED !important;
+    background-color: #2F80ED !important;
+}
+
+.stage-card.stage-filing .histogram .bar:not(.bar-breach):not(.bar-light-blue) {
+    background: #2F80ED !important;
+    background-color: #2F80ED !important;
+}
+
+.stage-card.stage-filing .histogram .bar.bar-light-blue,
+.stage-card.stage-filing .histogram .bar.bar-breach {
+    background: #DCEEF7 !important;
+    background-color: #DCEEF7 !important;
+}
+
+/* 2. BE → ASSESSMENT */
+
+.stage-card.stage-assessment .stage-color-line {
+    background: #27A89E !important;
+    background-color: #27A89E !important;
+}
+
+.stage-card.stage-assessment .histogram .bar:not(.bar-breach):not(.bar-teal-light) {
+    background: #27A89E !important;
+    background-color: #27A89E !important;
+}
+
+.stage-card.stage-assessment .histogram .bar.bar-teal-light,
+.stage-card.stage-assessment .histogram .bar.bar-breach {
+    background: #BFEAE6 !important;
+    background-color: #BFEAE6 !important;
+}
+
+/* 3. IGM → DUTY PAYMENT */
+
+.stage-card.stage-igm .stage-color-line {
+    background: #7C5CFF !important;
+    background-color: #7C5CFF !important;
+}
+
+.stage-card.stage-igm .histogram .bar:not(.bar-breach):not(.bar-light-purple) {
+    background: #7C5CFF !important;
+    background-color: #7C5CFF !important;
+}
+
+.stage-card.stage-igm .histogram .bar.bar-light-purple,
+.stage-card.stage-igm .histogram .bar.bar-breach {
+    background: #D9CCEF !important;
+    background-color: #D9CCEF !important;
+}
+
+/* 4. LANDING → OOC */
+
+.stage-card.stage-ooc .stage-color-line {
+    background: #C62D87 !important;
+    background-color: #C62D87 !important;
+}
+
+.stage-card.stage-ooc .histogram .bar:not(.bar-breach):not(.bar-light-magenta) {
+    background: #C62D87 !important;
+    background-color: #C62D87 !important;
+}
+
+.stage-card.stage-ooc .histogram .bar.bar-light-magenta,
+.stage-card.stage-ooc .histogram .bar.bar-breach {
+    background: #F4E4ED !important;
+    background-color: #F4E4ED !important;
+}
+
+/* 5. LANDING → DELIVERY */
+
+.stage-card.stage-delivery .stage-color-line {
+    background: #F36F21 !important;
+    background-color: #F36F21 !important;
+}
+
+.stage-card.stage-delivery .histogram .bar:not(.bar-breach):not(.bar-light-orange) {
+    background: #F36F21 !important;
+    background-color: #F36F21 !important;
+}
+
+.stage-card.stage-delivery .histogram .bar.bar-light-orange,
+.stage-card.stage-delivery .histogram .bar.bar-breach {
+    background: #FBDCCB !important;
+    background-color: #FBDCCB !important;
+}
+
+/* 6. OOC → DELIVERED */
+
+.stage-card.stage-delivered .stage-color-line {
+    background: #167A95 !important;
+    background-color: #167A95 !important;
+}
+
+.stage-card.stage-delivered .histogram .bar:not(.bar-breach):not(.bar-grayblue) {
+    background: #167A95 !important;
+    background-color: #167A95 !important;
+}
+
+.stage-card.stage-delivered .histogram .bar.bar-grayblue,
+.stage-card.stage-delivered .histogram .bar.bar-breach {
+    background: #D5EAF0 !important;
+    background-color: #D5EAF0 !important;
+}
+
+
+/* =========================================================
+   CLICK FILTER - report-card rows
+   ========================================================= */
+
+.exposure-row.exposure-row-clickable {
+    cursor: pointer !important;
+    border-radius: 4px !important;
+}
+
+.exposure-row.exposure-row-clickable:hover {
+    background: #f7faff !important;
+}
+
+.exposure-row.exposure-row-selected,
+.exposure-row.exposure-row-selected:hover {
+    background: #eef5ff !important;
+    box-shadow: inset 3px 0 0 #2f80ed !important;
+    padding-left: 6px !important;
+}
+
+/* histogram bar click filter */
+.bar-wrapper:hover .bar {
+    opacity: 0.8 !important;
+}
+
+.bar-wrapper.bar-wrapper-selected .bar {
+    outline: 2px solid #1D2939 !important;
+    outline-offset: 1px !important;
+}
+
+.bar-wrapper.bar-wrapper-selected span {
+    color: #1D2939 !important;
+    font-weight: 700 !important;
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>cycle_time_distribution_sla</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>cycle_time_Distribution_SLA</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal,x_satr_project_a_0.Customer Support,x_satr_project_a_0.special agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.agent</roles>
+        <script><![CDATA[(function() {
+
+    input = input || {};
+
+    // ============================================================
+    // INITIAL DATA
+    // ============================================================
+
+    data.stages = [];
+
+    data.filteredJobs = 0;
+
+    data.totalAuthorizedJobs = 0;
+
+
+    // ============================================================
+    // CHARGE EXPOSURE
+    // ============================================================
+
+    data.exposureByAccountability = [];
+
+    data.exposureByBranch = [];
+
+    data.exposureByChaAddress = [];
+
+    data.exposureByForwarder = [];
+
+
+    // ============================================================
+    // EXPOSURE ROW IDS (used by the click filter)
+    // ============================================================
+
+    function attachIds(list, group) {
+
+        (list || []).forEach(function(item) {
+
+            item.id =
+                exposureIds[group][item.label] || '';
+
+        });
+
+    }
+
+    attachIds(data.exposureByAccountability, 'accountability');
+    attachIds(data.exposureByBranch, 'branch');
+    attachIds(data.exposureByChaAddress, 'cha');
+    attachIds(data.exposureByForwarder, 'forwarder');
+
+    data.totalChargeExposure = 0;
+
+
+    // ============================================================
+    // DEFAULT DATE FILTER
+    // ============================================================
+
+    if (
+        typeof input.trxDateRange === 'undefined' ||
+        input.trxDateRange === null
+    ) {
+
+        input.trxDateRange = 'this_month';
+
+    }
+
+
+    // ============================================================
+    // TABLE NAMES
+    // ============================================================
+
+    var TRANSACTION_TABLE =
+        'x_satr_project_a_0_transaction';
+
+    var STAGE_TRACKING_TABLE =
+        'x_satr_project_a_0_import_stage_tracking';
+
+    var IGM_TABLE =
+        'x_satr_project_a_0_igm_detail';
+
+
+    // ============================================================
+    // TRANSACTION FIELDS
+    // ============================================================
+
+    var ORGANIZATION_FIELD =
+        'organization_name';
+
+    var MODE_FIELD =
+        'x_satr_project_a_0_mode_of_transport_air_sea';
+
+    var PORT_FIELD =
+        'x_satr_project_a_0_ice_gate_location';
+
+    var IMPORTER_FIELD =
+        'x_satr_project_a_0_importer_name';
+
+    // Reference field (x_satr_project_a_0_cha_name) pointing to
+    // u_customs_house_agent. Variable/map names below keep their
+    // existing "chaAddress" naming from the Custom Broker House
+    // card - only the underlying field changed.
+    var CHA_ADDRESS_FIELD =
+        'x_satr_project_a_0_cha_name';
+
+    var FORWARDER_DETAILS_FIELD =
+        'forwarder_details';
+
+    var BE_NUMBER_FIELD =
+        'be_number';
+
+    var LATE_FILING_FEE_FIELD =
+        'late_filing_fee';
+
+    var DEMURRAGE_FIELD =
+        'demurrage';
+
+    var DETENTION_FIELD =
+        'detention';
+
+    var DUTY_PAYMENT_DT_FIELD =
+        'duty_payment_dt';
+
+    var IGM_DETAILS_FIELD =
+        'igm_details';
+
+    var DND_REASON_FIELD =
+        'demmurage_remark';
+
+    var LFF_REASON_FIELD =
+        'late_filing_remark';
+
+
+    // ============================================================
+    // ACCOUNTABILITY
+    // ============================================================
+
+    var REMARK_ACCOUNTABILITY_FIELD =
+        'u_accountability';
+
+
+    // ============================================================
+    // STAGE FIELDS
+    // ============================================================
+
+    var STAGE_TRANSACTION_FIELD =
+        'transaction_no';
+
+    // FILING -> BE
+    // Matches the Cycle Time Analysis Dashboard's Filing -> BE
+    // gauge, which uses new_job_request as the start date (changed
+    // from b_e_submitted there; this widget is updated to match).
+    var NEW_JOB_REQUEST_FIELD =
+        'new_job_request';
+
+    var BE_GENERATED_FIELD =
+        'b_e_generated';
+
+    var BE_PROCESSED_FIELD =
+        'b_e_processed';
+
+    var BE_OUT_OF_CHARGE_FIELD =
+        'b_e_out_of_charge';
+
+    var DELIVERED_FIELD =
+        'delivered';
+
+    var COMPLETED_FIELD =
+        'completed';
+
+
+    // ============================================================
+    // IGM FIELD
+    // ============================================================
+
+    var INWARD_DATE_FIELD =
+        'inward_date';
+
+
+    // ============================================================
+    // SLA
+    // ============================================================
+
+    var SLA_24_HOURS =
+        24 * 60 * 60 * 1000;
+
+    var SLA_48_HOURS =
+        48 * 60 * 60 * 1000;
+
+    var SLA_72_HOURS =
+        72 * 60 * 60 * 1000;
+
+
+    // ============================================================
+    // USER BRANCH SECURITY
+    // ============================================================
+
+    var userBranches = '';
+
+    var userGR =
+        new GlideRecord('sys_user');
+
+
+    if (
+        userGR.get(
+            gs.getUserID()
+        )
+    ) {
+
+        userBranches =
+            userGR.getValue(
+                'u_branches'
+            ) || '';
+
+    }
+
+
+    // ============================================================
+    // DATE RANGE
+    // ============================================================
+
+    function getDateRangeFilter(range) {
+
+        switch (range) {
+
+            case 'today':
+
+                return 'sys_created_onONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()';
+
+
+            case 'yesterday':
+
+                return 'sys_created_onONYesterday@javascript:gs.beginningOfYesterday()@javascript:gs.endOfYesterday()';
+
+
+            case 'this_week':
+
+                return 'sys_created_onONThis week@javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()';
+
+
+            case 'last_week':
+
+                return 'sys_created_onONLast week@javascript:gs.beginningOfLastWeek()@javascript:gs.endOfLastWeek()';
+
+
+            case 'this_month':
+
+                return 'sys_created_onONThis month@javascript:gs.beginningOfThisMonth()@javascript:gs.endOfThisMonth()';
+
+
+            case 'last_month':
+
+                return 'sys_created_onONLast month@javascript:gs.beginningOfLastMonth()@javascript:gs.endOfLastMonth()';
+
+
+            case 'last_3_months':
+
+                return 'sys_created_onONLast 3 months@javascript:gs.beginningOfLast3Months()@javascript:gs.endOfLast3Months()';
+
+
+            default:
+
+                return '';
+
+        }
+
+    }
+
+
+    // ============================================================
+    // BUILD TRANSACTION QUERY
+    // ============================================================
+
+    function buildTransactionGR() {
+
+        var gr =
+            new GlideRecord(
+                TRANSACTION_TABLE
+            );
+
+
+        // --------------------------------------------------------
+        // BRANCH SECURITY
+        // --------------------------------------------------------
+
+        if (userBranches) {
+
+            gr.addEncodedQuery(
+                'x_satr_project_a_0_importer_nameIN' +
+                userBranches +
+                '^active=true'
+                // Payment method filter removed - T (Transaction) and
+                // D (Deferred) transactions are both included.
+            );
+
+        } else {
+
+            gr.addQuery(
+                'sys_id',
+                '-1'
+            );
+
+        }
+
+
+        // --------------------------------------------------------
+        // IMPORTER
+        // --------------------------------------------------------
+
+        if (
+            input.importer
+        ) {
+
+            gr.addQuery(
+                ORGANIZATION_FIELD,
+                input.importer
+            );
+
+        }
+
+
+        // --------------------------------------------------------
+        // BRANCH
+        // --------------------------------------------------------
+
+        if (
+            input.branch &&
+            input.branch !== 'all'
+        ) {
+
+            // Location sends the branch sys_id (same as the Cycle
+            // Time Filters widget), so match the branch reference -
+            // the old "branch_name LIKE <sys_id>" never matched.
+            gr.addQuery(
+                IMPORTER_FIELD,
+                input.branch
+            );
+
+        }
+
+
+        // --------------------------------------------------------
+        // JOBS OF A CLICKED HISTOGRAM BAR
+        // --------------------------------------------------------
+
+        if (
+            input.jobs
+        ) {
+
+            gr.addQuery(
+                'sys_id',
+                'IN',
+                input.jobs
+            );
+
+        }
+
+
+        // --------------------------------------------------------
+        // CUSTOM BROKER HOUSE / FORWARDER (report-card click)
+        // --------------------------------------------------------
+
+        if (
+            input.cha
+        ) {
+
+            gr.addQuery(
+                CHA_ADDRESS_FIELD,
+                input.cha
+            );
+
+        }
+
+
+        if (
+            input.forwarder
+        ) {
+
+            gr.addQuery(
+                FORWARDER_DETAILS_FIELD,
+                input.forwarder
+            );
+
+        }
+
+
+        // --------------------------------------------------------
+        // MODE
+        // --------------------------------------------------------
+
+        if (
+            input.mode
+        ) {
+
+            gr.addQuery(
+                MODE_FIELD,
+                input.mode
+            );
+
+        }
+
+
+        // --------------------------------------------------------
+        // PORT
+        // --------------------------------------------------------
+
+        if (
+            input.port &&
+            input.port !== 'all'
+        ) {
+
+            gr.addQuery(
+                PORT_FIELD,
+                input.port
+            );
+
+        }
+
+
+        // --------------------------------------------------------
+        // BE NUMBER
+        // --------------------------------------------------------
+
+        if (
+            input.beNo
+        ) {
+
+            gr.addQuery(
+                BE_NUMBER_FIELD,
+                'LIKE',
+                input.beNo
+            );
+
+        }
+
+
+        // --------------------------------------------------------
+        // DATE
+        // --------------------------------------------------------
+
+        if (
+            input.trxDateRange &&
+            input.trxDateRange !== 'custom'
+        ) {
+
+            var rangeFilter =
+                getDateRangeFilter(
+                    input.trxDateRange
+                );
+
+
+            if (rangeFilter) {
+
+                gr.addEncodedQuery(
+                    rangeFilter
+                );
+
+            }
+
+        } else if (
+            input.trxDateFrom &&
+            input.trxDateTo
+        ) {
+
+            var fromDate =
+                input.trxDateFrom
+                    .toString()
+                    .split('T')[0];
+
+
+            var toDate =
+                input.trxDateTo
+                    .toString()
+                    .split('T')[0];
+
+
+            gr.addEncodedQuery(
+                'sys_created_onBETWEENjavascript:gs.dateGenerate("' +
+                fromDate +
+                '","00:00:00")@javascript:gs.dateGenerate("' +
+                toDate +
+                '","23:59:59")'
+            );
+
+        }
+
+
+        gr.orderByDesc(
+            'sys_created_on'
+        );
+
+
+        return gr;
+
+    }
+
+
+    // ============================================================
+    // ACCOUNTABILITY MATCH KEYS
+    // ============================================================
+
+    function getAccountabilityMatchKeys(
+        transactionGR
+    ) {
+
+        var result = [];
+
+
+        function addKey(value) {
+
+            if (
+                value === null ||
+                value === undefined
+            ) {
+
+                return;
+
+            }
+
+
+            var text =
+                value
+                    .toString()
+                    .trim()
+                    .toLowerCase();
+
+
+            if (
+                text &&
+                result.indexOf(text) === -1
+            ) {
+
+                result.push(text);
+
+            }
+
+        }
+
+
+        function readAccountability(
+            remarkField
+        ) {
+
+            var rawValue = '';
+            var displayValue = '';
+
+
+            try {
+
+                rawValue =
+                    transactionGR.getValue(
+                        remarkField +
+                        '.' +
+                        REMARK_ACCOUNTABILITY_FIELD
+                    ) || '';
+
+                displayValue =
+                    transactionGR.getDisplayValue(
+                        remarkField +
+                        '.' +
+                        REMARK_ACCOUNTABILITY_FIELD
+                    ) || '';
+
+            } catch (ignore) {
+
+                rawValue = '';
+                displayValue = '';
+
+            }
+
+
+            // Match the Cycle Time Analysis Dashboard's
+            // getAccountabilityOwners(): fall back to the element
+            // dot-walk when the string-path form returns nothing,
+            // in case it doesn't resolve on this instance.
+            if (
+                !rawValue &&
+                !displayValue
+            ) {
+
+                try {
+
+                    var accountabilityElement =
+                        transactionGR[remarkField][
+                            REMARK_ACCOUNTABILITY_FIELD
+                        ];
+
+
+                    if (accountabilityElement) {
+
+                        rawValue =
+                            accountabilityElement.toString() || '';
+
+                        displayValue =
+                            accountabilityElement.getDisplayValue() || '';
+
+                    }
+
+                } catch (ignoreElement) {
+
+                    rawValue = rawValue || '';
+                    displayValue = displayValue || '';
+
+                }
+
+            }
+
+
+            rawValue
+                .split(',')
+                .forEach(addKey);
+
+            displayValue
+                .split(',')
+                .forEach(addKey);
+
+        }
+
+
+        readAccountability(
+            DND_REASON_FIELD
+        );
+
+
+        readAccountability(
+            LFF_REASON_FIELD
+        );
+
+
+        return result;
+
+    }
+
+
+    // ============================================================
+    // EXPOSURE ACCOUNTABILITY DISPLAY VALUES
+    // ============================================================
+
+    function getAccountabilityDisplayValues(
+        transactionGR,
+        remarkField
+    ) {
+
+        var result = [];
+
+
+        function addValue(value) {
+
+            if (
+                value === null ||
+                value === undefined
+            ) {
+
+                return;
+
+            }
+
+
+            var text =
+                value
+                    .toString()
+                    .trim();
+
+
+            if (
+                text &&
+                result.indexOf(text) === -1
+            ) {
+
+                result.push(text);
+
+            }
+
+        }
+
+
+        var rawValue = '';
+        var displayValue = '';
+
+
+        try {
+
+            rawValue =
+                transactionGR.getValue(
+                    remarkField +
+                    '.' +
+                    REMARK_ACCOUNTABILITY_FIELD
+                ) || '';
+
+            displayValue =
+                transactionGR.getDisplayValue(
+                    remarkField +
+                    '.' +
+                    REMARK_ACCOUNTABILITY_FIELD
+                ) || '';
+
+        } catch (ignore) {
+
+            rawValue = '';
+            displayValue = '';
+
+        }
+
+
+        // Match the Cycle Time Analysis Dashboard's
+        // getAccountabilityOwners(): fall back to the element
+        // dot-walk when the string-path form returns nothing,
+        // in case it doesn't resolve on this instance.
+        if (
+            !rawValue &&
+            !displayValue
+        ) {
+
+            try {
+
+                var accountabilityElement =
+                    transactionGR[remarkField][
+                        REMARK_ACCOUNTABILITY_FIELD
+                    ];
+
+
+                if (accountabilityElement) {
+
+                    rawValue =
+                        accountabilityElement.toString() || '';
+
+                    displayValue =
+                        accountabilityElement.getDisplayValue() || '';
+
+                }
+
+            } catch (ignoreElement) {
+
+                rawValue = rawValue || '';
+                displayValue = displayValue || '';
+
+            }
+
+        }
+
+
+        rawValue
+            .split(',')
+            .forEach(addValue);
+
+
+        displayValue
+            .split(',')
+            .forEach(addValue);
+
+
+        return result;
+
+    }
+
+
+    // ============================================================
+    // BRANCH DISPLAY VALUE
+    // ============================================================
+
+    function getBranchDisplayValue(
+        transactionGR
+    ) {
+
+        var branchValue = '';
+
+
+        try {
+
+            branchValue =
+                transactionGR.getDisplayValue(
+                    IMPORTER_FIELD +
+                    '.branch_name'
+                ) || '';
+
+        } catch (ignore) {
+
+            branchValue = '';
+
+        }
+
+
+        if (
+            !branchValue
+        ) {
+
+            try {
+
+                branchValue =
+                    transactionGR.getValue(
+                        IMPORTER_FIELD +
+                        '.branch_name'
+                    ) || '';
+
+            } catch (ignore2) {
+
+                branchValue = '';
+
+            }
+
+        }
+
+
+        return branchValue
+            .toString()
+            .trim();
+
+    }
+
+
+    // ============================================================
+    // ORGANIZATION DISPLAY VALUE
+    // ============================================================
+
+    function getOrganizationDisplayValue(
+        transactionGR
+    ) {
+
+        var organizationValue = '';
+
+
+        try {
+
+            organizationValue =
+                transactionGR.getDisplayValue(
+                    ORGANIZATION_FIELD
+                ) || '';
+
+        } catch (ignore) {
+
+            organizationValue = '';
+
+        }
+
+
+        if (
+            !organizationValue
+        ) {
+
+            try {
+
+                organizationValue =
+                    transactionGR.getValue(
+                        ORGANIZATION_FIELD
+                    ) || '';
+
+            } catch (ignore2) {
+
+                organizationValue = '';
+
+            }
+
+        }
+
+
+        return organizationValue
+            .toString()
+            .trim();
+
+    }
+
+
+    // ============================================================
+    // CUSTOM BROKER HOUSE (CHA NAME) DISPLAY VALUE
+    //
+    // x_satr_project_a_0_cha_name is a reference to
+    // u_customs_house_agent - getDisplayValue() resolves the
+    // referenced record's own display value directly, same as
+    // getForwarderDisplayValue() below.
+    // ============================================================
+
+    function getChaAddressDisplayValue(
+        transactionGR
+    ) {
+
+        var chaAddressValue = '';
+
+
+        try {
+
+            chaAddressValue =
+                transactionGR.getDisplayValue(
+                    CHA_ADDRESS_FIELD
+                ) || '';
+
+        } catch (ignore) {
+
+            chaAddressValue = '';
+
+        }
+
+
+        if (
+            !chaAddressValue
+        ) {
+
+            try {
+
+                chaAddressValue =
+                    transactionGR.getValue(
+                        CHA_ADDRESS_FIELD
+                    ) || '';
+
+            } catch (ignore2) {
+
+                chaAddressValue = '';
+
+            }
+
+        }
+
+
+        return chaAddressValue
+            .toString()
+            .trim();
+
+    }
+
+
+    // ============================================================
+    // FORWARDER DETAILS DISPLAY VALUE
+    //
+    // forwarder_details is a reference to
+    // x_satr_project_a_0_organization_directory - getDisplayValue()
+    // resolves the referenced record's own display value directly.
+    // ============================================================
+
+    function getForwarderDisplayValue(
+        transactionGR
+    ) {
+
+        var forwarderValue = '';
+
+
+        try {
+
+            forwarderValue =
+                transactionGR.getDisplayValue(
+                    FORWARDER_DETAILS_FIELD
+                ) || '';
+
+        } catch (ignore) {
+
+            forwarderValue = '';
+
+        }
+
+
+        if (
+            !forwarderValue
+        ) {
+
+            try {
+
+                forwarderValue =
+                    transactionGR.getValue(
+                        FORWARDER_DETAILS_FIELD
+                    ) || '';
+
+            } catch (ignore2) {
+
+                forwarderValue = '';
+
+            }
+
+        }
+
+
+        return forwarderValue
+            .toString()
+            .trim();
+
+    }
+
+
+    // ============================================================
+    // ADD EXPOSURE
+    // ============================================================
+
+    function addExposure(
+        map,
+        label,
+        amount,
+        beCount,
+        dndAmount,
+        lffAmount
+    ) {
+
+        if (
+            !map[label]
+        ) {
+
+            map[label] = {
+
+                amount: 0,
+
+                beCount: 0,
+
+                dndAmount: 0,
+
+                lffAmount: 0
+
+            };
+
+        }
+
+
+        map[label].amount +=
+            amount || 0;
+
+
+        map[label].beCount +=
+            beCount || 0;
+
+
+        map[label].dndAmount +=
+            dndAmount || 0;
+
+
+        map[label].lffAmount +=
+            lffAmount || 0;
+
+    }
+
+
+    // ============================================================
+    // BUILD EXPOSURE ARRAY
+    // ============================================================
+
+    function buildExposureArray(
+        exposureMap,
+        totalExposure
+    ) {
+
+        var result = [];
+
+
+        for (
+            var label in exposureMap
+        ) {
+
+            if (
+                !exposureMap.hasOwnProperty(
+                    label
+                )
+            ) {
+
+                continue;
+
+            }
+
+
+            var item =
+                exposureMap[label];
+
+
+            result.push({
+
+                label:
+                    label,
+
+                amount:
+                    Math.round(
+                        item.amount *
+                        100
+                    ) / 100,
+
+                percent:
+                    totalExposure > 0
+                        ? Math.round(
+                            (
+                                item.amount /
+                                totalExposure
+                            ) *
+                            10000
+                        ) / 100
+                        : 0,
+
+                beCount:
+                    item.beCount,
+
+                dndAmount:
+                    Math.round(
+                        item.dndAmount *
+                        100
+                    ) / 100,
+
+                lffAmount:
+                    Math.round(
+                        item.lffAmount *
+                        100
+                    ) / 100
+
+            });
+
+        }
+
+
+        result.sort(
+            function(a, b) {
+
+                return b.amount -
+                    a.amount;
+
+            }
+        );
+
+
+        return result;
+
+    }
+
+
+    // ============================================================
+    // TRANSACTION DATA
+    // ============================================================
+
+    var authorizedTransactionIds = [];
+
+    var transactionData = [];
+
+
+    var tx =
+        buildTransactionGR();
+
+
+    tx.query();
+
+
+    data.totalAuthorizedJobs =
+        tx.getRowCount();
+
+
+    while (
+        tx.next()
+    ) {
+
+        var transactionId =
+            tx.getUniqueValue();
+
+
+        authorizedTransactionIds.push(
+            transactionId
+        );
+
+
+        // --------------------------------------------------------
+        // DND
+        // --------------------------------------------------------
+
+        var dndAmount = 0;
+
+
+        dndAmount +=
+            parseFloat(
+                tx.getValue(
+                    DEMURRAGE_FIELD
+                )
+            ) || 0;
+
+
+        dndAmount +=
+            parseFloat(
+                tx.getValue(
+                    DETENTION_FIELD
+                )
+            ) || 0;
+
+
+        // --------------------------------------------------------
+        // LFF
+        // --------------------------------------------------------
+
+        var lffAmount =
+            parseFloat(
+                tx.getValue(
+                    LATE_FILING_FEE_FIELD
+                )
+            ) || 0;
+
+
+        // --------------------------------------------------------
+        // ACCOUNTABILITY
+        // --------------------------------------------------------
+
+        var accountabilityKeys =
+            getAccountabilityMatchKeys(
+                tx
+            );
+
+
+        var dndAccountabilityDisplayValues =
+            getAccountabilityDisplayValues(
+                tx,
+                DND_REASON_FIELD
+            );
+
+
+        var lffAccountabilityDisplayValues =
+            getAccountabilityDisplayValues(
+                tx,
+                LFF_REASON_FIELD
+            );
+
+
+        var branchLabel =
+            getBranchDisplayValue(
+                tx
+            );
+
+
+        var organizationLabel =
+            getOrganizationDisplayValue(
+                tx
+            );
+
+
+        var chaAddressLabel =
+            getChaAddressDisplayValue(
+                tx
+            );
+
+
+        var forwarderLabel =
+            getForwarderDisplayValue(
+                tx
+            );
+
+
+        transactionData.push({
+
+            sysId:
+                transactionId,
+
+            dndAmount:
+                dndAmount,
+
+            lffAmount:
+                lffAmount,
+
+            accountabilityMatchKeys:
+                accountabilityKeys,
+
+            dndAccountabilityDisplayValues:
+                dndAccountabilityDisplayValues,
+
+            lffAccountabilityDisplayValues:
+                lffAccountabilityDisplayValues,
+
+            branchLabel:
+                branchLabel,
+
+            organizationLabel:
+                organizationLabel,
+
+            chaAddressLabel:
+                chaAddressLabel,
+
+            forwarderLabel:
+                forwarderLabel,
+
+            // sys_ids, so a report-card click can filter by them
+            organizationId:
+                tx.getValue(ORGANIZATION_FIELD) || '',
+
+            branchId:
+                tx.getValue(IMPORTER_FIELD) || '',
+
+            chaId:
+                tx.getValue(CHA_ADDRESS_FIELD) || '',
+
+            forwarderId:
+                tx.getValue(FORWARDER_DETAILS_FIELD) || ''
+
+        });
+
+    }
+
+
+    // ============================================================
+    // EARLY EXIT
+    // ============================================================
+
+    if (
+        authorizedTransactionIds.length === 0
+    ) {
+
+        createEmptyStages();
+
+        data.filteredJobs = 0;
+
+        return;
+
+    }
+
+
+    // ============================================================
+    // MAPS
+    // ============================================================
+
+    var newJobRequestMap = {};
+    var beGeneratedMap = {};
+    var beProcessedMap = {};
+
+    var oocDateMap = {};
+    var deliveredDateMap = {};
+    var completedDateMap = {};
+
+    var inwardDateMap = {};
+
+    var dutyPaymentMap = {};
+
+    var transactionIgmDetailsMap = {};
+
+    // Payment method per transaction: T = Transaction, D = Deferred.
+    // IGM -> Duty Payment is reported for T transactions only.
+    var PAYMENT_METHOD_FIELD =
+        'x_satr_project_a_0_payment_method_code';
+
+    var PAYMENT_METHOD_DEFERRED =
+        'D';
+
+    // Matches the Cycle Time Analysis Dashboard's IGM -> Duty
+    // Payment gauge: only payment_method === 'T' is counted, not
+    // merely "not D" (a blank/other code is excluded from both now).
+    var PAYMENT_METHOD_TRANSACTION =
+        'T';
+
+    var paymentMethodMap = {};
+
+    data.deferredJobs = 0;
+
+
+    // ============================================================
+    // SECOND TRANSACTION QUERY
+    // ============================================================
+
+    var txDetails =
+        new GlideRecord(
+            TRANSACTION_TABLE
+        );
+
+
+    txDetails.addQuery(
+        'sys_id',
+        'IN',
+        authorizedTransactionIds.join(',')
+    );
+
+
+    txDetails.query();
+
+
+    while (
+        txDetails.next()
+    ) {
+
+        var detailTransactionId =
+            txDetails.getUniqueValue();
+
+
+        if (
+            txDetails.isValidField(
+                PAYMENT_METHOD_FIELD
+            )
+        ) {
+
+            var paymentMethodValue =
+                (
+                    txDetails.getValue(
+                        PAYMENT_METHOD_FIELD
+                    ) || ''
+                ).toUpperCase();
+
+            paymentMethodMap[
+                detailTransactionId
+            ] =
+                paymentMethodValue;
+
+            if (
+                paymentMethodValue === PAYMENT_METHOD_DEFERRED
+            ) {
+
+                data.deferredJobs++;
+
+            }
+
+        }
+
+
+        if (
+            txDetails.isValidField(
+                DUTY_PAYMENT_DT_FIELD
+            )
+        ) {
+
+            var dutyValue =
+                txDetails.getValue(
+                    DUTY_PAYMENT_DT_FIELD
+                );
+
+
+            if (
+                dutyValue
+            ) {
+
+                dutyPaymentMap[
+                    detailTransactionId
+                ] =
+                    dutyValue;
+
+            }
+
+        }
+
+
+        if (
+            txDetails.isValidField(
+                IGM_DETAILS_FIELD
+            )
+        ) {
+
+            var igmReference =
+                txDetails.getValue(
+                    IGM_DETAILS_FIELD
+                );
+
+
+            if (
+                igmReference
+            ) {
+
+                transactionIgmDetailsMap[
+                    detailTransactionId
+                ] =
+                    igmReference;
+
+            }
+
+        }
+
+    }
+
+
+    // ============================================================
+    // STAGE FIELD VALIDATION
+    // ============================================================
+
+    var stageCheck =
+        new GlideRecord(
+            STAGE_TRACKING_TABLE
+        );
+
+
+    var hasStageTransaction =
+        stageCheck.isValidField(
+            STAGE_TRANSACTION_FIELD
+        );
+
+    var hasNewJobRequest =
+        stageCheck.isValidField(
+            NEW_JOB_REQUEST_FIELD
+        );
+
+    var hasGenerated =
+        stageCheck.isValidField(
+            BE_GENERATED_FIELD
+        );
+
+    var hasProcessed =
+        stageCheck.isValidField(
+            BE_PROCESSED_FIELD
+        );
+
+    var hasOoc =
+        stageCheck.isValidField(
+            BE_OUT_OF_CHARGE_FIELD
+        );
+
+    var hasDelivered =
+        stageCheck.isValidField(
+            DELIVERED_FIELD
+        );
+
+    var hasCompleted =
+        stageCheck.isValidField(
+            COMPLETED_FIELD
+        );
+
+
+    // ============================================================
+    // GET FILING -> BE
+    // ============================================================
+
+    if (
+        hasStageTransaction &&
+        hasNewJobRequest &&
+        hasGenerated
+    ) {
+
+        var filingGR =
+            new GlideRecord(
+                STAGE_TRACKING_TABLE
+            );
+
+
+        filingGR.addQuery(
+            STAGE_TRANSACTION_FIELD,
+            'IN',
+            authorizedTransactionIds.join(',')
+        );
+
+
+        filingGR.addNotNullQuery(
+            NEW_JOB_REQUEST_FIELD
+        );
+
+
+        filingGR.addNotNullQuery(
+            BE_GENERATED_FIELD
+        );
+
+
+        filingGR.orderByDesc(
+            BE_GENERATED_FIELD
+        );
+
+
+        filingGR.query();
+
+
+        var filingSeen = {};
+
+
+        while (
+            filingGR.next()
+        ) {
+
+            var filingId =
+                filingGR.getValue(
+                    STAGE_TRANSACTION_FIELD
+                );
+
+
+            if (
+                !filingId ||
+                filingSeen[filingId]
+            ) {
+
+                continue;
+
+            }
+
+
+            filingSeen[filingId] = true;
+
+
+            newJobRequestMap[
+                filingId
+            ] =
+                filingGR.getValue(
+                    NEW_JOB_REQUEST_FIELD
+                );
+
+
+            beGeneratedMap[
+                filingId
+            ] =
+                filingGR.getValue(
+                    BE_GENERATED_FIELD
+                );
+
+        }
+
+    }
+
+
+    // ============================================================
+    // GET BE -> ASSESSMENT
+    // ============================================================
+
+    if (
+        hasStageTransaction &&
+        hasGenerated &&
+        hasProcessed
+    ) {
+
+        var assessmentGR =
+            new GlideRecord(
+                STAGE_TRACKING_TABLE
+            );
+
+
+        assessmentGR.addQuery(
+            STAGE_TRANSACTION_FIELD,
+            'IN',
+            authorizedTransactionIds.join(',')
+        );
+
+
+        assessmentGR.addNotNullQuery(
+            BE_GENERATED_FIELD
+        );
+
+
+        assessmentGR.addNotNullQuery(
+            BE_PROCESSED_FIELD
+        );
+
+
+        assessmentGR.orderByDesc(
+            BE_PROCESSED_FIELD
+        );
+
+
+        assessmentGR.query();
+
+
+        var assessmentSeen = {};
+
+
+        while (
+            assessmentGR.next()
+        ) {
+
+            var assessmentId =
+                assessmentGR.getValue(
+                    STAGE_TRANSACTION_FIELD
+                );
+
+
+            if (
+                !assessmentId ||
+                assessmentSeen[
+                    assessmentId
+                ]
+            ) {
+
+                continue;
+
+            }
+
+
+            assessmentSeen[
+                assessmentId
+            ] = true;
+
+
+            beGeneratedMap[
+                assessmentId
+            ] =
+                assessmentGR.getValue(
+                    BE_GENERATED_FIELD
+                );
+
+
+            beProcessedMap[
+                assessmentId
+            ] =
+                assessmentGR.getValue(
+                    BE_PROCESSED_FIELD
+                );
+
+        }
+
+    }
+
+
+    // ============================================================
+    // GET OOC
+    // ============================================================
+
+    if (
+        hasStageTransaction &&
+        hasOoc
+    ) {
+
+        var oocGR =
+            new GlideRecord(
+                STAGE_TRACKING_TABLE
+            );
+
+
+        oocGR.addQuery(
+            STAGE_TRANSACTION_FIELD,
+            'IN',
+            authorizedTransactionIds.join(',')
+        );
+
+
+        oocGR.addNotNullQuery(
+            BE_OUT_OF_CHARGE_FIELD
+        );
+
+
+        oocGR.orderByDesc(
+            BE_OUT_OF_CHARGE_FIELD
+        );
+
+
+        oocGR.query();
+
+
+        var oocSeen = {};
+
+
+        while (
+            oocGR.next()
+        ) {
+
+            var oocId =
+                oocGR.getValue(
+                    STAGE_TRANSACTION_FIELD
+                );
+
+
+            if (
+                !oocId ||
+                oocSeen[oocId]
+            ) {
+
+                continue;
+
+            }
+
+
+            oocSeen[oocId] = true;
+
+
+            oocDateMap[oocId] =
+                oocGR.getValue(
+                    BE_OUT_OF_CHARGE_FIELD
+                );
+
+        }
+
+    }
+
+
+    // ============================================================
+    // GET DELIVERED
+    // ============================================================
+
+    if (
+        hasStageTransaction &&
+        hasDelivered
+    ) {
+
+        var deliveredGR =
+            new GlideRecord(
+                STAGE_TRACKING_TABLE
+            );
+
+
+        deliveredGR.addQuery(
+            STAGE_TRANSACTION_FIELD,
+            'IN',
+            authorizedTransactionIds.join(',')
+        );
+
+
+        deliveredGR.addNotNullQuery(
+            DELIVERED_FIELD
+        );
+
+
+        deliveredGR.orderByDesc(
+            DELIVERED_FIELD
+        );
+
+
+        deliveredGR.query();
+
+
+        var deliveredSeen = {};
+
+
+        while (
+            deliveredGR.next()
+        ) {
+
+            var deliveredId =
+                deliveredGR.getValue(
+                    STAGE_TRANSACTION_FIELD
+                );
+
+
+            if (
+                !deliveredId ||
+                deliveredSeen[
+                    deliveredId
+                ]
+            ) {
+
+                continue;
+
+            }
+
+
+            deliveredSeen[
+                deliveredId
+            ] = true;
+
+
+            deliveredDateMap[
+                deliveredId
+            ] =
+                deliveredGR.getValue(
+                    DELIVERED_FIELD
+                );
+
+        }
+
+    }
+
+
+    // ============================================================
+    // GET COMPLETED
+    // ============================================================
+
+    if (
+        hasStageTransaction &&
+        hasCompleted
+    ) {
+
+        var completedGR =
+            new GlideRecord(
+                STAGE_TRACKING_TABLE
+            );
+
+
+        completedGR.addQuery(
+            STAGE_TRANSACTION_FIELD,
+            'IN',
+            authorizedTransactionIds.join(',')
+        );
+
+
+        completedGR.addNotNullQuery(
+            COMPLETED_FIELD
+        );
+
+
+        completedGR.orderByDesc(
+            COMPLETED_FIELD
+        );
+
+
+        completedGR.query();
+
+
+        var completedSeen = {};
+
+
+        while (
+            completedGR.next()
+        ) {
+
+            var completedId =
+                completedGR.getValue(
+                    STAGE_TRANSACTION_FIELD
+                );
+
+
+            if (
+                !completedId ||
+                completedSeen[
+                    completedId
+                ]
+            ) {
+
+                continue;
+
+            }
+
+
+            completedSeen[
+                completedId
+            ] = true;
+
+
+            completedDateMap[
+                completedId
+            ] =
+                completedGR.getValue(
+                    COMPLETED_FIELD
+                );
+
+        }
+
+    }
+
+
+    // ============================================================
+    // GET IGM INWARD DATE
+    // ============================================================
+
+    var igmCheck =
+        new GlideRecord(
+            IGM_TABLE
+        );
+
+
+    var hasInwardDate =
+        igmCheck.isValidField(
+            INWARD_DATE_FIELD
+        );
+
+
+    if (
+        hasInwardDate
+    ) {
+
+        var igmIds = [];
+        var igmSeen = {};
+
+
+        for (
+            var igmIndex = 0;
+            igmIndex <
+            authorizedTransactionIds.length;
+            igmIndex++
+        ) {
+
+            var txIdForIgm =
+                authorizedTransactionIds[
+                    igmIndex
+                ];
+
+
+            var referencedIgm =
+                transactionIgmDetailsMap[
+                    txIdForIgm
+                ];
+
+
+            if (
+                referencedIgm &&
+                !igmSeen[
+                    referencedIgm
+                ]
+            ) {
+
+                igmSeen[
+                    referencedIgm
+                ] = true;
+
+
+                igmIds.push(
+                    referencedIgm
+                );
+
+            }
+
+        }
+
+
+        if (
+            igmIds.length > 0
+        ) {
+
+            var igmGR =
+                new GlideRecord(
+                    IGM_TABLE
+                );
+
+
+            igmGR.addQuery(
+                'sys_id',
+                'IN',
+                igmIds.join(',')
+            );
+
+
+            igmGR.query();
+
+
+            var inwardByIgmId = {};
+
+
+            while (
+                igmGR.next()
+            ) {
+
+                var currentIgmId =
+                    igmGR.getUniqueValue();
+
+
+                var inwardValue =
+                    igmGR.getValue(
+                        INWARD_DATE_FIELD
+                    );
+
+
+                if (
+                    inwardValue
+                ) {
+
+                    inwardByIgmId[
+                        currentIgmId
+                    ] =
+                        inwardValue;
+
+                }
+
+            }
+
+
+            for (
+                var mapIndex = 0;
+                mapIndex <
+                authorizedTransactionIds.length;
+                mapIndex++
+            ) {
+
+                var transactionIdForInward =
+                    authorizedTransactionIds[
+                        mapIndex
+                    ];
+
+
+                var igmIdForTransaction =
+                    transactionIgmDetailsMap[
+                        transactionIdForInward
+                    ];
+
+
+                if (
+                    igmIdForTransaction &&
+                    inwardByIgmId[
+                        igmIdForTransaction
+                    ]
+                ) {
+
+                    inwardDateMap[
+                        transactionIdForInward
+                    ] =
+                        inwardByIgmId[
+                            igmIdForTransaction
+                        ];
+
+                }
+
+            }
+
+        }
+
+    }
+
+
+    // ============================================================
+    // SIGNED CYCLE TIME
+    // ============================================================
+
+    function calculateSignedDays(
+        startValue,
+        endValue
+    ) {
+
+        if (
+            !startValue ||
+            !endValue
+        ) {
+
+            return null;
+
+        }
+
+
+        var startDate =
+            new GlideDateTime(
+                startValue
+            );
+
+
+        var endDate =
+            new GlideDateTime(
+                endValue
+            );
+
+
+        var difference =
+            endDate.getNumericValue() -
+            startDate.getNumericValue();
+
+
+        // Match the Cycle Time Analysis Dashboard's calculateDays():
+        // an end date before the start date is treated as invalid /
+        // out-of-sequence data and excluded (null), not as a negative
+        // cycle time. Without this guard a bad row would flow through
+        // as a negative day count and be counted as "within SLA" below.
+        if (difference < 0) {
+
+            return null;
+
+        }
+
+
+        return Math.round(
+            (
+                difference /
+                (24 * 60 * 60 * 1000)
+            ) *
+            100
+        ) / 100;
+
+    }
+
+
+    // ============================================================
+    // SLA BREACH
+    // ============================================================
+
+    function isSlaBreach(
+        days,
+        slaDays
+    ) {
+
+        if (
+            days === null ||
+            days === undefined
+        ) {
+
+            return false;
+
+        }
+
+
+        return days >
+            slaDays;
+
+    }
+
+
+    // ============================================================
+    // SLA BREACH - RAW MILLISECONDS
+    // ============================================================
+    //
+    // Matches the Cycle Time Analysis Dashboard's isBreach()
+    // exactly: breach is decided from the raw, unrounded start/end
+    // difference, not from the 2-decimal-rounded day value used for
+    // display. A record that is only a few seconds over the SLA can
+    // round down to e.g. "1.00" days (displaying as "24h 00m", not
+    // a breach by isSlaBreach()) while still genuinely being over
+    // the SLA millisecond-for-millisecond - that mismatch is what
+    // made this widget's "within/breach" counts disagree with the
+    // Cycle Time Analysis Dashboard's table breach dots.
+    // ============================================================
+
+    function isBreach(
+        startValue,
+        endValue,
+        slaMilliseconds
+    ) {
+
+        if (
+            !startValue ||
+            !endValue
+        ) {
+
+            return false;
+
+        }
+
+
+        var startDate =
+            new GlideDateTime(
+                startValue
+            );
+
+        var endDate =
+            new GlideDateTime(
+                endValue
+            );
+
+
+        var difference =
+            endDate.getNumericValue() -
+            startDate.getNumericValue();
+
+
+        if (difference < 0) {
+
+            return false;
+
+        }
+
+
+        return difference >
+            slaMilliseconds;
+
+    }
+
+
+    // ============================================================
+    // CREATE CYCLE RECORDS
+    // ============================================================
+
+    var cycleRecords = [];
+
+
+    for (
+        var recordIndex = 0;
+        recordIndex <
+        transactionData.length;
+        recordIndex++
+    ) {
+
+        var txRecord =
+            transactionData[
+                recordIndex
+            ];
+
+
+        var id =
+            txRecord.sysId;
+
+
+        var filingDays =
+            calculateSignedDays(
+                newJobRequestMap[id],
+                beGeneratedMap[id]
+            );
+
+
+        var assessmentDays =
+            calculateSignedDays(
+                beGeneratedMap[id],
+                beProcessedMap[id]
+            );
+
+
+        var isTransactionPayment =
+            paymentMethodMap[id] === PAYMENT_METHOD_TRANSACTION;
+
+
+        // Only payment_method 'T' (Transaction) is included in the
+        // IGM -> Duty Payment distribution, matching the Cycle Time
+        // Analysis Dashboard's gauge (null values are skipped below).
+        var igmDutyDays =
+            isTransactionPayment
+                ? calculateSignedDays(
+                    inwardDateMap[id],
+                    dutyPaymentMap[id]
+                )
+                : null;
+
+
+        var landingOocDays =
+            calculateSignedDays(
+                inwardDateMap[id],
+                oocDateMap[id]
+            );
+
+
+        var landingDeliveryDays =
+            calculateSignedDays(
+                inwardDateMap[id],
+                deliveredDateMap[id]
+            );
+
+
+        var oocDeliveredDays =
+            calculateSignedDays(
+                oocDateMap[id],
+                completedDateMap[id]
+            );
+
+
+        cycleRecords.push({
+
+            sysId:
+                id,
+
+            dndAmount:
+                txRecord.dndAmount,
+
+            lffAmount:
+                txRecord.lffAmount,
+
+            accountabilityMatchKeys:
+                txRecord.accountabilityMatchKeys,
+
+            dndAccountabilityDisplayValues:
+                txRecord.dndAccountabilityDisplayValues,
+
+            lffAccountabilityDisplayValues:
+                txRecord.lffAccountabilityDisplayValues,
+
+            branchLabel:
+                txRecord.branchLabel,
+
+            organizationLabel:
+                txRecord.organizationLabel,
+
+            chaAddressLabel:
+                txRecord.chaAddressLabel,
+
+            forwarderLabel:
+                txRecord.forwarderLabel,
+
+            organizationId:
+                txRecord.organizationId,
+
+            branchId:
+                txRecord.branchId,
+
+            chaId:
+                txRecord.chaId,
+
+            forwarderId:
+                txRecord.forwarderId,
+
+            filingToBeDays:
+                filingDays,
+
+            beToAssessmentDays:
+                assessmentDays,
+
+            igmToDutyPaymentDays:
+                igmDutyDays,
+
+            landingToOocDays:
+                landingOocDays,
+
+            landingToDeliveryDays:
+                landingDeliveryDays,
+
+            oocToDeliveredDays:
+                oocDeliveredDays,
+
+            filingToBeBreach:
+                isBreach(
+                    newJobRequestMap[id],
+                    beGeneratedMap[id],
+                    SLA_24_HOURS
+                ),
+
+            beToAssessmentBreach:
+                isBreach(
+                    beGeneratedMap[id],
+                    beProcessedMap[id],
+                    SLA_24_HOURS
+                ),
+
+            igmToDutyPaymentBreach:
+                isTransactionPayment &&
+                isBreach(
+                    inwardDateMap[id],
+                    dutyPaymentMap[id],
+                    SLA_24_HOURS
+                ),
+
+            landingToOocBreach:
+                isBreach(
+                    inwardDateMap[id],
+                    oocDateMap[id],
+                    SLA_48_HOURS
+                ),
+
+            landingToDeliveryBreach:
+                isBreach(
+                    inwardDateMap[id],
+                    deliveredDateMap[id],
+                    SLA_72_HOURS
+                ),
+
+            oocToDeliveredBreach:
+                isBreach(
+                    oocDateMap[id],
+                    completedDateMap[id],
+                    SLA_24_HOURS
+                )
+
+        });
+
+    }
+
+
+    // ============================================================
+    // POST-CALCULATION FILTERS
+    // ============================================================
+    //
+    // IMPORTANT - POPULATION SCOPE:
+    //
+    // The Cycle Time Analysis Dashboard's gauges (the same six
+    // stages rendered here as distribution cards) are computed
+    // from the full authorized + standard-filtered population and
+    // are NOT narrowed by chargeType / slaBreach / accountability -
+    // only its own transaction table applies those three filters.
+    //
+    // To keep this widget's stage distributions reporting the same
+    // numbers as those gauges, chargeType / slaBreach / accountability
+    // are applied to a SEPARATE "filteredCycleRecords" population used
+    // only for the charge-exposure cards below (which have no
+    // equivalent on the Cycle Time Analysis Dashboard). "cycleRecords"
+    // itself stays unfiltered by these three and is what the stage
+    // distributions further down are built from.
+    // ============================================================
+
+    var filteredCycleRecords =
+        cycleRecords;
+
+
+    if (
+        input.chargeType ||
+        (
+            input.slaBreach &&
+            input.slaBreach !== 'all'
+        ) ||
+        input.accountability
+    ) {
+
+        filteredCycleRecords =
+            cycleRecords.filter(
+                function(record) {
+
+
+                    // ----------------------------------------
+                    // CHARGE TYPE
+                    // ----------------------------------------
+
+                    if (
+                        input.chargeType === 'DND' &&
+                        !(record.dndAmount > 0)
+                    ) {
+
+                        return false;
+
+                    }
+
+
+                    if (
+                        input.chargeType === 'LFF' &&
+                        !(record.lffAmount > 0)
+                    ) {
+
+                        return false;
+
+                    }
+
+
+                    // ----------------------------------------
+                    // SLA BREACH
+                    // ----------------------------------------
+
+                    if (
+                        input.slaBreach === 'breach'
+                    ) {
+
+                        var anyBreach =
+                            record.filingToBeBreach ||
+                            record.beToAssessmentBreach ||
+                            record.igmToDutyPaymentBreach ||
+                            record.landingToOocBreach ||
+                            record.landingToDeliveryBreach ||
+                            record.oocToDeliveredBreach;
+
+
+                        if (
+                            !anyBreach
+                        ) {
+
+                            return false;
+
+                        }
+
+                    }
+
+
+                    // ----------------------------------------
+                    // ACCOUNTABILITY
+                    // ----------------------------------------
+
+                    if (
+                        input.accountability
+                    ) {
+
+                        var accountabilityMatch =
+                            (
+                                record.accountabilityMatchKeys ||
+                                []
+                            ).indexOf(
+                                input.accountability
+                                    .toString()
+                                    .toLowerCase()
+                            ) > -1;
+
+
+                        if (
+                            !accountabilityMatch
+                        ) {
+
+                            return false;
+
+                        }
+
+                    }
+
+
+                    return true;
+
+                }
+            );
+
+    }
+
+
+    // ============================================================
+    // CHARGE EXPOSURE
+    // ============================================================
+    //
+    // "Exposure by accountability tag" = grouped by the
+    // transaction's own Organization (organizationLabel, from
+    // ORGANIZATION_FIELD / "organization_name").
+    //
+    // "Exposure by branch" = grouped by the transaction's own
+    // Branch (branchLabel, already resolved per record above).
+    //
+    // Every number in both groups comes only from the BEs that
+    // actually belong to that organization / branch - counted and
+    // summed straight off the transaction table, never split or
+    // estimated.
+    //
+    // BE count  = count of transactions in the group.
+    // DND       = sum(demurrage + detention) for the group.
+    // LFF       = sum(late_filing_fee) for the group.
+    // ============================================================
+
+    var totalChargeExposure = 0;
+
+    var totalExposureBEs = 0;
+
+    var totalExposureDnd = 0;
+
+    var totalExposureLff = 0;
+
+
+    var accountabilityExposureMap = {};
+
+    var branchExposureMap = {};
+
+    var chaAddressExposureMap = {};
+
+    var forwarderExposureMap = {};
+
+    // label -> sys_id, so each exposure row knows what to filter by
+    var exposureIds = {
+        accountability: {},
+        branch: {},
+        cha: {},
+        forwarder: {}
+    };
+
+    function rememberId(group, label, id) {
+
+        if (id && !exposureIds[group][label]) {
+
+            exposureIds[group][label] = id;
+
+        }
+
+    }
+
+
+    for (
+        var exposureIndex = 0;
+        exposureIndex <
+        filteredCycleRecords.length;
+        exposureIndex++
+    ) {
+
+        var exposureRecord =
+            filteredCycleRecords[
+                exposureIndex
+            ];
+
+
+        var exposureDnd =
+            parseFloat(
+                exposureRecord.dndAmount
+            ) || 0;
+
+
+        var exposureLff =
+            parseFloat(
+                exposureRecord.lffAmount
+            ) || 0;
+
+
+        var recordExposure =
+            exposureDnd +
+            exposureLff;
+
+
+        if (
+            recordExposure <= 0
+        ) {
+
+            continue;
+
+        }
+
+
+        // --------------------------------------------------------
+        // OVERALL TOTALS
+        // --------------------------------------------------------
+
+        totalExposureBEs++;
+
+
+        totalExposureDnd +=
+            exposureDnd;
+
+
+        totalExposureLff +=
+            exposureLff;
+
+
+        totalChargeExposure +=
+            recordExposure;
+
+
+        // --------------------------------------------------------
+        // BY ORGANIZATION ("Exposure by accountability tag")
+        // --------------------------------------------------------
+
+        var organizationLabelForExposure =
+            exposureRecord.organizationLabel ||
+            'Unspecified';
+
+
+        rememberId(
+            'accountability',
+            organizationLabelForExposure,
+            exposureRecord.organizationId
+        );
+
+        addExposure(
+
+            accountabilityExposureMap,
+
+            organizationLabelForExposure,
+
+            recordExposure,
+
+            1,
+
+            exposureDnd,
+
+            exposureLff
+
+        );
+
+
+        // --------------------------------------------------------
+        // BY BRANCH ("Exposure by branch")
+        // --------------------------------------------------------
+
+        var branchLabelForExposure =
+            exposureRecord.branchLabel ||
+            'Unspecified';
+
+
+        rememberId(
+            'branch',
+            branchLabelForExposure,
+            exposureRecord.branchId
+        );
+
+        addExposure(
+
+            branchExposureMap,
+
+            branchLabelForExposure,
+
+            recordExposure,
+
+            1,
+
+            exposureDnd,
+
+            exposureLff
+
+        );
+
+
+        // --------------------------------------------------------
+        // BY CUSTOM BROKER HOUSE ("Exposure by Custom Broker House")
+        // --------------------------------------------------------
+
+        var chaAddressLabelForExposure =
+            exposureRecord.chaAddressLabel ||
+            'Unspecified';
+
+
+        rememberId(
+            'cha',
+            chaAddressLabelForExposure,
+            exposureRecord.chaId
+        );
+
+        addExposure(
+
+            chaAddressExposureMap,
+
+            chaAddressLabelForExposure,
+
+            recordExposure,
+
+            1,
+
+            exposureDnd,
+
+            exposureLff
+
+        );
+
+
+        // --------------------------------------------------------
+        // BY FORWARDER ("Exposure by Forwarder Details")
+        // --------------------------------------------------------
+
+        var forwarderLabelForExposure =
+            exposureRecord.forwarderLabel ||
+            'Unspecified';
+
+
+        rememberId(
+            'forwarder',
+            forwarderLabelForExposure,
+            exposureRecord.forwarderId
+        );
+
+        addExposure(
+
+            forwarderExposureMap,
+
+            forwarderLabelForExposure,
+
+            recordExposure,
+
+            1,
+
+            exposureDnd,
+
+            exposureLff
+
+        );
+
+    }
+
+
+    // ============================================================
+    // TOTAL CHARGE EXPOSURE
+    // ============================================================
+
+    data.totalChargeExposure =
+        Math.round(
+            totalChargeExposure *
+            100
+        ) / 100;
+
+
+    // ============================================================
+    // EXPOSURE BY ACCOUNTABILITY
+    // ============================================================
+
+    data.exposureByAccountability =
+        buildExposureArray(
+
+            accountabilityExposureMap,
+
+            data.totalChargeExposure
+
+        );
+
+
+    // ============================================================
+    // EXPOSURE BY BRANCH
+    // ============================================================
+
+    data.exposureByBranch =
+        buildExposureArray(
+
+            branchExposureMap,
+
+            data.totalChargeExposure
+
+        );
+
+
+    // ============================================================
+    // EXPOSURE BY CUSTOM BROKER HOUSE
+    // ============================================================
+
+    data.exposureByChaAddress =
+        buildExposureArray(
+
+            chaAddressExposureMap,
+
+            data.totalChargeExposure
+
+        );
+
+
+    // ============================================================
+    // EXPOSURE BY FORWARDER DETAILS
+    // ============================================================
+
+    data.exposureByForwarder =
+        buildExposureArray(
+
+            forwarderExposureMap,
+
+            data.totalChargeExposure
+
+        );
+
+
+    // ============================================================
+    // FILTERED POPULATION
+    // ============================================================
+
+    data.filteredJobs =
+        cycleRecords.length;
+
+
+    // ============================================================
+    // STAGE DEFINITIONS
+    // ============================================================
+
+    var stageDefinitions = [
+
+        {
+            key:
+                'filingToBe',
+
+            title:
+                'Count of Job No by Filing → BE',
+
+            tableTitle:
+                'Entry Filing to BE',
+
+            field:
+                'filingToBeDays',
+
+            slaDays:
+                1,
+
+            slaLabel:
+                '≤ 1d',
+
+            primaryClass:
+                'bar-blue',
+
+            secondaryClass:
+                'bar-light-blue',
+
+            dotClass:
+                'blue',
+
+            progressClass:
+                'blue-bg'
+        },
+
+
+        {
+            key:
+                'beToAssessment',
+
+            title:
+                'Count of Job No by BE → Assmt',
+
+            tableTitle:
+                'BE to Assessment',
+
+            field:
+                'beToAssessmentDays',
+
+            slaDays:
+                1,
+
+            slaLabel:
+                '≤ 1d',
+
+            primaryClass:
+                'bar-teal',
+
+            secondaryClass:
+                'bar-teal-light',
+
+            dotClass:
+                'teal',
+
+            progressClass:
+                'teal-bg'
+        },
+
+
+        {
+            key:
+                'igmToDutyPayment',
+
+            title:
+                'Count of Job No by IGM → Duty Pmt',
+
+            tableTitle:
+                'IGM to Duty Payment',
+
+            field:
+                'igmToDutyPaymentDays',
+
+            slaDays:
+                1,
+
+            slaLabel:
+                '≤ 1d',
+
+            primaryClass:
+                'bar-purple',
+
+            secondaryClass:
+                'bar-light-purple',
+
+            dotClass:
+                'purple',
+
+            progressClass:
+                'purple-bg'
+        },
+
+
+        {
+            key:
+                'landingToOoc',
+
+            title:
+                'Count of Job No by Landing → OOC',
+
+            tableTitle:
+                'Landing to OOC',
+
+            field:
+                'landingToOocDays',
+
+            slaDays:
+                2,
+
+            slaLabel:
+                '≤ 2d',
+
+            primaryClass:
+                'bar-magenta',
+
+            secondaryClass:
+                'bar-light-magenta',
+
+            dotClass:
+                'magenta',
+
+            progressClass:
+                'magenta-bg'
+        },
+
+
+        {
+            key:
+                'landingToDelivery',
+
+            title:
+                'Count of Job No by Landing → Delivery',
+
+            tableTitle:
+                'Landing to Delivery',
+
+            field:
+                'landingToDeliveryDays',
+
+            slaDays:
+                3,
+
+            slaLabel:
+                '≤ 3d',
+
+            primaryClass:
+                'bar-orange',
+
+            secondaryClass:
+                'bar-light-orange',
+
+            dotClass:
+                'orange',
+
+            progressClass:
+                'orange-bg'
+        },
+
+
+        {
+            key:
+                'oocToDelivered',
+
+            title:
+                'Count of Job No by OOC → Delivered',
+
+            tableTitle:
+                'OOC to Delivered at Site',
+
+            field:
+                'oocToDeliveredDays',
+
+            slaDays:
+                1,
+
+            slaLabel:
+                '≤ 1d',
+
+            primaryClass:
+                'bar-darkblue',
+
+            secondaryClass:
+                'bar-grayblue',
+
+            dotClass:
+                'darkblue',
+
+            progressClass:
+                'darkblue-bg'
+        }
+
+    ];
+
+
+    // ============================================================
+    // BUILD EACH STAGE
+    // ============================================================
+
+    for (
+        var stageIndex = 0;
+        stageIndex <
+        stageDefinitions.length;
+        stageIndex++
+    ) {
+
+        var definition =
+            stageDefinitions[
+                stageIndex
+            ];
+
+
+        var values = [];
+
+        // Per-record breach flag, aligned 1:1 with values[] by index,
+        // so the histogram bars can be coloured/labelled from the
+        // SAME raw-millisecond isBreach() result used for the
+        // withinCount/breachCount totals below - not re-derived from
+        // the rounded day value, which can wash out a record that is
+        // only seconds (or hours, within the same rounded day) over
+        // the SLA. Previously each bar's breach status came from
+        // "day > definition.slaDays", which could label a bar
+        // "within SLA" even though some/all of its jobs were
+        // genuinely breaching per their exact elapsed time - causing
+        // the card's bars/tooltips to disagree with the "X within
+        // SLA / Y breach" footer, which was always correct.
+        var valueBreachFlags = [];
+
+        // transaction sys_ids aligned 1:1 with values[] - each bar
+        // carries the ids of its own jobs for the click filter
+        var valueIds = [];
+
+        var breachFieldName =
+            definition.key +
+            'Breach';
+
+        var withinCount = 0;
+
+        var breachCount = 0;
+
+
+        for (
+            var valueIndex = 0;
+            valueIndex <
+            cycleRecords.length;
+            valueIndex++
+        ) {
+
+            var cycleRecord =
+                cycleRecords[
+                    valueIndex
+                ];
+
+            var cycleValue =
+                cycleRecord[
+                    definition.field
+                ];
+
+
+            if (
+                cycleValue !== null &&
+                cycleValue !== undefined &&
+                !isNaN(
+                    parseFloat(
+                        cycleValue
+                    )
+                )
+            ) {
+
+                var isRecordBreach =
+                    !!cycleRecord[
+                        breachFieldName
+                    ];
+
+
+                values.push(
+                    parseFloat(
+                        cycleValue
+                    )
+                );
+
+                valueBreachFlags.push(
+                    isRecordBreach
+                );
+
+                valueIds.push(
+                    cycleRecord.sysId || ''
+                );
+
+
+                if (
+                    isRecordBreach
+                ) {
+
+                    breachCount++;
+
+                } else {
+
+                    withinCount++;
+
+                }
+
+            }
+
+        }
+
+
+        var stage =
+            buildStageDistribution(
+                definition,
+                values,
+                withinCount,
+                breachCount,
+                valueBreachFlags,
+                valueIds
+            );
+
+
+        if (
+            definition.key === 'igmToDutyPayment'
+        ) {
+
+            stage.deferredCount =
+                data.deferredJobs;
+
+        }
+
+
+        data.stages.push(
+            stage
+        );
+
+    }
+
+
+    // ============================================================
+    // EMPTY STAGES
+    // ============================================================
+
+    function createEmptyStages() {
+
+        var emptyDefinitions = [
+
+            {
+                key: 'filingToBe',
+                title: 'Count of Job No by Filing → BE',
+                tableTitle: 'Entry Filing to BE',
+                field: 'filingToBeDays',
+                slaDays: 1,
+                slaLabel: '≤ 1d',
+                primaryClass: 'bar-blue',
+                secondaryClass: 'bar-light-blue',
+                dotClass: 'blue',
+                progressClass: 'blue-bg'
+            },
+
+            {
+                key: 'beToAssessment',
+                title: 'Count of Job No by BE → Assmt',
+                tableTitle: 'BE to Assessment',
+                field: 'beToAssessmentDays',
+                slaDays: 1,
+                slaLabel: '≤ 1d',
+                primaryClass: 'bar-teal',
+                secondaryClass: 'bar-teal-light',
+                dotClass: 'teal',
+                progressClass: 'teal-bg'
+            },
+
+            {
+                key: 'igmToDutyPayment',
+                title: 'Count of Job No by IGM → Duty Pmt',
+                tableTitle: 'IGM to Duty Payment',
+                field: 'igmToDutyPaymentDays',
+                slaDays: 1,
+                slaLabel: '≤ 1d',
+                primaryClass: 'bar-purple',
+                secondaryClass: 'bar-light-purple',
+                dotClass: 'purple',
+                progressClass: 'purple-bg'
+            },
+
+            {
+                key: 'landingToOoc',
+                title: 'Count of Job No by Landing → OOC',
+                tableTitle: 'Landing to OOC',
+                field: 'landingToOocDays',
+                slaDays: 2,
+                slaLabel: '≤ 2d',
+                primaryClass: 'bar-magenta',
+                secondaryClass: 'bar-light-magenta',
+                dotClass: 'magenta',
+                progressClass: 'magenta-bg'
+            },
+
+            {
+                key: 'landingToDelivery',
+                title: 'Count of Job No by Landing → Delivery',
+                tableTitle: 'Landing to Delivery',
+                field: 'landingToDeliveryDays',
+                slaDays: 3,
+                slaLabel: '≤ 3d',
+                primaryClass: 'bar-orange',
+                secondaryClass: 'bar-light-orange',
+                dotClass: 'orange',
+                progressClass: 'orange-bg'
+            },
+
+            {
+                key: 'oocToDelivered',
+                title: 'Count of Job No by OOC → Delivered',
+                tableTitle: 'OOC to Delivered at Site',
+                field: 'oocToDeliveredDays',
+                slaDays: 1,
+                slaLabel: '≤ 1d',
+                primaryClass: 'bar-darkblue',
+                secondaryClass: 'bar-grayblue',
+                dotClass: 'darkblue',
+                progressClass: 'darkblue-bg'
+            }
+
+        ];
+
+
+        for (
+            var emptyIndex = 0;
+            emptyIndex <
+            emptyDefinitions.length;
+            emptyIndex++
+        ) {
+
+            data.stages.push(
+                buildStageDistribution(
+                    emptyDefinitions[
+                        emptyIndex
+                    ],
+                    [],
+                    0,
+                    0,
+                    []
+                )
+            );
+
+        }
+
+    }
+
+
+    // ============================================================
+    // BUILD DISTRIBUTION
+    // ============================================================
+
+    function buildStageDistribution(
+        definition,
+        values,
+        withinCount,
+        breachCount,
+        valueBreachFlags,
+        valueIds
+    ) {
+
+        // Zip values[] with their per-record breach flag BEFORE
+        // sorting, so the pairing survives the sort below and the
+        // histogram buckets can be built from each record's own
+        // exact breach status instead of re-deriving it from the
+        // rounded day value (see the caller for why that matters).
+        var pairs = [];
+
+        for (
+            var pairIndex = 0;
+            pairIndex < values.length;
+            pairIndex++
+        ) {
+
+            pairs.push({
+
+                day:
+                    values[
+                        pairIndex
+                    ],
+
+                isBreach:
+                    !!(
+                        valueBreachFlags &&
+                        valueBreachFlags[
+                            pairIndex
+                        ]
+                    ),
+
+                id:
+                    (valueIds && valueIds[pairIndex]) || ''
+            });
+
+        }
+
+
+        pairs.sort(
+            function(a, b) {
+
+                return a.day -
+                    b.day;
+
+            }
+        );
+
+
+        values =
+            pairs.map(
+                function(pair) {
+
+                    return pair.day;
+
+                }
+            );
+
+
+        var count =
+            values.length;
+
+
+        var median =
+            calculatePercentile(
+                values,
+                50
+            );
+
+
+        var p90 =
+            calculatePercentile(
+                values,
+                90
+            );
+
+
+        var max =
+            count > 0
+                ? values[
+                    count - 1
+                ]
+                : null;
+
+
+        var mean =
+            calculateMean(
+                values
+            );
+
+
+        // --------------------------------------------------------
+        // HISTOGRAM
+        // --------------------------------------------------------
+
+        var buckets = {};
+
+
+        for (
+            var index = 0;
+            index < pairs.length;
+            index++
+        ) {
+
+            var bucket =
+                Math.round(
+                    pairs[index].day
+                );
+
+
+            if (
+                !buckets[
+                    bucket
+                ]
+            ) {
+
+                buckets[
+                    bucket
+                ] = {
+                    count: 0,
+                    within: 0,
+                    breach: 0,
+                    ids: []
+                };
+
+            }
+
+
+            buckets[
+                bucket
+            ].count++;
+
+            if (pairs[index].id) {
+                buckets[bucket].ids.push(pairs[index].id);
+            }
+
+
+            if (
+                pairs[index].isBreach
+            ) {
+
+                buckets[
+                    bucket
+                ].breach++;
+
+            } else {
+
+                buckets[
+                    bucket
+                ].within++;
+
+            }
+
+        }
+
+
+        var bucketKeys = [];
+
+
+        for (
+            var bucketKey in buckets
+        ) {
+
+            if (
+                buckets.hasOwnProperty(
+                    bucketKey
+                )
+            ) {
+
+                bucketKeys.push(
+                    parseInt(
+                        bucketKey,
+                        10
+                    )
+                );
+
+            }
+
+        }
+
+
+        bucketKeys.sort(
+            function(a, b) {
+
+                return a - b;
+
+            }
+        );
+
+
+        var maximumBucketCount = 0;
+
+
+        for (
+            var maxIndex = 0;
+            maxIndex <
+            bucketKeys.length;
+            maxIndex++
+        ) {
+
+            var bucketCount =
+                buckets[
+                    bucketKeys[
+                        maxIndex
+                    ]
+                ].count;
+
+
+            if (
+                bucketCount >
+                maximumBucketCount
+            ) {
+
+                maximumBucketCount =
+                    bucketCount;
+
+            }
+
+        }
+
+
+        var bars = [];
+
+
+        for (
+            var barIndex = 0;
+            barIndex <
+            bucketKeys.length;
+            barIndex++
+        ) {
+
+            var day =
+                bucketKeys[
+                    barIndex
+                ];
+
+
+            var bucketData =
+                buckets[
+                    day
+                ];
+
+            var countForDay =
+                bucketData.count;
+
+            var withinInBucket =
+                bucketData.within;
+
+            var breachInBucket =
+                bucketData.breach;
+
+
+            var height =
+                maximumBucketCount > 0
+                    ? Math.round(
+                        (
+                            countForDay /
+                            maximumBucketCount
+                        ) *
+                        64
+                    )
+                    : 2;
+
+
+            if (
+                height < 2
+            ) {
+
+                height = 2;
+
+            }
+
+
+            // Coloured/labelled by majority of the bucket's own
+            // exact per-record breach flags (not the rounded day
+            // vs. slaDays comparison used previously) so a bucket
+            // is never shown as "within SLA" while most of its jobs
+            // are genuinely breaching, or vice versa. When a bucket
+            // is mixed, the tooltip (client script) shows the real
+            // within/breach split using withinCount/breachCount
+            // below instead of a single word.
+            var barIsBreach =
+                breachInBucket >
+                withinInBucket;
+
+
+            var barClass =
+                barIsBreach
+                    ? definition.secondaryClass
+                    : definition.primaryClass;
+
+
+            bars.push({
+
+                label:
+                    day,
+
+                day:
+                    day,
+
+                count:
+                    countForDay,
+
+                withinCount:
+                    withinInBucket,
+
+                breachCount:
+                    breachInBucket,
+
+                height:
+                    height,
+
+                isBreach:
+                    barIsBreach,
+
+                barClass:
+                    barClass,
+
+                // click filter: the jobs in this bar
+                jobIds:
+                    bucketData.ids.slice().sort().join(',')
+            });
+
+        }
+
+
+        // --------------------------------------------------------
+        // WITHIN / BREACH
+        // --------------------------------------------------------
+        //
+        // Uses the within/breach counts computed by the caller from
+        // each record's own *Breach flag (raw-millisecond isBreach(),
+        // matching the Cycle Time Analysis Dashboard's table breach
+        // dots) instead of re-deriving breach from the rounded day
+        // value here - a record only seconds over the SLA can round
+        // down to e.g. exactly "1.00" days and would otherwise be
+        // miscounted as within SLA.
+        // --------------------------------------------------------
+
+        var within =
+            withinCount ||
+            0;
+
+        var breach =
+            breachCount ||
+            0;
+
+
+        var efficiency =
+            count > 0
+                ? (
+                    within /
+                    count
+                ) *
+                100
+                : 0;
+
+
+        // --------------------------------------------------------
+        // STATUS
+        // --------------------------------------------------------
+
+        var status =
+            'Below target';
+
+        var statusClass =
+            'below-target';
+
+
+        if (
+            efficiency >= 95
+        ) {
+
+            status =
+                'On target';
+
+            statusClass =
+                'on-target';
+
+        } else if (
+            efficiency >= 80
+        ) {
+
+            status =
+                'Watch';
+
+            statusClass =
+                'watch';
+
+        }
+
+
+        return {
+
+            key:
+                definition.key,
+
+            title:
+                definition.title,
+
+            tableTitle:
+                definition.tableTitle,
+
+            slaLabel:
+                definition.slaLabel,
+
+            slaDays:
+                definition.slaDays,
+
+            bars:
+                bars,
+
+            within:
+                within,
+
+            breach:
+                breach,
+
+            total:
+                count,
+
+            median:
+                median,
+
+            p90:
+                p90,
+
+            max:
+                max,
+
+            mean:
+                mean,
+
+            medianLabel:
+                formatWholeDays(
+                    median
+                ),
+
+            p90Label:
+                formatWholeDays(
+                    p90
+                ),
+
+            maxLabel:
+                formatWholeDays(
+                    max
+                ),
+
+            meanLabel:
+                formatMean(
+                    mean
+                ),
+
+            efficiency:
+                Math.round(
+                    efficiency *
+                    100
+                ) / 100,
+
+            efficiencyLabel:
+                (
+                    Math.round(
+                        efficiency *
+                        100
+                    ) / 100
+                ).toFixed(2) +
+                '%',
+
+            delta:
+                0,
+
+            deltaLabel:
+                '+0.00',
+
+            status:
+                status,
+
+            statusClass:
+                statusClass,
+
+            dotClass:
+                definition.dotClass,
+
+            progressClass:
+                definition.progressClass
+
+        };
+
+    }
+
+
+    // ============================================================
+    // PERCENTILE
+    // ============================================================
+
+    function calculatePercentile(
+        values,
+        percentile
+    ) {
+
+        if (
+            !values.length
+        ) {
+
+            return null;
+
+        }
+
+
+        var index =
+            Math.ceil(
+                (
+                    percentile /
+                    100
+                ) *
+                values.length
+            ) - 1;
+
+
+        if (
+            index < 0
+        ) {
+
+            index = 0;
+
+        }
+
+
+        if (
+            index >= values.length
+        ) {
+
+            index =
+                values.length - 1;
+
+        }
+
+
+        return values[
+            index
+        ];
+
+    }
+
+
+    // ============================================================
+    // MEAN
+    // ============================================================
+
+    function calculateMean(
+        values
+    ) {
+
+        if (
+            !values.length
+        ) {
+
+            return null;
+
+        }
+
+
+        var total = 0;
+
+
+        for (
+            var index = 0;
+            index < values.length;
+            index++
+        ) {
+
+            total +=
+                values[index];
+
+        }
+
+
+        return (
+            Math.round(
+                (
+                    total /
+                    values.length
+                ) *
+                100
+            ) / 100
+        );
+
+    }
+
+
+    // ============================================================
+    // WHOLE DAY FORMAT
+    // ============================================================
+
+    function formatWholeDays(
+        value
+    ) {
+
+        if (
+            value === null ||
+            value === undefined ||
+            isNaN(
+                parseFloat(
+                    value
+                )
+            )
+        ) {
+
+            return '—';
+
+        }
+
+
+        return (
+            Math.round(
+                parseFloat(
+                    value
+                )
+            )
+        ) +
+        'd';
+
+    }
+
+
+    // ============================================================
+    // MEAN FORMAT
+    // ============================================================
+
+    function formatMean(
+        value
+    ) {
+
+        if (
+            value === null ||
+            value === undefined ||
+            isNaN(
+                parseFloat(
+                    value
+                )
+            )
+        ) {
+
+            return '—';
+
+        }
+
+
+        return (
+            parseFloat(
+                value
+            )
+        ).toFixed(2) +
+        'd';
+
+    }
+
+})();
+
+
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>harshitha@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-21 07:15:36</sys_created_on>
+        <sys_id>d17cff4893ef8310a36507dbd7373c17</sys_id>
+        <sys_mod_count>66</sys_mod_count>
+        <sys_name>cycle_time_Distribution_SLA</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_d17cff4893ef8310a36507dbd7373c17</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-30 10:01:26</sys_updated_on>
+        <template><![CDATA[<div class="custom-dashboard">
+
+    <main class="dashboard-content">
+
+
+        <!-- =====================================================
+             STAGE CYCLE TIME
+             ===================================================== -->
+
+        <div class="section-heading">
+
+            <span>
+                Count of Job No by stage cycle time
+            </span>
+
+            <span class="heading-note">
+                {{c.data.filteredJobs}}-job population, live from Cycle Time data
+            </span>
+
+        </div>
+
+
+        <!-- =====================================================
+             STAGE HISTOGRAM CARDS
+             ===================================================== -->
+
+        <div class="stage-grid">
+
+
+            <!-- =================================================
+                 SIX LIVE STAGE CARDS
+                 ================================================= -->
+
+            <div
+                class="stage-card"
+                ng-repeat="stage in c.data.stages track by stage.key"
+                ng-class="{
+                    'stage-filing': stage.key === 'filingToBe',
+                    'stage-assessment': stage.key === 'beToAssessment',
+                    'stage-igm': stage.key === 'igmToDutyPayment',
+                    'stage-ooc': stage.key === 'landingToOoc',
+                    'stage-delivery': stage.key === 'landingToDelivery',
+                    'stage-delivered': stage.key === 'oocToDelivered'
+                }">
+
+
+                <!-- =============================================
+                     TOP HORIZONTAL COLOR LINE
+                     ============================================= -->
+
+                <div
+                    class="stage-color-line"
+                    ng-class="{
+                        'stage-line-blue': stage.key === 'filingToBe',
+                        'stage-line-teal': stage.key === 'beToAssessment',
+                        'stage-line-purple': stage.key === 'igmToDutyPayment',
+                        'stage-line-magenta': stage.key === 'landingToOoc',
+                        'stage-line-orange': stage.key === 'landingToDelivery',
+                        'stage-line-darkblue': stage.key === 'oocToDelivered'
+                    }">
+                </div>
+
+
+                <!-- =============================================
+                     CARD CONTENT
+                     ============================================= -->
+
+                <div class="stage-card-content">
+
+
+                    <!-- =========================================
+                         TITLE
+                         ========================================= -->
+
+                    <div class="stage-title">
+                        {{stage.title}}
+                    </div>
+
+
+                    <!-- =========================================
+                         STATISTICS
+                         ========================================= -->
+
+                    <div class="stage-stat">
+
+                        Median {{stage.medianLabel}}
+                        · P90 {{stage.p90Label}}
+                        · Max {{stage.maxLabel}}
+                        · Mean {{stage.meanLabel}}
+
+                    </div>
+
+
+                    <!-- =========================================
+                         HISTOGRAM
+                         ========================================= -->
+
+                    <div
+                        class="histogram"
+                        ng-class="{
+                            'histogram-many': stage.bars.length > 8
+                        }">
+
+
+                        <!-- =====================================
+                             LIVE BARS
+                             ===================================== -->
+
+                        <div
+                            class="bar-wrapper"
+                            ng-repeat="bar in stage.bars track by $index"
+                            ng-class="{ 'bar-wrapper-selected': c.isBarSelected(bar) }"
+                            ng-click="c.selectBar(stage, bar)"
+                            ng-mouseenter="c.showBarTooltip($event, stage, bar)"
+                            ng-mouseleave="c.hideBarTooltip()">
+
+
+                            <div
+                                class="bar"
+                                ng-class="bar.barClass"
+                                ng-style="{
+                                    'height': bar.height + 'px'
+                                }">
+                            </div>
+
+
+                            <span>
+                                {{bar.label}}
+                            </span>
+
+
+                        </div>
+
+
+                        <!-- =====================================
+                             NO DATA
+                             ===================================== -->
+
+                        <div
+                            class="histogram-no-data"
+                            ng-if="!stage.bars.length">
+
+                            No cycle-time data
+
+                        </div>
+
+
+                    </div>
+
+
+                    <!-- =========================================
+                         FOOTER
+                         ========================================= -->
+
+                    <div class="stage-footer">
+
+                        <span>
+                            {{stage.within}} within SLA
+                        </span>
+
+                        <span class="breach">
+                            {{stage.breach}} breach
+                        </span>
+
+                    </div>
+
+
+                    <!-- =========================================
+                         DEFERRED NOTE (IGM -> DUTY PAYMENT ONLY)
+                         ========================================= -->
+
+                    <div
+                        class="stage-deferred"
+                        ng-if="stage.key === 'igmToDutyPayment' &amp;&amp; stage.deferredCount > 0">
+
+                        {{stage.deferredCount}} transaction(s) under Deferred
+
+                    </div>
+
+
+                </div>
+
+
+            </div>
+
+
+        </div>
+
+
+        <!-- =====================================================
+             CHARGE EXPOSURE
+             ===================================================== -->
+
+        <div class="section-heading exposure-heading">
+
+            <span>
+                Charge Exposure
+            </span>
+
+            <span class="heading-note">
+                DND + LFF exposure for the current filtered population
+            </span>
+
+        </div>
+
+
+        <!-- =====================================================
+             EXPOSURE CARDS
+             ===================================================== -->
+
+        <div class="exposure-grid">
+
+
+            <!-- =================================================
+                 EXPOSURE BY ACCOUNTABILITY TAG
+                 ================================================= -->
+
+            <div class="exposure-card">
+
+
+                <!-- =============================================
+                     TOP HORIZONTAL COLOR LINE
+                     ============================================= -->
+
+                <div class="exposure-color-line exposure-line-accountability">
+                </div>
+
+
+                <!-- =============================================
+                     CARD HEADER
+                     ============================================= -->
+
+                <div class="exposure-card-header">
+
+                    <span>
+                        Exposure by accountability tag
+                    </span>
+
+                </div>
+
+
+                <!-- =============================================
+                     EXPOSURE LIST
+                     ============================================= -->
+
+                <div class="exposure-list">
+
+
+                    <!-- =========================================
+                         ACCOUNTABILITY ROW
+                         ========================================= -->
+
+                    <div
+                        class="exposure-row"
+                        ng-repeat="item in c.data.exposureByAccountability track by $index"
+                        ng-class="{ 'exposure-row-clickable': item.id, 'exposure-row-selected': c.isExposureSelected('importer', item) }"
+                        ng-click="c.selectExposure('importer', item)"
+                        title="{{item.id ? 'Click to filter the dashboard by ' + item.label : ''}}">
+
+
+                        <!-- =====================================
+                             NAME + TOTAL AMOUNT
+                             ===================================== -->
+
+                        <div class="exposure-row-top">
+
+                            <span class="exposure-name">
+                                {{item.label}}
+                            </span>
+
+                            <strong class="exposure-total">
+                                {{c.formatIndianCurrency(item.amount)}}
+                            </strong>
+
+                        </div>
+
+
+                        <!-- =====================================
+                             EXPOSURE PROGRESS BAR
+                             ===================================== -->
+
+                        <div class="exposure-progress">
+
+                            <div
+                                class="exposure-progress-fill exposure-accountability-fill"
+                                ng-style="{
+                                    'width': item.percent + '%'
+                                }">
+                            </div>
+
+                        </div>
+
+
+                        <!-- =====================================
+                             EXPOSURE DETAILS
+                             ===================================== -->
+
+                        <div class="exposure-meta">
+
+                            {{item.beCount}} BEs
+                            · DND {{c.formatIndianCurrency(item.dndAmount)}}
+                            · LFF {{c.formatIndianCurrency(item.lffAmount)}}
+
+                        </div>
+
+
+                    </div>
+
+
+                    <!-- =========================================
+                         NO DATA
+                         ========================================= -->
+
+                    <div
+                        class="exposure-no-data"
+                        ng-if="
+                            !c.data.exposureByAccountability ||
+                            !c.data.exposureByAccountability.length
+                        ">
+
+                        No accountability exposure data
+
+                    </div>
+
+
+                </div>
+
+
+            </div>
+          
+          <!-- =================================================
+                 EXPOSURE BY CUSTOM BROKER HOUSE
+                 ================================================= -->
+
+            <div class="exposure-card">
+
+
+                <!-- =============================================
+                     TOP HORIZONTAL COLOR LINE
+                     ============================================= -->
+
+                <div class="exposure-color-line exposure-line-cha-address">
+                </div>
+
+
+                <!-- =============================================
+                     CARD HEADER
+                     ============================================= -->
+
+                <div class="exposure-card-header">
+
+                    <span>
+                        Exposure by Custom Broker House
+                    </span>
+
+                </div>
+
+
+                <!-- =============================================
+                     EXPOSURE LIST
+                     ============================================= -->
+
+                <div class="exposure-list">
+
+
+                    <!-- =========================================
+                         CUSTOM BROKER HOUSE ROW
+                         ========================================= -->
+
+                    <div
+                        class="exposure-row"
+                        ng-repeat="item in c.data.exposureByChaAddress track by $index"
+                        ng-class="{ 'exposure-row-clickable': item.id, 'exposure-row-selected': c.isExposureSelected('cha', item) }"
+                        ng-click="c.selectExposure('cha', item)"
+                        title="{{item.id ? 'Click to filter the dashboard by ' + item.label : ''}}">
+
+
+                        <!-- =====================================
+                             NAME + TOTAL AMOUNT
+                             ===================================== -->
+
+                        <div class="exposure-row-top">
+
+                            <span class="exposure-name">
+                                {{item.label}}
+                            </span>
+
+                            <strong class="exposure-total">
+                                {{c.formatIndianCurrency(item.amount)}}
+                            </strong>
+
+                        </div>
+
+
+                        <!-- =====================================
+                             EXPOSURE PROGRESS BAR
+                             ===================================== -->
+
+                        <div class="exposure-progress">
+
+                            <div
+                                class="exposure-progress-fill exposure-cha-address-fill"
+                                ng-style="{
+                                    'width': item.percent + '%'
+                                }">
+                            </div>
+
+                        </div>
+
+
+                        <!-- =====================================
+                             EXPOSURE DETAILS
+                             ===================================== -->
+
+                        <div class="exposure-meta">
+
+                            {{item.beCount}} BEs
+                            · DND {{c.formatIndianCurrency(item.dndAmount)}}
+                            · LFF {{c.formatIndianCurrency(item.lffAmount)}}
+
+                        </div>
+
+
+                    </div>
+
+
+                    <!-- =========================================
+                         NO DATA
+                         ========================================= -->
+
+                    <div
+                        class="exposure-no-data"
+                        ng-if="
+                            !c.data.exposureByChaAddress ||
+                            !c.data.exposureByChaAddress.length
+                        ">
+
+                        No Custom Broker House exposure data
+
+                    </div>
+
+
+                </div>
+
+
+            </div>
+
+
+            <!-- =================================================
+                 EXPOSURE BY BRANCH
+                 ================================================= -->
+
+            <div class="exposure-card">
+
+
+                <!-- =============================================
+                     TOP HORIZONTAL COLOR LINE
+                     ============================================= -->
+
+                <div class="exposure-color-line exposure-line-branch">
+                </div>
+
+
+                <!-- =============================================
+                     CARD HEADER
+                     ============================================= -->
+
+                <div class="exposure-card-header">
+
+                    <span>
+                        Exposure by branch
+                    </span>
+
+                </div>
+
+
+                <!-- =============================================
+                     EXPOSURE LIST
+                     ============================================= -->
+
+                <div class="exposure-list">
+
+
+                    <!-- =========================================
+                         BRANCH ROW
+                         ========================================= -->
+
+                    <div
+                        class="exposure-row"
+                        ng-repeat="item in c.data.exposureByBranch track by $index"
+                        ng-class="{ 'exposure-row-clickable': item.id, 'exposure-row-selected': c.isExposureSelected('branch', item) }"
+                        ng-click="c.selectExposure('branch', item)"
+                        title="{{item.id ? 'Click to filter the dashboard by ' + item.label : ''}}">
+
+
+                        <!-- =====================================
+                             NAME + TOTAL AMOUNT
+                             ===================================== -->
+
+                        <div class="exposure-row-top">
+
+                            <span class="exposure-name">
+                                {{item.label}}
+                            </span>
+
+                            <strong class="exposure-total">
+                                {{c.formatIndianCurrency(item.amount)}}
+                            </strong>
+
+                        </div>
+
+
+                        <!-- =====================================
+                             EXPOSURE PROGRESS BAR
+                             ===================================== -->
+
+                        <div class="exposure-progress">
+
+                            <div
+                                class="exposure-progress-fill exposure-branch-fill"
+                                ng-style="{
+                                    'width': item.percent + '%'
+                                }">
+                            </div>
+
+                        </div>
+
+
+                        <!-- =====================================
+                             EXPOSURE DETAILS
+                             ===================================== -->
+
+                        <div class="exposure-meta">
+
+                            {{item.beCount}} BEs
+                            · DND {{c.formatIndianCurrency(item.dndAmount)}}
+                            · LFF {{c.formatIndianCurrency(item.lffAmount)}}
+
+                        </div>
+
+
+                    </div>
+
+
+                    <!-- =========================================
+                         NO DATA
+                         ========================================= -->
+
+                    <div
+                        class="exposure-no-data"
+                        ng-if="
+                            !c.data.exposureByBranch ||
+                            !c.data.exposureByBranch.length
+                        ">
+
+                        No branch exposure data
+
+                    </div>
+
+
+                </div>
+
+
+            </div>
+
+
+            <!-- =================================================
+                 EXPOSURE BY FORWARDER DETAILS
+                 ================================================= -->
+
+            <div class="exposure-card">
+
+
+                <!-- =============================================
+                     TOP HORIZONTAL COLOR LINE
+                     ============================================= -->
+
+                <div class="exposure-color-line exposure-line-forwarder">
+                </div>
+
+
+                <!-- =============================================
+                     CARD HEADER
+                     ============================================= -->
+
+                <div class="exposure-card-header">
+
+                    <span>
+                        Exposure by Forwarder Details
+                    </span>
+
+                </div>
+
+
+                <!-- =============================================
+                     EXPOSURE LIST
+                     ============================================= -->
+
+                <div class="exposure-list">
+
+
+                    <!-- =========================================
+                         FORWARDER ROW
+                         ========================================= -->
+
+                    <div
+                        class="exposure-row"
+                        ng-repeat="item in c.data.exposureByForwarder track by $index"
+                        ng-class="{ 'exposure-row-clickable': item.id, 'exposure-row-selected': c.isExposureSelected('forwarder', item) }"
+                        ng-click="c.selectExposure('forwarder', item)"
+                        title="{{item.id ? 'Click to filter the dashboard by ' + item.label : ''}}">
+
+
+                        <!-- =====================================
+                             NAME + TOTAL AMOUNT
+                             ===================================== -->
+
+                        <div class="exposure-row-top">
+
+                            <span class="exposure-name">
+                                {{item.label}}
+                            </span>
+
+                            <strong class="exposure-total">
+                                {{c.formatIndianCurrency(item.amount)}}
+                            </strong>
+
+                        </div>
+
+
+                        <!-- =====================================
+                             EXPOSURE PROGRESS BAR
+                             ===================================== -->
+
+                        <div class="exposure-progress">
+
+                            <div
+                                class="exposure-progress-fill exposure-forwarder-fill"
+                                ng-style="{
+                                    'width': item.percent + '%'
+                                }">
+                            </div>
+
+                        </div>
+
+
+                        <!-- =====================================
+                             EXPOSURE DETAILS
+                             ===================================== -->
+
+                        <div class="exposure-meta">
+
+                            {{item.beCount}} BEs
+                            · DND {{c.formatIndianCurrency(item.dndAmount)}}
+                            · LFF {{c.formatIndianCurrency(item.lffAmount)}}
+
+                        </div>
+
+
+                    </div>
+
+
+                    <!-- =========================================
+                         NO DATA
+                         ========================================= -->
+
+                    <div
+                        class="exposure-no-data"
+                        ng-if="
+                            !c.data.exposureByForwarder ||
+                            !c.data.exposureByForwarder.length
+                        ">
+
+                        No forwarder exposure data
+
+                    </div>
+
+
+                </div>
+
+
+            </div>
+
+
+        </div>
+
+
+        <!-- =====================================================
+             HISTOGRAM BAR TOOLTIP
+             ===================================================== -->
+
+        <div
+            class="histogram-tooltip"
+            ng-if="c.tooltip.visible"
+            ng-style="{
+                'left': c.tooltip.left + 'px',
+                'top': c.tooltip.top + 'px'
+            }">
+
+            <strong>
+                {{c.tooltip.day}}d — {{c.tooltip.count}} jobs
+            </strong>
+
+            <span>
+                ({{c.tooltip.status}})
+            </span>
+
+        </div>
+
+
+    </main>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

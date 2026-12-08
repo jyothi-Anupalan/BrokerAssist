@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field>x_satr_project_a_0_importer_name</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>AD Code read-only if only one</name>
+        <order/>
+        <script><![CDATA[/* =====================================================================
+   CLIENT SCRIPT (only - no script include)
+   Name       : AD Code read-only if only one
+   Table      : Transaction [x_satr_project_a_0_transaction]
+   UI Type    : All
+   Type       : onChange
+   Field name : Branch Sl No
+
+   AD Code choices = Bank Master records of the selected Branch Sl No.
+   Only 1   -> AD Code set to it and read-only
+   More     -> AD Code editable
+   (reads Bank Master directly with the ServiceNow Table API)
+   ===================================================================== */
+function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+    var adField = 'x_satr_project_a_0_authorized_dealer_code_of_the_bank';
+
+    if (isLoading || newValue === '') {
+        g_form.setReadOnly(adField, false);
+        return;
+    }
+
+    var url = '/api/now/table/x_satr_project_a_0_bank_master' +
+        '?sysparm_query=branch_serial_code=' + newValue +
+        '&sysparm_fields=sys_id&sysparm_limit=2';
+
+    fetch(url, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: {
+            'Accept': 'application/json',
+            'X-UserToken': (typeof g_ck !== 'undefined') ? g_ck : ''
+        }
+    }).then(function(response) {
+        return response.json();
+    }).then(function(data) {
+        var records = (data && data.result) ? data.result : [];
+
+        if (records.length == 1) {
+            g_form.setValue(adField, records[0].sys_id);
+            g_form.setReadOnly(adField, true);    // only one AD Code
+        } else {
+            g_form.setReadOnly(adField, false);   // several AD Codes
+        }
+    });
+}
+]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-16 10:49:57</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>ddd505962b64d31035c0fedfce91bf65</sys_id>
+        <sys_mod_count>1</sys_mod_count>
+        <sys_name>AD Code read-only if only one</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_ddd505962b64d31035c0fedfce91bf65</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-16 10:51:47</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

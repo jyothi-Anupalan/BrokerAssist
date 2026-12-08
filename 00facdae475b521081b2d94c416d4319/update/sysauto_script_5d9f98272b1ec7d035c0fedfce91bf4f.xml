@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sysauto_script">
+    <sysauto_script action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <advanced>true</advanced>
+        <business_calendar/>
+        <condition/>
+        <conditional>false</conditional>
+        <entered_run_end/>
+        <entered_run_start/>
+        <entered_time>1970-01-01 00:00:00</entered_time>
+        <max_drift/>
+        <name>EWayBillIntegration</name>
+        <offset/>
+        <offset_type>0</offset_type>
+        <repeat_every/>
+        <run_as display_value="Dharani Samarla">2382d1ae2b1a43d035c0fedfce91bf5a</run_as>
+        <run_as_tz/>
+        <run_dayofmonth>1</run_dayofmonth>
+        <run_dayofweek>1</run_dayofweek>
+        <run_daysofweek/>
+        <run_end/>
+        <run_month>1</run_month>
+        <run_period>1970-01-01 00:02:00</run_period>
+        <run_start>2026-07-31 08:50:17</run_start>
+        <run_time>1969-12-31 18:30:00</run_time>
+        <run_type>periodically</run_type>
+        <run_weekinmonth>1</run_weekinmonth>
+        <script><![CDATA[(function executeEWayBillRefresh() {
+
+    var totalCount = 0;
+    var eligibleCount = 0;
+    var successCount = 0;
+    var failureCount = 0;
+
+    var transGr = new GlideRecord('x_satr_project_a_0_transaction');
+
+    transGr.addNotNullQuery('e_way_bill_no');
+
+    transGr.query();
+
+    totalCount = transGr.getRowCount();
+
+    gs.info(
+        'E-Way Bill Scheduled Job Started. Total Records : ' +
+        totalCount
+    );
+
+    while (transGr.next()) {
+
+        var transactionSysId = transGr.getUniqueValue();
+        var transactionNumber = transGr.getValue('number') || '';
+        var ewayBillNo = transGr.getValue('e_way_bill_no') || '';
+
+        if (!ewayBillNo) {
+
+            gs.info(
+                'E-Way Bill Scheduled Job Skipped. E-Way Bill Number Empty. ' +
+                'Transaction : ' + transactionNumber
+            );
+
+            continue;
+        }
+
+        eligibleCount++;
+
+        try {
+
+            gs.info(
+                'E-Way Bill API Triggered. ' +
+                'Transaction : ' + transactionNumber +
+                ', EWB No : ' + ewayBillNo
+            );
+
+            var integration = new EWayBillIntegration();
+
+            var apiResponse = integration.fetchEWayBill(
+                transactionSysId,
+                ewayBillNo
+            );
+
+            if (!apiResponse) {
+
+                failureCount++;
+
+                gs.error(
+                    'E-Way Bill Scheduled Job : No API Response. ' +
+                    'Transaction : ' + transactionNumber
+                );
+
+                continue;
+            }
+
+            if (
+                apiResponse.error === true ||
+                apiResponse.error === 'true'
+            ) {
+
+                failureCount++;
+
+                gs.error(
+                    'E-Way Bill API Error. ' +
+                    'Transaction : ' + transactionNumber +
+                    ', Message : ' + apiResponse.message
+                );
+
+                continue;
+            }
+
+            successCount++;
+
+            gs.info(
+                'E-Way Bill Updated Successfully. ' +
+                'Transaction : ' + transactionNumber
+            );
+
+        } catch (ex) {
+
+            failureCount++;
+
+            gs.error(
+                'E-Way Bill Scheduled Job Exception. ' +
+                'Transaction : ' + transactionNumber +
+                ', Error : ' + (ex.message || ex)
+            );
+        }
+    }
+
+    gs.info(
+        'E-Way Bill Scheduled Job Completed. ' +
+        'Total : ' + totalCount +
+        ', Eligible : ' + eligibleCount +
+        ', Success : ' + successCount +
+        ', Failed : ' + failureCount
+    );
+
+})();]]></script>
+        <sys_class_name>sysauto_script</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-31 08:52:06</sys_created_on>
+        <sys_id>5d9f98272b1ec7d035c0fedfce91bf4f</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>EWayBillIntegration</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sysauto_script_5d9f98272b1ec7d035c0fedfce91bf4f</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-31 08:52:06</sys_updated_on>
+        <time_zone/>
+        <upgrade_safe>false</upgrade_safe>
+    </sysauto_script>
+</record_update>

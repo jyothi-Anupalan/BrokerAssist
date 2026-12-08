@@ -1,0 +1,289 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_transform_script">
+    <sys_transform_script action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <map display_value="License Excel Import">da6842b52bfc1f1035c0fedfce91bf77</map>
+        <order>100</order>
+        <script><![CDATA[(function runTransform(source, map, log, target /*current target GlideRecord*/) {
+
+    // ----------------------------------------------------------------
+    // Looks up tableName for exactly one record where queryField equals
+    // rawValue. Returns that record's sys_id only on a UNIQUE match;
+    // returns null (and logs why) on zero or multiple matches, so the
+    // caller never has to guess which record was "probably" right.
+    // ----------------------------------------------------------------
+    function findUniqueReference(tableName, queryField, rawValue, contextLabel) {
+        if (rawValue === null || rawValue === undefined) {
+            return null;
+        }
+        var value = String(rawValue).trim();
+        if (!value) {
+            return null;
+        }
+
+        var gr = new GlideRecord(tableName);
+        gr.addQuery(queryField, value);
+        gr.query();
+
+        var matches = [];
+        while (gr.next()) {
+            matches.push(gr.getUniqueValue());
+        }
+
+        if (matches.length === 1) {
+            return matches[0];
+        }
+
+        if (matches.length === 0) {
+            gs.warn('License Excel Import: no match found in ' + tableName + ' for ' +
+                contextLabel + ' = "' + value + '" - leaving field unresolved.');
+        } else {
+            gs.warn('License Excel Import: ' + matches.length + ' ambiguous matches found in ' +
+                tableName + ' for ' + contextLabel + ' = "' + value +
+                '" - leaving field unresolved to avoid picking an arbitrary record.');
+        }
+
+        return null;
+    }
+
+    // Scheme Type: try the full descriptive name first, then the short
+    // form, per your stated preference order.
+    function resolveSchemeType(rawValue) {
+        var sysId = findUniqueReference('u_scheme_type', 'u_full_form', rawValue, 'Scheme Type (u_full_form)');
+        if (sysId) {
+            return sysId;
+        }
+        return findUniqueReference('u_scheme_type', 'u_short_term', rawValue, 'Scheme Type (u_short_term)');
+    }
+
+    // Port of Registration: the Excel column only has the plain port
+    // name (e.g. "Nhava Sheva Sea"), but u_customs_port stores a combined
+    // "Port Name-Port ID" value (e.g. "Nhava Sheva Sea-INNSA1"). STARTSWITH
+    // narrows candidates to combined values beginning with "<name>-";
+    // each candidate is then re-checked by splitting its own value on the
+    // LAST hyphen and comparing only the name portion to the Excel value
+    // exactly - this rules out a false positive where one port name
+    // happens to be a text-prefix of a different port's combined value.
+    function resolvePortByCombinedName(rawValue) {
+        if (rawValue === null || rawValue === undefined) {
+            return null;
+        }
+        var value = String(rawValue).trim();
+        if (!value) {
+            return null;
+        }
+
+        var gr = new GlideRecord('u_customs_port');
+        gr.addQuery('u_custom_port_name', 'STARTSWITH', value + '-');
+        gr.query();
+
+        var matches = [];
+        while (gr.next()) {
+            var combined = String(gr.getValue('u_custom_port_name') || '');
+            var lastDash = combined.lastIndexOf('-');
+            var namePortion = (lastDash > -1) ? combined.substring(0, lastDash) : combined;
+
+            if (namePortion.trim().toLowerCase() === value.toLowerCase()) {
+                matches.push(gr.getUniqueValue());
+            }
+        }
+
+        if (matches.length === 1) {
+            return matches[0];
+        }
+
+        if (matches.length > 1) {
+            gs.warn('License Excel Import: ' + matches.length + ' ambiguous matches found in u_customs_port ' +
+                'for Port of Regn. (name portion of combined "Name-ID" value) = "' + value +
+                '" - leaving field unresolved to avoid picking an arbitrary record.');
+            return null;
+        }
+
+        // No combined-format match at all - fall through to the other
+        // strategies below rather than warning yet.
+        return null;
+    }
+
+    function resolvePort(rawValue) {
+        // 1) Combined "Port Name-Port ID" format - the real format
+        // confirmed for this table (e.g. "Nhava Sheva Sea-INNSA1").
+        var sysId = resolvePortByCombinedName(rawValue);
+        if (sysId) {
+            return sysId;
+        }
+
+        // 2) Plain name match, for any records stored as just the name
+        // with no "-ID" suffix at all.
+        sysId = findUniqueReference('u_customs_port', 'u_custom_port_name', rawValue, 'Port of Regn. (u_custom_port_name, plain)');
+        if (sysId) {
+            return sysId;
+        }
+
+        // 3) The Excel value might already be the port ID itself.
+        return findUniqueReference('u_customs_port', 'u_custom_port_id', rawValue, 'Port of Regn. (u_custom_port_id)');
+    }
+
+    // EXIM Scheme: not sourced from an Excel column at all - found by
+    // looking up which u_exim_scheme record references the Scheme Type
+    // record already resolved above (dynamically, never hardcoded).
+    function resolveEximScheme(schemeTypeSysId) {
+        if (!schemeTypeSysId) {
+            return null;
+        }
+
+        var gr = new GlideRecord('u_exim_scheme');
+        gr.addQuery('u_scheme_type', schemeTypeSysId);
+        gr.query();
+
+        var matches = [];
+        while (gr.next()) {
+            matches.push(gr.getUniqueValue());
+        }
+
+        if (matches.length === 1) {
+            return matches[0];
+        }
+
+        if (matches.length === 0) {
+            gs.warn('License Excel Import: no EXIM Scheme record found linked to Scheme Type ' +
+                schemeTypeSysId + ' - leaving exim_scheme unresolved.');
+        } else {
+            gs.warn('License Excel Import: ' + matches.length + ' EXIM Scheme records are linked to Scheme Type ' +
+                schemeTypeSysId + ' - cannot disambiguate without additional Excel data ' +
+                '(u_scheme_code / u_notification_number / u_notification_serial_number are not ' +
+                'available from the current Excel columns), leaving exim_scheme unresolved.');
+        }
+
+        return null;
+    }
+
+    // --------------------------------------------------------------
+    // Reference field resolution - runs on EVERY transform (insert or
+    // update), unlike the Import Items block below, so a re-imported/
+    // updated License also gets its reference fields corrected.
+    // --------------------------------------------------------------
+    var orgRaw = source.getValue('u_organization');
+    var schemeTypeRaw = source.getValue('u_lic_type');
+    var portRaw = source.getValue('u_port_of_regn_');
+
+    var orgSysId = findUniqueReference('x_satr_project_a_0_organization_directory', 'organization_name', orgRaw, 'Organization Name');
+    var schemeTypeSysId = resolveSchemeType(schemeTypeRaw);
+    var eximSchemeSysId = resolveEximScheme(schemeTypeSysId);
+    var portSysId = resolvePort(portRaw);
+
+    var referenceFieldsChanged = false;
+
+    if (orgSysId) {
+        target.setValue('organization_name', orgSysId);
+        referenceFieldsChanged = true;
+    }
+    if (schemeTypeSysId) {
+        target.setValue('scheme_type', schemeTypeSysId);
+        referenceFieldsChanged = true;
+    }
+    if (eximSchemeSysId) {
+        target.setValue('exim_scheme', eximSchemeSysId);
+        referenceFieldsChanged = true;
+    }
+    if (portSysId) {
+        target.setValue('port_of_lic_registration', portSysId);
+        referenceFieldsChanged = true;
+    }
+
+    if (referenceFieldsChanged) {
+        target.update();
+    }
+
+    // --------------------------------------------------------------
+    // onAfter runs once per staging row, right after the 8 existing
+    // Field Maps have written Script Number/Script Value/Organization/
+    // etc. onto the License record ("target"). At this point
+    // target.sys_id is final and target.duty_saved_inr already holds
+    // the Excel's Script Value (mapped by the existing
+    // u_script_value -> duty_saved_inr field map).
+    // --------------------------------------------------------------
+
+    // Only create the Import Item the FIRST time this License row is
+    // created by the import - never on a re-import/re-run of the same
+    // staging rows. Uses the built-in `action` variable ('insert' or
+    // 'update'), NOT target.operation() - testing proved
+    // target.operation() returns null in this invocation path, which was
+    // why no Import Items were ever created.
+    if (action !== 'insert') {
+        gs.info('License Excel Import: skipping Import Item creation for License ' + target.getUniqueValue() + ' - action was "' + action + '", not "insert".');
+        return;
+    }
+
+    gs.info('License Excel Import: onAfter script running for License ' + target.getUniqueValue() + ' (Script Number ' + source.getValue('u_script_number') + ')');
+
+    // Script Value, read straight from the staging record - the exact
+    // same source column (u_script_value) the existing Field Map
+    // already uses for duty_saved_inr on the License record itself, so
+    // the Import Item's starting value matches it exactly.
+    var scriptValue = source.getValue('u_script_value') || '';
+
+    var importItem = new GlideRecord('x_satr_project_a_0_import_items');
+    importItem.initialize();
+
+    // Link the Import Item to the License record this onAfter script is
+    // currently attached to - the "existing license reference field"
+    // requirement.
+    importItem.setValue('license', target.getUniqueValue());
+
+    // Licence Item No. (items_serial_number) is a MANDATORY field on
+    // this table - this script only ever creates one summary Import Item
+    // per License, so it is always serial number "01".
+    importItem.setValue('items_serial_number', '01');
+
+    // Both fields start at the Excel's Script Value. duty_saved_inr is
+    // set here as the STARTING value only - the existing BCD calculation
+    // (driven by bcd_rate on x_satr_project_a_0_item_details, via
+    // whatever Business Rule/script already recalculates duty_saved_inr
+    // once an item is linked to its item_details reference) is
+    // completely untouched by this script and will still overwrite
+    // duty_saved_inr later exactly as it already does today - this
+    // onAfter script never sets item_details and never runs again after
+    // insert, so it cannot conflict with that recalculation.
+    importItem.setValue('duty_saved_inr', scriptValue);
+    importItem.setValue('balance_duty_inr', scriptValue);
+
+    var newItemSysId = importItem.insert();
+
+    if (!newItemSysId) {
+        var errMsg = 'License Excel Import: failed to create Import Item for License ' +
+            target.getUniqueValue() + ' (Script Number ' +
+            source.getValue('u_script_number') + ') - ' +
+            importItem.getLastErrorMessage();
+
+        // getLastErrorMessage() surfaces the EXACT reason insert()
+        // refused the record (e.g. a different mandatory field, an ACL,
+        // an invalid reference). Logged both ways so it is guaranteed to
+        // show up in System Logs (gs.error) as well as the Import Set's
+        // own Import Log (log.error).
+        gs.error(errMsg);
+        log.error(errMsg);
+    } else {
+        var okMsg = 'License Excel Import: created Import Item ' + newItemSysId +
+            ' for License ' + target.getUniqueValue() +
+            ' with duty_saved_inr/balance_duty_inr = ' + scriptValue;
+
+        gs.info(okMsg);
+        log.info(okMsg);
+    }
+
+})(source, map, log, target);
+]]></script>
+        <sys_class_name>sys_transform_script</sys_class_name>
+        <sys_created_by>harshitha@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-28 09:29:48</sys_created_on>
+        <sys_id>82d6a2422bfc9f1035c0fedfce91bfea</sys_id>
+        <sys_mod_count>5</sys_mod_count>
+        <sys_name>onAfter</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_transform_script_82d6a2422bfc9f1035c0fedfce91bfea</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-01 10:56:14</sys_updated_on>
+        <when>onAfter</when>
+    </sys_transform_script>
+</record_update>

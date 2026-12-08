@@ -1,0 +1,680 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_transaction</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_transaction">invoice_exbndVALCHANGES^type_of_bill_of_entry=X^into_bondISNOTEMPTY^EQ<item endquery="false" field="invoice_exbnd" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item display_value="Ex-Bond" endquery="false" field="type_of_bill_of_entry" goto="false" newquery="false" operator="=" or="false" value="X"/>
+            <item endquery="false" field="into_bond" goto="false" newquery="false" operator="ISNOTEMPTY" or="false" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Create item records for exbond</name>
+        <order>200</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+
+    // Add your code here
+	if(current.getValue("type_of_bill_of_entry")!="X"||!current.getValue("into_bond"))
+	{
+		return;
+	}
+//
+    var into_bond = current.into_bond;
+    // gs.addInfoMessage('EXBOND SCRIPT RUNNING');
+    // gs.addInfoMessage('INTO BOND: '+into_bond);
+
+
+    // gs.addInfoMessage('CROSSED INTO');
+    // var esanchith= new GlideAggregate('x_satr_project_a_0_e_sanchit_master');
+    // esanchith.addQuery('transaction_name',current.sys_id);
+    // esanchith.addAggregate('COUNT');
+    // esanchith.query();
+    // if(esanchith.next()){
+    // 	var count= esanchith.getAggregate('COUNT');
+    // 	gs.info("Count Of :" + count);
+    // 	if(count != 0){
+    // var esancit_gr = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+    // esancit_gr.addQuery('transaction_name', current.sys_id);
+    // esancit_gr.query();
+    // if (esancit_gr.next()) {
+    //     esancit_gr.deleteMultiple();
+    // }
+    // var esancitDel = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+    // esancitDel.addQuery('transaction_name', current.sys_id);
+    // esancitDel.addEncodedQuery('document_level=Job');
+    // esancitDel.addNotNullQuery('document_name');
+    // esancitDel.query();
+    // if (esancitDel.next()) {
+    //     esancitDel.deleteMultiple();
+    // }
+    // var createESanch = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+    // createESanch.addQuery('transaction_name', current.into_bond.sys_id);
+    // // createESanch.addQuery('document_level', 'Item');
+    // // createESanch.addQuery('item_serial_number', itemgr.sys_id);
+    // createESanch.addQuery('document_level', 'Job');
+    // createESanch.query();
+    // while (createESanch.next()) {
+    //     //  gs.addInfoMessage('Sanchit exists with ---- ' + createESanch.number);
+    //     //gs.addInfoMessage('Sanchit exists with ---- ' + createESanch.document_level);
+    //     var newcreateESanch = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+    //     newcreateESanch.initialize();
+    //     newcreateESanch.transaction_name = current.sys_id;
+    //     newcreateESanch.document_level = createESanch.document_level;
+    //     newcreateESanch.invoice_serial_number = "";
+    //     newcreateESanch.item_serial_number = "";
+    //     newcreateESanch.document_name = createESanch.document_name;
+    //     newcreateESanch.image_ref_number = createESanch.image_ref_number;
+    //     newcreateESanch.document_ref_number = createESanch.document_ref_number;
+    //     newcreateESanch.insert();
+    //     gs.info("Record Created : " + newcreateESanch.number);
+    // }
+
+    var esancitDel = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+    esancitDel.addQuery('transaction_name', current.sys_id);
+    esancitDel.addEncodedQuery('document_level=Job');
+    esancitDel.addNotNullQuery('document_name');
+    esancitDel.query();
+    if (esancitDel.next()) {
+        esancitDel.deleteMultiple();
+    }
+
+    // --- 2. Create E-Sanchit (Job Level) from Source Transaction (into_bond) ---
+    var createESanch = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+    createESanch.addQuery('transaction_name', current.into_bond.sys_id);
+    createESanch.addQuery('document_level', 'Job');
+    // Optional: Ensure only top-level Job documents are copied (no Invoice/Item links)
+    createESanch.addEncodedQuery('invoice_serial_numberISEMPTY^item_serial_numberISEMPTY');
+    createESanch.query();
+    while (createESanch.next()) {
+        var newcreateESanch = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+        newcreateESanch.initialize();
+        newcreateESanch.transaction_name = current.sys_id;
+        newcreateESanch.document_level = createESanch.document_level;
+        newcreateESanch.invoice_serial_number = "";
+        newcreateESanch.item_serial_number = "";
+        newcreateESanch.document_name = createESanch.document_name;
+        newcreateESanch.image_ref_number = createESanch.image_ref_number;
+        newcreateESanch.document_ref_number = createESanch.document_ref_number;
+        newcreateESanch.document_type = createESanch.document_type;
+        newcreateESanch.icegate_user_id = createESanch.icegate_user_id;
+        newcreateESanch.issue_date = createESanch.issue_date;
+        newcreateESanch.file_type = createESanch.file_type;
+        newcreateESanch.place_of_issue = createESanch.place_of_issue;
+        newcreateESanch.expiry_date = createESanch.expiry_date;
+        newcreateESanch.issuing_party_name = createESanch.issuing_party_name;
+        newcreateESanch.issuing_party_code = createESanch.issuing_party_code;
+        newcreateESanch.issuing_party_address_2 = createESanch.issuing_party_address_2;
+        newcreateESanch.issuing_party_address_1 = createESanch.issuing_party_address_1;
+        newcreateESanch.issuing_party_city = createESanch.issuing_party_city;
+        newcreateESanch.issuing_party_pin = createESanch.issuing_party_pin;
+        newcreateESanch.insert();
+    }
+
+    // }
+    var invoice_gr = new GlideRecord('x_satr_project_a_0_invoice_details');
+    invoice_gr.addQuery('transaction_number', current.sys_id);
+    invoice_gr.query();
+    if (invoice_gr.next()) {
+        invoice_gr.deleteMultiple();
+    }
+
+    var controls_gr = new GlideRecord('x_satr_project_a_0_instruction');
+    controls_gr.addQuery('transaction', current.sys_id);
+    controls_gr.query();
+    if (controls_gr.next()) {
+        //gs.addInfoMessage('Deleting instruction records - ');
+        controls_gr.deleteMultiple();
+    }
+    // var sanchit_gr = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+    // sanchit_gr.addQuery('transaction_name',current.sys_id);
+    // sanchit_gr.query();
+    // if(sanchit_gr.next()){
+    // 	sanchit_gr.deleteMultiple();
+    // }
+
+    // var esan = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+    // esan.addQuery('transaction_name', current.into_bond.sys_id);
+    // esan.addQuery('document_level', 'Job');
+    // esan.query();
+    // while (esan.next()) {
+    //     gs.addInfoMessage('Esanchit exists --' + esan.number);
+    //     gs.addInfoMessage('Sanchit exists with ---- ' + esan.document_level);
+    //     var newEsan = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+    //     newEsan.initialize();
+    //     newEsan.transaction_name = current.sys_id;
+    //     newEsan.document_level = esan.document_level;
+    //     newEsan.insert();
+    // }
+
+    //gs.addInfoMessage('kii');
+    var conGR = new GlideRecord('x_satr_project_a_0_instruction');
+    conGR.addQuery('transaction', current.into_bond.sys_id);
+    conGR.addQuery('document_level', 'Transaction');
+    conGR.addEncodedQuery('instruction_type!=Bonds  & Certificates');
+    conGR.query();
+    while (conGR.next()) {
+
+        //gs.addInfoMessage('Instruction match found for transaction');
+
+        var newCon = new GlideRecord('x_satr_project_a_0_instruction');
+        newCon.initialize();
+        //gs.addInfoMessage('Instruction found');
+        newCon.transaction = current.sys_id;
+        newCon.organization = conGR.organization;
+        newCon.instruction_type = conGR.instruction_type;
+        newCon.scheme_type = conGR.scheme_type;
+        newCon.scheme_code = conGR.scheme_code;
+        newCon.bond_type = conGR.bond_type;
+        newCon.notification_no = conGR.notification_no;
+        newCon.notification_sl_no = conGR.notification_sl_no;
+        newCon.licence_no = conGR.licence_no;
+        newCon.licence_date = conGR.licence_date;
+        newCon.port_of_registration = conGR.port_of_registration;
+        newCon.cif_value = conGR.cif_value;
+        newCon.cif_balance = conGR.cif_balance;
+        newCon.value_debited_duty = conGR.value_debited_duty;
+        newCon.insert();
+
+    }
+
+    var invoice = current.invoice_exbnd;
+    var invgr = new GlideRecord('x_satr_project_a_0_invoice_details');
+    invgr.addEncodedQuery('sys_idIN' + invoice);
+    invgr.orderBy('invoice_si_no');
+    invgr.query();
+    while (invgr.next()) {
+        //create a new invoice record with the details of invgr record
+
+        var newInv = new GlideRecord('x_satr_project_a_0_invoice_details');
+        newInv.initialize();
+
+        newInv.invoice_number = invgr.invoice_number;
+        newInv.transaction_number = current.sys_id;
+        newInv.annexure_number = current.annexure;
+        newInv.invoice_si_no = invgr.invoice_si_no;
+        newInv.invoice_currency = invgr.invoice_currency;
+        newInv.exchange_rate = invgr.exchange_rate;
+        newInv.invoice_date = invgr.invoice_date;
+        newInv.nature_of_transaction = invgr.nature_of_transaction;
+        newInv.terms_of_paymnet = invgr.terms_of_paymnet;
+        newInv.invoice_value = invgr.invoice_value;
+        newInv.importer_name = invgr.importer_name;
+        newInv.consignor_name = invgr.consignor_name;
+        newInv.consignor_address = invgr.consignor_address;
+        newInv.consignor_country = invgr.consignor_country;
+        newInv.broker_agent_name = invgr.broker_agent_name;
+        newInv.broker_agent_address = invgr.broker_agent_address;
+        newInv.broker_agent_country = invgr.broker_agent_country;
+        newInv.seller_name = invgr.seller_name;
+        newInv.seller_address = invgr.seller_address;
+        newInv.seller_country = invgr.seller_country;
+        newInv.third_party_name = invgr.third_party_name;
+        newInv.third_party_address = invgr.third_party_address;
+        newInv.third_party_country = invgr.third_party_country;
+        newInv.use_consignor_as_default_amnufacturer = invgr.use_consignor_as_default_amnufacturer;
+        newInv.whether_buyer_seller_related = invgr.whether_buyer_seller_related;
+        newInv.whether_relationship_examined_earlier = invgr.whether_relationship_examined_earlier;
+        newInv.valuation_method = invgr.valuation_method;
+        newInv.svb_reference_no = invgr.svb_reference_no;
+        newInv.svb_date = invgr.svb_date;
+        newInv.custom_house = invgr.custom_house;
+        newInv.relationship = invgr.relationship;
+        newInv.status = invgr.status;
+        newInv.load_on = invgr.load_on;
+        newInv.load_on_rate = invgr.load_on_rate;
+        newInv.exchange_rate = invgr.exchange_rate;
+
+        newInv.conditions_of_restrictions_attached_to_the_sale_if_any = invgr.conditions_of_restrictions_attached_to_the_sale_if_any;
+        newInv.freight_currency = invgr.freight_currency;
+        newInv.freight_amoun0 = invgr.freight_amoun0;
+        newInv.freight_rate = invgr.freight_rate;
+        newInv.insurance_currency = invgr.insurance_currency;
+        newInv.insurance_amoun0 = invgr.insurance_amoun0;
+        newInv.insurance_rate = invgr.insurance_rate;
+        newInv.applicable_for_the_invoices = invgr.applicable_for_the_invoices;
+        newInv.hss_seller = invgr.hss_seller;
+        newInv.hss = invgr.hss;
+        newInv.hss_ad_code = invgr.hss_ad_code;
+        newInv.hss_rate = invgr.hss_rate;
+        newInv.hss_amount_inr = invgr.hss_amount_inr;
+        newInv.hss_invoice_value = invgr.hss_invoice_value;
+        newInv.loading_currency = invgr.loading_currency;
+        newInv.loading_amount = invgr.loading_amount;
+        newInv.loading_rate = invgr.loading_rate;
+        newInv.miscellaneous_charges_currenc0 = invgr.miscellaneous_charges_currenc0;
+        newInv.miscellaneous_charges_amount = invgr.miscellaneous_charges_amount;
+        newInv.miscellaneous_charges = invgr.miscellaneous_charges;
+        newInv.cost_of_containers_currency = invgr.cost_of_containers_currency;
+        newInv.cost_of_containers_amount = invgr.cost_of_containers_amount;
+        newInv.cost_of_containers = invgr.cost_of_containers;
+        newInv.brokerage_and_commissions = invgr.brokerage_and_commissions;
+        newInv.brokerage_and_commissions_amount = invgr.brokerage_and_commissions_amount;
+        newInv.brokerage_and_commissions_currency = invgr.brokerage_and_commissions_currency;
+        newInv.handling_charges_currency = invgr.handling_charges_currency;
+        newInv.handling_charges_amount = invgr.handling_charges_amount;
+        newInv.handling_charges_rate_i = invgr.handling_charges_rate_i;
+        newInv.cost_of_packing_currency = invgr.cost_of_packing_currency;
+        newInv.cost_of_packing_amount = invgr.cost_of_packing_amount;
+        newInv.cost_of_packing = invgr.cost_of_packing;
+        newInv.documentation = invgr.documentation;
+        newInv.documentation_amount = invgr.documentation_amount;
+        newInv.documentation_currency = invgr.documentation_currency;
+        newInv.cost_of_goods_and_services_currency = invgr.cost_of_goods_and_services_currency;
+        newInv.cost_of_goods_and_services_amount = invgr.cost_of_goods_and_services_amount;
+        newInv.cost_of_goods_and_services_rate = invgr.cost_of_goods_and_services_rate;
+        newInv.royalties_and_licence_fees_currency = invgr.royalties_and_licence_fees_currency;
+        newInv.royalties_and_licence_fees = invgr.royalties_and_licence_fees;
+        newInv.royalties_and_licence_fees_rate = invgr.royalties_and_licence_fees_rate;
+        newInv.value_of_proceeds_which_accrue_currency = invgr.value_of_proceeds_which_accrue_currency;
+        newInv.value_of_proceeds_which_accrue_amount = invgr.value_of_proceeds_which_accrue_amount;
+        newInv.value_of_proceeds_which_accrue_rate_in = invgr.value_of_proceeds_which_accrue_rate_in;
+        newInv.cost_of_warranty_services_currency = invgr.cost_of_warranty_services_currency;
+        newInv.cost_of_warranty_services_amount = invgr.cost_of_warranty_services_amount;
+        newInv.cost_of_warranty_services_rate_in = invgr.cost_of_warranty_services_rate_in;
+        newInv.other_cost_or_payment_currency = invgr.other_cost_or_payment_currency;
+        newInv.other_cost_or_payment_amount = invgr.other_cost_or_payment_amount;
+        newInv.other_cost_or_payment_rate = invgr.other_cost_or_payment_rate;
+        newInv.other_charges_and_payments_currency = invgr.other_charges_and_payments_currency;
+        newInv.other_charges_rate = invgr.other_charges_rate;
+        newInv.other_charges_amount = invgr.other_charges_amount;
+        newInv.whether_discount = invgr.whether_discount;
+        newInv.discount_amount = invgr.discount_amount;
+        newInv.discount_rate = invgr.discount_rate;
+        newInv.other_charges_related_to_the_carriage_of_goods = invgr.other_charges_related_to_the_carriage_of_goods;
+        newInv.other_charges_related_to_the_carriage_of_goods_currency = invgr.other_charges_related_to_the_carriage_of_goods_currency;
+        newInv.other_charges_related_to_the_carriage_of_goods_amount = invgr.other_charges_related_to_the_carriage_of_goods_amount;
+        newInv.if_buyer_coinsignee_and_consignor_seller_are_same = invgr.if_buyer_coinsignee_and_consignor_seller_are_same;
+
+
+        var newInvoiceSysid = newInv.insert();
+
+        // var sanchit1 = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+        // sanchit1.addQuery('transaction_name', current.into_bond.sys_id);
+        // sanchit1.addQuery('invoice_serial_number', invgr.sys_id);
+        // //sanchit1.addQuery('document_level','Invoice');
+        // sanchit1.addEncodedQuery('item_serial_numberISEMPTY');
+        // sanchit1.addNotNullQuery('document_name');
+        // sanchit1.query();
+        // while (sanchit1.next()) {
+        //     // gs.addInfoMessage('Sanchit exists with ---- ' + sanchit1.number);
+        //     // gs.addInfoMessage('Sanchit exists with ---- ' + sanchit1.document_level);
+
+        //     gs.info("New Invoice Sys ID : " + newInvoiceSysid + " NewINV 's Sys ID : " + newInv.sys_id);
+
+        //     var newSanchit1 = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+        //     newSanchit1.initialize();
+        //     newSanchit1.transaction_name = current.sys_id;
+        //     newSanchit1.document_level = sanchit1.document_level;
+        //     newSanchit1.invoice_serial_number = newInv.sys_id;
+        //     newSanchit1.document_name = sanchit1.document_name;
+        //     newSanchit1.insert();
+        // }
+
+        // --- 3a. Duplicate E-Sanchit (Invoice Level) from Source ---
+        var sanchit1 = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+        sanchit1.addQuery('transaction_name', current.into_bond.sys_id);
+        sanchit1.addQuery('invoice_serial_number', invgr.sys_id);
+        sanchit1.addQuery('document_level', 'Invoice');
+        sanchit1.addEncodedQuery('item_serial_numberISEMPTY');
+        sanchit1.addNotNullQuery('document_name');
+        sanchit1.query();
+
+        while (sanchit1.next()) {
+            var newSanchit1 = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+            newSanchit1.initialize();
+            newSanchit1.transaction_name = current.sys_id;
+            newSanchit1.document_level = sanchit1.document_level;
+            newSanchit1.invoice_serial_number = newInv.sys_id;
+            newSanchit1.document_name = sanchit1.document_name;
+            newSanchit1.document_type = sanchit1.document_type;
+            newSanchit1.icegate_user_id = sanchit1.icegate_user_id;
+            newSanchit1.issue_date = sanchit1.issue_date;
+            newSanchit1.file_type = sanchit1.file_type;
+            newSanchit1.place_of_issue = sanchit1.place_of_issue;
+            newSanchit1.expiry_date = sanchit1.expiry_date;
+            newSanchit1.issuing_party_name = sanchit1.issuing_party_name;
+            newSanchit1.issuing_party_code = sanchit1.issuing_party_code;
+            newSanchit1.issuing_party_address_2 = sanchit1.issuing_party_address_2;
+            newSanchit1.issuing_party_address_1 = sanchit1.issuing_party_address_1;
+            newSanchit1.issuing_party_city = sanchit1.issuing_party_city;
+            newSanchit1.issuing_party_pin = sanchit1.issuing_party_pin;
+            newSanchit1.insert();
+        }
+
+        var conGR1 = new GlideRecord('x_satr_project_a_0_instruction');
+        conGR1.addQuery('transaction', current.into_bond.sys_id);
+        conGR1.addQuery('invoice', invgr.sys_id);
+        conGR1.addQuery('document_level', 'Invoice');
+        conGR1.query();
+        while (conGR1.next()) {
+
+            //gs.addInfoMessage('keoooooo');
+
+            var newCon1 = new GlideRecord('x_satr_project_a_0_instruction');
+            newCon.initialize();
+            //gs.addInfoMessage('piol');
+            newCon1.transaction = current.sys_id;
+            //newCon1.invoice = newInvoiceSysid;
+            newCon1.organization = conGR1.organization;
+            newCon1.instruction_type = conGR1.instruction_type;
+            newCon1.scheme_type = conGR1.scheme_type;
+            newCon1.scheme_code = conGR1.scheme_code;
+            newCon1.bond_type = conGR1.bond_type;
+            newCon1.notification_no = conGR1.notification_no;
+            newCon1.notification_sl_no = conGR1.notification_sl_no;
+            newCon1.licence_no = conGR1.licence_no;
+            newCon1.licence_date = conGR1.licence_date;
+            newCon1.port_of_registration = conGR1.port_of_registration;
+            newCon1.cif_value = conGR1.cif_value;
+            newCon1.cif_balance = conGR1.cif_balance;
+            newCon1.value_debited_duty = conGR1.value_debited_duty;
+            newCon1.insert();
+
+        }
+
+
+
+        var itemgr = new GlideRecord('x_satr_project_a_0_item_details');
+        itemgr.addQuery('invoice_item', invgr.sys_id);
+        itemgr.addEncodedQuery('exbond_balance_quantity!=0');
+        itemgr.orderBy('invoice_item');
+        itemgr.orderBy('item_serial_no');
+        itemgr.query();
+        while (itemgr.next()) {
+
+            //gs.addInfoMessage('Item needs to be inserted' + count2++);
+            var newItem = new GlideRecord('x_satr_project_a_0_item_details');
+            newItem.initialize();
+
+            newItem.inbond_quantity = itemgr.quantit0;
+            newItem.balance_quantity = itemgr.exbond_balance_quantity;
+            newItem.invoice_item = newInvoiceSysid;
+            newItem.transaction = current.sys_id;
+            newItem.annexure_item_details = current.annexure;
+            newItem.item_code = itemgr.item_code;
+            //gs.addInfoMessage(itemgr.exbond_balance_quantity);
+            newItem.exbond_balance_quantity = itemgr.exbond_balance_quantity;
+            newItem.item_description = itemgr.item_description;
+            newItem.generic_description = itemgr.generic_description;
+            newItem.uom = itemgr.uom;
+            newItem.unit_price = itemgr.unit_price;
+            newItem.unit_price_as_per_ce = itemgr.unit_price_as_per_ce;
+            newItem.hsn = itemgr.hsn;
+            newItem.tariff_value = itemgr.tariff_value;
+            newItem.cth = itemgr.cth;
+            newItem.model = itemgr.model;
+            newItem.brand = itemgr.brand;
+            newItem.end_use_of_the_item = itemgr.end_use_of_the_item;
+            newItem.scheme_type = itemgr.scheme_type;
+            newItem.exim_scheme = itemgr.exim_scheme;
+            newItem.scheme_notification = itemgr.scheme_notification;
+            newItem.notification_sl_no = itemgr.notification_sl_no;
+            newItem.lic_sn_no = itemgr.lic_sn_no;
+            newItem.licence_item_no = itemgr.licence_item_no;
+            newItem.value_debited = itemgr.value_debited;
+            newItem.duty_debited = itemgr.duty_debited;
+            newItem.cntry_of_orig = itemgr.cntry_of_orig;
+            newItem.manufacture = itemgr.manufacture;
+            newItem.manufacturer_grower_producer_type = itemgr.manufacturer_grower_producer_type;
+            newItem.manufacture_s_country = itemgr.manufacture_s_country;
+            newItem.type_of_item = itemgr.type_of_item;
+            newItem.accessories_if_any = itemgr.accessories_if_any;
+            newItem.nature_of_discount = itemgr.nature_of_discount;
+            newItem.discount_rate = itemgr.discount_rate;
+            newItem.discount_amount = itemgr.discount_amount;
+            newItem.foregone_duty = itemgr.foregone_duty;
+            newItem.bcd = itemgr.bcd;
+            newItem.bcd_sl_no = itemgr.bcd_sl_no;
+            newItem.bcd_rate = itemgr.bcd_rate;
+            newItem.bcd_amount = itemgr.bcd_amount;
+            newItem.aidc = itemgr.aidc;
+            newItem.aidc_sl_no = itemgr.aidc_sl_no;
+            newItem.aidc_rate = itemgr.aidc_rate;
+            newItem.aidc_amount = itemgr.aidc_amount;
+            newItem.health_cess = itemgr.health_cess;
+            newItem.health_cess_sl_no = itemgr.health_cess_sl_no;
+            newItem.health_cess_rate = itemgr.health_cess_rate;
+            newItem.health_cess_amount = itemgr.health_cess_amount;
+            newItem.sws = itemgr.sws;
+            newItem.social_welfare_surch_sl_no = itemgr.social_welfare_surch_sl_no;
+            newItem.social_welfare_surch_rate = itemgr.social_welfare_surch_rate;
+            newItem.social_welfare_surch_amount = itemgr.social_welfare_surch_amount;
+            newItem.sapta = itemgr.sapta;
+            newItem.sapta_sl_no = itemgr.sapta_sl_no;
+            newItem.sapta_notn_rate = itemgr.sapta_notn_rate;
+            newItem.sapta_amount = itemgr.sapta_amount;
+            newItem.safeguard_duty = itemgr.safeguard_duty;
+            newItem.safeguard_duty_sl_no = itemgr.safeguard_duty_sl_no;
+            newItem.safeguard_duty_rate = itemgr.safeguard_duty_rate;
+            newItem.safeguard_duty_amount = itemgr.safeguard_duty_amount;
+            newItem.tariff_notn = itemgr.tariff_notn;
+            newItem.currency = itemgr.currency;
+            newItem.tariff_sl_no = itemgr.tariff_sl_no;
+            newItem.tariff_quantity = itemgr.tariff_quantity;
+            newItem.tariff_amount = itemgr.tariff_amount;
+            newItem.uo0 = itemgr.uo0;
+            newItem.road_infra_cess = itemgr.road_infra_cess;
+            newItem.road_infra_cess_sl_no = itemgr.road_infra_cess_sl_no;
+            newItem.road_infra_cess_rate = itemgr.road_infra_cess_rate;
+            newItem.road_infra_cess_amount = itemgr.road_infra_cess_amount;
+            newItem.education_cess = itemgr.education_cess;
+            newItem.education_cess_sl_no = itemgr.education_cess_sl_no;
+            newItem.education_cess_rate = itemgr.education_cess_rate;
+            newItem.education_cess_amount = itemgr.education_cess_amount;
+            newItem.sec_higher_ed_cess = itemgr.sec_higher_ed_cess;
+            newItem.sec_higher_ed_cess_sl_no = itemgr.sec_higher_ed_cess_sl_no;
+            newItem.sec_higher_ed_cess_rate = itemgr.sec_higher_ed_cess_rate;
+            newItem.sec_higher_ed_cess_amount = itemgr.sec_higher_ed_cess_amount;
+            newItem.ncd = itemgr.ncd;
+            newItem.ncd_sl_no = itemgr.ncd_sl_no;
+            newItem.ncd_rate = itemgr.ncd_rate;
+            newItem.ncd_amount = itemgr.ncd_amount;
+            newItem.aggregate_duty = itemgr.aggregate_duty;
+            newItem.aggregate_duty_sl_no = itemgr.aggregate_duty_sl_no;
+            newItem.aggregate_duty_rate = itemgr.aggregate_duty_rate;
+            newItem.aggregate_duty_amount = itemgr.aggregate_duty_amount;
+            newItem.customs_cvd = itemgr.customs_cvd;
+            newItem.custom_cvd = itemgr.custom_cvd;
+            newItem.customs_cvd_sl_no = itemgr.customs_cvd_sl_no;
+            newItem.item_serial_no = itemgr.item_serial_no;
+            newItem.supp_sr_no = itemgr.supp_sr_no;
+            newItem.cvd_duty = itemgr.cvd_duty;
+            newItem.calc_method = itemgr.calc_method;
+            newItem.cvd_amount = itemgr.cvd_amount;
+            newItem.anti_dumping = itemgr.anti_dumping;
+            newItem.add = itemgr.add;
+            newItem.anti_dumping_sl_no = itemgr.anti_dumping_sl_no;
+            newItem.cth_serial_no = itemgr.cth_serial_no;
+            newItem.supp_sr_no_add = itemgr.supp_sr_no_add;
+            newItem.add_amount = itemgr.add_amount;
+            newItem.add_currency = itemgr.add_currency;
+            newItem.add_quant = itemgr.add_quant;
+            newItem.add_quantity = itemgr.add_quantity;
+            newItem.add_duty = itemgr.add_duty;
+            newItem.calc_method_add = itemgr.calc_method_add;
+            newItem.anti_dumping_amount = itemgr.anti_dumping_amount;
+            newItem.igst = itemgr.igst;
+            newItem.igst_sl_no = itemgr.igst_sl_no;
+            newItem.igst_duty = itemgr.igst_duty;
+            newItem.igst_amount = itemgr.igst_amount;
+            newItem.exemption = itemgr.exemption;
+            newItem.customs_duty = itemgr.customs_duty;
+            newItem.customs_duty_sl_no = itemgr.customs_duty_sl_no;
+            newItem.effective_duty = itemgr.effective_duty;
+            newItem.compensation_cess_duty = itemgr.compensation_cess_duty;
+            newItem.compensation_cess_sl_no = itemgr.compensation_cess_sl_no;
+            newItem.compensation_cess_effective_duty = itemgr.compensation_cess_effective_duty;
+            newItem.compensation_cess_amount = itemgr.compensation_cess_amount;
+            newItem.compensation_cess_exemption = itemgr.compensation_cess_exemption;
+            newItem.unit_price_sale = itemgr.unit_price_sale;
+            newItem.quantity_sale = itemgr.quantity_sale;
+            newItem.total_sale = itemgr.total_sale;
+            //newItem.quantit0 = itemgr.quantit0;
+
+            newItem.inbond_inv_sl_no = itemgr.invoice_item.invoice_si_no;
+            newItem.inbond_item_sl_no = itemgr.item_serial_no;
+            // newItem.inbond_quantity = itemgr.quantit0;
+            // newItem.balance_quantity = itemgr.quantit0;
+            newItem.gst_inv_sl_no = itemgr.invoice_item.invoice_si_no;
+            newItem.gst_invoice_no = itemgr.invoice_item.invoice_number;
+            newItem.gst_invoice_date = itemgr.invoice_item.invoice_date;
+            newItem.assessable_value_inr = itemgr.assessable_value_inr;
+            newItem.duty_payable_inr = itemgr.duty_payable_inr;
+
+            var newItemSysid = newItem.insert();
+
+            // var sanchit2 = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+            // sanchit2.addQuery('transaction_name', current.into_bond);
+            // // sanchit2.addQuery('document_level', 'Item');
+            // // sanchit2.addQuery('item_serial_number', itemgr.sys_id);
+            // sanchit2.query();
+            // while (sanchit2.next()) {
+            //     //  gs.addInfoMessage('Sanchit exists with ---- ' + sanchit2.number);
+            //     //gs.addInfoMessage('Sanchit exists with ---- ' + sanchit2.document_level);
+            //     var newSanchit2 = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+            //     newSanchit2.initialize();
+            //     newSanchit2.transaction_name = current.sys_id;
+            //     newSanchit2.document_level = sanchit2.document_level;
+            //     newSanchit2.invoice_serial_number = newItemSysid;
+            //     newSanchit2.item_serial_number = sanchit2.item_serial_number;
+            //     newSanchit2.insert();
+            // }
+
+            // --- Duplicate E-Sanchit (Item Level) from Source ---
+            var sanchit2 = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+            sanchit2.addQuery('transaction_name', current.into_bond.sys_id);
+            sanchit2.addQuery('document_level', 'Item');
+            sanchit2.addQuery('item_serial_number', itemgr.sys_id);
+            sanchit2.query();
+
+            while (sanchit2.next()) {
+                var newSanchit2 = new GlideRecord('x_satr_project_a_0_e_sanchit_master');
+                newSanchit2.initialize();
+                newSanchit2.transaction_name = current.sys_id;
+                newSanchit2.document_level = sanchit2.document_level;
+                newSanchit2.invoice_serial_number = newInv.sys_id;
+                newSanchit2.item_serial_number = newItemSysid;
+                newSanchit2.document_name = sanchit2.document_name;
+                newSanchit2.document_type = sanchit2.document_type;
+                newSanchit2.icegate_user_id = sanchit2.icegate_user_id;
+                newSanchit2.issue_date = sanchit2.issue_date;
+                newSanchit2.file_type = sanchit2.file_type;
+                newSanchit2.place_of_issue = sanchit2.place_of_issue;
+                newSanchit2.expiry_date = sanchit2.expiry_date;
+                newSanchit2.issuing_party_name = sanchit2.issuing_party_name;
+                newSanchit2.issuing_party_code = sanchit2.issuing_party_code;
+                newSanchit2.issuing_party_address_2 = sanchit2.issuing_party_address_2;
+                newSanchit2.issuing_party_address_1 = sanchit2.issuing_party_address_1;
+                newSanchit2.issuing_party_city = sanchit2.issuing_party_city;
+                newSanchit2.issuing_party_pin = sanchit2.issuing_party_pin;
+                newSanchit2.insert();
+            }
+
+            // gs.info("The manipulated--------------");
+
+            // var sw = new GlideRecord('x_satr_project_a_0_single_window');
+            // sw.addQuery('transaction', current.into_bond.sys_id);
+            // sw.addQuery('item_number', itemgr.sys_id);
+            // sw.query();
+
+            // var itemUOM = itemgr.uom.getDisplayValue();
+
+            // while (sw.next()) {
+
+            //     var swUQC = sw.uqc.getDisplayValue();
+
+            //     var newSW = new GlideRecord('x_satr_project_a_0_single_window');
+            //     newSW.initialize();
+
+            //     newSW.setValue('info_code', sw.getValue('info_code'));
+
+            //     if (itemUOM != swUQC) {
+            //         newSW.setValue('info_measure', sw.getValue('info_measure'));
+            //     } 
+            // }
+
+           var sw = new GlideRecord('x_satr_project_a_0_single_window');
+            sw.addQuery('transaction', current.into_bond.sys_id);
+            sw.addQuery('item_number', itemgr.sys_id);
+            sw.query();
+
+            var itemUOM = itemgr.uom.getDisplayValue();
+            while (sw.next()) {
+                var swUQC = sw.uqc.getDisplayValue();
+
+                var newSW = new GlideRecord('x_satr_project_a_0_single_window');
+                newSW.initialize();
+
+                
+                newSW.setValue('transaction', current.sys_id);
+                newSW.setValue('item_number', newItemSysid); 
+                newSW.setValue('invoice_number', newInv.sys_id);
+				newSW.setValue('info_type',sw.getValue('info_type'));
+				newSW.setValue('info_qualifier',sw.getValue('info_qualifier'));
+				newSW.setValue('info_text',sw.getValue('info_text'));
+                newSW.setValue('info_code',sw.getValue('info_code'));
+				newSW.setValue('uqc',sw.getValue('uqc'));
+                if (itemUOM != swUQC) {
+                    newSW.setValue('info_measure', sw.getValue('info_measure'));
+                    
+                }
+            
+                newSW.insert();
+            }
+            
+        }
+
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-30 10:52:48</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>0e14483993c72610a36507dbd7373c2b</sys_id>
+        <sys_mod_count>143</sys_mod_count>
+        <sys_name>Create item records for exbond</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_0e14483993c72610a36507dbd7373c2b</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-17 04:46:44</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=0e14483993c72610a36507dbd7373c2b"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>0e14483993c72610a36507dbd7373c2b</id>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-30 10:52:47</sys_created_on>
+        <sys_id>d7b5c87993c72610a36507dbd7373c54</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>nishitha.kannan@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-07-30 10:52:47</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

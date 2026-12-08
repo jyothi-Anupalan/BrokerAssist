@@ -1,0 +1,717 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>false</active>
+        <api_name>x_satr_project_a_0.WeightApprovalProcessor</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>WeightApprovalProcessor</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var WeightApprovalProcessor = Class.create();
+WeightApprovalProcessor.prototype = {
+
+    SOURCE_TABLE:
+        'x_satr_project_a_0_transaction',
+
+    AGENT_MARKER:
+        '[WEIGHT_MISMATCH_AGENT_APPROVAL]',
+
+    CUSTOMER_MARKER:
+        '[WEIGHT_MISMATCH_CUSTOMER_APPROVAL]',
+
+
+    // ================================================================
+    // CREATE AGENT APPROVAL
+    // ================================================================
+
+    createAgentApproval: function(
+        transactionSysId,
+        validationResult
+    ) {
+
+        if (
+            this.hasPendingApproval(
+                transactionSysId,
+                this.AGENT_MARKER
+            )
+        ) {
+
+            gs.info(
+                '[WeightApprovalProcessor] Agent approval already pending. ' +
+                transactionSysId
+            );
+
+            return;
+        }
+
+        var transactionGr =
+            new GlideRecord(
+                this.SOURCE_TABLE
+            );
+
+        if (
+            !transactionGr.get(
+                transactionSysId
+            )
+        ) {
+
+            gs.error(
+                '[WeightApprovalProcessor] Transaction not found: ' +
+                transactionSysId
+            );
+
+            return;
+        }
+
+        var transactionNumber =
+            transactionGr.getValue('number') ||
+            transactionSysId;
+
+        /*
+         * Agent resolution:
+         *
+         * Use the transaction assigned_to user.
+         * This is preferable to sys_created_by because the creator
+         * is not necessarily the responsible agent.
+         */
+
+        var agentSysId =
+            transactionGr.getValue(
+                'assigned_to'
+            );
+
+        if (!agentSysId) {
+
+            gs.error(
+                '[WeightApprovalProcessor] No Agent/Assigned To found. ' +
+                'Transaction: ' +
+                transactionNumber
+            );
+
+            return;
+        }
+
+        var description =
+            this.AGENT_MARKER +
+            '\n\n' +
+
+            'Weight mismatch approval required.\n\n' +
+
+            'Transaction: ' +
+            transactionNumber +
+            '\n\n' +
+
+            'Transaction Packages: ' +
+            validationResult.transactionPackages +
+            '\n' +
+
+            'IGM Total Packages: ' +
+            validationResult.extractionPackages +
+            '\n\n' +
+
+            'Transaction Weight: ' +
+            validationResult.transactionWeight +
+            ' KG\n' +
+
+            'IGM Total Weight: ' +
+            validationResult.extractionWeight +
+            ' KG\n\n' +
+
+            'Weight Difference: ' +
+            this.formatDifference(
+                validationResult.weightDifference
+            ) +
+            ' KG\n\n' +
+
+            'Package totals match the Transaction, but the weight ' +
+            'has a mismatch within the allowed +/-5 KG range.\n\n' +
+
+            'Please approve or reject proceeding with this weight mismatch.';
+
+        var approvalSysId =
+            this.createApprovalRecord(
+                transactionSysId,
+                agentSysId,
+                description
+            );
+
+        gs.info(
+            '[WeightApprovalProcessor] AGENT APPROVAL CREATED | ' +
+            'Transaction: ' +
+            transactionNumber +
+            ' | Approval: ' +
+            approvalSysId
+        );
+    },
+
+
+    // ================================================================
+    // CREATE CUSTOMER APPROVAL
+    // ================================================================
+
+    createCustomerApproval: function(
+        transactionSysId
+    ) {
+
+        if (
+            this.hasPendingApproval(
+                transactionSysId,
+                this.CUSTOMER_MARKER
+            )
+        ) {
+
+            gs.info(
+                '[WeightApprovalProcessor] Customer approval already pending.'
+            );
+
+            return;
+        }
+
+        var transactionGr =
+            new GlideRecord(
+                this.SOURCE_TABLE
+            );
+
+        if (
+            !transactionGr.get(
+                transactionSysId
+            )
+        ) {
+
+            gs.error(
+                '[WeightApprovalProcessor] Transaction not found.'
+            );
+
+            return;
+        }
+
+        var transactionNumber =
+            transactionGr.getValue('number') ||
+            transactionSysId;
+
+        /*
+         * Customer = Branch Primary Contact
+         */
+
+        var orgSysId =
+            transactionGr.getValue(
+                'organization_name'
+            ) || '';
+
+        var branchSlNo =
+            transactionGr.getDisplayValue(
+                'x_satr_project_a_0_importer_name'
+            ) || '';
+
+        var branchGr =
+            new GlideRecord(
+                'x_satr_project_a_0_branches'
+            );
+
+        branchGr.addQuery(
+            'u_organization_name',
+            orgSysId
+        );
+
+        branchGr.addQuery(
+            'u_branch_serial_number',
+            branchSlNo
+        );
+
+        branchGr.query();
+
+        if (!branchGr.next()) {
+
+            gs.error(
+                '[WeightApprovalProcessor] Branch not found. ' +
+                'Transaction: ' +
+                transactionNumber
+            );
+
+            return;
+        }
+
+        var customerSysId =
+            branchGr.getValue(
+                'primary_contact'
+            );
+
+        if (!customerSysId) {
+
+            gs.error(
+                '[WeightApprovalProcessor] Primary Contact not found. ' +
+                'Transaction: ' +
+                transactionNumber
+            );
+
+            return;
+        }
+
+        /*
+         * Get current totals again.
+         */
+
+        var validationResult =
+            new InwardDateProcessor()
+            .validateIgmPackageWeight(
+                transactionGr,
+                transactionNumber
+            );
+
+        if (
+            validationResult.outcome !=
+            'APPROVAL_REQUIRED'
+        ) {
+
+            gs.error(
+                '[WeightApprovalProcessor] Customer approval not created. ' +
+                'Current validation result: ' +
+                validationResult.outcome
+            );
+
+            return;
+        }
+
+        var description =
+            this.CUSTOMER_MARKER +
+            '\n\n' +
+
+            'Customer approval required for weight mismatch.\n\n' +
+
+            'Transaction: ' +
+            transactionNumber +
+            '\n\n' +
+
+            'Transaction Packages: ' +
+            validationResult.transactionPackages +
+            '\n' +
+
+            'IGM Total Packages: ' +
+            validationResult.extractionPackages +
+            '\n\n' +
+
+            'Transaction Weight: ' +
+            validationResult.transactionWeight +
+            ' KG\n' +
+
+            'IGM Total Weight: ' +
+            validationResult.extractionWeight +
+            ' KG\n\n' +
+
+            'Weight Difference: ' +
+            this.formatDifference(
+                validationResult.weightDifference
+            ) +
+            ' KG\n\n' +
+
+            'The package count matches, but the weight differs.\n\n' +
+
+            'Please approve or reject proceeding with this weight mismatch.';
+
+        var approvalSysId =
+            this.createApprovalRecord(
+                transactionSysId,
+                customerSysId,
+                description
+            );
+
+        gs.info(
+            '[WeightApprovalProcessor] CUSTOMER APPROVAL CREATED | ' +
+            'Transaction: ' +
+            transactionNumber +
+            ' | Approval: ' +
+            approvalSysId
+        );
+    },
+
+
+    // ================================================================
+    // PROCESS APPROVAL DECISION
+    // ================================================================
+
+    handleApprovalStateChange: function(
+        approvalSysId
+    ) {
+
+        var approvalGr =
+            new GlideRecord(
+                'sysapproval_approver'
+            );
+
+        if (
+            !approvalGr.get(
+                approvalSysId
+            )
+        ) {
+            return;
+        }
+
+        /*
+         * Only process our Transaction approvals.
+         */
+
+        if (
+            approvalGr.getValue(
+                'source_table'
+            ) != this.SOURCE_TABLE
+        ) {
+            return;
+        }
+
+        var state =
+            approvalGr.getValue('state');
+
+        if (
+            state != 'approved' &&
+            state != 'rejected'
+        ) {
+            return;
+        }
+
+        var transactionSysId =
+            approvalGr.getValue(
+                'document_id'
+            );
+
+        var comments =
+            approvalGr.getValue(
+                'comments'
+            ) || '';
+
+        /*
+         * Stage is determined from existing comments.
+         */
+
+        var isAgentApproval =
+            comments.indexOf(
+                this.AGENT_MARKER
+            ) >= 0;
+
+        var isCustomerApproval =
+            comments.indexOf(
+                this.CUSTOMER_MARKER
+            ) >= 0;
+
+        if (
+            !isAgentApproval &&
+            !isCustomerApproval
+        ) {
+            return;
+        }
+
+        gs.info(
+            '[WeightApprovalProcessor] DECISION | ' +
+            'Transaction: ' +
+            transactionSysId +
+            ' | Stage: ' +
+            (
+                isAgentApproval ?
+                'AGENT' :
+                'CUSTOMER'
+            ) +
+            ' | State: ' +
+            state
+        );
+
+        // ============================================================
+        // AGENT APPROVED
+        // ============================================================
+
+        if (
+            isAgentApproval &&
+            state == 'approved'
+        ) {
+
+            gs.info(
+                '[WeightApprovalProcessor] Agent approved weight mismatch. ' +
+                'Continuing to date comparison.'
+            );
+
+            new InwardDateProcessor()
+                .continueAfterApproval(
+                    transactionSysId
+                );
+
+            return;
+        }
+
+        // ============================================================
+        // AGENT REJECTED
+        // ============================================================
+
+        if (
+            isAgentApproval &&
+            state == 'rejected'
+        ) {
+
+            gs.info(
+                '[WeightApprovalProcessor] Agent rejected weight mismatch. ' +
+                'Sending customer approval.'
+            );
+
+            /*
+             * Keep the agent's comments in remarks.
+             */
+
+            this.appendApprovalRemark(
+                transactionSysId,
+                'Agent rejected the weight mismatch. ' +
+                'Agent comments: ' +
+                this.removeMarker(comments)
+            );
+
+            /*
+             * Now send approval to customer.
+             */
+
+            this.createCustomerApproval(
+                transactionSysId
+            );
+
+            return;
+        }
+
+        // ============================================================
+        // CUSTOMER APPROVED
+        // ============================================================
+
+        if (
+            isCustomerApproval &&
+            state == 'approved'
+        ) {
+
+            gs.info(
+                '[WeightApprovalProcessor] Customer approved weight mismatch. ' +
+                'Continuing to date comparison.'
+            );
+
+            this.appendApprovalRemark(
+                transactionSysId,
+                'Customer approved the weight mismatch. ' +
+                'Processing continued.'
+            );
+
+            new InwardDateProcessor()
+                .continueAfterApproval(
+                    transactionSysId
+                );
+
+            return;
+        }
+
+        // ============================================================
+        // CUSTOMER REJECTED
+        // ============================================================
+
+        if (
+            isCustomerApproval &&
+            state == 'rejected'
+        ) {
+
+            gs.info(
+                '[WeightApprovalProcessor] Customer rejected weight mismatch. ' +
+                'Processing stopped.'
+            );
+
+            new InwardDateProcessor()
+                .handleCustomerRejection(
+                    transactionSysId,
+                    this.removeMarker(comments)
+                );
+
+            return;
+        }
+    },
+
+
+    // ================================================================
+    // CREATE STANDARD SYS_APPROVAL_APPROVER RECORD
+    // ================================================================
+
+    createApprovalRecord: function(
+        transactionSysId,
+        approverSysId,
+        description
+    ) {
+
+        var approvalGr =
+            new GlideRecord(
+                'sysapproval_approver'
+            );
+
+        approvalGr.initialize();
+
+        approvalGr.setValue(
+            'document_id',
+            transactionSysId
+        );
+
+        approvalGr.setValue(
+            'source_table',
+            this.SOURCE_TABLE
+        );
+
+        approvalGr.setValue(
+            'approver',
+            approverSysId
+        );
+
+        approvalGr.setValue(
+            'state',
+            'requested'
+        );
+
+        /*
+         * Existing standard comments field.
+         *
+         * No new field is required.
+         */
+
+        approvalGr.setValue(
+            'comments',
+            description
+        );
+
+        return approvalGr.insert();
+    },
+
+
+    // ================================================================
+    // CHECK PENDING APPROVAL
+    // ================================================================
+
+    hasPendingApproval: function(
+        transactionSysId,
+        marker
+    ) {
+
+        var approvalGr =
+            new GlideRecord(
+                'sysapproval_approver'
+            );
+
+        approvalGr.addQuery(
+            'document_id',
+            transactionSysId
+        );
+
+        approvalGr.addQuery(
+            'source_table',
+            this.SOURCE_TABLE
+        );
+
+        approvalGr.addQuery(
+            'state',
+            'requested'
+        );
+
+        approvalGr.addQuery(
+            'comments',
+            'CONTAINS',
+            marker
+        );
+
+        approvalGr.query();
+
+        return approvalGr.hasNext();
+    },
+
+
+    // ================================================================
+    // ADD APPROVAL REMARK
+    // ================================================================
+
+    appendApprovalRemark: function(
+        transactionSysId,
+        text
+    ) {
+
+        var transactionGr =
+            new GlideRecord(
+                this.SOURCE_TABLE
+            );
+
+        if (
+            !transactionGr.get(
+                transactionSysId
+            )
+        ) {
+            return;
+        }
+
+        new InwardDateProcessor()
+            .appendRemark(
+                transactionGr,
+                text
+            );
+
+        transactionGr.update();
+    },
+
+
+    // ================================================================
+    // FORMAT DIFFERENCE
+    // ================================================================
+
+    formatDifference: function(
+        difference
+    ) {
+
+        var value =
+            parseFloat(difference);
+
+        if (isNaN(value)) {
+            return '0';
+        }
+
+        if (value > 0) {
+            return '+' + value;
+        }
+
+        return value.toString();
+    },
+
+
+    // ================================================================
+    // REMOVE INTERNAL MARKER FROM USER COMMENTS
+    // ================================================================
+
+    removeMarker: function(
+        comments
+    ) {
+
+        if (!comments) {
+            return '';
+        }
+
+        return comments
+            .replace(
+                this.AGENT_MARKER,
+                ''
+            )
+            .replace(
+                this.CUSTOMER_MARKER,
+                ''
+            )
+            .trim();
+    },
+
+
+    type: 'WeightApprovalProcessor'
+};]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>samba@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-31 11:02:43</sys_created_on>
+        <sys_id>a8e66c6d2bc3c31035c0fedfce91bf5d</sys_id>
+        <sys_mod_count>2</sys_mod_count>
+        <sys_name>WeightApprovalProcessor</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_a8e66c6d2bc3c31035c0fedfce91bf5d</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-03 04:25:45</sys_updated_on>
+    </sys_script_include>
+</record_update>

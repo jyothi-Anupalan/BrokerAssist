@@ -1,0 +1,276 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description>If Type of Bill of entry is not Exbond hide this field</description>
+        <field>type_of_bill_of_entry</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>HideInvoice&amp; ApplicableForTOBE</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+
+    // =========================================================
+    // 1. Get Type of Bill of Entry
+    // =========================================================
+
+    var tb = g_form.getValue('type_of_bill_of_entry');
+
+    // =========================================================
+    // 2. Ex-Bond Section & Field Visibility
+    //
+    // Runs on form LOAD as well (before the isLoading return
+    // below). Previously the script returned on load, so on a
+    // new record nothing hid the section until Type of Bill of
+    // Entry was changed - the portal (mobile view, which has the
+    // section) showed it straight away.
+    // =========================================================
+
+    var isExBond = (tb === 'X');
+
+    setExBondSection(isExBond);
+
+    // Ex-Bond related fields
+    g_form.setDisplay('applicable_for', isExBond);
+    g_form.setDisplay('invoice_exbnd', isExBond);
+    g_form.setDisplay('item_exbond', isExBond);
+
+    // Everything below changes / clears values - only when the
+    // user actually changes Type of Bill of Entry.
+    if (isLoading) {
+        return;
+    }
+
+
+    // =========================================================
+    // 3. Agent State Option Handling
+    // =========================================================
+
+    if (tb === 'H' || tb === 'W' || tb === 'X') {
+
+        setTimeout(function () {
+
+            if (g_form.getControl('agent_state')) {
+                g_form.removeOption('agent_state', '22');
+            }
+
+        }, 1000);
+    }
+
+
+    // =========================================================
+    // 4. Payment Method Code Logic - by the importer's AEO role
+    //    (same rule as "Payment Method - Eligibility acc to Org")
+    //    T2 / T3        -> editable (T-Transaction / D- Deferred)
+    //    T1 / no role   -> T-Transaction, read-only
+    //    "default" = 2 on a NEW transaction -> T-Transaction, read-only
+    //    T2 / T3 is unlocked only while the transaction is a draft
+    //    (Agent Status empty, 2 or 28), so submitted ones stay locked.
+    // =========================================================
+
+    var paymentMethod =
+        'x_satr_project_a_0_payment_method_code';
+
+    var org = g_form.getValue('organization_name');
+
+    if (!org) {
+
+        g_form.setValue(paymentMethod, 'T');
+        g_form.setReadOnly(paymentMethod, true);
+
+    } else {
+
+        g_form.getReference('organization_name', function (importer) {
+
+            if (!importer) {
+                return;
+            }
+
+            var role = String(importer.aeo ? importer.aeo : '').toLowerCase();
+            var withdrawn = g_form.isNewRecord() && String(importer['default']) === '2';
+            var agentState = g_form.getValue('agent_state');
+            var isDraft = (agentState === '' || agentState === '2' || agentState === '28');
+
+            if ((role === 't2' || role === 't3') && !withdrawn) {
+
+                if (isDraft) {
+                    g_form.setReadOnly(paymentMethod, false);
+                }
+
+            } else {
+
+                if (g_form.getValue(paymentMethod) !== 'T') {
+                    g_form.setValue(paymentMethod, 'T');
+                }
+                g_form.setReadOnly(paymentMethod, true);
+            }
+        });
+    }
+
+
+    // =========================================================
+    // 5. Schemes Field Logic
+    // =========================================================
+
+    if (
+        tb === 'H' ||
+        tb === 'X' ||
+        tb === 'T' ||
+        tb === 'M'
+    ) {
+
+        g_form.setReadOnly(
+            'schemes',
+            false
+        );
+
+    } else {
+
+        g_form.setReadOnly(
+            'schemes',
+            true
+        );
+
+        g_form.clearValue(
+            'schemes'
+        );
+
+        g_form.setVisible(
+            'scheme_code',
+            false
+        );
+
+        g_form.clearValue(
+            'scheme_code'
+        );
+    }
+
+
+    // =========================================================
+    // 6. Re-Import Field Logic
+    // =========================================================
+
+    if (
+        tb === 'H' ||
+        tb === 'Z' ||
+        tb === 'sez_info_for_it_ites'
+    ) {
+
+        g_form.setReadOnly(
+            'reimport',
+            false
+        );
+
+    } else {
+
+        g_form.setReadOnly(
+            'reimport',
+            true
+        );
+
+        // g_form.clearValue(
+        //     'reimport'
+        // );
+
+        // g_form.clearValue(
+        //     'reimpor0'
+        // );
+
+        // g_form.clearValue(
+        //     'export_shipping_bill'
+        // );
+    }
+
+
+    // =========================================================
+    // 7. FTA Field Logic
+    // =========================================================
+
+    if (
+        tb === 'T' ||
+        tb === 'M' ||
+        tb === 'S' ||
+        tb === 'V' ||
+        tb === 'Z' ||
+        tb === 'sez_inof_it_ites'
+    ) {
+
+        g_form.setReadOnly(
+            'fta',
+            true
+        );
+
+        g_form.clearValue(
+            'fta'
+        );
+
+        g_form.clearValue(
+            'fta_attachment'
+        );
+
+    } else {
+
+        g_form.setReadOnly(
+            'fta',
+            false
+        );
+    }
+}
+
+// =============================================================
+// Show / hide the "Ex-Bond Filing Instruction Type" section.
+// The section NAME differs between the platform form and the
+// Service Portal (mobile view), so it is looked up from the
+// sections actually on the form instead of being hardcoded.
+// =============================================================
+function setExBondSection(show) {
+
+    var names = [];
+
+    try {
+        names = g_form.getSectionNames() || [];
+    } catch (e) {
+        names = [];
+    }
+
+    var found = false;
+
+    for (var i = 0; i < names.length; i++) {
+
+        var key = String(names[i]).toLowerCase().replace(/[^a-z0-9]/g, '');
+
+        // exbond_filinginstructiontype, ex_bond_filing_instruction_type, ...
+        if (key.indexOf('exbondfiling') === 0) {
+            g_form.setSectionDisplay(names[i], show);
+            found = true;
+        }
+    }
+
+    if (!found) {
+        g_form.setSectionDisplay('exbond_filinginstructiontype', show);
+    }
+}
+]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-09-17 05:56:51</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>2b8753d193007a10a36507dbd7373c64</sys_id>
+        <sys_mod_count>71</sys_mod_count>
+        <sys_name>HideInvoice&amp; ApplicableForTOBE</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_2b8753d193007a10a36507dbd7373c64</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-13 06:27:02</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

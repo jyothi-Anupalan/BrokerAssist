@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field>consignor_name</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Load SVB relationship</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+    if (isLoading) {
+        return;
+    } else if (newValue === '') {
+        g_form.setValue('whether_buyer_seller_related', '');
+        g_form.setValue('whether_relationship_examined_earlier', '');
+        g_form.setValue('svb_reference_no', '');
+        g_form.setValue('svb_date', '');
+        g_form.setValue('custom_house', '');
+        g_form.setValue('load_on', '');
+        g_form.setValue('load_on_rate', '');
+        g_form.setValue('status', '');
+    }
+
+    var consignor = g_form.getValue('consignor_name');
+    var importer = g_form.getValue('importer_name');
+
+    var ga = new GlideAjax('LoadDetails');
+    ga.addParam('sysparm_name', 'loadSVBdetails');
+    ga.addParam('sysparm_importer', importer);
+    ga.addParam('sysparm_consignor', consignor);
+
+    ga.getXMLAnswer(function(response) {
+        // g_form.addInfoMessage('response received');
+        // g_form.addInfoMessage(response);
+        var result = JSON.parse(response);
+
+		var unformat_date = result.date;
+		var dateParts = unformat_date.split('-');
+		var formatted_date = dateParts[2]+'-'+dateParts[1]+'-'+dateParts[0];
+
+        g_form.setValue('whether_buyer_seller_related', true);
+        g_form.setValue('whether_relationship_examined_earlier', true);
+        g_form.setValue('svb_reference_no', result.reference);
+        // g_form.setValue('svb_date', result.date);
+		g_form.setValue('svb_date',formatted_date);
+		// g_form.addInfoMessage('DATE: '+formatted_date);
+        g_form.setValue('custom_house', result.port);
+        g_form.setValue('load_on', result.load_on);
+        g_form.setValue('load_on_rate', result.rate);
+        g_form.setValue('status', result.status);
+		//g_form.addInfoMessage('status is:'+ status);
+		g_form.setValue('valuation_method',result.method);//new update
+
+
+    
+    });
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-08 07:33:53</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>ba43a3b42b8e221035c0fedfce91bf97</sys_id>
+        <sys_mod_count>24</sys_mod_count>
+        <sys_name>Load SVB relationship</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_ba43a3b42b8e221035c0fedfce91bf97</sys_update_name>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-10-23 07:34:58</sys_updated_on>
+        <table>x_satr_project_a_0_invoice_details</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

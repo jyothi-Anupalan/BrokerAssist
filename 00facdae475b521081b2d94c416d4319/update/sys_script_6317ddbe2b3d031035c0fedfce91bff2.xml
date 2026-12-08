@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_transaction</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_transaction">x_satr_project_a_0_importer_nameVALCHANGES^ORreimportVALCHANGES^EQ<item endquery="false" field="x_satr_project_a_0_importer_name" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item endquery="false" field="reimport" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>End Use Changes</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous) {
+
+        //gs.addErrorMessage("Business Rule Started");
+
+        if (current.reimport) {
+
+        //    gs.addErrorMessage("Reimport is checked.");
+
+            var tranGR = new GlideRecord('x_satr_project_a_0_item_details');
+            tranGR.addQuery("transaction", current.sys_id);
+            tranGR.query();
+
+         //     gs.addErrorMessage("Item Details Found: " + tranGR.getRowCount());
+
+            while (tranGR.next()) {
+
+               //  gs.addErrorMessage("Updating Item Detail: " + tranGR.getDisplayValue());
+                var gr = new GlideRecord("u_end_use");
+                gr.addQuery("u_end_use", "GNX600");
+                gr.query();
+                while (gr.next()) {
+
+                    tranGR.setValue("end_use_of_the_item", gr.getUniqueValue());
+                    tranGR.update();
+				}
+
+                 //   gs.addErrorMessage("Item Detail Updated Successfully.");
+                }
+
+            } else {
+
+                // gs.addErrorMessage("Reimport is NOT checked.");
+
+                var tranGR1 = new GlideRecord('x_satr_project_a_0_item_details');
+                tranGR1.addQuery("transaction", current.sys_id);
+                tranGR1.query();
+
+                // gs.addErrorMessage("Item Details Found: " + tranGR1.getRowCount());
+
+                while (tranGR1.next()) {
+
+                    //  gs.addErrorMessage("Processing Item Detail: " + tranGR1.getUniqueValue());
+
+                    var branchGR = new GlideRecord('x_satr_project_a_0_branches');
+
+                    if (branchGR.get(current.getValue("x_satr_project_a_0_importer_name"))) {
+
+                        //  gs.addErrorMessage("Branch Found: " + branchGR.getDisplayValue());
+                        //  gs.addErrorMessage("Branch End Use: " + branchGR.getDisplayValue("end_use"));
+
+                        tranGR1.setValue("end_use_of_the_item", branchGR.getValue("end_use"));
+                        tranGR1.update();
+
+                        // gs.addErrorMessage("Item Detail Updated Successfully.");
+
+                    } else {
+
+                        // gs.addErrorMessage("Branch Record NOT Found.");
+                        // gs.addErrorMessage("Importer Name Value: " + current.getValue("x_satr_project_a_0_importer_name"));
+
+                    }
+                }
+            }
+
+            // gs.addErrorMessage("Business Rule Completed.");
+
+        })(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-04 08:36:16</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>6317ddbe2b3d031035c0fedfce91bff2</sys_id>
+        <sys_mod_count>14</sys_mod_count>
+        <sys_name>End Use Changes</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_6317ddbe2b3d031035c0fedfce91bff2</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-04 10:28:04</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=6317ddbe2b3d031035c0fedfce91bff2"/>
+</record_update>

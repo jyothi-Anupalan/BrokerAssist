@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description>Calculate the freight amount and Insurance amount when Miscalleneous charges changes</description>
+        <field>documentation_amount</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Populate F &amp; I for Documentation</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+    if (isLoading) {
+        return;
+    }
+
+    //Delcaring FREIGHT and INSURANCE values
+	var invoice = parseFloat(g_form.getValue('invoice_value'));
+	var invoice_currency = g_form.getValue('invoice_currency');
+	 var invoice_exchange_rate= parseFloat(g_form.getValue('exchange_rate'));
+    var freight = parseFloat(g_form.getValue('freight_rate'));
+    var freight_currency = g_form.getValue('freight_currency');
+    var insurance = parseFloat(g_form.getValue('insurance_rate'));
+    var insurance_currency = g_form.getValue('insurance_currency');
+
+    //Declaring Other Charges
+    var miscAmount = parseFloat(g_form.getValue('miscellaneous_charges_amount'));
+    var miscCurrency = g_form.getValue('miscellaneous_charges_currenc0');
+
+    var containerAmount = parseFloat(g_form.getValue('cost_of_containers_amount'));
+    var containerCurrency = g_form.getValue('cost_of_containers_currency');
+
+    var brokerageCommAmount = parseFloat(g_form.getValue('brokerage_and_commissions_amount'));
+    var brokerCurrency = g_form.getValue('brokerage_and_commissions_currency');
+
+    var handlingAmount = parseFloat(g_form.getValue('handling_charges_amount'));
+    var handlingCurrency = g_form.getValue('handling_charges_currency');
+
+    var packingAmount = parseFloat(g_form.getValue('cost_of_packing_amount'));
+    var packingCurrency = g_form.getValue('cost_of_packing_currency');
+
+    var documentAmount = parseFloat(g_form.getValue('documentation_amount'));
+    var documentCurrency = g_form.getValue('documentation_currency');
+
+    var goodsServiceAmount = parseFloat(g_form.getValue('cost_of_goods_and_services_amount'));
+    var goodsServiceCurrency = g_form.getValue('cost_of_goods_and_services_currency');
+
+    var royaltiesAmount = parseFloat(g_form.getValue('royalties_and_licence_fees'));
+    var royaltiesCurrency = g_form.getValue('royalties_and_licence_fees_currency');
+
+    var proceedsAccrue = parseFloat(g_form.getValue('value_of_proceeds_which_accrue_amount'));
+    var proceedsAccrueCurrency = g_form.getValue('value_of_proceeds_which_accrue_currency');
+
+    var warrantyServices = parseFloat(g_form.getValue('cost_of_warranty_services_amount'));
+    var warrantyServiceCurrency = g_form.getValue('cost_of_warranty_services_currency');
+
+    var otherCost = parseFloat(g_form.getValue('other_cost_or_payment_amount'));
+    var otherCostCurrency = g_form.getValue('other_cost_or_payment_currency');
+
+    var otherCharges = parseFloat(g_form.getValue('other_charges_amount'));
+    var otherChargeCurrency = g_form.getValue('other_charges_and_payments_currency');
+
+    var other_cost = parseFloat(g_form.getValue('other_charges_related_to_the_carriage_of_goods_amount'));
+    var other_cost_currency = g_form.getValue('other_charges_related_to_the_carriage_of_goods_currency');
+
+
+    // FREIGHT CALCULATION
+
+    if (g_form.getValue('freight_rate') || g_form.getValue('freight_rate') != 0) {
+
+        var gaFreight = new GlideAjax('LoadDetails');
+        gaFreight.addParam('sysparm_name', 'calculateF_I');
+
+		gaFreight.addParam('sysparm_invoice',invoice);
+		gaFreight.addParam('sysparm_invoiceCurrency',invoice_currency);
+		gaFreight.addParam('sysparm_exchange_rate',invoice_exchange_rate);
+        gaFreight.addParam('sysparm_rate', freight);
+        gaFreight.addParam('sysparm_currency', freight_currency);
+
+        if(!g_form.getValue('miscellaneous_charges')||g_form.getValue('miscellaneous_charges')==0){
+			gaFreight.addParam('sysparm_misc', miscAmount);
+			gaFreight.addParam('sysparm_miscCurrency', miscCurrency);
+		}
+    
+        if(!g_form.getValue('cost_of_containers')||g_form.getValue('cost_of_containers')==0){
+			gaFreight.addParam('sysparm_container', containerAmount);
+			gaFreight.addParam('sysparm_containerCurrency', containerCurrency);
+		}
+        
+        if(!g_form.getValue('brokerage_and_commissions')||g_form.getValue('brokerage_and_commissions')==0){
+			gaFreight.addParam('sysparm_brokerage', brokerageCommAmount);
+			gaFreight.addParam('sysparm_brokerageCurrency', brokerCurrency);
+		}
+
+        if(!g_form.getValue('handling_charges_rate_i')||g_form.getValue('handling_charges_rate_i')==0){
+			gaFreight.addParam('sysparm_handling', handlingAmount);
+			gaFreight.addParam('sysparm_handlingCurrency', handlingCurrency);
+		}
+
+        if(!g_form.getValue('cost_of_packing')||g_form.getValue('cost_of_packing')==0){
+			gaFreight.addParam('sysparm_packing', packingAmount);
+			gaFreight.addParam('sysparm_packingCurrency', packingCurrency);
+		}
+
+        if(!g_form.getValue('documentation')||g_form.getValue('documentation')==0){
+			gaFreight.addParam('sysparm_documentation', documentAmount);
+			gaFreight.addParam('sysparm_documentationCurrency', documentCurrency);
+		}
+
+        if(!g_form.getValue('cost_of_goods_and_services_rate')||g_form.getValue('cost_of_goods_and_services_rate')==0){
+			gaFreight.addParam('sysparm_goodsServices', goodsServiceAmount);
+			gaFreight.addParam('sysparm_goodsServiceCurrency', goodsServiceCurrency);
+		}
+
+        if(!g_form.getValue('royalties_and_licence_fees_rate')||g_form.getValue('royalties_and_licence_fees_rate')==0){
+			gaFreight.addParam('sysparm_royalties', royaltiesAmount);
+			gaFreight.addParam('sysparm_royaltiesCurrency', royaltiesCurrency);
+		}
+
+        if(!g_form.getValue('value_of_proceeds_which_accrue_rate_in')||g_form.getValue('value_of_proceeds_which_accrue_rate_in')==0){
+			gaFreight.addParam('sysparm_proceedsAccrue', proceedsAccrue);
+			gaFreight.addParam('sysparm_proceedsAccrueCurrency', proceedsAccrueCurrency);
+		}
+
+        if(!g_form.getValue('cost_of_warranty_services_rate_in')||g_form.getValue('cost_of_warranty_services_rate_in')==0){
+			gaFreight.addParam('sysparm_warrantyServices', warrantyServices);
+			gaFreight.addParam('sysparm_warrantyServicesCurrency', warrantyServiceCurrency);
+		}
+
+        if(!g_form.getValue('other_cost_or_payment_rate')||g_form.getValue('other_cost_or_payment_rate')==0){
+			gaFreight.addParam('sysparm_otherCost', otherCost);
+			gaFreight.addParam('sysparm_otherCostCurrency', otherCostCurrency);
+		}
+
+        if(!g_form.getValue('other_charges_rate')||g_form.getValue('other_charges_rate')==0){
+			gaFreight.addParam('sysparm_otherCharges', otherCharges);
+			gaFreight.addParam('sysparm_otherChargesCurrency', otherChargeCurrency);
+		}
+		
+        if(!g_form.getValue('other_charges_related_to_the_carriage_of_goods')||g_form.getValue('other_charges_related_to_the_carriage_of_goods')==0){
+			gaFreight.addParam('sysparm_other_charges', other_cost);
+			gaFreight.addParam('sysparm_other_charges_Currency', other_cost_currency);
+		}
+
+        gaFreight.getXMLAnswer(function(response) {
+            // g_form.addInfoMessage(response);
+            if (!g_form.getValue('documentation') || g_form.getValue('documentation') == 0) {
+                g_form.setValue('freight_amoun0', response);
+            }
+        });
+    }
+
+
+    // INSURANCE CALCULATION
+    if (g_form.getValue('insurance_rate') || g_form.getValue('insurance_rate') != 0) {
+		var gaInsurance = new GlideAjax('LoadDetails');
+        gaInsurance.addParam('sysparm_name', 'calculateF_I');
+
+		gaInsurance.addParam('sysparm_invoice',invoice);
+		gaInsurance.addParam('sysparm_invoiceCurrency',invoice_currency);
+		gaInsurance.addParam('sysparm_exchange_rate',invoice_exchange_rate);
+        gaInsurance.addParam('sysparm_rate', insurance);
+        gaInsurance.addParam('sysparm_currency', insurance_currency);
+
+		if(!g_form.getValue('miscellaneous_charges')||g_form.getValue('miscellaneous_charges')==0){
+			gaInsurance.addParam('sysparm_misc', miscAmount);
+			gaInsurance.addParam('sysparm_miscCurrency', miscCurrency);
+		}
+    
+        if(!g_form.getValue('cost_of_containers')||g_form.getValue('cost_of_containers')==0){
+			gaInsurance.addParam('sysparm_container', containerAmount);
+			gaInsurance.addParam('sysparm_containerCurrency', containerCurrency);
+		}
+        
+        if(!g_form.getValue('brokerage_and_commissions')||g_form.getValue('brokerage_and_commissions')==0){
+			gaInsurance.addParam('sysparm_brokerage', brokerageCommAmount);
+			gaInsurance.addParam('sysparm_brokerageCurrency', brokerCurrency);
+		}
+
+        if(!g_form.getValue('handling_charges_rate_i')||g_form.getValue('handling_charges_rate_i')==0){
+			gaInsurance.addParam('sysparm_handling', handlingAmount);
+			gaInsurance.addParam('sysparm_handlingCurrency', handlingCurrency);
+		}
+
+        if(!g_form.getValue('cost_of_packing')||g_form.getValue('cost_of_packing')==0){
+			gaInsurance.addParam('sysparm_packing', packingAmount);
+			gaInsurance.addParam('sysparm_packingCurrency', packingCurrency);
+		}
+
+        if(!g_form.getValue('documentation')||g_form.getValue('documentation')==0){
+			gaInsurance.addParam('sysparm_documentation', documentAmount);
+			gaInsurance.addParam('sysparm_documentationCurrency', documentCurrency);
+		}
+
+        if(!g_form.getValue('cost_of_goods_and_services_rate')||g_form.getValue('cost_of_goods_and_services_rate')==0){
+			gaInsurance.addParam('sysparm_goodsServices', goodsServiceAmount);
+			gaInsurance.addParam('sysparm_goodsServiceCurrency', goodsServiceCurrency);
+		}
+
+        if(!g_form.getValue('royalties_and_licence_fees_rate')||g_form.getValue('royalties_and_licence_fees_rate')==0){
+			gaInsurance.addParam('sysparm_royalties', royaltiesAmount);
+			gaInsurance.addParam('sysparm_royaltiesCurrency', royaltiesCurrency);
+		}
+
+        if(!g_form.getValue('value_of_proceeds_which_accrue_rate_in')||g_form.getValue('value_of_proceeds_which_accrue_rate_in')==0){
+			gaInsurance.addParam('sysparm_proceedsAccrue', proceedsAccrue);
+			gaInsurance.addParam('sysparm_proceedsAccrueCurrency', proceedsAccrueCurrency);
+		}
+
+        if(!g_form.getValue('cost_of_warranty_services_rate_in')||g_form.getValue('cost_of_warranty_services_rate_in')==0){
+			gaInsurance.addParam('sysparm_warrantyServices', warrantyServices);
+			gaInsurance.addParam('sysparm_warrantyServicesCurrency', warrantyServiceCurrency);
+		}
+
+        if(!g_form.getValue('other_cost_or_payment_rate')||g_form.getValue('other_cost_or_payment_rate')==0){
+			gaInsurance.addParam('sysparm_otherCost', otherCost);
+			gaInsurance.addParam('sysparm_otherCostCurrency', otherCostCurrency);
+		}
+
+        if(!g_form.getValue('other_charges_rate')||g_form.getValue('other_charges_rate')==0){
+			gaInsurance.addParam('sysparm_otherCharges', otherCharges);
+			gaInsurance.addParam('sysparm_otherChargesCurrency', otherChargeCurrency);
+		}
+		
+        if(!g_form.getValue('other_charges_related_to_the_carriage_of_goods')||g_form.getValue('other_charges_related_to_the_carriage_of_goods')==0){
+			gaInsurance.addParam('sysparm_other_charges', other_cost);
+			gaInsurance.addParam('sysparm_other_charges_Currency', other_cost_currency);
+		}
+
+        gaInsurance.getXMLAnswer(function(response) {
+            // g_form.addInfoMessage(response);
+            if (!g_form.getValue('documentation') || g_form.getValue('documentation') == 0) {
+                g_form.setValue('insurance_amoun0', response);
+            }
+        });
+    }
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-25 13:57:24</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>de50a822931a2e10a36507dbd7373c86</sys_id>
+        <sys_mod_count>14</sys_mod_count>
+        <sys_name>Populate F &amp; I for Documentation</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_de50a822931a2e10a36507dbd7373c86</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-05-11 07:36:15</sys_updated_on>
+        <table>x_satr_project_a_0_invoice_details</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

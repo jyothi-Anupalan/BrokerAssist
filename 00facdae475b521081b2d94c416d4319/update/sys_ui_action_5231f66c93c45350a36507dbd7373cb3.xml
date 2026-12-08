@@ -1,0 +1,598 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_ui_action">
+    <sys_ui_action action="INSERT_OR_UPDATE">
+        <action_name>rcdfs</action_name>
+        <active>true</active>
+        <client>true</client>
+        <client_script_v2><![CDATA[function onClick(g_form) {
+
+}]]></client_script_v2>
+        <comments/>
+        <condition/>
+        <form_action>true</form_action>
+        <form_button>true</form_button>
+        <form_button_icon/>
+        <form_button_v2>false</form_button_v2>
+        <form_context_menu>false</form_context_menu>
+        <form_link>false</form_link>
+        <form_menu_button_v2>false</form_menu_button_v2>
+        <form_style/>
+        <format_for_configurable_workspace>false</format_for_configurable_workspace>
+        <hint/>
+        <isolate_script>false</isolate_script>
+        <list_action>false</list_action>
+        <list_banner_button>false</list_banner_button>
+        <list_button>false</list_button>
+        <list_button_icon/>
+        <list_choice>false</list_choice>
+        <list_context_menu>false</list_context_menu>
+        <list_link>false</list_link>
+        <list_save_with_form_button>false</list_save_with_form_button>
+        <list_style/>
+        <messages/>
+        <name>CDF Regenerate</name>
+        <onclick>regenerateCDF()</onclick>
+        <order>100</order>
+        <script><![CDATA[// ============================================================
+
+// REGENERATE CDFS
+
+// CLIENT + SERVER
+
+// ============================================================
+ 
+ 
+// ============================================================
+
+// CLIENT SIDE
+
+// ============================================================
+ 
+function regenerateCDF() {
+ 
+    // ========================================================
+
+    // 1. ASK FOR REGENERATION REASON
+
+    // ========================================================
+ 
+    var reason = prompt(
+
+        "* Reason for Regenerating CDF (mandatory):"
+
+    );
+ 
+ 
+    // ========================================================
+
+    // 2. USER CLICKED CANCEL
+
+    // ========================================================
+ 
+    if (reason === null) {
+
+        return false;
+
+    }
+ 
+ 
+    // ========================================================
+
+    // 3. REMOVE EXTRA SPACES
+
+    // ========================================================
+ 
+    reason = reason.toString().trim();
+ 
+ 
+    // ========================================================
+
+    // 4. MANDATORY VALIDATION
+
+    // ========================================================
+ 
+    if (reason === "") {
+ 
+        alert(
+
+            "Remarks are mandatory."
+
+        );
+ 
+        return false;
+
+    }
+ 
+ 
+    // ========================================================
+
+    // 5. STORE REASON IN REMARKS
+
+    // ========================================================
+
+    //
+
+    // This allows the server side to receive the reason
+
+    // through the current record.
+
+    //
+
+    // ========================================================
+ 
+    g_form.setValue(
+
+        "remarks",
+
+        reason
+
+    );
+ 
+ 
+    // ========================================================
+
+    // 6. SUBMIT UI ACTION
+
+    // ========================================================
+ 
+    gsftSubmit(
+
+        null,
+
+        g_form.getFormElement(),
+
+        "rcdfs"
+
+    );
+ 
+ 
+    return false;
+
+}
+ 
+ 
+// ============================================================
+
+// SERVER SIDE
+
+// ============================================================
+ 
+if (typeof window === "undefined") {
+ 
+    (function executeRule(
+
+        current,
+
+        previous
+
+    ) {
+ 
+ 
+        // ====================================================
+
+        // 1. GET REGENERATION REASON
+
+        // ====================================================
+
+        //
+
+        // The client side has already placed the reason
+
+        // into the Remarks field.
+
+        //
+
+        // ====================================================
+ 
+        var regenerationReason = "";
+ 
+        try {
+ 
+            if (
+
+                current.isValidField("remarks")
+
+            ) {
+ 
+                regenerationReason =
+
+                    current.getValue("remarks");
+ 
+                if (regenerationReason) {
+ 
+                    regenerationReason =
+
+                        regenerationReason
+
+                            .toString()
+
+                            .trim();
+
+                }
+
+            }
+ 
+        } catch (e) {
+ 
+            gs.error(
+
+                "Regenerate CDFS - Error reading remarks: " +
+
+                e
+
+            );
+
+        }
+ 
+ 
+        // ====================================================
+
+        // 2. VALIDATE REGENERATION REASON
+
+        // ====================================================
+ 
+        if (
+
+            regenerationReason === ""
+
+        ) {
+ 
+            gs.addErrorMessage(
+
+                "Regeneration reason is mandatory."
+
+            );
+ 
+            action.setRedirectURL(
+
+                current
+
+            );
+ 
+            return;
+
+        }
+ 
+ 
+        // ====================================================
+
+        // 3. VERIFY EXPORT ANNEXURE TABLE
+
+        // ====================================================
+ 
+        if (
+
+            current.getTableName() !==
+
+            "x_satr_project_a_0_export_annexure"
+
+        ) {
+ 
+            gs.addErrorMessage(
+
+                "Regenerate CDFS can only be executed from the Export Annexure table."
+
+            );
+ 
+            action.setRedirectURL(
+
+                current
+
+            );
+ 
+            return;
+
+        }
+ 
+ 
+        // ====================================================
+
+        // 4. FIND ORIGINAL CDF UI ACTION
+
+        // ====================================================
+ 
+        var cdfAction =
+
+            new GlideRecord(
+
+                "sys_ui_action"
+
+            );
+ 
+        cdfAction.addQuery(
+
+            "name",
+
+            "CDF"
+
+        );
+ 
+        cdfAction.addQuery(
+
+            "table",
+
+            "x_satr_project_a_0_export_annexure"
+
+        );
+ 
+        cdfAction.addQuery(
+
+            "active",
+
+            true
+
+        );
+ 
+        cdfAction.setLimit(
+
+            1
+
+        );
+ 
+        cdfAction.query();
+ 
+ 
+        // ====================================================
+
+        // 5. CHECK WHETHER CDF UI ACTION EXISTS
+
+        // ====================================================
+ 
+        if (
+
+            !cdfAction.next()
+
+        ) {
+ 
+            gs.error(
+
+                "Regenerate CDFS - CDF UI Action was not found on table x_satr_project_a_0_export_annexure."
+
+            );
+ 
+            gs.addErrorMessage(
+
+                "CDF UI Action was not found for the Export Annexure table."
+
+            );
+ 
+            action.setRedirectURL(
+
+                current
+
+            );
+ 
+            return;
+
+        }
+ 
+ 
+        // ====================================================
+
+        // 6. EXECUTE ORIGINAL EXPORT CDF SCRIPT
+
+        // ====================================================
+ 
+        try {
+ 
+            var evaluator =
+
+                new GlideScopedEvaluator();
+ 
+ 
+            var variables = {
+ 
+                current: current,
+ 
+                previous: previous,
+ 
+                action: action
+ 
+            };
+ 
+ 
+            evaluator.evaluateScript(
+
+                cdfAction,
+
+                "script",
+
+                variables
+
+            );
+ 
+ 
+            gs.info(
+
+                "Regenerate CDFS - Export CDF executed successfully."
+
+            );
+ 
+ 
+        } catch (e2) {
+ 
+            gs.error(
+
+                "Regenerate CDFS - Error executing Export CDF UI Action: " +
+
+                e2
+
+            );
+ 
+            gs.addErrorMessage(
+
+                "CDF regeneration failed. Check System Logs for details."
+
+            );
+ 
+            action.setRedirectURL(
+
+                current
+
+            );
+ 
+            return;
+
+        }
+ 
+ 
+        // ====================================================
+
+        // 7. SAVE REGENERATION REASON
+
+        // ====================================================
+
+        //
+
+        // IMPORTANT:
+
+        //
+
+        // The CDF script may modify the Remarks field.
+
+        //
+
+        // Therefore we put the regeneration reason back
+
+        // AFTER CDF generation.
+
+        //
+
+        // ====================================================
+ 
+        try {
+ 
+            if (
+
+                current.isValidField("remarks")
+
+            ) {
+ 
+                current.setValue(
+
+                    "remarks",
+
+                    regenerationReason
+
+                );
+ 
+ 
+                current.update();
+ 
+ 
+                gs.info(
+
+                    "Regenerate CDFS - Regeneration reason saved successfully: " +
+
+                    regenerationReason
+
+                );
+ 
+ 
+            } else {
+ 
+                gs.error(
+
+                    "Regenerate CDFS - remarks field does not exist on Export Annexure."
+
+                );
+ 
+                gs.addErrorMessage(
+
+                    "Remarks field was not found."
+
+                );
+ 
+                action.setRedirectURL(
+
+                    current
+
+                );
+ 
+                return;
+
+            }
+ 
+ 
+        } catch (remarksError) {
+ 
+            gs.error(
+
+                "Regenerate CDFS - Error saving regeneration reason: " +
+
+                remarksError
+
+            );
+ 
+            gs.addErrorMessage(
+
+                "Unable to save regeneration reason."
+
+            );
+ 
+            action.setRedirectURL(
+
+                current
+
+            );
+ 
+            return;
+
+        }
+ 
+ 
+        // ====================================================
+
+        // 8. SUCCESS MESSAGE
+
+        // ====================================================
+ 
+        gs.addInfoMessage(
+
+            "CDF regenerated successfully. Regeneration reason saved."
+
+        );
+ 
+ 
+        // ====================================================
+
+        // 9. REDIRECT TO CURRENT RECORD
+
+        // ====================================================
+ 
+        action.setRedirectURL(
+
+            current
+
+        );
+ 
+ 
+    })(current, previous);
+
+}
+ ]]></script>
+        <show_form_icon_only>false</show_form_icon_only>
+        <show_insert>true</show_insert>
+        <show_list_icon_only>false</show_list_icon_only>
+        <show_multiple_update>false</show_multiple_update>
+        <show_query>false</show_query>
+        <show_update>true</show_update>
+        <sys_class_name>sys_ui_action</sys_class_name>
+        <sys_created_by>subash@cargomen.com</sys_created_by>
+        <sys_created_on>2026-10-17 11:36:16</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>5231f66c93c45350a36507dbd7373cb3</sys_id>
+        <sys_mod_count>15</sys_mod_count>
+        <sys_name>CDF Regenerate</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_action_5231f66c93c45350a36507dbd7373cb3</sys_update_name>
+        <sys_updated_by>subash@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-10-17 12:24:35</sys_updated_on>
+        <table>x_satr_project_a_0_export_annexure</table>
+        <ui11_compatible>true</ui11_compatible>
+        <ui16_compatible>false</ui16_compatible>
+    </sys_ui_action>
+</record_update>

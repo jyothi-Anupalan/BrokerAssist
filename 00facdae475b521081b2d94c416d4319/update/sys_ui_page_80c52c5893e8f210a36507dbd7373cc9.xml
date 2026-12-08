@@ -1,0 +1,1813 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ui_page">
+    <sys_ui_page action="INSERT_OR_UPDATE">
+        <category>general</category>
+        <client_script><![CDATA[var transSys = g_form.getUniqueValue();
+var invoice;
+
+// Load Export Invoice JSON
+var ga = new GlideAjax('AutomatorIntegration');
+ga.addParam('sysparm_name', 'LoadExportInvoiceJson');
+ga.addParam('sysparm_transction', transSys);
+
+ga.getXMLAnswer(function(response) {
+
+    try {
+
+        invoice = JSON.parse(response);
+
+        console.log("Export Invoice JSON loaded:", invoice);
+
+        loadInvoices();
+        updateSummary();
+
+        
+        loadSourcePDF();
+
+    } catch (e) {
+
+        console.error(
+            "Error parsing Export Invoice JSON:",
+            e
+        );
+
+        var pdfContainer =
+            document.getElementById("pdfContainer");
+
+        if (pdfContainer) {
+
+            pdfContainer.innerHTML =
+                '<div class="empty-pdf">' +
+                    '<div style="font-size:32px;">&#128196;</div>' +
+                    '<div style="margin-top:10px;">' +
+                        'Unable to load invoice data.' +
+                    '</div>' +
+                '</div>';
+        }
+    }
+});
+
+
+// --------------------------------------------------
+// Load Source Document PDF
+// --------------------------------------------------
+
+function loadSourcePDF() {
+
+    var pdfContainer =
+        document.getElementById("pdfContainer");
+
+    if (!pdfContainer) {
+
+        console.warn(
+            "PDF container not found."
+        );
+
+        return;
+    }
+
+    var pdfUrl = "";
+
+    // --------------------------------------------------
+    // 1. Check top-level pdf_url
+    // --------------------------------------------------
+
+    if (
+        invoice &&
+        invoice.pdf_url
+    ) {
+
+        pdfUrl = invoice.pdf_url;
+    }
+
+    // --------------------------------------------------
+    // 2. Check root.pdf_url
+    // --------------------------------------------------
+
+    if (
+        !pdfUrl &&
+        invoice &&
+        invoice.root &&
+        invoice.root.pdf_url
+    ) {
+
+        pdfUrl =
+            invoice.root.pdf_url;
+    }
+
+    // --------------------------------------------------
+    // 3. Check first invoice pdf_url
+    // --------------------------------------------------
+
+    if (
+        !pdfUrl &&
+        invoice &&
+        invoice.invoices &&
+        invoice.invoices.length > 0
+    ) {
+
+        if (invoice.invoices[0].pdf_url) {
+
+            pdfUrl =
+                invoice.invoices[0].pdf_url;
+        }
+    }
+
+    console.log(
+        "Export Invoice PDF URL:",
+        pdfUrl
+    );
+
+    // --------------------------------------------------
+    // 4. No PDF URL
+    // --------------------------------------------------
+
+    if (!pdfUrl) {
+
+        pdfContainer.innerHTML =
+            '<div class="empty-pdf">' +
+                '<div style="font-size:32px;">&#128196;</div>' +
+                '<div style="margin-top:10px;">' +
+                    'Source document PDF is not available.' +
+                '</div>' +
+            '</div>';
+
+        return;
+    }
+
+    // --------------------------------------------------
+    // 5. Clear existing PDF message
+    // --------------------------------------------------
+
+    pdfContainer.innerHTML = "";
+
+    // --------------------------------------------------
+    // 6. Create PDF iframe
+    // --------------------------------------------------
+
+    var iframe =
+        document.createElement("iframe");
+
+    iframe.src = pdfUrl;
+
+    iframe.type =
+        "application/pdf";
+
+    iframe.style.width =
+        "100%";
+
+    iframe.style.height =
+        "100%";
+
+    iframe.style.border =
+        "none";
+
+    iframe.style.display =
+        "block";
+
+    iframe.style.background =
+        "#303030";
+
+    iframe.setAttribute(
+        "title",
+        "Source Document PDF"
+    );
+
+    // --------------------------------------------------
+    // 7. Add PDF to existing container
+    // --------------------------------------------------
+
+    pdfContainer.appendChild(
+        iframe
+    );
+}
+
+
+// --------------------------------------------------
+// Safely return value to avoid undefined/null
+// --------------------------------------------------
+
+function safe(v) {
+    return v || "";
+}
+
+
+// --------------------------------------------------
+// Reusable field UI generator
+// --------------------------------------------------
+
+function escapeInputValue(value) {
+
+    return String(
+        value == null ? "" : value
+    )
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+}
+
+
+function field(
+    label,
+    value,
+    fieldName,
+    invoiceIndex,
+    options
+) {
+
+    options = options || {};
+
+    var displayValue =
+        value === null ||
+        value === undefined
+            ? ""
+            : value;
+
+    if (
+        options.currency &&
+        displayValue !== "" &&
+        !isNaN(parseFloat(displayValue))
+    ) {
+
+        displayValue =
+            "$" +
+            parseFloat(displayValue)
+                .toFixed(2);
+    }
+
+    var attributes =
+        ' type="text" class="invoice-edit-field"';
+
+    if (fieldName) {
+
+        attributes +=
+            ' data-field="' +
+            fieldName +
+            '"' +
+            ' data-invoice-index="' +
+            invoiceIndex +
+            '"';
+    }
+
+    if (options.currency) {
+
+        attributes +=
+            ' data-currency="true"';
+    }
+
+    if (options.readonly) {
+
+        attributes +=
+            ' readonly="readonly"';
+    }
+
+    return (
+        '<div class="field-group">' +
+        '<label>' +
+        label +
+        '</label>' +
+        '<input' +
+        attributes +
+        ' value="' +
+        escapeInputValue(displayValue) +
+        '">' +
+        '</div>'
+    );
+}
+
+
+// --------------------------------------------------
+// Create editable fields for invoice item details
+// --------------------------------------------------
+
+function itemField(
+    invoiceIndex,
+    itemIndex,
+    fieldName,
+    value,
+    options
+) {
+
+    options = options || {};
+
+    var displayValue =
+        value === null ||
+        value === undefined
+            ? ""
+            : value;
+
+    if (
+        options.currency &&
+        displayValue !== "" &&
+        !isNaN(parseFloat(displayValue))
+    ) {
+
+        displayValue =
+            "$" +
+            parseFloat(displayValue)
+                .toFixed(2);
+    }
+
+    var attributes =
+        ' class="item-edit-field"' +
+        ' id="item_' +
+        invoiceIndex +
+        '_' +
+        itemIndex +
+        '_' +
+        fieldName +
+        '"' +
+        ' data-invoice-index="' +
+        invoiceIndex +
+        '"' +
+        ' data-item-index="' +
+        itemIndex +
+        '"' +
+        ' data-field="' +
+        fieldName +
+        '"';
+
+    if (options.currency) {
+
+        attributes +=
+            ' data-currency="true"';
+    }
+
+    if (options.numeric) {
+
+        attributes +=
+            ' data-numeric="true"';
+    }
+
+    return (
+        '<textarea' +
+        attributes +
+        ' rows="1" spellcheck="false">' +
+        escapeInputValue(displayValue) +
+        '</textarea>'
+    );
+}
+
+
+// --------------------------------------------------
+// Load Invoices
+// --------------------------------------------------
+
+function loadInvoices() {
+
+    var container =
+        document.getElementById(
+            "invoice_list"
+        );
+
+    container.innerHTML = "";
+
+    if (
+        !invoice ||
+        !invoice.invoices ||
+        invoice.invoices.length === 0
+    ) {
+
+        container.innerHTML = `
+          <div class="invoice-card" style="text-align:center;padding:40px;">
+            <h3>No Invoices Found</h3>
+            <p>There are no invoices to display for this transaction.</p>
+          </div>`;
+
+        return;
+    }
+
+    var displayedInvoiceNumber = 0;
+
+    invoice.invoices.forEach(
+        function(inv, index) {
+
+            // -----------------------------------------------------
+            // Automator issue replacement message
+            // -----------------------------------------------------
+
+            if (
+                inv.invoice_number ===
+                "Automator issue"
+            ) {
+
+                var errorCard =
+                    document.createElement("div");
+
+                errorCard.className =
+                    "invoice-card";
+
+                errorCard.innerHTML =
+                    '<div style="text-align:center;padding:40px;">' +
+
+                    '<p style="font-size:20px;font-weight:700;color:#d32f2f;margin:0 0 10px 0;">' +
+
+                    'Invoice : ' +
+
+                    '<span style="color:#d32f2f;">' +
+                    (
+                        inv.invoice_serial_no ||
+                        "N/A"
+                    ) +
+                    '</span>' +
+
+                    '</p>' +
+
+                    '<h3 style="color:#d32f2f;margin-top:5px;">' +
+
+                    '⚠️ Invoice Processing Issue' +
+
+                    '</h3>' +
+
+                    '<p style="color:#d32f2f;font-size:16px;font-weight:600;line-height:1.6;">' +
+
+                    'You might have uploaded the wrong invoice,<br>' +
+
+                    'or Automator is not fetching the response.<br><br>' +
+
+                    '<span style="font-size:14px;color:#b71c1c;">' +
+
+                    'This invoice will NOT be submitted.' +
+
+                    '</span>' +
+
+                    '</p>' +
+
+                    '</div>';
+
+                container.appendChild(
+                    errorCard
+                );
+
+                return;
+            }
+
+            displayedInvoiceNumber++;
+
+            var displaySerial =
+                displayedInvoiceNumber < 10
+                    ? "0" +
+                      displayedInvoiceNumber
+                    : String(
+                        displayedInvoiceNumber
+                    );
+
+            // -----------------------------------------------------
+            // Confidence status
+            // -----------------------------------------------------
+
+            let statusClass =
+                "status-pending";
+
+            let statusText =
+                "Needs Review";
+
+            if (
+                inv.confidency_score &&
+                parseFloat(
+                    inv.confidency_score
+                ) > 80
+            ) {
+
+                statusClass =
+                    "status-completed";
+
+                statusText =
+                    "High Confidence";
+            }
+
+            var card =
+                document.createElement(
+                    "div"
+                );
+
+            card.className =
+                "invoice-card";
+
+            card.innerHTML =
+
+                '<div style="display:flex;align-items:center;justify-content:space-between;">' +
+
+                '<h3>Invoice - ' +
+                displaySerial +
+                '</h3>' +
+
+                '<span class="status-badge ' +
+                statusClass +
+                '">' +
+                statusText +
+                '</span>' +
+
+                '</div>' +
+
+                '<div class="invoice-grid">' +
+
+                field(
+                    "Invoice Number",
+                    inv.invoice_number,
+                    "invoice_number",
+                    index
+                ) +
+
+                field(
+                    "Invoice Date",
+                    inv.invoice_date,
+                    "invoice_date",
+                    index
+                ) +
+field(
+    "Consignee Address",
+    inv.consignor_address,
+    "consignee_address",
+    index
+) +
+
+field(
+    "Consignee Name",
+    inv.consignor_name,
+    "consignee_name",
+    index
+) +
+
+                field(
+                    "Invoice Value",
+                    inv.invoice_value,
+                    "invoice_value",
+                    index,
+                    {
+                        currency: true
+                    }
+                ) +
+
+                field(
+                    "Invoice Currency",
+                    inv.invoice_currency,
+                    "invoice_currency",
+                    index
+                ) +
+
+                field(
+                    "Transaction Gross Weight",
+                    inv.gross_weight,
+                    "gross_weight",
+                    index
+                ) +
+
+                field(
+                    "Transaction Net Weight",
+                    inv.net_weight,
+                    "net_weight",
+                    index
+                ) +
+
+                field(
+                    "Confidence Score",
+                    inv.confidency_score
+                        ? inv.confidency_score +
+                          "%"
+                        : "N/A",
+                    null,
+                    index,
+                    {
+                        readonly: true
+                    }
+                ) +
+
+                '</div>' +
+
+                '<h4 style="margin-top:20px;color:#37474f;font-size:17px;display:flex;align-items:center;gap:8px;">' +
+
+                '<span>]]>📦<![CDATA[</span> Item Details' +
+
+                '</h4>' +
+
+                '<div class="table-container">' +
+
+                '<div class="table-wrapper">' +
+
+                '<table>' +
+
+                '<thead><tr>' +
+
+                '<th>S. No.</th>' +
+                '<th>Unit Price</th>' +
+                '<th>Description</th>' +
+                '<th>Qty</th>' +
+                '<th>Value</th>' +
+                '<th>UOM</th>' +
+                '<th>HSN</th>' +
+
+                '</tr></thead>' +
+
+                '<tbody id="items_' +
+                index +
+                '"></tbody>' +
+
+                '</table>' +
+
+                '</div>' +
+
+                '</div>';
+
+            container.appendChild(
+                card
+            );
+
+            // --------------------------------------------------
+            // Fill editable item details
+            // --------------------------------------------------
+
+            var tbody =
+                card.querySelector(
+                    '#items_' + index
+                );
+
+            if (
+                inv.items &&
+                inv.items.length > 0
+            ) {
+
+                inv.items.forEach(
+                    function(item, i) {
+
+                        tbody.insertAdjacentHTML(
+                            'beforeend',
+
+                            '<tr>' +
+
+                            '<td>' +
+                            (i + 1) +
+                            '</td>' +
+
+                            '<td>' +
+
+                            itemField(
+                                index,
+                                i,
+                                'unit_price',
+                                item.unit_price,
+                                {
+                                    currency: true,
+                                    numeric: true
+                                }
+                            ) +
+
+                            '</td>' +
+
+                            '<td>' +
+
+                            itemField(
+                                index,
+                                i,
+                                'item_description',
+                                item.item_description
+                            ) +
+
+                            '</td>' +
+
+                            '<td>' +
+
+                            itemField(
+                                index,
+                                i,
+                                'quantity',
+                                item.quantity,
+                                {
+                                    numeric: true
+                                }
+                            ) +
+
+                            '</td>' +
+
+                            '<td>' +
+
+                            itemField(
+                                index,
+                                i,
+                                'item_value',
+                                item.item_value,
+                                {
+                                    currency: true,
+                                    numeric: true
+                                }
+                            ) +
+
+                            '</td>' +
+
+                            '<td>' +
+
+                            itemField(
+                                index,
+                                i,
+                                'uom',
+                                item.uom
+                            ) +
+
+                            '</td>' +
+
+                            '<td>' +
+
+                            itemField(
+                                index,
+                                i,
+                                'hsn',
+                                item.hsn
+                            ) +
+
+                            '</td>' +
+
+                            '</tr>'
+                        );
+
+                    }
+                );
+
+            } else {
+
+                tbody.innerHTML =
+                    '<tr>' +
+
+                    '<td colspan="7" style="text-align:center;padding:20px;">' +
+
+                    'No items found for this invoice' +
+
+                    '</td>' +
+
+                    '</tr>';
+            }
+
+        }
+    );
+
+    // --------------------------------------------------
+    // Explicitly enable invoice header fields
+    // --------------------------------------------------
+
+    container.querySelectorAll(
+        'input.invoice-edit-field[data-field]'
+    ).forEach(
+        function(input) {
+
+            input.readOnly =
+                false;
+
+            input.disabled =
+                false;
+
+            input.removeAttribute(
+                'readonly'
+            );
+
+            input.removeAttribute(
+                'disabled'
+            );
+        }
+    );
+}
+
+
+// --------------------------------------------------
+// Update Summary
+// --------------------------------------------------
+
+function updateSummary() {
+
+    if (
+        !invoice ||
+        !invoice.invoices
+    ) {
+        return;
+    }
+
+    document.getElementById(
+        "total-invoices"
+    ).textContent =
+        invoice.invoices.length;
+
+    let totalValue = 0;
+
+    let totalConfidence = 0;
+
+    let countWithConfidence = 0;
+
+    invoice.invoices.forEach(
+        function(inv) {
+
+            if (inv.invoice_value) {
+
+                totalValue +=
+                    parseFloat(
+                        inv.invoice_value
+                    ) || 0;
+            }
+
+            if (
+                inv.confidency_score
+            ) {
+
+                totalConfidence +=
+                    parseFloat(
+                        inv.confidency_score
+                    ) || 0;
+
+                countWithConfidence++;
+            }
+        }
+    );
+
+    document.getElementById(
+        "total-value"
+    ).textContent =
+        "$" +
+        totalValue.toFixed(2);
+
+    const avgConfidence =
+        countWithConfidence > 0
+            ? (
+                totalConfidence /
+                countWithConfidence
+              ).toFixed(1)
+            : 0;
+
+    document.getElementById(
+        "avg-confidence"
+    ).textContent =
+        avgConfidence + "%";
+}
+
+
+// --------------------------------------------------
+// Submit all invoices
+// --------------------------------------------------
+
+function submitAll() {
+
+    if (
+        !invoice ||
+        !invoice.invoices
+    ) {
+
+        alert(
+            "Invoice data is not loaded."
+        );
+
+        return;
+    }
+
+    // 1. Collect edited invoice header fields
+
+    var editableFields =
+        document.querySelectorAll(
+            '.invoice-edit-field[data-invoice-index][data-field]'
+        );
+
+    editableFields.forEach(
+        function(input) {
+
+            var invoiceIndex =
+                parseInt(
+                    input.getAttribute(
+                        'data-invoice-index'
+                    ),
+                    10
+                );
+
+            var fieldName =
+                input.getAttribute(
+                    'data-field'
+                );
+
+            var value =
+                String(
+                    input.value || ''
+                ).trim();
+
+            if (
+                isNaN(invoiceIndex) ||
+                !invoice.invoices[
+                    invoiceIndex
+                ] ||
+                !fieldName
+            ) {
+
+                return;
+            }
+
+            // Remove currency formatting
+            if (
+                input.getAttribute(
+                    'data-currency'
+                ) === 'true'
+            ) {
+
+                value =
+                    value.replace(
+                        /[$,\s]/g,
+                        ''
+                    );
+            }
+
+            invoice.invoices[
+                invoiceIndex
+            ][fieldName] =
+                value;
+        }
+    );
+
+
+    // 2. Collect edited invoice item fields
+
+    var itemFields =
+        document.querySelectorAll(
+            'textarea.item-edit-field[data-invoice-index]' +
+            '[data-item-index][data-field]'
+        );
+
+    itemFields.forEach(
+        function(input) {
+
+            var invoiceIndex =
+                parseInt(
+                    input.getAttribute(
+                        'data-invoice-index'
+                    ),
+                    10
+                );
+
+            var itemIndex =
+                parseInt(
+                    input.getAttribute(
+                        'data-item-index'
+                    ),
+                    10
+                );
+
+            var fieldName =
+                input.getAttribute(
+                    'data-field'
+                );
+
+            var value =
+                String(
+                    input.value || ''
+                ).trim();
+
+            if (
+                isNaN(invoiceIndex) ||
+                isNaN(itemIndex) ||
+                !invoice.invoices[
+                    invoiceIndex
+                ] ||
+                !invoice.invoices[
+                    invoiceIndex
+                ].items ||
+                !invoice.invoices[
+                    invoiceIndex
+                ].items[
+                    itemIndex
+                ] ||
+                !fieldName
+            ) {
+
+                return;
+            }
+
+            // Remove currency symbols
+            if (
+                input.getAttribute(
+                    'data-currency'
+                ) === 'true'
+            ) {
+
+                value =
+                    value.replace(
+                        /[$,\s]/g,
+                        ''
+                    );
+            }
+
+            invoice.invoices[
+                invoiceIndex
+            ].items[
+                itemIndex
+            ][fieldName] =
+                value;
+        }
+    );
+
+
+    // 3. Prepare complete JSON
+
+    var updatedJson =
+        JSON.stringify(
+            invoice
+        );
+
+    console.log(
+        "Submitting export invoice JSON:",
+        updatedJson
+    );
+
+
+    // 4. Send to existing Script Include
+
+    var ga =
+        new GlideAjax(
+            'AutomatorIntegration'
+        );
+
+    ga.addParam(
+        'sysparm_name',
+        'UpdateExportInvoicesAndItems'
+    );
+
+    ga.addParam(
+        'sysparm_invoice_json',
+        updatedJson
+    );
+
+    ga.getXMLAnswer(
+        function(response) {
+
+            if (
+                response &&
+                response.indexOf(
+                    "updated successfully"
+                ) !== -1
+            ) {
+
+                alert(
+                    "Invoices updated successfully!\n\n" +
+                    response
+                );
+
+                // Existing behavior
+                location.reload();
+
+            } else {
+
+                alert(
+                    "Invoice update failed!\n\n" +
+                    (
+                        response ||
+                        "No response received from server."
+                    )
+                );
+            }
+        }
+    );
+}
+
+
+// --------------------------------------------------
+// Cancel
+// --------------------------------------------------
+
+function cancelInvoice() {
+
+    var modal =
+        window.top.document.querySelector(
+            ".glide-modal"
+        );
+
+    if (modal) {
+
+        modal.style.opacity =
+            "0";
+
+        setTimeout(
+            function() {
+
+                window.top.GlideDialogWindow
+                    .get()
+                    .destroy();
+
+            },
+            300
+        );
+
+    } else {
+
+        window.top.GlideDialogWindow
+            .get()
+            .destroy();
+    }
+}
+
+
+// --------------------------------------------------
+// Cancel - existing duplicate function retained
+// --------------------------------------------------
+
+function cancelInvoice() {
+
+    var modal =
+        window.top.document.querySelector(
+            ".glide-modal"
+        );
+
+    if (modal) {
+
+        modal.style.opacity =
+            "0";
+
+        setTimeout(
+            function() {
+
+                window.top.GlideDialogWindow
+                    .get()
+                    .destroy();
+
+            },
+            300
+        );
+
+    } else {
+
+        window.top.GlideDialogWindow
+            .get()
+            .destroy();
+    }
+}]]></client_script>
+        <description/>
+        <direct>false</direct>
+        <endpoint>x_satr_project_a_0_export_transacion_invoices.do</endpoint>
+        <html><![CDATA[<j:jelly xmlns:j="jelly:core" xmlns:g="glide">
+
+<style>
+:root {
+    --color-bg: #f2f0fb;
+    --color-surface: #ffffff;
+    --color-surface-alt: #f8fafc;
+    --color-border: #e6e9f0;
+    --color-border-strong: #d3d8e3;
+    --color-text: #101828;
+    --color-text-secondary: #52596b;
+    --color-text-tertiary: #94a0b3;
+    --color-primary: #1d439a;
+    --color-primary-soft: #e8edf7;
+    --color-success: #0fa968;
+    --color-success-soft: #e2fbef;
+    --color-warning: #dd8c00;
+    --color-warning-soft: #fff4dd;
+    --color-danger: #e23b5a;
+    --color-danger-soft: #ffe9ee;
+    --radius-sm: 8px;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --radius-full: 999px;
+    --shadow-xs: 0 1px 2px rgba(31,15,92,.06);
+    --shadow-sm: 0 4px 12px rgba(31,15,92,.10);
+    --shadow-md: 0 14px 32px rgba(31,15,92,.16);
+    --font-sans: "Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    font-family: var(--font-sans);
+    background: var(--color-bg);
+    margin: 0;
+    padding: 10px;
+    min-height: 100vh;
+    color: var(--color-text);
+    font-size: 12px;
+}
+
+.page-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--color-primary);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: 8px 14px;
+    margin: 0 auto 10px;
+    max-width: 1600px;
+    box-shadow: var(--shadow-sm);
+}
+
+.page-header-icon {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-sm);
+    background: rgba(255,255,255,.22);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+}
+
+.page-header h1 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: #fff;
+}
+
+.page-header p {
+    margin: 2px 0 0;
+    font-size: 11px;
+    color: rgba(255,255,255,.85);
+}
+
+.workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0;
+    max-width: 1600px;
+    margin: 0 auto;
+    min-width: 0;
+    align-items: stretch;
+}
+
+.workspace > .viewer,
+.workspace > .details {
+    min-width: 0;
+}
+
+.viewer {
+    background: #2e2e2e;
+    border: 1px solid var(--color-border);
+    border-right: 0;
+    border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+    min-height: calc(100vh - 105px);
+    height: calc(100vh - 105px);
+    overflow: hidden;
+    position: sticky;
+    top: 10px;
+}
+
+.viewer-header {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    padding: 6px 14px;
+    background: #fff;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.viewer-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--color-text);
+}
+
+.viewer-subtitle {
+    font-size: 11px;
+    color: var(--color-text-secondary);
+    margin-top: 2px;
+}
+
+.pdf-container {
+    height: calc(100% - 44px);
+    overflow-y: auto;
+    background: #303030;
+    padding: 10px;
+}
+
+.empty-pdf {
+    min-height: 240px;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    color: #fff;
+    text-align: center;
+    padding: 30px;
+}
+
+.details {
+    background: var(--color-surface-alt);
+    border: 1px solid var(--color-border);
+    border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+    height: calc(100vh - 105px);
+    min-height: calc(100vh - 105px);
+    overflow-y: auto;
+    padding: 12px;
+}
+
+.details::-webkit-scrollbar { width: 8px; }
+.details::-webkit-scrollbar-thumb {
+    background: var(--color-border-strong);
+    border-radius: var(--radius-full);
+}
+
+.container {
+    padding: 10px;
+    background: var(--color-surface);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-border);
+    max-width: none;
+    margin: 0 0 10px;
+    position: relative;
+}
+
+.section-header { margin-bottom: 8px; }
+
+h2 {
+    color: var(--color-primary);
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.section-subtitle {
+    margin: 2px 0 0;
+    font-size: 11px;
+    color: var(--color-text-secondary);
+}
+
+.header-info {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.summary-card {
+    position: relative;
+    min-width: 0;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    box-shadow: var(--shadow-xs);
+    overflow: hidden;
+}
+
+.summary-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 4px;
+    background: var(--color-primary);
+}
+
+.summary-card h3 {
+    margin: 0 0 2px;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: var(--color-text-tertiary);
+    text-transform: uppercase;
+}
+
+.summary-card p {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--color-primary);
+}
+
+#invoice_list {
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+}
+
+.invoice-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: 10px;
+    padding: 8px;
+    margin-bottom: 8px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-strong);
+    box-shadow: none;
+}
+
+.invoice-card:hover { border-color: var(--color-primary); }
+
+.invoice-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.invoice-card h3 {
+    margin: 0;
+    color: var(--color-text);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.invoice-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+}
+
+.field-group {
+    display: flex;
+    flex-direction: column;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 8px;
+    padding: 8px 10px;
+    min-width: 0;
+    min-height: 52px;
+    justify-content: center;
+}
+
+label {
+    font-weight: 700;
+    color: #667085;
+    display: block;
+    margin-bottom: 2px;
+    font-size: 9px;
+    line-height: 1.1;
+    letter-spacing: .5px;
+    text-transform: uppercase;
+}
+
+input[type="text"] {
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-text);
+    min-width: 0;
+}
+
+input[type="text"]:focus {
+    outline: none;
+    box-shadow: 0 1px 0 var(--color-primary);
+}
+/* Make invoice header fields visibly editable */
+/* Keep invoice values editable without an inner border */
+.invoice-grid .field-group input.invoice-edit-field[data-field] {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+
+    border: none !important;
+    border-radius: 0 !important;
+    outline: none !important;
+    box-shadow: none !important;
+
+    background: transparent !important;
+    font-family: inherit !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    color: #101828 !important;
+
+    cursor: text !important;
+    pointer-events: auto !important;
+    user-select: text !important;
+}
+
+/* Highlight the existing outer box during editing */
+.invoice-grid .field-group:focus-within {
+    border-color: #1d439a !important;
+    box-shadow: 0 0 0 2px rgba(29, 67, 154, 0.12) !important;
+}
+
+/* Do not create another border around the focused input */
+.invoice-grid .field-group input.invoice-edit-field[data-field]:focus {
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+}
+
+
+.item-details-heading {
+    margin: 10px 0 0;
+    color: var(--color-text);
+    font-size: 12px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.table-container { margin-top: 8px; }
+
+.table-wrapper {
+    overflow-x: auto;
+    overflow-y: visible;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 10px;
+}
+
+table {
+    width: 100%;
+    min-width: 760px;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+
+table th {
+    background: #f0f3f7;
+    color: #667085;
+    padding: 6px 8px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    text-align: left;
+    border-bottom: 1px solid var(--color-border-strong);
+    vertical-align: top;
+}
+
+table td {
+    padding: 4px 6px;
+    background: #fff;
+    border-bottom: 1px solid #f0f0f0;
+    color: var(--color-text);
+    font-size: 12px;
+    vertical-align: top;
+}
+
+table tr:hover td { background: var(--color-surface-alt); }
+
+.status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: var(--radius-full);
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.status-badge::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.status-pending {
+    background: var(--color-warning-soft);
+    color: var(--color-warning);
+}
+
+.status-completed {
+    background: var(--color-success-soft);
+    color: var(--color-success);
+}
+
+.actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--color-border);
+    position: sticky;
+    bottom: 0;
+    background: rgba(255,255,255,.96);
+    z-index: 5;
+}
+
+.btn {
+    padding: 6px 12px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    line-height: 1.2;
+}
+
+.btn-submit {
+    background: var(--color-primary);
+    color: #fff;
+    box-shadow: var(--shadow-sm);
+}
+
+.btn-cancel {
+    background: #fff;
+    color: var(--color-text-secondary);
+    border-color: var(--color-border-strong);
+}
+
+#overlay {
+    position: fixed;
+    inset: 0;
+    backdrop-filter: blur(3px);
+    background: rgba(16,24,40,.35);
+    display: none;
+    z-index: 1000;
+}
+
+#loader {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%,-50%);
+    display: none;
+    text-align: center;
+    z-index: 1002;
+    background: #fff;
+    padding: 28px 32px;
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+}
+
+.loader-content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+}
+
+.spinner {
+    width: 36px;
+    height: 36px;
+    border: 3px solid var(--color-primary-soft);
+    border-top: 3px solid var(--color-primary);
+    border-radius: 50%;
+    animation: spin .9s linear infinite;
+}
+
+#loader p {
+    color: var(--color-text);
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.progress-bar {
+    width: 200px;
+    height: 4px;
+    background: var(--color-surface-alt);
+    border-radius: var(--radius-full);
+    overflow: hidden;
+}
+
+.progress {
+    height: 100%;
+    background: var(--color-primary);
+    width: 0%;
+    transition: width .4s ease;
+}
+
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+@media (max-width: 900px) {
+    .workspace { grid-template-columns: minmax(0, 1fr); }
+    .viewer {
+        position: relative;
+        height: 400px;
+        min-height: 400px;
+        border-right: 1px solid var(--color-border);
+        border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    }
+    .details {
+        height: auto;
+        min-height: 0;
+        border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    }
+    .header-info { grid-template-columns: minmax(0, 1fr); }
+    .actions { flex-wrap: wrap; }
+}
+/* Editable invoice item fields */
+.table-wrapper table td textarea.item-edit-field {
+    display: block;
+    width: 100%;
+    min-width: 70px;
+    min-height: 30px;
+    padding: 5px 6px;
+    border: 1px solid #d3d8e3;
+    border-radius: 4px;
+    background: #ffffff;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #101828;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    resize: vertical;
+    box-sizing: border-box;
+}
+
+.table-wrapper table td:nth-child(3) textarea.item-edit-field {
+    min-width: 180px;
+}
+
+.table-wrapper table td textarea.item-edit-field:focus {
+    outline: none;
+    border-color: #1d439a;
+    box-shadow: 0 0 0 2px rgba(29, 67, 154, 0.12);
+}
+</style>
+
+<div id="overlay"></div>
+
+<div id="loader">
+    <div class="loader-content">
+        <div class="spinner"></div>
+        <p>Processing invoices... Please wait</p>
+        <div class="progress-bar">
+            <div class="progress" id="progress"></div>
+        </div>
+    </div>
+</div>
+
+<div class="page-header">
+    <div class="page-header-icon">]]>🧾<![CDATA[</div>
+    <div>
+        <h1>Export Invoice Details</h1>
+        <p>Review and validate the extracted export invoice information</p>
+    </div>
+</div>
+
+<div class="workspace">
+    <section class="viewer">
+        <div class="viewer-header">
+            <div>
+                <div class="viewer-title">Source Document</div>
+                <div class="viewer-subtitle">Original export / transaction document</div>
+            </div>
+        </div>
+
+        <div id="pdfContainer" class="pdf-container">
+            <div class="empty-pdf">
+                <div style="font-size:32px;">&#128196;</div>
+                <div style="margin-top:10px;">Source document preview is not connected to this page yet.</div>
+            </div>
+        </div>
+    </section>
+
+    <section class="details">
+        <div class="container invoice-panel">
+            <div class="section-header">
+                <h2>Invoice Summary</h2>
+                <p class="section-subtitle">Extracted export invoice and line-item details for this transaction</p>
+            </div>
+
+            <div class="header-info">
+                <div class="summary-card">
+                    <h3>Total Invoices</h3>
+                    <p id="total-invoices">0</p>
+                </div>
+                <div class="summary-card">
+                    <h3>Total Value</h3>
+                    <p id="total-value">$0.00</p>
+                </div>
+                <div class="summary-card">
+                    <h3>Average Confidence</h3>
+                    <p id="avg-confidence">0%</p>
+                </div>
+            </div>
+
+            <div id="invoice_list"></div>
+
+            <div class="actions">
+                <button type="button" class="btn btn-cancel" onclick="cancelInvoice()">
+                    <span>&#10005;</span> Close
+                </button>
+                <button type="button" class="btn btn-submit" onclick="submitAll()">
+                    <span>&#10003;</span> Submit All Invoices
+                </button>
+            </div>
+        </div>
+    </section>
+</div>
+
+</j:jelly>]]></html>
+        <name>export_transacion_invoices</name>
+        <processing_script/>
+        <sys_class_name>sys_ui_page</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-10-08 10:57:42</sys_created_on>
+        <sys_id>80c52c5893e8f210a36507dbd7373cc9</sys_id>
+        <sys_mod_count>22</sys_mod_count>
+        <sys_name>export_transacion_invoices</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_page_80c52c5893e8f210a36507dbd7373cc9</sys_update_name>
+        <sys_updated_by>madhuri@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-11-06 05:49:11</sys_updated_on>
+    </sys_ui_page>
+</record_update>

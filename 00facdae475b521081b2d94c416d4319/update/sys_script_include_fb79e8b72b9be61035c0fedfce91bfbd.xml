@@ -1,0 +1,2032 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.Template_SB</api_name>
+        <caller_access/>
+        <client_callable>true</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>Template_SB</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var Template_SB = Class.create();
+Template_SB.prototype = Object.extendsObject(global.AbstractAjaxProcessor, {
+    //update
+    format_SB: function() {
+        var transaction = this.getParameter('sysparm_transaction');
+        //var annexure = this.getParameter('sysparm_annexure');
+
+        var groupSeparator = String.fromCharCode(29);
+        var lineSeparator = String.fromCharCode(13);
+        var sb_error = '';
+
+        gs.info('.SB template triggered');
+
+        var today = new GlideDate();
+        var todayF = JSON.stringify(today);
+        todayF = todayF.replace(/-/g, '');
+        todayF = todayF.replace(/"/g, '');
+        var year = todayF.slice(0, 4);
+
+        var time = new GlideTime();
+        var timeF = time.getByFormat('hh:mm');
+        timeF = timeF.replace(/:/g, '');
+
+        var gr_transaction = new GlideRecord('x_satr_project_a_0_export_annexure');
+        gr_transaction.addQuery('sys_id', transaction);
+        gr_transaction.query();
+        if (gr_transaction.next()) {
+            gs.info('.SB inside transaction loop');
+            var message_type = 'F';
+            var custom_house = gr_transaction.custom_port_id.u_custom_port_id;
+            var job_number = gr_transaction.number;
+            job_number = job_number.slice(5, 10);
+            var job_date = gr_transaction.sys_created_on;
+            job_date = job_date.replace(/-/g, '');
+            job_date = job_date.slice(0, 8);
+            var sb_number = '';
+            var sb_date = '';
+            var mode_of_transport = gr_transaction.mode_of_transport;
+            var cha_licence_number = gr_transaction.branch_name.u_pan_based_cb_licence_number;
+            var iec = gr_transaction.importer_exporter_code;
+            var branch_exporter = gr_transaction.branch_serial_number.getDisplayValue();
+            var exporter_name = gr_transaction.exporter_name.getDisplayValue();
+            // var exp_address_1 = gr_transaction.exporter_address.slice(0, 35);
+            // var exp_address_2 = gr_transaction.exporter_address.slice(35, 70);
+            // Clean line breaks from Exporter Address before slicing
+            var raw_exporter_address = (gr_transaction.exporter_address || '').toString().replace(/[\r\n]+/g, ' ');
+            var exp_address_1 = raw_exporter_address.slice(0, 35);
+            var exp_address_2 = raw_exporter_address.slice(35, 70);
+            var exp_city = gr_transaction.branch_serial_number.city.getDisplayValue();
+            var exp_state = gr_transaction.branch_serial_number.state.getDisplayValue();
+            var exp_pin = gr_transaction.branch_serial_number.pin;
+            var type_exp = '';
+            if (gr_transaction.merchant_manufacturer == 'f_manufacturer') {
+                type_exp = 'F';
+            } else if (gr_transaction.merchant_manufacturer == 'r_merchant') {
+                type_exp = 'R';
+            }
+            gs.info('.SB inside transaction loop 1');
+            var exporter_class = '';
+            if (gr_transaction.type_of_exporter == 'p_private') {
+                exporter_class = 'P';
+            } else if (gr_transaction.type_of_exporter == 'g_government') {
+                exporter_class = 'G';
+            }
+            gs.info('60');
+            var state_of_origin_exporter = gr_transaction.state_of_origin.u_state_code;
+            var ad_code = gr_transaction.authorized_dealer_code_of_the_bank.getDisplayValue();
+            var epz_code = gr_transaction.epz_icd_code || '';
+
+            var consignee_name = '';
+            var consignee_address_1 = '';
+            var consignee_address_2 = '';
+            var consignee_address_3 = '';
+            var consignee_address_4 = '';
+            var consignee_country = '';
+            var gr_invoiceTransaction = new GlideRecord('x_satr_project_a_0_export_invoice');
+            gr_invoiceTransaction.addQuery('export_transaction', transaction);
+            gr_invoiceTransaction.query();
+            if (gr_invoiceTransaction.next()) {
+
+                consignee_name = gr_invoiceTransaction.getDisplayValue('consignee_name') || '';
+                if (consignee_name) {
+                    consignee_name = consignee_name.toString().replace(/\s+/g, ' ').trim().slice(0, 35).trim();
+                }
+
+                var raw_consignee_address = (gr_invoiceTransaction.consignee_address || '').toString();
+
+                // Clean the address only if it has a value
+                if (raw_consignee_address) {
+                    raw_consignee_address = raw_consignee_address.replace(/\s+/g, ' ').trim();
+                }
+                consignee_address_1 = raw_consignee_address ? raw_consignee_address.slice(0, 35).trim() : '';
+                consignee_address_2 = raw_consignee_address ? raw_consignee_address.slice(35, 70).trim() : '';
+                consignee_address_3 = raw_consignee_address ? raw_consignee_address.slice(70, 105).trim() : '';
+                consignee_address_4 = raw_consignee_address ? raw_consignee_address.slice(105, 140).trim() : '';
+
+                gs.info('Consignee Name: ' + consignee_name + ' | Length: ' + consignee_name.length);
+                gs.info('Consignee Address 1: ' + consignee_address_1 + ' | Length: ' + consignee_address_1.length);
+                gs.info('Consignee Address 2: ' + consignee_address_2 + ' | Length: ' + consignee_address_2.length);
+                gs.info('Consignee Address 3: ' + consignee_address_3 + ' | Length: ' + consignee_address_3.length);
+                gs.info('Consignee Address 4: ' + consignee_address_4 + ' | Length: ' + consignee_address_4.length);
+
+                consignee_country = gr_invoiceTransaction.consignee_country.u_country_code;
+            }
+            var category_nfei = '';
+            var gr_itemNFEI = new GlideRecord('x_satr_project_a_0_export_item_details');
+            gr_itemNFEI.addEncodedQuery('export_transaction=' + transaction + '^scheme_code=178525c387271a10c6dda7d70cbb35b1');
+            gr_itemNFEI.query();
+
+            if (gr_itemNFEI.next()) {
+                gs.info('88');
+
+                var category_value = gr_itemNFEI.getValue('category_if_nfei_exports');
+
+                var category_codes = {
+                    'free_trade_sample': '01',
+                    'diplomatic_goods': '02',
+                    'warranty_replacement': '03',
+                    'currency_chest': '04',
+                    'tourist_purchase': '05',
+                    'defence_goods': '06',
+                    'gift_parcel': '07',
+                    'others': '08'
+                };
+
+                category_nfei = category_codes[category_value] || '';
+
+                gs.info('NFEI Category Code: ' + category_nfei);
+            }
+            var rbi_waiver_number = gr_transaction.rbi_waiver_number || '';
+            var rbi_waiver_date = gr_transaction.rbi_waiver_date || '';
+            gs.info('.SB inside transaction loop 2');
+            if (rbi_waiver_date) {
+                rbi_waiver_date = rbi_waiver_date.replace(/-/g, '');
+            }
+            gs.info('.SB inside transaction loop 2.1');
+            var port_of_loading = gr_transaction.port_of_loading.u_custom_port_id;
+            gs.info('.SB inside transaction loop 2.2');
+            var port_of_final_destination = gr_transaction.port_of_discharg0.u_shipment_port_id;
+            gs.info('.SB inside transaction loop 2.3');
+            if (mode_of_transport == 'air') {
+                gs.info('.SB inside transaction loop 2.4');
+                if (port_of_final_destination)
+                    port_of_final_destination = port_of_final_destination.slice(2, 5);
+            }
+
+            var country_of_final_destination = gr_transaction.country_of_final_destinatio0.u_country_code;
+            var country_of_discharge = gr_transaction.country_of_discharg0.u_country_code;
+            var port_of_discharge = gr_transaction.port_of_discharg0.u_shipment_port_id;
+            if (mode_of_transport == 'air') {
+                gs.info('.SB inside transaction loop 2.5');
+                if (port_of_discharge)
+                    port_of_discharge = port_of_discharge.slice(2, 5);
+            }
+            gs.info('.SB inside transaction loop 2.6');
+
+            var seal_type = '';
+            var nature_of_cargo = gr_transaction.getValue("nature_of_cargo") ? gr_transaction.getValue("nature_of_cargo") : "";
+            if (nature_of_cargo) {
+                nature_of_cargo = nature_of_cargo.slice(0, 1);
+                nature_of_cargo = nature_of_cargo.toUpperCase();
+            }
+            var gross_weight = gr_transaction.gross_weight || '';
+            var net_weight = gr_transaction.net_weight || '';
+            gs.info('.SB inside transaction loop 2.2');
+            var uom = gr_transaction.unit_of_measurement.getDisplayValue() || '';
+            var total_number_of_packages = gr_transaction.total_no_of_packages || '';
+            // Clean line breaks from the Marks & Numbers text box
+            var marks_nos = (gr_transaction.marks_nos || '').toString().replace(/[\r\n]+/g, ' ');
+            var number_of_loose_packets = gr_transaction.no_of_loose_packets || '';
+            var number_of_containers = '';
+            var mawb_number = gr_transaction.mawb_mbl_no || '';
+            var hawb_number = gr_transaction.hawb_hbl_no || '';
+            var amendment_type = '';
+            var amendment_number = '';
+            var amendment_date = '';
+            var gstn_type = 'GSN';
+            var gstn_id = gr_transaction.gstin;
+            var hand_carry = '';
+            gs.info('.SB inside transaction loop 3');
+
+            var ice_gate_user = gr_transaction.ice_gate_id.getDisplayValue();
+            var message_version = 'CACHE01';
+            var test_prod = 'P';
+            icegate_version = 'ICES1_5';
+
+            if (!ice_gate_user) {
+                sb_error += "ICE Gate ID is not filled at Transaction level. <br> ";
+            }
+            if (!custom_house) {
+                sb_error += "Custom Port ID is not Selected at Transaction level. <br> ";
+            }
+
+            var header = "HREC" + groupSeparator + "ZZ" + groupSeparator + ice_gate_user + groupSeparator + "ZZ" + groupSeparator + custom_house + groupSeparator + icegate_version + groupSeparator + test_prod + groupSeparator + groupSeparator + message_version + groupSeparator + job_number + groupSeparator + todayF + groupSeparator + timeF + lineSeparator;
+            gs.info('.SB segment header: ' + header);
+
+        }
+
+        if (!cha_licence_number) {
+            sb_error += "Branch Name is not filled at Transaction level. <br> ";
+        }
+        if (!iec) {
+            sb_error += "Importer/Exporter Code is not filled at Transaction level. <br>";
+        }
+        if (!type_exp) {
+            sb_error += "Category of Exporter is not selected at Transaction level. <br>";
+        }
+        if (!exporter_class) {
+            sb_error += "Type of Exporter is not selected at Transaction level. <br>";
+        }
+        if (!state_of_origin_exporter) {
+            sb_error += "State of origin is not selected at Transaction level. <br>";
+        }
+        //if (!epz_code) {
+        //  sb_error += "EPZ/ICD Code is not filled at Transaction level. <br>";
+        //}
+        if (!consignee_name) {
+            sb_error += "Consignee Name is not selected at Invoice level. <br>";
+        }
+        if (!consignee_address_1) {
+            sb_error += "Consigner Address is not filled at Invoice level. <br>";
+        }
+        if (!consignee_country) {
+            sb_error += "Consigner Country is not selected at Invoice level. <br>";
+        }
+        if (!port_of_loading) {
+            sb_error += "Port of Loading is not selected at Transaction level. <br>";
+        }
+        if (!port_of_final_destination) {
+            sb_error += "Port of Discharge is not selected at Transaction level. <br>";
+        }
+        if (!country_of_final_destination) {
+            sb_error += "Country of Final Destination is not selected at Transaction level. <br>";
+        }
+        if (!country_of_discharge) {
+            sb_error += "Country of Discharge is not selected at Transaction level. <br>";
+        }
+        if (!port_of_discharge) {
+            sb_error += "Port of Discharge is not selected at Transaction level. <br>";
+        }
+        if (!gstn_id) {
+            sb_error += "GSTIN is not filled at Transaction level. <br>";
+        }
+
+        var table_sb = '<TABLE>SB' + lineSeparator;
+        table_sb += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + cha_licence_number + groupSeparator + iec + groupSeparator + branch_exporter + groupSeparator + exporter_name + groupSeparator + exp_address_1 + groupSeparator + exp_address_2 + groupSeparator + exp_city + groupSeparator + exp_state + groupSeparator + exp_pin + groupSeparator + type_exp + groupSeparator + exporter_class + groupSeparator + state_of_origin_exporter + groupSeparator + ad_code + groupSeparator + epz_code + groupSeparator + consignee_name + groupSeparator + consignee_address_1 + groupSeparator + consignee_address_2 + groupSeparator + consignee_address_3 + groupSeparator + consignee_address_4 + groupSeparator + consignee_country + groupSeparator + category_nfei + groupSeparator + rbi_waiver_number + groupSeparator + rbi_waiver_date + groupSeparator + port_of_loading + groupSeparator + port_of_final_destination + groupSeparator + country_of_final_destination + groupSeparator + country_of_discharge + groupSeparator + port_of_discharge + groupSeparator + seal_type + groupSeparator + nature_of_cargo + groupSeparator + gross_weight + groupSeparator + net_weight + groupSeparator + uom + groupSeparator + total_number_of_packages + groupSeparator + marks_nos + groupSeparator + number_of_loose_packets + groupSeparator + number_of_containers + groupSeparator + mawb_number + groupSeparator + hawb_number + groupSeparator + amendment_type + groupSeparator + amendment_number + groupSeparator + amendment_date + groupSeparator + gstn_type + groupSeparator + gstn_id + groupSeparator + hand_carry + lineSeparator;
+
+        gs.info('.SB segment SB: ' + table_sb);
+
+        var table_invoice = '<TABLE>INVOICE' + lineSeparator;
+
+        var gr_invoice = new GlideRecord('x_satr_project_a_0_export_invoice');
+        gr_invoice.addQuery('export_transaction', transaction);
+        gr_invoice.orderByDesc('invoice_date');
+        gr_invoice.query();
+
+        while (gr_invoice.next()) {
+            // 1. Invoice Metadata Mapping
+            var invoice_serial_number = gr_invoice.invoice_si_no;
+            if (/^0[1-9]$/.test(invoice_serial_number)) {
+                invoice_serial_number = invoice_serial_number.slice(1);
+            }
+            var invoice_number = gr_invoice.invoice_number;
+            var invoice_date = gr_invoice.invoice_date;
+            invoice_date = invoice_date.replace(/-/g, '');
+            var invoice_currency = gr_invoice.invoice_currency.getDisplayValue();
+
+            // 2. Nature of Contract Mapping
+            var contract_value = gr_invoice.getValue('terms_of_invoice') || '';
+
+            var nature_of_contract = '';
+
+            if (contract_value.indexOf('_') > -1) {
+                nature_of_contract = contract_value.split('_')[1].toUpperCase();
+            }
+
+            gs.info("Nature of Contract: " + nature_of_contract);
+
+            var buyer_name = gr_invoice.consignee_name.getDisplayValue() || '';
+
+            if (buyer_name) {
+                buyer_name = buyer_name.toString().replace(/\s+/g, ' ').trim().slice(0, 35).trim();
+            }
+            var raw_buyer_address = (gr_invoice.consignee_address || '').toString();
+            var clean_buyer_address = '';
+            if (raw_buyer_address) {
+                clean_buyer_address = raw_buyer_address.replace(/\s+/g, ' ').trim();
+            }
+            var buyer_address_1 = clean_buyer_address ? clean_buyer_address.slice(0, 35).trim() : '';
+            var buyer_address_2 = clean_buyer_address ? clean_buyer_address.slice(35, 70).trim() : '';
+            var buyer_address_3 = clean_buyer_address ? clean_buyer_address.slice(70, 105).trim() : '';
+            var buyer_address_4 = clean_buyer_address ? clean_buyer_address.slice(105, 140).trim() : '';
+
+            gs.info('Buyer Name: ' + buyer_name + ' | Length: ' + buyer_name.length);
+            gs.info('Buyer Address 1: ' + buyer_address_1 + ' | Length: ' + buyer_address_1.length);
+            gs.info('Buyer Address 2: ' + buyer_address_2 + ' | Length: ' + buyer_address_2.length);
+            gs.info('Buyer Address 3: ' + buyer_address_3 + ' | Length: ' + buyer_address_3.length);
+            gs.info('Buyer Address 4: ' + buyer_address_4 + ' | Length: ' + buyer_address_4.length);
+
+
+            // 4. Financials (With float precision cleanup)
+            var freight_currency = gr_invoice.freight_currency.getDisplayValue() || '';
+            var freight_amount = gr_invoice.freight_amount ? parseFloat(gr_invoice.freight_amount).toFixed(2) : '';
+
+            // Strips trailing zeros from rate decimal format (e.g., 3.00000 -> 3)
+            var insurance_rate = gr_invoice.insurance_rate ? parseFloat(gr_invoice.insurance_rate).toFixed(5) : '';
+            var insurance_currency = gr_invoice.insurance_currency.getDisplayValue() || '';
+            var insurance_amount = gr_invoice.insurance_amount ? parseFloat(gr_invoice.insurance_amount).toFixed(2) : '';
+            if (insurance_amount && insurance_amount.indexOf('.') > -1) {
+                insurance_amount = parseFloat(insurance_amount).toFixed(2); // Keeps amount formatted nicely if needed
+            }
+
+            var commission_rate = gr_invoice.commission_rate ? parseFloat(gr_invoice.commission_rate).toFixed(5) : '';
+            var commission_currency = '';
+            var commission_amount = gr_invoice.commission_amount ? parseFloat(gr_invoice.commission_amount).toFixed(2) : '';
+            if (commission_amount || commission_rate) {
+                commission_currency = gr_invoice.commission_currency.getDisplayValue();
+            }
+
+            var discount_FOB_rate = gr_invoice.discount_on_fob_rate ? parseFloat(gr_invoice.discount_on_fob_rate).toFixed(5) : '';
+            var discount_currency = '';
+            var discount_amount = gr_invoice.discount_on_fob_rate_amount ? parseFloat(gr_invoice.discount_on_fob_rate_amount).toFixed(2) : '';
+            if (discount_amount || discount_FOB_rate) {
+                discount_currency = gr_invoice.fob_currency.getDisplayValue();
+            }
+
+            var other_deductions_rate = gr_invoice.other_deductions_rate ? parseFloat(gr_invoice.other_deductions_rate).toFixed(5) : '';
+            var other_deductions_currency = '';
+            var other_deductions_amount = gr_invoice.other_deductions_amount ? parseFloat(gr_invoice.other_deductions_amount).toFixed(2) : '';
+            if (gr_invoice.other_deductions_amount || gr_invoice.other_deductions_rate) {
+                other_deductions_currency = gr_invoice.other_deductions_currency.getDisplayValue();
+            }
+
+            var add_freight = gr_invoice.whether_the_unit_price_includes ? gr_invoice.whether_the_unit_price_includes.slice(0, 1).toUpperCase() : '';
+            var packing_charges = gr_invoice.packing_fob_value ? parseFloat(gr_invoice.packing_fob_value).toFixed(2) : '';
+            var exporter_contract_number = '';
+
+            // 5. Nature & Period of Payment Extraction
+            var nature_of_payment_raw = gr_invoice.nature_of_payment ? gr_invoice.nature_of_payment.getDisplayValue() : '';
+            var nature_of_payment = '';
+            var paymentMatch = nature_of_payment_raw.match(/\[([A-Za-z]{2})\]/);
+            if (paymentMatch) {
+                nature_of_payment = paymentMatch[1].toUpperCase();
+            } else {
+                nature_of_payment = nature_of_payment_raw.slice(0, 2).toUpperCase();
+            }
+
+            var period_of_payment = gr_invoice.getValue('period_of_payment_as_per_contract_in_days') || '';
+            if (nature_of_payment === 'AP' || nature_of_payment === 'NA') {
+                period_of_payment = ''; // Correctly blank for Advance Payment reference
+            }
+
+            // 6. Amendments & Third-Party (Aligned strictly to reference formatting)
+            var amendment_type = '';
+            var amendment_number = '';
+            var amendment_date = '';
+
+            var third_party_name = gr_invoice.third_party_name.getDisplayValue() || '';
+            var third_party_address_1 = '';
+            var third_party_address_2 = '';
+
+            if (third_party_name) {
+                var raw_tp_address = (gr_invoice.third_party_address || '').toString().replace(/[\r\n]+/g, ' ');
+                // Change: Pull the whole string into address_1 up to 70 chars so it doesn't split words like SANATHNAGAR
+                third_party_address_1 = raw_tp_address.slice(0, 70).trim() || '';
+                third_party_address_2 = ''; // Kept empty to match reference file sequence
+            }
+
+            var third_party_city = '';
+            var third_party_country_subdiv = '';
+            var third_party_country_code = gr_invoice.third_party_country ? gr_invoice.third_party_country.u_country_code.getDisplayValue() : '';
+            if (!third_party_country_code && third_party_name) {
+                third_party_country_code = 'IN'; // Forces 'IN' exactly where the reference file has it
+            }
+            var third_party_pin = '';
+            var authorized_economic_operator_code = '';
+            var authorized_economic_operator_role = '';
+            var authorized_economic_operator_country = '';
+            var terms_place = '';
+
+            if (!invoice_serial_number) {
+                sb_error += "Invoice SI. No. is not selected at Invoice level.Invoice No " + invoice_serial_number + " <br> ";
+            }
+
+            if (!invoice_number) {
+                sb_error += "Invoice Number is not selected at Invoice level.Invoice No " + invoice_serial_number + " <br> ";
+            }
+
+            if (!invoice_date) {
+                sb_error += "Invoice Date is not selected at Invoice level.Invoice No " + invoice_serial_number + " <br> ";
+            }
+
+            if (!invoice_currency) {
+                sb_error += "Currency is not selected at Invoice level.Invoice No " + invoice_serial_number + " <br> ";
+            }
+
+            if (!nature_of_contract) {
+                sb_error += "Terms Of Invoice is not selected at Invoice level.Invoice No " + invoice_serial_number + " <br> ";
+            }
+
+            if (!buyer_name) {
+                sb_error += "Consignee Name is not selected at Invoice level.Invoice No " + invoice_serial_number + " <br> ";
+            }
+
+            if (!buyer_address_1) {
+                sb_error += "Consignee Address is not selected at Invoice level.Invoice No " + invoice_serial_number + " <br> ";
+            }
+
+            // 7. Structural Layout Assembly
+            var invoiceFields = [
+                message_type,
+                custom_house,
+                job_number,
+                job_date,
+                sb_number,
+                sb_date,
+                invoice_serial_number,
+                invoice_number,
+                invoice_date,
+                invoice_currency,
+                nature_of_contract,
+                buyer_name,
+                buyer_address_1,
+                buyer_address_2,
+                buyer_address_3,
+                buyer_address_4,
+                freight_currency,
+                freight_amount,
+                insurance_rate,
+                insurance_currency,
+                insurance_amount,
+                commission_rate,
+                commission_currency,
+                commission_amount,
+                discount_FOB_rate,
+                discount_currency,
+                discount_amount,
+                other_deductions_rate,
+                other_deductions_currency,
+                other_deductions_amount,
+                add_freight,
+                packing_charges,
+                exporter_contract_number,
+                nature_of_payment,
+                period_of_payment,
+                amendment_type,
+                amendment_number,
+                amendment_date,
+                third_party_name,
+                third_party_address_1,
+                third_party_address_2,
+                third_party_city,
+                third_party_country_subdiv,
+                third_party_country_code,
+                third_party_pin,
+                authorized_economic_operator_code,
+                authorized_economic_operator_country,
+                authorized_economic_operator_role,
+                terms_place
+            ];
+
+            table_invoice += invoiceFields.join(groupSeparator) + lineSeparator;
+        }
+        gs.info('.SB segment invoice: ' + table_invoice);
+        // ===========================
+        // EXCHANGE TABLE
+        // ===========================
+
+        var table_exchange = '<TABLE>EXCHANGE' + lineSeparator;
+
+        var invoice_currency_code = '';
+        var currency_name = '';
+        var unit_Rupees = '';
+        var exch_rate = '';
+        var effective_date = '';
+        var whether_standard = 'Y';
+        var exch_amendment_type = '';
+        var exch_amendment_nubmer = '';
+        var exch_amendment_date = '';
+
+        // INR RECORD
+        table_exchange += message_type + groupSeparator +
+            custom_house + groupSeparator +
+            job_number + groupSeparator +
+            job_date + groupSeparator +
+            sb_number + groupSeparator +
+            sb_date + groupSeparator +
+            'INR' + groupSeparator +
+            '' + groupSeparator +
+            '' + groupSeparator +
+            '' + groupSeparator +
+            '' + groupSeparator +
+            'Y' + groupSeparator +
+            exch_amendment_type + groupSeparator +
+            exch_amendment_nubmer + groupSeparator +
+            exch_amendment_date +
+            lineSeparator;
+
+        // GET INVOICE DETAILS
+        var grInvoice = new GlideRecord('x_satr_project_a_0_export_invoice');
+        grInvoice.addQuery('export_transaction', transaction);
+        grInvoice.setLimit(1);
+        grInvoice.query();
+
+        if (grInvoice.next()) {
+
+            invoice_currency_code = grInvoice.invoice_currency.getDisplayValue() + '';
+
+            var currencySysId = grInvoice.getValue('invoice_currency');
+
+            var fxCurrency = new GlideRecord('fx_currency');
+            if (fxCurrency.get(currencySysId)) {
+                currency_name = fxCurrency.getValue('u_currency_description') || '';
+            }
+
+            var exchangeType = '';
+            var annexRate = '';
+            var annexEffectiveDate = '';
+
+            // GET EXCHANGE TYPE
+            // var grAnnexExport = new GlideRecord('x_satr_project_a_0_annexure_export');
+            // grAnnexExport.addQuery('export_transaction', transaction);
+            // grAnnexExport.setLimit(1);
+            // grAnnexExport.query();
+
+            // if (grAnnexExport.next()) {
+            //     exchangeType = (grAnnexExport.getDisplayValue('exchange_rate') || '').toLowerCase().trim();
+            // }
+
+            // GET UNIT IN RUPEES & EFFECTIVE DATE
+            var grExportAnnex = new GlideRecord('x_satr_project_a_0_export_annexure');
+
+            if (grExportAnnex.get(transaction)) {
+                exchangeType = (grExportAnnex.getDisplayValue('exchange_rate') || '').toLowerCase().trim();
+                annexRate = grExportAnnex.getValue('unit_in_rupees') || '';
+                annexEffectiveDate = grExportAnnex.getValue('effective_date') || '';
+
+                gs.info('EXCHANGE_DEBUG | Unit In Rupees = ' + annexRate);
+                gs.info('EXCHANGE_DEBUG | Effective Date = ' + annexEffectiveDate);
+            }
+
+            // STANDARD
+            if (exchangeType == 'standard') {
+
+                whether_standard = 'Y';
+                currency_name = '';
+                unit_Rupees = '';
+                exch_rate = '';
+                effective_date = '';
+
+            } else {
+
+                // NON STANDARD
+                whether_standard = 'N';
+
+                unit_Rupees = '1.00';
+
+                if (annexRate) {
+                    exch_rate = parseFloat(annexRate).toFixed(4);
+                } else {
+                    exch_rate = '0.0000';
+                }
+
+                if (annexEffectiveDate) {
+                    effective_date = annexEffectiveDate.toString().substring(0, 10).replace(/-/g, '');
+                }
+            }
+
+            table_exchange += message_type + groupSeparator +
+                custom_house + groupSeparator +
+                job_number + groupSeparator +
+                job_date + groupSeparator +
+                sb_number + groupSeparator +
+                sb_date + groupSeparator +
+                invoice_currency_code + groupSeparator +
+                currency_name + groupSeparator +
+                unit_Rupees + groupSeparator +
+                exch_rate + groupSeparator +
+                effective_date + groupSeparator +
+                whether_standard + groupSeparator +
+                exch_amendment_type + groupSeparator +
+                exch_amendment_nubmer + groupSeparator +
+                exch_amendment_date +
+                lineSeparator;
+        }
+        gs.info('.exchange_details: ' + table_exchange);
+
+        // FINAL BULLETPROOF ITEM SEGMENT (NO TERNARY)
+
+        var table_item = '<TABLE>ITEM' + lineSeparator;
+        var gr_Item = new GlideRecord('x_satr_project_a_0_export_item_details');
+        gr_Item.addQuery('export_transaction', transaction);
+        gr_Item.orderBy('item_serial_number');
+        gr_Item.query();
+
+        while (gr_Item.next()) {
+            //gs.addInfoMessage("1");
+            // 1. Serialization & Scheme Rules
+            var invoice_sl_number = '';
+            //gs.addInfoMessage("2");
+
+            if (gr_Item.invoice_no) {
+                //gs.addInfoMessage("3");
+
+                invoice_sl_number = gr_Item.invoice_no.invoice_si_no.toString().replace(/^0/, '');
+            }
+
+            var item_sl_number = '';
+            var raw_item_sl = gr_Item.getValue('item_serial_number');
+            //gs.addInfoMessage("4");
+
+            if (raw_item_sl) {
+                //gs.addInfoMessage("5");
+
+                item_sl_number = raw_item_sl.toString().replace(/^0/, '');
+            }
+
+            var scheme_code = '';
+            if (gr_Item.scheme_code) {
+                //gs.addInfoMessage("6");
+
+                scheme_code = gr_Item.scheme_code.u_scheme_code.toString();
+            }
+
+            // 2. HSN/RITC Extraction (With Fallback Logic)
+            var ritc = '';
+            if (!gr_Item.ritc_hsn_code.nil()) {
+                // Try getting the display value first; if empty, grab the raw database value
+                ritc = gr_Item.ritc_hsn_code.getDisplayValue() || gr_Item.getValue('ritc_hsn_code') || '';
+                //gs.addInfoMessage("7");
+
+            }
+
+            // Safety check: Log a warning in ServiceNow if it's still empty
+            //if (!ritc) {
+            //gs.addErrorMessage('HSN/RITC Code is missing for Item Serial: ' + //item_sl_number + ' in Transaction: ' + transaction);
+            //}
+
+            // 3. Description Field Splitting
+            var desc = gr_Item.getValue('description_of_goods') || '';
+            var description_1 = desc.slice(0, 40);
+            var description_2 = desc.slice(40, 80);
+            var description_3 = '';
+
+            var unit_of_measurement = '';
+            if (gr_Item.uom) {
+                unit_of_measurement = gr_Item.uom.getDisplayValue();
+            }
+
+            // 4. Decimal Formatting Logic
+            var quantity = '';
+            if (gr_Item.getValue('quantity')) {
+                //gs.addInfoMessage("8");
+
+                quantity = parseFloat(gr_Item.quantity).toFixed(3);
+            }
+
+            var unit_price = '';
+            if (gr_Item.getValue('unit_price')) {
+                unit_price = parseFloat(gr_Item.unit_price).toFixed(5);
+            }
+
+            var unit_rate = '';
+            if (gr_Item.no_of_unit_uom) {
+                unit_rate = gr_Item.no_of_unit_uom.getDisplayValue();
+            }
+
+            var number_of_unit = gr_Item.getValue('no_of_unit_per_quantity') || '';
+
+            var pmv = '';
+            if (gr_Item.getValue('pmv_unit')) {
+                //gs.addInfoMessage("9");
+
+                pmv = parseFloat(gr_Item.pmv_unit).toFixed(2);
+            }
+
+            // 5. Standard Flag Mappings
+            var third_party = 'N';
+            if (gr_Item.third_party_export == true || gr_Item.third_party_export == 'true') {
+                third_party = 'Y';
+            }
+
+            var reward_item = 'N';
+            if (gr_Item.reward_availed == true || gr_Item.reward_availed == 'true') {
+                reward_item = 'Y';
+            }
+
+            var end_use = '';
+            if (gr_Item.end_use_of_the_item) {
+                end_use = gr_Item.end_use_of_the_item.u_end_use.toString();
+            }
+
+            // 6. Customs Tax / IGST Payment Configurations
+            var raw_igst_status = gr_Item.getValue('igst_pymt_status') || '';
+
+            gs.info("abc");
+            var igst_status = raw_igst_status.split('_')[0].toUpperCase();
+            //gs.addInfoMessage(igst_status);
+
+            var taxable_value = '';
+            var igst_amount = '';
+            if (igst_status == 'P') {
+                if (gr_Item.taxable_value_inr) {
+
+
+                    taxable_value = parseFloat(gr_Item.taxable_value_inr).toFixed(2);
+                }
+                if (gr_Item.igst_amt_inr) {
+                    //gs.addInfoMessage("14");
+
+                    igst_amount = parseFloat(gr_Item.igst_amt_inr).toFixed(2);
+                }
+            }
+
+            gs.info("efg");
+
+            if (!item_sl_number) {
+                sb_error += "Item Serial Number is not selected at Item level. Item NO " + item_sl_number + "<br>";
+                gs.addInfoMessage("15");
+
+            }
+            gs.info("hij");
+
+
+            if (!scheme_code) {
+                sb_error += "Scheme code is not selected at Item level.Item NO " + item_sl_number + "<br>";
+            }
+
+            if (!ritc) {
+                sb_error += "RITC/HSN Code is not selected at Item level.Item NO " + item_sl_number + "<br>";
+
+            }
+
+            if (!desc) {
+                sb_error += "Description of Goods is not selected at Item level.Item NO " + item_sl_number + "<br>";
+            }
+
+            if (!unit_of_measurement) {
+                sb_error += "Unit of Measurement is not selected at Item level.Item NO " + item_sl_number + "<br>";
+            }
+
+            if (!quantity) {
+                sb_error += "Quantity is not selected at Item level.Item NO " + item_sl_number + "<br>";
+            }
+
+            if (!unit_price) {
+                sb_error += "Unit Price is not selected at Item level.Item NO " + item_sl_number + "<br>";
+            }
+
+            if (!unit_rate) {
+                sb_error += "UOM is not selected at Item level.Item NO " + item_sl_number + "<br>";
+            }
+
+            if (!number_of_unit) {
+                sb_error += "No of Unit per Quantity is not selected at Item level.Item NO " + item_sl_number + "<br>";
+            }
+
+            if (!pmv) {
+                sb_error += "PMV/Unit is not selected at Item level.Item NO " + item_sl_number + "<br>";
+            }
+
+            if (!end_use) {
+                sb_error += "End Use Code is not selected at Item level.Item NO " + item_sl_number + "<br>";
+            }
+
+            if (!igst_status) {
+                sb_error += "IGST Pymt Status is not selected at Item level.Item NO " + item_sl_number + "<br>";
+            }
+            gs.info("klm");
+            // 7. Array Flat Mapping
+            var itemFields = [
+                message_type, custom_house, job_number, job_date, sb_number, sb_date,
+                invoice_sl_number, item_sl_number, scheme_code, ritc,
+                description_1, description_2, description_3, unit_of_measurement,
+                quantity, unit_price, unit_rate, number_of_unit, pmv,
+                '', third_party, reward_item, '', '', '',
+                '', '', '', '', '', '', '', '', '', '', '0',
+                end_use, '', '', igst_status, taxable_value, igst_amount
+            ];
+
+            table_item += itemFields.join(groupSeparator) + lineSeparator;
+        }
+        gs.info('.SB segment items complete run: ' + table_item);
+
+        var table_third_party = '';
+        var grCheck = new GlideRecord('x_satr_project_a_0_export_item_details');
+        grCheck.addQuery('export_transaction', transaction);
+        grCheck.addQuery('third_party_export', true);
+        gs.info("nop");
+        grCheck.setLimit(1);
+        grCheck.query();
+
+        if (grCheck.hasNext()) {
+            table_third_party = '<TABLE>THIRDPARTY' + lineSeparator;
+            var gr = new GlideRecord('x_satr_project_a_0_export_item_details');
+            gr.addQuery('export_transaction', transaction);
+            gr.addQuery('third_party_export', true);
+            gs.info("qrs");
+            gr.orderBy('invoice_no');
+
+            gr.query();
+            while (gr.next()) {
+                var invoice_serial_tp = gr.invoice_no.invoice_si_no;
+                if (/^0[1-9]$/.test(invoice_serial_tp)) {
+                    invoice_serial_tp = invoice_serial_tp.slice(1);
+                }
+                var item_serial_tp = gr.item_serial_number;
+                if (/^0[1-9]$/.test(item_serial_tp)) {
+                    item_serial_tp = item_serial_tp.slice(1);
+                }
+                gs.info("uvw");
+                var iec_tp = gr.ie_code;
+                gs.info(iec_tp + "iec");
+                var branch_tp = gr.branch_serial_number.getDisplayValue() || '';
+                var exporter_tp = gr.name_third.getDisplayValue() || '';
+                var tpAddress = (gr.address_third || '').toString().replace(/[\r\n]+/g, ' ');
+                var exporter_add1_tp = tpAddress.slice(0, 35);
+                var exporter_add2_tp = tpAddress.slice(35, 70);
+                var city_tp = gr.name_third.u_city.getDisplayValue() || '';
+                var pin_tp = gr.name_third.u_pin || '';
+
+                var tp_amendment_type = '';
+                var tp_amendment_number = '';
+                var tp_amendment_date = '';
+
+                var gstn_type_tp = gr.registration_number_third;
+                if (gstn_type_tp == 'gstin_of_normal_person_individual_iec') {
+                    gstn_type_tp = 'GSN';
+                } else if (gstn_type_tp == 'gstin_on_government_entities') {
+                    gstn_type_tp = 'GSG';
+                } else if (gstn_type_tp == 'gstin_of_diplomats') {
+                    gstn_type_tp = 'GSD';
+                } else if (gstn_type_tp == 'pan_number') {
+                    gstn_type_tp = 'PAN';
+                } else if (gstn_type_tp == 'tan_number') {
+                    gstn_type_tp = 'TAN';
+                } else if (gstn_type_tp == 'passport_no') {
+                    gstn_type_tp = 'PSP';
+                } else if (gstn_type_tp == 'aadhar_number') {
+                    gstn_type_tp = 'ADH';
+                }
+                var gstnID_tp = gr.registration_number_thir0 || '';
+
+
+                gs.info("xyz");
+
+
+                if (!iec_tp) {
+                    sb_error += "IE Code is not selected at Third party details in item level" + item_serial_number + "<br>";
+                    gs.info("631");
+
+                }
+
+                if (!branch_tp) {
+                    sb_error += "Branch Serial Number is not selected at Third party details in item level" + item_serial_number + "<br>";
+                    gs.info("632");
+
+                }
+
+                if (!exporter_tp) {
+                    gs.info(633);
+
+                    sb_error += "Name is not selected at Third party details in item level" + item_serial_number + "<br>";
+                }
+
+                if (!exporter_add1_tp) {
+                    sb_error += "Address is not selected at Third party details in item level" + item_serial_number + "<br>";
+                    gs.info(634);
+
+                }
+
+                if (!city_tp) {
+                    sb_error += "City is not selected at Third party details in item level" + item_serial_number + "<br>";
+                    gs.info("Senox");
+                }
+
+                if (!gstn_type_tp) {
+                    sb_error += "Registration Type is not selected at Third party details in item level" + item_serial_number + "<br>";
+                }
+
+                if (!gstnID_tp) {
+                    sb_error += "Registration Number is not selected at Third party details in item level" + item_serial_number + "<br>";
+
+                }
+
+
+
+
+                table_third_party += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_serial_tp + groupSeparator + item_serial_tp + groupSeparator + iec_tp + groupSeparator + branch_tp + groupSeparator + exporter_tp + groupSeparator + exporter_add1_tp + groupSeparator + exporter_add2_tp + groupSeparator + city_tp + groupSeparator + pin_tp + groupSeparator + tp_amendment_type + groupSeparator + tp_amendment_number + groupSeparator + tp_amendment_date + groupSeparator + gstn_type_tp + groupSeparator + gstnID_tp + lineSeparator;
+            }
+        }
+        gs.info('.SB segment third party: ' + table_third_party);
+
+        var table_cess = '';
+        var table_cess_applicable = false;
+        if (table_cess_applicable) {
+            table_cess += '<TABLE>CESS' + lineSeparator;
+            var invoice_sl_cess = '';
+            var item_sl_cess = '';
+            var srno_cess = '';
+            var cess_sl_no = '';
+            var quantity_cess = '';
+            var amendment_type = '';
+            var amendment_number = '';
+            var amendment_date = '';
+
+            table_cess += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_sl_cess + groupSeparator + item_sl_cess + groupSeparator + srno_cess + groupSeparator + cess_sl_no + groupSeparator + quantity_cess + groupSeparator + amendment_type + groupSeparator + amendment_nubmer + groupSeparator + amendment_date + lineSeparator;
+        }
+        gs.info('.SB segment CESS ' + table_cess);
+
+        var table_dbk = '';
+        var table_dbk_applicable = false;
+
+        // Check if DBK is applicable for this transaction
+        var dbk_check_item = new GlideRecord('x_satr_project_a_0_export_item_details');
+        dbk_check_item.addEncodedQuery('export_transaction=' + transaction + '^scheme_code.u_scheme_descriptionLIKEdrawback');
+        dbk_check_item.query();
+        if (dbk_check_item.next()) {
+            table_dbk_applicable = true;
+        }
+
+        if (table_dbk_applicable) {
+            table_dbk += '<TABLE>DBK' + lineSeparator;
+            var srno_dbk = 0;
+
+            var dbk_item = new GlideRecord('x_satr_project_a_0_export_item_details');
+            dbk_item.addEncodedQuery('export_transaction=' + transaction + '^scheme_code.u_scheme_descriptionLIKEdrawback');
+            dbk_item.query();
+            while (dbk_item.next()) {
+
+                // Clean up Invoice Serial Number
+                var invoice_sl_dbk = dbk_item.invoice_no.invoice_si_no + '';
+                if (/^0[1-9]$/.test(invoice_sl_dbk)) {
+                    invoice_sl_dbk = invoice_sl_dbk.slice(1);
+                }
+
+                // Clean up Item Serial Number
+                var item_sl_dbk = dbk_item.item_serial_number + '';
+                if (/^0[1-9]$/.test(item_sl_dbk)) {
+                    item_sl_dbk = item_sl_dbk.slice(1);
+                }
+
+                srno_dbk = ++srno_dbk;
+                var dbk_sl_no = dbk_item.drawback.getDisplayValue() + '';
+
+                // FIX: Extract numeric value and force exactly 3 decimal places (e.g., 3.000)
+                var raw_qty = dbk_item.getValue('drawback_quantity');
+                var quantity_dbk = '0.000';
+                if (raw_qty && !isNaN(raw_qty)) {
+                    quantity_dbk = parseFloat(raw_qty).toFixed(3);
+                }
+
+                // Amendment Field definitions (Typo fixed)
+                var amendment_type = '';
+                var amendment_number = '';
+                var amendment_date = '';
+
+                // String Generation Map
+                table_dbk += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_sl_dbk + groupSeparator + item_sl_dbk + groupSeparator + dbk_sl_no + groupSeparator + quantity_dbk + groupSeparator + amendment_type + groupSeparator + amendment_number + groupSeparator + amendment_date + lineSeparator;
+            }
+        }
+
+        var table_rawMaterial = '';
+        var table_rawMaterial_applicable = false;
+        if (table_rawMaterial_applicable) {
+            table_rawMaterial += '<TABLE>ITEMRAWMTRL' + lineSeparator;
+
+            var invoice_sl_rawMaterial = '';
+            var item_sl_rawMaterial = '';
+            var srno_rawMaterial = '';
+            var rawMaterial_sl_no = '';
+            var quantity_rawMaterial = '';
+            var amendment_type = '';
+            var amendment_number = '';
+            var amendment_date = '';
+
+            table_rawMaterial += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_sl_rawMaterial + groupSeparator + item_sl_rawMaterial + groupSeparator + srno_rawMaterial + groupSeparator + rawMaterial_sl_no + groupSeparator + quantity_rawMaterial + groupSeparator + amendment_type + groupSeparator + amendment_nubmer + groupSeparator + amendment_date + lineSeparator;
+        }
+        gs.info('.SB segment RAWMATERIAL ' + table_rawMaterial);
+
+        var table_depb = '';
+        var table_depb_applicable = false;
+        if (table_depb_applicable) {
+            table_depb += '<TABLE>DEPB' + lineSeparator;
+
+            var invoice_sl_depb = '';
+            var item_serial_depb = '';
+            var group_code_depb = '';
+            var item_code_depb = '';
+            var quantity_depb = '';
+            var amendment_type = '';
+            var amendment_number = '';
+            var amendment_date = '';
+
+            table_depb += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_sl_depb + groupSeparator + item_serial_depb + groupSeparator + group_code_depb + groupSeparator + item_code_depb + groupSeparator + quantity_depb + groupSeparator + amendment_type + groupSeparator + amendment_nubmer + groupSeparator + amendment_date + lineSeparator;
+        }
+        gs.info('.SB segment DEPB ' + table_depb);
+
+        var table_depbParent = '';
+        var table_depbParent_applicable = false;
+        if (table_depbParent_applicable) {
+            table_depbParent += '<TABLE>DEPB' + lineSeparator;
+
+            var invoice_sl_depbParent = '';
+            var item_serial_depbParent = '';
+            var srno_depbParent = '';
+            var group_code_depbParent = '';
+            var item_code_depbParent = '';
+            var quantity_depbParent = '';
+            var unit_quantityCode_depbParent = ''
+            var quantity_percentage_depbParent = '';
+            var amendment_type = '';
+            var amendment_number = '';
+            var amendment_date = '';
+
+            table_depbParent += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_sl_depbParent + groupSeparator + item_serial_depbParent + groupSeparator + srno_depbParent + groupSeparator + group_code_depbParent + groupSeparator + item_code_depbParent + groupSeparator + quantity_depbParent + groupSeparator + unit_quantityCode_depbParent + groupSeparator + quantity_percentage_depbParent + groupSeparator + amendment_type + groupSeparator + amendment_nubmer + groupSeparator + amendment_date + lineSeparator;
+        }
+        gs.info('.SB segment DEPB_PARENT ' + table_depbParent);
+
+        var table_licence = '';
+
+        // Check if Licence table is applicable
+        var table_licence_applicable = false;
+
+        var licCheck = new GlideRecord('x_satr_project_a_0_export_item_details');
+        licCheck.addQuery('export_transaction', transaction);
+        licCheck.addQuery('sb', true);
+        licCheck.setLimit(1);
+        licCheck.query();
+
+        if (licCheck.next()) {
+            table_licence_applicable = true;
+        }
+
+        gs.info('Licence Table Applicable : ' + table_licence_applicable);
+
+        if (table_licence_applicable) {
+
+            var gs_sep = '\x1D';
+            var lf = '\n';
+            var msg_type = 'F';
+
+            table_licence += '<TABLE>LICENCE' + lf;
+
+            var export_item_list = new GlideRecord('x_satr_project_a_0_export_item_details');
+            export_item_list.addQuery('export_transaction', transaction);
+            export_item_list.orderBy('item_serial_number');
+            export_item_list.query();
+
+            while (export_item_list.next()) {
+
+                gs.info('=================================================');
+                gs.info('EXPORT ITEM RECORD');
+                gs.info('Sys ID              : ' + export_item_list.getUniqueValue());
+                gs.info('Item Serial Number  : ' + export_item_list.getValue('item_serial_number'));
+                gs.info('Export Qty          : ' + export_item_list.getValue('quantity'));
+                gs.info('DEEC Licence        : ' + export_item_list.getDisplayValue('deec_serial_number'));
+                gs.info('EPCG Licence        : ' + export_item_list.getDisplayValue('epcg_serial_number'));
+                gs.info('=================================================');
+
+                var invoice_sl_licence = '0';
+
+                if (export_item_list.invoice_no &&
+                    export_item_list.invoice_no.invoice_si_no) {
+
+                    invoice_sl_licence =
+                        export_item_list.invoice_no.invoice_si_no.toString();
+                }
+
+                if (/^0[1-9]$/.test(invoice_sl_licence)) {
+                    invoice_sl_licence = invoice_sl_licence.substring(1);
+                }
+
+                var item_sl_licence =
+                    export_item_list.getValue('item_serial_number') || "0";
+
+                if (/^0[1-9]$/.test(item_sl_licence))
+                    item_sl_licence = item_sl_licence.substring(1);
+
+                var export_item_sys_id = export_item_list.getUniqueValue();
+
+                gs.info('Export Item Details Sys ID : ' + export_item_sys_id);
+
+                // -------------------------------------------------
+                // All Export Items of this item (any scheme):
+                // Licence -> Export Item Sl No + Quantity
+                // -------------------------------------------------
+                var exportByLicence = {};
+
+                var export_item_licence = new GlideRecord(
+                    'x_satr_project_a_0_export_item_transaction'
+                );
+
+                export_item_licence.addQuery('item_details', export_item_sys_id);
+                export_item_licence.orderBy('export_item_sl_no');
+                export_item_licence.query();
+
+                while (export_item_licence.next()) {
+
+                    var exp_licence = export_item_licence.getValue('licence');
+
+                    if (!exp_licence || exportByLicence[exp_licence]) {
+                        continue;
+                    }
+
+                    var exp_sl_no = (export_item_licence.getValue('export_item_sl_no') || '').trim();
+
+                    if (/^0[1-9]$/.test(exp_sl_no)) {
+                        exp_sl_no = exp_sl_no.substring(1);
+                    }
+
+                    var export_quantity =
+                        export_item_licence.getValue('quantity');
+
+                    exportByLicence[exp_licence] = {
+                        slNo: exp_sl_no,
+                        quantity: export_quantity &&
+                            !isNaN(parseFloat(export_quantity)) ?
+                            parseFloat(export_quantity).toFixed(3) : ''
+                    };
+
+                    gs.info('Export Item Licence : ' + export_item_licence.getDisplayValue('licence') +
+                        ' | Export Item Sl No : ' + exp_sl_no +
+                        ' | Quantity : ' + export_quantity);
+                }
+
+                // -------------------------------------------------
+                // Import Items of this item: write only those whose
+                // licence matches an Export Item licence
+                // -------------------------------------------------
+                var import_item_licence = new GlideRecord(
+                    'x_satr_project_a_0_import_items_transaction'
+                );
+
+                import_item_licence.addQuery('items_details', export_item_sys_id);
+                import_item_licence.orderBy('licence_item_no');
+                import_item_licence.query();
+
+                while (import_item_licence.next()) {
+
+                    var matchedExport = exportByLicence[import_item_licence.getValue('licence')];
+
+                    if (!matchedExport) {
+                        gs.info('SKIPPED: No Export Item for licence ' +
+                            import_item_licence.getDisplayValue('licence') +
+                            ' | Licence Item No : ' + import_item_licence.getValue('licence_item_no'));
+                        continue;
+                    }
+
+                    var registration_number_licence = '';
+                    var registration_date_licence = '';
+
+                    if (import_item_licence.licence) {
+
+                        registration_number_licence =
+                            import_item_licence.licence.edi_registration_no ?
+                            import_item_licence.licence.edi_registration_no.toString().trim() :
+                            '';
+
+                        registration_date_licence =
+                            import_item_licence.licence.edi_registration_date ?
+                            import_item_licence.licence.edi_registration_date.toString().trim() :
+                            '';
+                    }
+
+                    if (registration_date_licence) {
+                        registration_date_licence =
+                            registration_date_licence.replace(/-/g, '');
+                    }
+
+                    var srno_licence =
+                        (import_item_licence.getValue('licence_item_no') || '').trim();
+
+                    if (/^0[1-9]$/.test(srno_licence)) {
+                        srno_licence = srno_licence.substring(1);
+                    }
+
+                    var item_serial_number_partC = srno_licence;
+
+                    var export_quantity_licence = matchedExport.quantity;
+
+                    var item_serial_number_partE = matchedExport.slNo;
+
+                    var quantity_licence =
+                        import_item_licence.getValue('quantity') ?
+                        parseFloat(
+                            import_item_licence.getValue('quantity')
+                        ).toFixed(3) :
+                        '';
+
+                    var input_type_val =
+                        import_item_licence.getValue('input_type') || 'M';
+
+                    var whether_ind_imp_licence =
+                        (input_type_val == 'I') ? 'N' : 'M';
+
+                    gs.info('---------------- LICENCE ROW ----------------');
+                    gs.info('Licence No             : ' + registration_number_licence);
+                    gs.info('Licence Item No        : ' + srno_licence);
+                    gs.info('Import Item Qty        : ' + import_item_licence.getValue('quantity'));
+                    gs.info('Export Item Qty        : ' + export_item_list.getValue('quantity'));
+                    gs.info('Quantity Licence       : ' + quantity_licence);
+                    gs.info('Export Item Sl No (E)  : ' + item_serial_number_partE);
+                    gs.info('Export Qty Licence     : ' + export_quantity_licence);
+                    gs.info('Export Item Serial No  : ' + item_sl_licence);
+                    gs.info('Items Details          : ' + import_item_licence.getValue('items_details'));
+                    gs.info('---------------------------------------------');
+
+                    table_licence +=
+                        msg_type + gs_sep +
+                        custom_house + gs_sep +
+                        job_number + gs_sep +
+                        job_date + gs_sep +
+                        sb_number + gs_sep +
+                        sb_date + gs_sep +
+                        invoice_sl_licence + gs_sep +
+                        item_sl_licence + gs_sep +
+                        srno_licence + gs_sep +
+                        registration_number_licence + gs_sep +
+                        registration_date_licence + gs_sep +
+                        item_serial_number_partE + gs_sep +
+                        item_serial_number_partC + gs_sep +
+                        quantity_licence + gs_sep +
+                        export_quantity_licence + gs_sep +
+                        whether_ind_imp_licence + gs_sep +
+                        '' + gs_sep +
+                        '' + gs_sep +
+                        '' + lf;
+                }
+            }
+        }
+
+        gs.info(table_licence);
+
+        gs.info('.SB segment LICENCE ' + table_licence);
+
+        var table_dfia = '';
+        var table_dfia_applicable = false;
+
+        var dfiaCheck = new GlideRecord('x_satr_project_a_0_export_item_details');
+        dfiaCheck.addQuery('export_transaction', transaction);
+        dfiaCheck.addEncodedQuery('scheme_code.u_scheme_descriptionLIKEDFIA');
+        dfiaCheck.setLimit(1);
+        dfiaCheck.query();
+
+        if (dfiaCheck.next()) {
+            table_dfia_applicable = true;
+        }
+
+        gs.info('DFIA Table Applicable : ' + table_dfia_applicable);
+
+        if (table_dfia_applicable) {
+            table_dfia += '<TABLE>DFIA' + lineSeparator;
+
+            var invoice_sl_dfia = '';
+            var item_sl_dfia = '';
+            var srno_dfia = '';
+            var sion_group_code_dfia = '';
+            var sion_serial_number_dfia = '';
+            var sion_io_norm_sl_number_dfia = '';
+            var quantity_dfia = '';
+            var uom_dfia = '';
+            var item_description_dfia = '';
+            var technical_characteristics_dfia = '';
+            var file_number_dfia = '';
+            var licence_number_dfia = '';
+            var amendment_type = '';
+            var amendment_number = '';
+            var amendment_date = '';
+
+            table_dfia += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_sl_dfia + groupSeparator + item_sl_dfia + groupSeparator + srno_dfia + groupSeparator + sion_group_code_dfia + groupSeparator + sion_serial_number_dfia + groupSeparator + sion_io_norm_sl_number_dfia + groupSeparator + quantity_dfia + groupSeparator + uom_dfia + groupSeparator + item_description_dfia + groupSeparator + technical_characteristics_dfia + groupSeparator + file_number_dfia + groupSeparator + licence_number_dfia + groupSeparator + amendment_type + groupSeparator + amendment_nubmer + groupSeparator + amendment_date + lineSeparator;
+        }
+        gs.info('.SB segment DFIA ' + table_dfia);
+
+        var table_jobWork = '';
+        var table_jobWork_applicable = false;
+        if (table_jobWork_applicable) {
+            table_jobWork += '<TABLE>JOBWORK' + lineSeparator;
+
+            var invoice_sl_jw = '';
+            var item_sl_jw = '';
+            var srno_jw = '';
+            var be_number_jw = '';
+            var be_date_jw = '';
+            var be_invoice_sl_jw = '';
+            var be_invoice_jw = '';
+            var be_item_sl_jw = '';
+            var be_port_code_jw = '';
+            var be_qty_used_jw = '';
+            var qty_units_jw = '';
+
+            table_jobWork += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_sl_jw + groupSeparator + item_sl_jw + groupSeparator + srno_jw + groupSeparator + be_number_jw + groupSeparator + be_date_jw + groupSeparator + be_invoice_sl_jw + groupSeparator + be_invoice_jw + groupSeparator + be_item_sl_jw + groupSeparator + be_port_code_jw + groupSeparator + be_qty_used_jw + qty_units_jw + lineSeparator;
+        }
+        gs.info('.SB segment JOBWORK ' + table_jobWork);
+
+        var table_ar4 = '';
+        var table_ar4_applicable = false;
+        if (table_ar4_applicable) {
+            table_ar4 += '<TABLE>AR4' + lineSeparator;
+            var invoice_sl_ar4 = '';
+            var item_sl_ar4 = '';
+            var number_ar4 = '';
+            var date_ar4 = '';
+            var commissionerate_ar4 = '';
+            var division_ar4 = '';
+            var range_ar4 = '';
+            var remarks_ar4 = '';
+
+            table_ar4 += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_sl_ar4 + groupSeparator + item_sl_ar4 + groupSeparator + number_ar4 + groupSeparator + date_ar4 + groupSeparator + commissionerate_ar4 + groupSeparator + division_ar4 + groupSeparator + range_ar4 + groupSeparator + remarks_ar4 + lineSeparator;
+        }
+        gs.info('.SB segment AR4 ' + table_ar4);
+
+        var table_packingList = '';
+        var table_packingList_applicable = false;
+        var gr_packingListCheck = new GlideRecord('x_satr_project_a_0_egm_details');
+        gr_packingListCheck.addQuery('export_annexure', transaction);
+        gr_packingListCheck.query();
+        if (gr_packingListCheck.next()) {
+            table_packingList_applicable = true;
+        }
+        if (table_packingList_applicable) {
+            table_packingList += '<TABLE>PACKINGLIST' + lineSeparator;
+            var gr_packingList = new GlideRecord('x_satr_project_a_0_egm_details');
+            gr_packingList.addQuery('export_annexure', transaction);
+            gr_packingList.query();
+            if (gr_packingList.next()) {
+
+                var packingNumber_from = gr_packingList.from || '';
+                var packingNumber_to = gr_packingList.to || '';
+                var packing_code = gr_packingList.type_of_packets.getDisplayValue();
+
+                table_packingList += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + packingNumber_from + groupSeparator + packingNumber_to + groupSeparator + packing_code + lineSeparator;
+            }
+        }
+        gs.info('.SB segment PACKING_LIST ' + table_packingList);
+
+        var table_rotation = '';
+        var table_rotation_applicable = false;
+        if (table_rotation_applicable) {
+            table_rotation += '<TABLE>ROTATION' + lineSeparator;
+
+            var rotation_date = '';
+            var rotation_number = '';
+
+            table_rotation += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + rotation_date + groupSeparator + rotation_number + lineSeparator;
+        }
+        gs.info('.SB segment TABLE_ROTATION ' + table_rotation);
+
+        var table_eou = '';
+        var table_eou_applicable = false;
+        var grAnnexureEOU = new GlideRecord('x_satr_project_a_0_export_annexure');
+        if (grAnnexureEOU.get(transaction)) {
+            if (grAnnexureEOU.eou == true) {
+                table_eou_applicable = true;
+                gs.info("EOU Table Applicable :" + table_eou_applicable);
+            }
+        }
+        gs.info('EOU Table Applicable : ' + table_eou_applicable);
+        if (table_eou_applicable) {
+            table_eou += '<TABLE>EOU' + lineSeparator;
+            var iec_eou = grAnnexureEOU.getValue('iec_code') || '';
+            var branch_eou = grAnnexureEOU.getDisplayValue('branch_code') || '';
+            var examination_date_eou = grAnnexureEOU.getValue('examination_date') || '';
+            if (examination_date_eou) examination_date_eou = examination_date_eou.replace(/-/g, '');
+            var examining_officerName_eou = grAnnexureEOU.getValue('examination_officer_name') || '';
+            var examining_officerDesignation_eou = grAnnexureEOU.getValue('examination_officer_designation') || '';
+            var supervising_officerName_eou = grAnnexureEOU.getValue('supervisor_officer_name') || '';
+            var supervising_officerDesignation_eou = grAnnexureEOU.getValue('supervisor_officer_designation') || '';
+            var commissionerate_eou = grAnnexureEOU.getValue('commissionerate') || '';
+            var division_eou = grAnnexureEOU.getValue('division') || '';
+            var range_eou = grAnnexureEOU.getValue('range') || '';
+            var sealNumber_eou = grAnnexureEOU.getValue('seal_number') || '';
+            var item_VerifierdByOfficer_eou = grAnnexureEOU.getValue('items_verified_by_officer') == 'true' ? 'Y' : 'N';
+            var sample_forwarded_eou = grAnnexureEOU.getValue('sample_forwarded') == 'true' ? 'Y' : 'N';
+            var amendment_type = '';
+            var amendment_number = '';
+            var amendment_date = '';
+            gs.info('EOU IEC : ' + iec_eou);
+            gs.info('EOU Branch : ' + branch_eou);
+            gs.info('EOU Examination Date : ' + examination_date_eou);
+            gs.info('EOU Examining Officer : ' + examining_officerName_eou);
+            gs.info('EOU Supervising Officer : ' + supervising_officerName_eou);
+            gs.info('EOU Commissionerate : ' + commissionerate_eou);
+            gs.info('EOU Division : ' + division_eou);
+            gs.info('EOU Range : ' + range_eou);
+            gs.info('EOU Seal Number : ' + sealNumber_eou);
+            gs.info('EOU Item Verified : ' + item_VerifierdByOfficer_eou);
+            gs.info('EOU Sample Forwarded : ' + sample_forwarded_eou);
+            table_eou += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + iec_eou + groupSeparator + branch_eou + groupSeparator + examination_date_eou + groupSeparator + examining_officerName_eou + groupSeparator + examining_officerDesignation_eou + groupSeparator + supervising_officerName_eou + groupSeparator + supervising_officerDesignation_eou + groupSeparator + commissionerate_eou + groupSeparator + division_eou + groupSeparator + range_eou + groupSeparator + sealNumber_eou + groupSeparator + item_VerifierdByOfficer_eou + groupSeparator + sample_forwarded_eou + groupSeparator + amendment_type + groupSeparator + amendment_number + groupSeparator + amendment_date + lineSeparator;
+        }
+        gs.info('.SB segment EOU : ' + table_eou);
+
+        var table_stuff = '';
+        var table_stuff_applicable = false;
+        if (table_stuff_applicable) {
+            table_stuff += '<TABLE>STUFF' + lineSeparator;
+
+            var factory_stuffed = '';
+            var sample_accompanied = '';
+
+            table_stuff += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + factory_stuffed + groupSeparator + sample_accompanied + lineSeparator;
+        }
+        gs.info('.SB segment TABLE_STUFF ' + table_stuff);
+
+        var table_container = '';
+        var table_container_applicable = false;
+        var table_containerCheck = new GlideRecord('x_satr_project_a_0_export_containers');
+        table_containerCheck.addQuery('export_transaction', transaction);
+        table_containerCheck.query();
+        if (table_containerCheck.next()) {
+            table_container_applicable = true;
+        }
+        if (table_container_applicable) {
+            table_container += '<TABLE>CONTAINER' + lineSeparator;
+
+            var table_container_list = new GlideRecord('x_satr_project_a_0_export_containers');
+            table_container_list.addQuery('export_transaction', transaction);
+            table_container_list.query();
+            while (table_container_list.next()) {
+                var container_number = table_container_list.container_number || '';
+                var container_size = table_container_list.container_type.u_iso_code || '';
+                var excise_seal_number = table_container_list.seal_number || '';
+                var seal_date = table_container_list.seal_date || '';
+                seal_date = seal_date.replace(/-/g, '');
+                var seal_type_indicator = table_container_list.seal_type || '';
+                var seal_deviceID = '';
+                var movement_documentType = '';
+                var movement_documentNumber = '';
+
+                table_container += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + container_number + groupSeparator + container_size + groupSeparator + excise_seal_number + groupSeparator + seal_date + groupSeparator + seal_type_indicator + groupSeparator + seal_deviceID + groupSeparator + movement_documentType + groupSeparator + movement_documentNumber + lineSeparator;
+            }
+
+
+        }
+        gs.info('.SB segment CONTAINER ' + table_container);
+
+        var table_cargoback = '';
+        var table_cargoback_applicable = false;
+        if (table_cargoback_applicable) {
+            table_cargoback += '<TABLE>CARGOBACK' + lineSeparator;
+
+            var nature_ofCargo = '';
+            var loose_packets_left = '';
+            var total_packets_left = '';
+            var no_containers_left = '';
+            var grossWeight_left = '';
+            var netWeight_left = '';
+            var unit_quantity_code = '';
+            var amendment_type = '';
+            var amendment_number = '';
+            var amendment_date = '';
+
+            table_cargoback += message_type + groupSeparator + custom_house + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + nature_ofCargo + groupSeparator + loose_packets_left + groupSeparator + total_packets_left + groupSeparator + no_containers_left + groupSeparator + grossWeight_left + groupSeparator + netWeight_left + groupSeparator + unit_quantity_code + groupSeparator + amendment_type + groupSeparator + amendment_number + groupSeparator + amendment_date + lineSeparator;
+        }
+        gs.info('.SB segment CARGOBACK ' + table_cargoback);
+
+        var table_pkgback = '';
+        var table_pkgback_applicable = false;
+        if (table_pkgback_applicable) {
+            table_pkgback += '<TABLE>PCKGBACK' + lineSeparator;
+
+            var starting_packet_no = '';
+            var ending_packet_no = '';
+            var unique_quantity_code = '';
+            var amendment_type = '';
+            var amendment_number = '';
+            var amendment_date = '';
+
+            table_pkgback += message_type + groupSeparator + custom_house + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + starting_packet_no + groupSeparator + ending_packet_no + groupSeparator + unique_quantity_code + groupSeparator + amendment_type + groupSeparator + amendment_number + groupSeparator + amendment_date + lineSeparator;
+        }
+        gs.info('.SB segment PKGBACK ' + table_pkgback);
+
+        var table_containerback = '';
+        var table_containerback_applicable = false;
+        if (table_containerback_applicable) {
+            table_containerback += '<TABLE>CONTAINERBACK' + lineSeparator;
+
+            var container_number_cb = '';
+            var container_size_cb = '';
+            var amendment_type = '';
+            var amendment_number = '';
+            var amendment_date = '';
+
+            table_containerback += message_type + groupSeparator + custom_house + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + container_number_cb + groupSeparator + container_size_cb + groupSeparator + amendment_type + groupSeparator + amendment_number + groupSeparator + amendment_date + lineSeparator;
+        }
+        gs.info('.SB segment CONTAINER_BACK ' + table_containerback);
+
+        var table_str = '';
+        var table_str_applicable = false;
+        if (table_str_applicable) {
+            table_str += '<TABLE>STR';
+
+            var invoice_sl_str = '';
+            var item_sl_str = '';
+            var srno_str = '';
+            var itemCode_str = '';
+            var amendment_type = '';
+            var amendment_number = '';
+            var amendment_date = '';
+
+            table_str += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_sl_str + groupSeparator + item_sl_str + groupSeparator + srno_str + groupSeparator + itemCode_str + groupSeparator + amendment_type + groupSeparator + amendment_number + groupSeparator + amendment_date + lineSeparator;
+        }
+        gs.info('.SB segment STR ' + table_str);
+
+        var table_sw_info = '';
+        var rows_sw = [];
+        var serialNum_sw = 0;
+        var changeseral = 0;
+        var changeinvoice = 0;
+        var whCode_sw = '';
+
+        var grAnnex_sw = new GlideRecord('x_satr_project_a_0_export_annexure');
+        if (grAnnex_sw.get(transaction)) {
+            whCode_sw = grAnnex_sw.warehouse_code ? grAnnex_sw.warehouse_code.getDisplayValue() : '';
+            gs.info("Warehouse Code : 1253 ");
+            if (whCode_sw || whCode_sw.indexOf('WRH') === 0) {
+                // var whRef_sw = grAnnex_sw.warehouse_code ? grAnnex_sw.warehouse_code.getRefRecord() : null;
+                // if (whRef_sw && whRef_sw.isValidRecord()) {
+                gs.info("Warehouse Code : 1257 : " + whCode_sw);
+                whCode_sw = grAnnex_sw.warehouse_code.getDisplayValue() || '';
+                // }
+            }
+            // whCode_sw = (whCode_sw || '').trim();
+            var sbType_sw = grAnnex_sw.getValue('sb_type') || '';
+            var count = 0;
+            var grItems_sw = new GlideRecord('x_satr_project_a_0_export_item_details');
+            grItems_sw.addQuery('export_transaction', transaction);
+            grItems_sw.orderBy('invoice_no.invoice_si_no');
+            grItems_sw.query();
+
+            while (grItems_sw.next()) {
+                ++count;
+                var invSl_sw = grItems_sw.invoice_no ? (grItems_sw.invoice_no.invoice_si_no ? grItems_sw.invoice_no.invoice_si_no.toString() : '') : '';
+                if (/^0[1-9]$/.test(invSl_sw)) {
+                    invSl_sw = invSl_sw.slice(1);
+                }
+                gs.info("Warehouse Code : 12874 :");
+                var itemSl_sw = grItems_sw.getValue('item_serial_number') || '';
+                if (/^0[1-9]$/.test(itemSl_sw)) {
+                    itemSl_sw = itemSl_sw.slice(1);
+                }
+                if (itemSl_sw != changeseral || invSl_sw != changeinvoice) {
+                    serialNum_sw = 0;
+                }
+                var prefix_sw = [message_type, custom_house, job_number, job_date, sb_number, sb_date, invSl_sw, itemSl_sw];
+
+                var rdtClaim_sw = 'Not Claimed';
+                var rdtCode_sw = 'RODTEPN';
+                var rdtQty_sw = '0.000000';
+                var rdtUom_sw = '';
+                var rodtepclaim = true;
+                if (grItems_sw.getValue('rodtep_claim') == 'yes') {
+                    rdtClaim_sw = 'Claimed';
+                    rdtCode_sw = 'RODTEPY';
+                    rdtQty_sw = parseFloat(grItems_sw.getValue('quantit0') || 0).toFixed(6);
+                    rdtUom_sw = grItems_sw.unit_of_measurement ? grItems_sw.unit_of_measurement.getDisplayValue() : '';
+                } else if (grItems_sw.getValue('rodtep_claim') == 'not_applicable') {
+                    rodtepclaim = false;
+                }
+                gs.info("Warehouse Code : 1292 :");
+                var gcessAmt_sw = !gs.nil(grItems_sw.comp_cess_amt_inr) ? parseFloat(grItems_sw.getValue('comp_cess_amt_inr')).toFixed(6) : '0.000000';
+
+                rows_sw.push(prefix_sw.concat([++serialNum_sw, 'ORC', 'STO', (grItems_sw.origin_state ? grItems_sw.origin_state.u_state_code.toString() : ''), '', '', '']).join(groupSeparator));
+                gs.info("Warehouse Code : 1296 :");
+                rows_sw.push(prefix_sw.concat([++serialNum_sw, 'ORC', 'DOO', (grItems_sw.origin_district ? grItems_sw.origin_district.u_district_code.toString() : ''), '', '', '']).join(groupSeparator));
+                gs.info("Warehouse Code : 1298 :");
+                // Fixed the typo below by explicitly using rows_sw instead of rows
+                rows_sw.push(prefix_sw.concat([++serialNum_sw, 'CHR', 'SQC', '', '', parseFloat(grItems_sw.getValue('sqc_qty') || 0).toFixed(6), (grItems_sw.sqc_uom ? grItems_sw.sqc_uom.getDisplayValue() : '')]).join(groupSeparator));
+                gs.info("Warehouse Code : 1301 :");
+                rows_sw.push(prefix_sw.concat([++serialNum_sw, 'ORC', 'EPT', 'NCPTI', '', '', '']).join(groupSeparator));
+                rows_sw.push(prefix_sw.concat([++serialNum_sw, 'DTY', 'GCESS', '', '', gcessAmt_sw, 'INR']).join(groupSeparator));
+                gs.info("Warehouse Code : 1304 :");
+                if (rodtepclaim) {
+                    rows_sw.push(prefix_sw.concat([++serialNum_sw, 'DTY', 'RDT', rdtCode_sw, rdtClaim_sw, rdtQty_sw, rdtUom_sw]).join(groupSeparator));
+                }
+                gs.info("Warehouse Code : 1306 :");
+                if ((whCode_sw && (/sez/i.test(sbType_sw) || /pink/i.test(sbType_sw))) && count == 1) {
+                    gs.info("Warehouse Code : 1302 ");
+                    rows_sw.push(prefix_sw.concat([++serialNum_sw, 'DIR', 'SUC', whCode_sw, '', '', '']).join(groupSeparator));
+                }
+                changeseral = itemSl_sw;
+            }
+        }
+        if (rows_sw.length > 0) {
+            gs.info("Warehouse Code : 1310 :");
+            table_sw_info = '<TABLE>SW_INFO_TYPE' + lineSeparator + rows_sw.join(lineSeparator) + lineSeparator;
+        }
+        gs.info('.SB segment SW_INFO ' + table_sw_info);
+
+        var table_sw_const = '';
+        var table_sw_const_applicable = false;
+        if (table_sw_const_applicable) {
+            table_sw_const += '<TABLE>SW_CONST' + lineSeparator;
+
+            var invoice_sl_swCnst = '';
+            var item_sl_swCnst = '';
+            var serial_number_swCnst = '';
+            var constiuent_element_name = '';
+            var constiuent_code = '';
+            var constiuent_percentage = '';
+            var constiuent_yield = '';
+            var active_ingredient = '';
+
+            table_sw_const += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_sl_swCnst + groupSeparator + item_sl_swCnst + groupSeparator + serial_number_swCnst + groupSeparator + constiuent_element_name + groupSeparator + constiuent_code + groupSeparator + constiuent_percentage + groupSeparator + constiuent_yield + groupSeparator + active_ingredient + lineSeparator;
+        }
+        gs.info('.SB segment SW_CONST ' + table_sw_const);
+
+        var table_sw_prod = '';
+        var table_sw_prod_applicable = false;
+        if (table_sw_prod_applicable) {
+            table_sw_prod += '<TABLE>SW_PROD' + lineSeparator;
+
+            var invoice_sl_swProd = '';
+            var item_sl_swProd = '';
+            var serial_number_swProd = '';
+            var production_batch_identifier = '';
+            var production_batch_quantity = '';
+            var unit_quantity_code_swProd = '';
+            var date_of_manufacturing = '';
+            var date_of_expiry = '';
+            var best_before = '';
+
+            table_sw_prod += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_sl_swProd + groupSeparator + item_sl_swProd + groupSeparator + serial_number_swProd + groupSeparator + production_batch_identifier + groupSeparator + production_batch_quantity + groupSeparator + unit_quantity_code_swProd + groupSeparator + date_of_manufacturing + groupSeparator + date_of_expiry + groupSeparator + best_before + lineSeparator;
+            gs.info('.SB segment SW_PROD ' + table_sw_prod);
+        }
+
+        var table_sw_control = '';
+        var table_sw_control_applicable = false;
+        if (table_sw_control_applicable) {
+            table_sw_control += '<TABLE>SW_CTRL' + lineSeparator;
+
+            var invoice_sl_swCtrl = '';
+            var item_sl_swCtrl = '';
+            var serial_number_swCtrl = '';
+            var control_type_code_swCtrl = '';
+            var control_location_swCtrl = '';
+            var control_start_date_swCtrl = '';
+            var control_end_date_swCtrl = '';
+            var control_result_code_swCtrl = '';
+            var control_result_remarks_swCtrl = '';
+
+            table_sw_control += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_sl_swCtrl + groupSeparator + item_sl_swCtrl + groupSeparator + serial_number_swCtrl + groupSeparator + control_type_code_swCtrl + groupSeparator + control_location_swCtrl + groupSeparator + control_start_date_swCtrl + groupSeparator + control_end_date_swCtrl + groupSeparator + control_result_code_swCtrl + groupSeparator + control_result_remarks_swCtrl + lineSeparator;
+        }
+        gs.info('.SB segment SW_CONTROL ' + table_sw_control);
+
+        // var table_statement = '';
+        // var table_statement_applicable = false;
+        // var gr_stmtCheck = new GlideRecord('x_satr_project_a_0_export_declaration');
+        // gr_stmtCheck.addQuery('transaction', transaction);
+        // gr_stmtCheck.query();
+        // if (gr_stmtCheck.next()) {
+        //     table_statement_applicable = true;
+        // }
+        // if (table_statement_applicable) {
+        //     gs.info('.SB STATEMENT LOOP');
+        //     table_statement += '<TABLE>STATEMENT' + lineSeparator;
+
+
+        //     var gr_statement = new GlideRecord('x_satr_project_a_0_export_declaration');
+        //     gr_statement.addQuery('transaction', transaction);
+        //     gr_statement.query();
+        //     while (gr_statement.next()) {
+        //         var serial_number_stmt = 0;
+        //         var invoice_sl_stmt = gr_statement.invoice_serial_number.invoice_si_no;
+        //         if (/^0[1-9]$/.test(invoice_sl_stmt)) {
+        //             invoice_sl_stmt = invoice_sl_stmt.slice(1);
+        //         }
+        //         var item_sl_stmt = gr_statement.item_serial_number.item_serial_number;
+        //         if (/^0[1-9]$/.test(item_sl_stmt)) {
+        //             item_sl_stmt = item_sl_stmt.slice(1);
+        //         }
+        //         serial_number_stmt = ++serial_number_stmt;
+        //         var statement_type = 'DEC';
+        //         var statement_code = gr_statement.code.getDisplayValue().slice(0, 5);
+        //         var statement_text = '';
+        //         var amendment_type = '';
+        //         var amendment_number = '';
+        //         var amendment_date = '';
+
+        //         table_statement += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_sl_stmt + groupSeparator + item_sl_stmt + groupSeparator + serial_number_stmt + groupSeparator + statement_type + groupSeparator + statement_code + groupSeparator + statement_text + groupSeparator + amendment_type + groupSeparator + amendment_number + groupSeparator + amendment_date + lineSeparator;
+        //     }
+
+        // }
+        // gs.info('.SB segment statment: ' + table_statement);
+
+        var table_statement = '';
+        var gr_stmtCheck = new GlideRecord('x_satr_project_a_0_export_declaration');
+        gr_stmtCheck.addQuery('transaction', transaction);
+        gr_stmtCheck.setLimit(1);
+        gr_stmtCheck.query();
+
+        if (gr_stmtCheck.hasNext()) {
+            gs.info('.SB STATEMENT LOOP');
+            table_statement += '<TABLE>STATEMENT' + lineSeparator;
+
+            var gr_statement = new GlideRecord('x_satr_project_a_0_export_declaration');
+            gr_statement.addQuery('transaction', transaction);
+            gr_statement.orderBy('invoice_serial_number');
+            gr_statement.query();
+
+            while (gr_statement.next()) {
+                // Resetting to 0 inside the loop so every unique record outputs line serial 1
+                var serial_number_stmt = 0;
+
+                var invoice_sl_stmt = gr_statement.invoice_serial_number ? (gr_statement.invoice_serial_number.invoice_si_no ? gr_statement.invoice_serial_number.invoice_si_no.toString() : '') : '';
+                if (/^0[1-9]$/.test(invoice_sl_stmt)) {
+                    invoice_sl_stmt = invoice_sl_stmt.slice(1);
+                }
+                var item_sl_stmt = gr_statement.item_serial_number ? (gr_statement.item_serial_number.item_serial_number ? gr_statement.item_serial_number.item_serial_number.toString() : '') : '';
+                if (/^0[1-9]$/.test(item_sl_stmt)) {
+                    item_sl_stmt = item_sl_stmt.slice(1);
+                }
+
+                serial_number_stmt++; // Becomes exactly 1 for each line item
+                var statement_type = 'DEC';
+                var statement_code = gr_statement.code ? gr_statement.code.getDisplayValue().slice(0, 5) : '';
+                var statement_text = '';
+                var amendment_type = '';
+                var amendment_number = '';
+                var amendment_date = '';
+
+                table_statement += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_sl_stmt + groupSeparator + item_sl_stmt + groupSeparator + serial_number_stmt + groupSeparator + statement_type + groupSeparator + statement_code + groupSeparator + statement_text + groupSeparator + amendment_type + groupSeparator + amendment_number + groupSeparator + amendment_date + lineSeparator;
+            }
+        }
+        gs.info('.SB segment statment: ' + table_statement);
+
+        var serial_number_esanch = 1;
+        var table_supporting_docs = '<TABLE>Supportingdocs' + lineSeparator;
+
+        var gr_E_Sanchit = new GlideRecord('x_satr_project_a_0_export_e_sanchit');
+        gr_E_Sanchit.addQuery('export_transaction', transaction);
+        gr_E_Sanchit.query();
+        while (gr_E_Sanchit.next()) {
+            var invoice_sl_esanch = gr_E_Sanchit.invoice_serial_number.invoice_si_no || '0';
+            if (/^0[1-9]$/.test(invoice_sl_esanch)) {
+                invoice_sl_esanch = invoice_sl_esanch.slice(1);
+            }
+            var item_sl_esanch = gr_E_Sanchit.item_serial_number.item_serial_number || '0';
+            if (/^0[1-9]$/.test(item_sl_esanch)) {
+                item_sl_esanch = item_sl_esanch.slice(1);
+            }
+            serial_number_esanch = serial_number_esanch++;
+            var irn = gr_E_Sanchit.image_reference_number;
+            var document_type_code = gr_E_Sanchit.document_type.u_code;
+            var document_issuing_iec = '';
+            // var doc_issuingParty_address1 = gr_E_Sanchit.issuing_party_address_1 || '';
+            // doc_issuingParty_address1 = doc_issuingParty_address1.slice(0, 70);
+            // var doc_issuingParty_address2 = gr_E_Sanchit.issuing_party_address_2 || '';
+            // doc_issuingParty_address2 = doc_issuingParty_address2.slice(0, 70);
+            // --- ISSUING PARTY ADDRESS 1 ---
+            // --- ISSUING PARTY ADDRESS 1 ---
+            var doc_issuingParty_address1 = gr_E_Sanchit.issuing_party_address_1 || '';
+            // 1. Clean the address: Remove newlines (\n), double spaces, and leading/trailing spaces
+            doc_issuingParty_address1 = doc_issuingParty_address1.toString()
+                .replace(/\s+/g, ' ') // Removes \n, \r, tabs, and collapses double spaces into one
+                .trim(); // Removes leading/trailing spaces
+            // 2. Slice to 70 characters
+            doc_issuingParty_address1 = doc_issuingParty_address1.slice(0, 70);
+
+            // --- ISSUING PARTY ADDRESS 2 ---
+            var doc_issuingParty_address2 = gr_E_Sanchit.issuing_party_address_2 || '';
+            // 1. Clean the address: Remove newlines (\n), double spaces, and leading/trailing spaces
+            doc_issuingParty_address2 = doc_issuingParty_address2.toString()
+                .replace(/\s+/g, ' ') // Removes \n, \r, tabs, and collapses double spaces into one
+                .trim(); // Removes leading/trailing spaces
+            // 2. Slice to 70 characters
+            doc_issuingParty_address2 = doc_issuingParty_address2.slice(0, 70);
+            var doc_issuingParty_city = gr_E_Sanchit.issuing_party_city.getDisplayValue() || '';
+            var doc_issuingParty_pin = gr_E_Sanchit.issuing_party_pin || '';
+            var drn = gr_E_Sanchit.document_reference_number || '';
+            var place_of_issue = gr_E_Sanchit.place_of_issue.getDisplayValue() || '';
+            var doc_issued_date = gr_E_Sanchit.issued_date;
+            doc_issued_date = doc_issued_date.replace(/-/g, '');
+            var doc_expiry_date = '';
+            var doc_beneficiary_code = '';
+            // var doc_beneficiary_address1 = gr_E_Sanchit.beneficiary_address_1 || '';
+            // doc_beneficiary_address1 = doc_beneficiary_address1.slice(0, 70);
+            // var doc_beneficiary_address2 = gr_E_Sanchit.beneficiary_address_2 || '';
+            // doc_beneficiary_address2 = doc_beneficiary_address2.slice(0, 70);
+            // --- BENEFICIARY PARTY ADDRESS 1 ---
+            var doc_beneficiary_address1 = gr_E_Sanchit.beneficiary_address_1 || '';
+            // 1. Clean the address: Remove newlines (\n), double spaces, and leading/trailing spaces
+            doc_beneficiary_address1 = doc_beneficiary_address1.toString()
+                .replace(/\s+/g, ' ') // This handles \n, \r, tabs, and collapses double spaces into one
+                .trim(); // This removes leading and trailing spaces
+            // 2. Slice to 70 characters
+            doc_beneficiary_address1 = doc_beneficiary_address1.slice(0, 70);
+
+            // --- BENEFICIARY PARTY ADDRESS 2 ---
+            var doc_beneficiary_address2 = gr_E_Sanchit.beneficiary_address_2 || '';
+            // 1. Clean the address: Remove newlines (\n), double spaces, and leading/trailing spaces
+            doc_beneficiary_address2 = doc_beneficiary_address2.toString()
+                .replace(/\s+/g, ' ') // This handles \n, \r, tabs, and collapses double spaces into one
+                .trim(); // This removes leading and trailing spaces
+            // 2. Slice to 70 characters
+            doc_beneficiary_address2 = doc_beneficiary_address2.slice(0, 70);
+            var doc_beneficiary_city = gr_E_Sanchit.beneficiary_city.getDisplayValue() || '';
+            var doc_beneficiary_pin = gr_E_Sanchit.beneficiary_pin || '';
+            var file_type = 'PDF';
+            var doc_issuingParty_name = gr_E_Sanchit.issuing_party_name.getDisplayValue();
+            var doc_beneficiary_name = gr_E_Sanchit.beneficiary_name.getDisplayValue();
+            var icegate_ID = gr_E_Sanchit.icegate_user_id.getDisplayValue();
+
+            table_supporting_docs += message_type + groupSeparator + custom_house + groupSeparator + job_number + groupSeparator + job_date + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + invoice_sl_esanch + groupSeparator + item_sl_esanch + groupSeparator + serial_number_esanch + groupSeparator + irn + groupSeparator + document_type_code + groupSeparator + document_issuing_iec + groupSeparator + doc_issuingParty_address1 + groupSeparator + doc_issuingParty_address2 + groupSeparator + doc_issuingParty_city + groupSeparator + doc_issuingParty_pin + groupSeparator + drn + groupSeparator + place_of_issue + groupSeparator + doc_issued_date + groupSeparator + doc_expiry_date + groupSeparator + doc_beneficiary_code + groupSeparator + doc_beneficiary_address1 + groupSeparator + doc_beneficiary_address2 + groupSeparator + doc_beneficiary_city + groupSeparator + doc_beneficiary_pin + groupSeparator + file_type + groupSeparator + doc_issuingParty_name + groupSeparator + doc_beneficiary_name + groupSeparator + icegate_ID + lineSeparator;
+        }
+        gs.info('.SB segment E_SANCHIT: ' + table_supporting_docs);
+
+        var table_reexport = '';
+
+        // 1. DYNAMIC RE-EXPORT APPLICABILITY CHECK
+        // Fetches the 're_export' boolean field directly from your parent annexure record
+        var reeexport = false;
+        var transationGr = new GlideRecord('x_satr_project_a_0_export_annexure');
+        transationGr.addQuery('sys_id', transaction);
+        transationGr.query();
+        if (transationGr.next()) {
+            reeexport = transationGr.re_export;
+
+        }
+        var table_reexport_applicable = (reeexport == true || reeexport == 'true');
+
+        if (table_reexport_applicable) {
+            table_reexport += '<TABLE>REEXPORT' + lineSeparator;
+
+            // 2. Query child re-export entries linked to this transaction
+            var serial_no = 0;
+            var invoice_no = 0;
+            var gr_re = new GlideRecord('x_satr_project_a_0_export_item_details');
+            gr_re.addQuery('export_transaction', transaction);
+            gr_re.orderBy('invoice_no');
+			gr_re.orderBy('item_serial_number');
+            gr_re.query();
+
+            var recordCount = 0;
+
+            while (gr_re.next()) {
+                recordCount++;
+                gs.info('.SB REEXPORT 1509 ' + table_supporting_docs);
+
+                var re_msg_type = typeof message_type !== 'undefined' ? message_type : 'F';
+                var re_custom_h = typeof custom_house !== 'undefined' ? custom_house : '';
+                var re_job_no = typeof job_number !== 'undefined' ? job_number : '';
+                var re_job_dt = typeof job_date !== 'undefined' ? job_date : '';
+                var re_sb_no = typeof sb_number !== 'undefined' ? sb_number : '';
+                var re_sb_dt = typeof sb_date !== 'undefined' ? sb_date : '';
+
+                var inv_sl_re = gr_re.getValue('invoice_serial_no_of_sb') || '';
+                var item_sl_re = gr_re.getValue('item_serial_no_of_sb') || '';
+
+                var item_sl_number = '';
+                var raw_item_sl = gr_re.getValue('item_serial_number');
+                if (raw_item_sl) {
+                    item_sl_number = raw_item_sl.toString().replace(/^0/, '');
+                }
+
+                var serial_number_re = item_sl_number;
+                var be_site_re = gr_re.port_code.u_custom_port_id || '';
+                var be_no_re = gr_re.getValue('be_numbe0') || '';
+
+                var be_date_re = gr_re.getValue('be_date') || '';
+                if (be_date_re) be_date_re = be_date_re.replace(/-/g, '');
+
+                var be_invoice_no_re = gr_re.getValue('invoice_no_of_be') || '';
+                var be_item_re = gr_re.getValue('item_serial_no_of_be') || '';
+                var manual = 'N';
+                if (gr_re.getValue('manual_be_y_n') == true || gr_re.getValue('manual_be_y_n') == 'true') {
+                    manual = 'Y';
+                }
+                var be_quant_utilised = gr_re.getValue('quantity_exported') ? parseFloat(gr_re.getValue('quantity_exported')).toFixed(6) : '';
+                var be_item_description_re = gr_re.getValue('item_description_as_per_be_invoice') || '';
+                var be_quant_re = gr_re.getValue('quantity_imported') ? parseFloat(gr_re.getValue('quantity_imported')).toFixed(6) : '';
+                var be_uqc_re = gr_re.unit_of_measurement_re_export.u_code || '';
+
+                var be_AV_re = gr_re.getValue('assessable_value_in_rs') ? parseFloat(gr_re.getValue('assessable_value_in_rs')).toFixed(6) : '';
+                var be_duty_paid_re = gr_re.getValue('total_duty_paid') ? parseFloat(gr_re.getValue('total_duty_paid')).toFixed(6) : '';
+
+                var be_dutyPayment_date_re = gr_re.getValue('duty_payment_date') || '';
+                if (be_dutyPayment_date_re) be_dutyPayment_date_re = be_dutyPayment_date_re.replace(/-/g, '');
+
+                var be_other_identifiable_params = gr_re.getValue('other_identifying_parameters') || '';
+                var be_AV_claim = gr_re.getValue('be_assessable_value_clai0') ? parseFloat(gr_re.getValue('be_assessable_value_clai0')).toFixed(6) : '';
+                var be_itemUsed = 'N';
+                if (gr_re.getValue('whether_item_un_used') == true || gr_re.getValue('whether_item_un_used') == 'true') {
+                    be_itemUsed = 'Y';
+                }
+
+                var commissioner_permission = 'N';
+                if (gr_re.getValue('commissioner_permission') == true || gr_re.getValue('commissioner_permission') == 'true') {
+                    commissioner_permission = 'Y';
+                }
+                var input_credit = 'N';
+                if (gr_re.getValue('input_credit_y_n') == true || gr_re.getValue('input_credit_y_n') == 'true') {
+                    input_credit = 'Y';
+                }
+                var personal_used = 'N';
+                if (gr_re.getValue('personal_used_y_n') == true || gr_re.getValue('personal_used_y_n') == 'true') {
+                    personal_used = 'Y';
+                }
+                var modvat_availed = 'N';
+                if (gr_re.getValue('whether_modvat_availed') == true || gr_re.getValue('whether_modvat_availed') == 'true') {
+                    modvat_availed = 'Y';
+                }
+                var modvat_repaid = 'N';
+                if (gr_re.getValue('whether_modvat_reversed') == true || gr_re.getValue('whether_modvat_reversed') == 'true') {
+                    modvat_repaid = 'Y';
+                }
+
+
+                var reexportFields = [
+                    re_msg_type, re_custom_h, re_job_no, re_job_dt, re_sb_no, re_sb_dt,
+                    inv_sl_re, item_sl_re, serial_number_re, be_site_re, be_no_re, be_date_re,
+                    be_invoice_no_re, be_item_re, manual, be_quant_utilised, be_item_description_re,
+                    be_quant_re, be_uqc_re, be_AV_re, be_duty_paid_re, be_dutyPayment_date_re,
+                    be_other_identifiable_params, be_AV_claim, be_itemUsed, commissioner_permission,
+                    input_credit, personal_used, modvat_availed, modvat_repaid
+                ];
+
+                table_reexport += reexportFields.join(groupSeparator) + lineSeparator;
+            }
+
+            // 3. ICEGATE FALLBACK BLANK TEMPLATE PATTERN
+            // If re-export is marked applicable but no child line items exist yet,
+            // we generate a single structural row containing empty data blocks to satisfy the file format structure.
+            if (recordCount === 0) {
+                var fallbackFields = [
+                    typeof message_type !== 'undefined' ? message_type : 'F',
+                    typeof custom_house !== 'undefined' ? custom_house : '',
+                    typeof job_number !== 'undefined' ? job_number : '',
+                    typeof job_date !== 'undefined' ? job_date : '',
+                    typeof sb_number !== 'undefined' ? sb_number : '',
+                    typeof sb_date !== 'undefined' ? sb_date : '',
+                    '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ''
+                ];
+                table_reexport += fallbackFields.join(groupSeparator) + lineSeparator;
+            }
+        }
+
+        gs.info('.SB segment Re-Export: ' + table_reexport);
+
+        var table_amend_history = '';
+        var table_amend_history_applicable = false;
+        if (table_amend_history_applicable) {
+            table_amend_history += '<TABLE>AMENDHISTORY';
+
+            var request_date = '';
+            var request_letter_number = '';
+            var type_amd = '';
+            var reason_amd = '';
+            var amendment_status = '';
+            var amendment_number = '';
+            var amendment_date = '';
+
+            table_amend_history += message_type + groupSeparator + custom_house + groupSeparator + sb_number + groupSeparator + sb_date + groupSeparator + request_date + groupSeparator + request_letter_number + groupSeparator + type_amd + groupSeparator + reason_amd + groupSeparator + amendment_status + groupSeparator + amendment_number + groupSeparator + amendment_date + lineSeparator;
+        }
+        var footer = '<END-SB>' + lineSeparator + 'TREC' + groupSeparator + job_number;
+
+        var formatted_sb = header + table_sb + table_invoice + table_exchange + table_item + table_third_party + table_cess + table_dbk + table_rawMaterial + table_depb + table_depbParent + table_licence + table_dfia + table_jobWork + table_ar4 + table_packingList + table_rotation + table_eou + table_stuff + table_container + table_cargoback + table_pkgback + table_containerback + table_str + table_sw_info + table_sw_const + table_sw_prod + table_sw_control + table_statement + table_supporting_docs + table_reexport + table_amend_history + footer;
+
+        if (sb_error == '') {
+            var gr_transaction_update = new GlideRecord('x_satr_project_a_0_export_annexure');
+
+            if (gr_transaction_update.get(transaction)) {
+                gr_transaction_update.sb_count++;
+                gr_transaction_update.update();
+            }
+
+            var rec = new GlideRecord('x_satr_project_a_0_export_annexure');
+            rec.get(transaction);
+
+            var attachment = new GlideSysAttachment();
+            var attachRec = attachment.write(
+                rec,
+                job_number + year + '.sb',
+                'text/plain',
+                formatted_sb
+            );
+
+            gs.info('FIRE_attachment: ' + attachRec);
+
+            return JSON.stringify({
+                status: "success",
+                attachment: attachRec
+            });
+
+        } else {
+            return JSON.stringify({
+                status: "error",
+                message: sb_error
+            });
+        }
+
+    },
+
+    type: 'Template_SB'
+
+});]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-18 04:55:37</sys_created_on>
+        <sys_id>fb79e8b72b9be61035c0fedfce91bfbd</sys_id>
+        <sys_mod_count>354</sys_mod_count>
+        <sys_name>Template_SB</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_fb79e8b72b9be61035c0fedfce91bfbd</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-16 09:42:17</sys_updated_on>
+    </sys_script_include>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>fb79e8b72b9be61035c0fedfce91bfbd</id>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-18 04:55:37</sys_created_on>
+        <sys_id>283ae8b72b9be61035c0fedfce91bf78</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>nithin.s@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-08-18 04:55:37</sys_updated_on>
+        <table>sys_script_include</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

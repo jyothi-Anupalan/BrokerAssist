@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description>Calculattion of balance quantity on change of actual quantity</description>
+        <field>quantity</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Calculation on Actual Quantity</name>
+        <order/>
+        <script><![CDATA[// function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+//     if (isLoading || newValue === '') {
+//         return;
+//     }
+
+//     g_form.hideErrorBox('utilized_quantity');
+//     var utilized_quantity_str = g_form.getValue('utilized_quantity').replace(/,/g, '');
+//     var actual_quantity_str = newValue.replace(/,/g, '');
+
+//     var utilized_quantity = parseFloat(utilized_quantity_str);
+//     var actual_quantity = parseFloat(actual_quantity_str);
+
+//     var balance_value = actual_quantity - utilized_quantity;
+
+//     if (balance_value < 0) {
+//         g_form.showErrorBox('quantity', 'Actual Quantity cannot be lesser than Utilized Quantity');
+//         g_form.clearValue('balance_quantity');
+//         return;
+//     }
+
+//     g_form.setValue('balance_quantity', balance_value.toFixed(4));
+
+//     if (g_form.getValue('balance_quantity') == 'NaN') {
+//         g_form.setValue('balance_quantity', '');
+//     }
+// }
+
+function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+   if (isLoading || newValue === '') {
+      return;
+   }
+
+   g_form.hideErrorBox('utilized_quantity');
+   g_form.hideErrorBox('quantity');
+
+   var utilized_quantity_str = g_form.getValue('utilized_quantity').replace(/,/g, '');
+   var quantity_str = newValue.replace(/,/g, '');
+
+   var utilized_quantity = parseFloat(utilized_quantity_str);
+   var quantity = parseFloat(quantity_str);
+
+   // If Actual is invalid, clear and exit
+   if (isNaN(quantity)) {
+       g_form.setValue('balance_quantity', '');
+       return;
+   }
+
+   // STEP 1: Immediately copy Actual to Balance
+   g_form.setValue('balance_quantity', quantity.toFixed(4));
+
+   // STEP 2: If Utilized is valid, recalculate balance
+   if (!isNaN(utilized_quantity)) {
+       var balance_value = quantity - utilized_quantity;
+
+       if (balance_value < 0) {
+           g_form.showErrorBox('quantity', 'Actual Quantity cannot be lesser than Utilized Quantity');
+           g_form.clearValue('balance_quantity');
+           return;
+       }
+
+       g_form.setValue('balance_quantity', balance_value.toFixed(4));
+   }
+
+   // Safety check
+   if (g_form.getValue('balance_quantity') == 'NaN') {
+       g_form.setValue('balance_quantity', '');
+   }
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>rathan.kumar@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-17 09:12:06</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>842192ff2b06e21035c0fedfce91bf1d</sys_id>
+        <sys_mod_count>11</sys_mod_count>
+        <sys_name>Calculation on Actual Quantity</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_842192ff2b06e21035c0fedfce91bf1d</sys_update_name>
+        <sys_updated_by>nishitha.kannan@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-19 10:59:16</sys_updated_on>
+        <table>x_satr_project_a_0_export_items</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

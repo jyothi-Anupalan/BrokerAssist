@@ -1,0 +1,606 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($scope, $rootScope, $timeout) {
+  var c = this;
+
+  // Initialize variables
+  c.showFilters = false;
+  c.data.selectedTable = c.data.selectedTable || 'x_satr_project_a_0_transaction';
+
+  // Date range options
+  c.dateRanges = [
+    { value: '', label: 'Date Range' },
+    { value: 'today', label: 'Today' },
+    { value: 'yesterday', label: 'Yesterday' },
+    { value: 'this_week', label: 'This Week' },
+    { value: 'last_week', label: 'Last Week' },
+    { value: 'this_month', label: 'This Month' },
+    { value: 'last_month', label: 'Last Month' },
+    { value: 'last_3_months', label: 'Last 3 Months' },
+    { value: 'custom', label: 'Custom Date' }
+  ];
+	  c.dateRanges2 = [
+    { value: '', label: 'BE Date' },
+    { value: 'today', label: 'Today' },
+    { value: 'yesterday', label: 'Yesterday' },
+    { value: 'this_week', label: 'This Week' },
+    { value: 'last_week', label: 'Last Week' },
+    { value: 'this_month', label: 'This Month' },
+    { value: 'last_month', label: 'Last Month' },
+    { value: 'last_3_months', label: 'Last 3 Months' },
+    { value: 'custom', label: 'Custom Date' }
+  ];
+
+  // Load dynamic choices from server response
+  c.data.bill_of_entry_options = c.data.bill_of_entry_choices || [];
+  c.data.modeoftransport1 = c.data.mode_of_transport_choices || [];
+
+  // Toggle filter visibility
+  c.toggleFilters = function() {
+    c.showFilters = !c.showFilters;
+  };
+
+  // Handle table change
+  c.onTableChange = function() {
+    c.server.update({ table: 'x_satr_project_a_0_transaction' }).then(function(response) {
+      c.data.bill_of_entry_options = response.data.bill_of_entry_choices || [];
+      c.data.modeoftransport1 = response.data.mode_of_transport_choices || [];
+      c.applyFilters();
+    });
+  };
+
+  // Handle date range change
+  c.onDateRangeChange = function() {
+    if (c.data.dateRange === 'custom') {
+      $timeout(function() {
+        var datePicker = document.querySelector('.calendar-container input');
+        if (datePicker) datePicker.focus();
+      }, 100);
+    } else if (c.data.dateRange) {
+      c.data.dateDue = '';
+      c.applyFilters();
+    }
+  };
+
+  // Handle date picker change
+  c.onDatePickerChange = function() {
+    if (c.data.dateDue) {
+      var dateOnly = c.data.dateDue.split('T')[0];
+      c.dateRanges[c.dateRanges.length - 1].label = 'Custom: ' + dateOnly;
+      c.applyFilters();
+    }
+  };
+
+  // Apply filters (debounced)
+  c.applyFilters = function() {
+  if (c.applyFiltersTimeout)
+    $timeout.cancel(c.applyFiltersTimeout);
+
+  c.applyFiltersTimeout = $timeout(function() {
+    c.server.update({
+      table: c.data.selectedTable,
+      jobnumber: c.data.jobnumber,
+      In_bound: c.data.In_bound,
+			benum:c.data.benum,
+      branch: c.data.branch,
+      //bill_of_entry: c.data.bill_of_entry,
+      modeoftransport: c.data.modeoftransport,
+
+      // ✅ NEW FILTERS
+      port_of_landing: c.data.port_of_landing,
+			port_of_destination:c.data.port_of_destination,
+			custom_house: c.data.custom_house,
+      //country: c.data.country,
+      //country_of_origin: c.data.country_of_origin,
+
+      dateRange: c.data.dateRange,
+			dateRange2: c.data.dateRange2,
+      dateDue: c.data.dateDue
+    }).then(function() {
+      $rootScope.$broadcast(
+        'data_table.setFilter',
+        c.data.dataTableWidget.filter
+      );
+    });
+  }, 400);
+};
+
+
+  // Clear all filters
+ c.clearFilters = function() {
+  c.data.jobnumber = '';
+  c.data.organization_name = '';
+  c.data.branch = '';
+	 c.data.benum='';
+  //c.data.bill_of_entry = '';
+  c.data.modeoftransport = '';
+
+  // ✅ NEW
+  c.data.port_of_landing = '';
+	 c.data.port_of_destination='';
+	 c.data.custom_house='';
+  //c.data.country = '';
+  //c.data.country_of_origin = '';
+
+  c.data.dateDue = '';
+  c.data.dateRange = '';
+	 c.data.dateDue2 = '';
+  c.data.dateRange2 = '';
+  c.dateRanges[c.dateRanges.length - 1].label = 'Custom Date';
+	 c.dateRanges2[c.dateRanges2.length - 1].label = 'Custom Date';
+
+  c.applyFilters();
+};
+
+};
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.filters-container {
+  padding: 9px;
+  background: #f8f9fa;
+  border-radius: 6px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+  margin-bottom: 12px;
+  transition: all 0.3s ease;
+}
+
+.filters-container.expanded {
+  background: #f1f5f9;
+}
+
+.filter-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 4px;
+  color: #4a90e2;
+  font-weight: 500;
+  margin-bottom: 6px;
+  width: fit-content;
+  font-size: 14px;
+}
+
+.filter-toggle:hover {
+  background-color: #e1e8ed;
+}
+
+.filter-toggle svg {
+  transition: transform 0.3s ease;
+}
+
+.filters-container.expanded .filter-toggle svg {
+  transform: rotate(180deg);
+}
+
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.filter-select, .filter-date {
+  flex: 1 1 120px;
+  min-width: 110px;
+  max-width: 135px;
+  padding: 6px 10px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  height: 34px;
+  font-size: 13px;
+  background-color: white;
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+}
+
+.filter-select:focus, .filter-date:focus {
+  border-color: #4a90e2;
+  box-shadow: 0 0 0 2px rgba(74,144,226,0.2);
+  outline: none;
+}
+
+.date-range-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  /* Remove or increase max-width to fit the side-by-side inputs */
+  max-width: none;
+}
+
+.calendar-container {
+  flex: 1 1 120px;
+}
+
+.filter-btn {
+  flex: 0 0 auto;
+  background-color: #4a90e2;
+  color: white;
+  border: none;
+  padding: 6px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  height: 34px;
+  transition: all 0.2s ease;
+}
+
+.filter-btn:hover {
+  background-color: #3a7bc8;
+}
+
+.btn-clear {
+  flex: 0 0 auto;
+  background: none;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #6c757d;
+  transition: all 0.2s ease;
+  padding: 0;
+}
+
+.btn-clear:hover {
+  background-color: #f1f1f1;
+  color: #dc3545;
+  border-color: #dc3545;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.7;
+  padding: 2px;
+  border-radius: 2px;
+  background-color: #f1f1f1;
+}
+
+@media (max-width: 768px) {
+  .filters {
+    gap: 6px;
+  }
+  
+  .filter-select, .filter-date, .date-range-picker {
+    min-width: 100%;
+    max-width: 100%;
+  }
+  
+  .filter-btn {
+    flex: 1 1 auto;
+  }
+}
+.date-row {
+  display: flex;
+  gap: 15px;           /* Space between the 'From' group and 'To' group */
+  align-items: center; 
+}
+
+.date-field {
+  display: flex;       /* CRITICAL: Must be flex for direction to work */
+  flex-direction: row; 
+  align-items: center; /* Vertically centers label with the input box */
+  white-space: nowrap; /* Prevents "From" or "To" from wrapping to a new line */
+}
+
+.date-field label {
+  font-size: 14px;
+  margin: 0 8px 0 0;   /* Space between text and input box */
+  color: #666;
+  font-weight: 500;
+}
+
+/* Fix the container width so it doesn't overlap the Apply button */
+.calendar-container {
+  flex: 0 0 auto;      /* Prevents it from being squeezed or overlapping */
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>inbound_exbound</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>InBound/Exbound</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.Customer Support,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.agent,x_satr_project_a_0.special agent</roles>
+        <script><![CDATA[(function () {
+  data = data || {};
+  input = input || {};
+  options = options || {};
+
+  var tableName = 'x_satr_project_a_0_transaction';
+
+  /* ================= DATA TABLE CONFIG ================= */
+
+  data.dataTableWidget = {
+    table: tableName,
+    filter: buildFilter(),
+    view: options.view || '',
+    show_new: (options.show_new !== undefined) ? options.show_new : true,
+    show_breadcrumbs: true,
+    show_keywords: true,
+    enable_filter: true
+  };
+
+  /* ================= CHOICE LISTS ================= */
+
+  data.bill_of_entry_choices = getChoices(tableName, 'type_of_bill_of_entry');
+  data.mode_of_transport_choices = getChoices(
+    tableName,
+    'x_satr_project_a_0_mode_of_transport_air_sea'
+  );
+
+  /* ================= FILTER BUILDER ================= */
+
+  function buildFilter() {
+    var filter = '';
+
+    if (input.jobnumber)
+      filter += 'numberCONTAINS' + input.jobnumber;
+
+    if (input.In_bound) {
+      if (filter) filter += '^';
+      filter += 'into_bond_numberCONTAINS' + input.In_bound;
+    }
+		if(input.benum)
+			{
+				if(filter) filter+='^';
+				filter+='be_numberCONTAINS'+input.benum;
+      }
+
+    if (input.branch) {
+      if (filter) filter += '^';
+      filter += 'x_satr_project_a_0_importer_nameLIKE' + input.branch;
+    }
+
+    if (input.bill_of_entry) {
+      if (filter) filter += '^';
+      filter += 'type_of_bill_of_entry=' + input.bill_of_entry;
+    }
+
+    if (input.modeoftransport) {
+      if (filter) filter += '^';
+      filter += 'x_satr_project_a_0_mode_of_transport_air_sea=' + input.modeoftransport;
+    }
+
+    /* ========= NEW TEXT FILTERS ========= */
+
+    if (input.port_of_landing) {
+      if (filter) filter += '^';
+      filter += 'x_satr_project_a_0_port_of_shipmentLIKE' + input.port_of_landing;
+    }
+		if (input.port_of_destination) {
+      if (filter) filter += '^';
+      filter += 'x_satr_project_a_0_port_of_originLIKE' + input.port_of_destination;
+    }
+
+    if (input.country) {
+      if (filter) filter += '^';
+      filter += 'countryLIKE' + input.country;
+    }
+
+    if (input.country_of_origin) {
+      if (filter) filter += '^';
+      filter += 'x_satr_project_a_0_country_of_origin_if_same_for_all_goods_of_consignmentLIKE' + input.country_of_origin;
+    }
+		
+		if (input.custom_house) {
+      if (filter) filter += '^';
+      filter += 'x_satr_project_a_0_cha_nameLIKE' + input.custom_house;
+    }
+
+    /* ========= DATE FILTER ========= */
+
+    if (input.dateRange && input.dateRange !== 'custom') {
+      var rangeFilter = getDateRangeFilter(input.dateRange);
+      if (rangeFilter) {
+        if (filter) filter += '^';
+        filter += rangeFilter;
+      }
+    } else if (input.dateDue1 && input.dateDue2) {
+     
+      if (filter) filter += '^';
+     var d = input.dateDue1.split('T')[0];
+			var d1=input.dateDue2.split('T')[0];
+			var dateSplit1 = d.split('-');
+			var dateSplit2=d1.split('-');
+			dateSplit1[2] = parseInt(dateSplit1[2]) +1;
+			dateSplit2[2] = parseInt(dateSplit2[2]) +1;
+
+			//gs.addInfoMessage("Date arry : "+ dateSplit);
+			var dateOnly1 = dateSplit1.join('-');
+			var dateOnly2 = dateSplit2.join('-');
+			//gs.addErrorMessage(dateOnly1);
+			//gs.addErrorMessage(dateOnly2);
+      filter +=
+        'sys_created_onBETWEENjavascript:gs.dateGenerate("' +
+        dateOnly1 + '","00:00:00")@javascript:gs.dateGenerate("' +
+        dateOnly2 + '","23:59:59")';
+		}
+
+    return filter || options.filter || '';
+  }
+
+  /* ================= CHOICE FETCH ================= */
+
+  function getChoices(table, element) {
+    var choices = [];
+    var gr = new GlideRecord('sys_choice');
+    gr.addQuery('name', table);
+    gr.addQuery('element', element);
+    gr.orderBy('sequence');
+    gr.query();
+
+    while (gr.next()) {
+      choices.push({
+        label: gr.getValue('label'),
+        value: gr.getValue('value')
+      });
+    }
+    return choices;
+  }
+
+  /* ================= DATE RANGE HELPER ================= */
+
+  function getDateRangeFilter(range) {
+    switch (range) {
+      case 'today':
+        return 'sys_created_onONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()';
+      case 'yesterday':
+        return 'sys_created_onONYesterday@javascript:gs.beginningOfYesterday()@javascript:gs.endOfYesterday()';
+      case 'this_week':
+        return 'sys_created_onONThis week@javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()';
+      case 'last_week':
+        return 'sys_created_onONLast week@javascript:gs.beginningOfLastWeek()@javascript:gs.endOfLastWeek()';
+      case 'this_month':
+        return 'sys_created_onONThis month@javascript:gs.beginningOfThisMonth()@javascript:gs.endOfThisMonth()';
+      case 'last_month':
+        return 'sys_created_onONLast month@javascript:gs.beginningOfLastMonth()@javascript:gs.endOfLastMonth()';
+      case 'last_3_months':
+        return 'sys_created_onONLast 3 months@javascript:gs.beginningOfLast3Months()@javascript:gs.endOfLast3Months()';
+      default:
+        return '';
+    }
+  }
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2025-12-24 06:49:08</sys_created_on>
+        <sys_id>5faf84052b8a725035c0fedfce91bf42</sys_id>
+        <sys_mod_count>33</sys_mod_count>
+        <sys_name>InBound/Exbound</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_5faf84052b8a725035c0fedfce91bf42</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-03-31 06:24:46</sys_updated_on>
+        <template><![CDATA[<div>
+    <!-- Filter Section -->
+  <div class="filters-container" ng-class="{'expanded': c.showFilters}">
+    <div class="filter-toggle" ng-click="c.toggleFilters()">
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+        <path d="M6 10.5a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 0 1h-3a.5.5 0 0 1-.5-.5zm-2-3a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7a.5.5 0 0 1-.5-.5zm-2-3a.5.5 0 0 1 .5-.5h11a.5.5 0 0 1 0 1h-11a.5.5 0 0 1-.5-.5z"/>
+      </svg>
+      <span>Filters</span>
+    </div>
+    
+    <div class="filters flex gap-2 items-center" ng-show="c.showFilters">
+      <!-- Job Number -->
+      <input type="text" ng-model="c.data.jobnumber" 
+             ng-change="c.applyFilters()"
+             placeholder="Job Number"
+             class="form-control filter-select">
+      
+			 <!-- In_Bound Number -->
+      <input type="text" ng-model="c.data.In_bound" 
+             ng-change="c.applyFilters()"
+             placeholder="Inbound Number"
+             class="form-control filter-select">
+      <!--BE Number-->
+      <input type="text" ng-model="c.data.benum"
+             ng-change="c.applyFilters()"
+             placeholder="BE Number"
+             class="form-control filter-select">
+      
+      <!-- Mode of Transport -->
+      <select ng-model="c.data.modeoftransport"
+              ng-change="c.applyFilters()"
+              class="form-control filter-select">
+        <option value="">Mode of Transport</option>
+        <option ng-repeat="mode in c.data.modeoftransport1" value="{{mode.value}}">
+          {{mode.label}}
+        </option>
+      </select>
+      
+      <!-- Branch -->
+      <input type="text" ng-model="c.data.branch" 
+             ng-change="c.applyFilters()"
+             placeholder="Branch Serial Number"
+             class="form-control filter-select">
+      
+      <!-- Custom House -->
+      <input type="text" ng-model="c.data.custom_house" 
+             ng-change="c.applyFilters()"
+             placeholder="Custom House"
+             class="form-control filter-select">
+      
+      <!-- Port of Landing -->
+      <input type="text" ng-model="c.data.port_of_landing"
+             ng-change="c.applyFilters()"
+             placeholder="Port of Loading"
+             class="form-control filter-select">
+      
+      <!-------Port of Destination----->
+      <input type="text" ng-model="c.data.port_of_destination"
+       ng-change="c.applyFilters()"
+       placeholder="Port of Destination"
+       class="form-control filter-select">
+
+      <!-- Date Range Picker -->
+      <div class="date-range-picker">
+  <select ng-model="c.data.dateRange" class="form-control filter-select"
+          ng-change="c.onDateRangeChange()">
+    <option ng-repeat="range in c.dateRanges" value="{{range.value}}">
+      {{range.label}}
+    </option>
+  </select>
+
+  <div class="calendar-container" ng-show="c.data.dateRange === 'custom'">
+    
+    <div class="date-row">
+      <div class="date-field">
+        <label style="display:flex;">
+          From
+        </label>
+       
+        <input type="date"
+               ng-model="c.data.dateDue1"
+               class="form-control filter-date"
+               ng-change="c.onDatePickerChange()" />
+      </div>
+
+      <div class="date-field">
+  
+          <label style="display:flex;">To</label>
+        
+        <input type="date"
+               ng-model="c.data.dateDue2"
+               class="form-control filter-date"
+               ng-change="c.onDatePickerChange()" />
+      </div>
+    </div>
+
+  </div>
+</div>
+
+     <button class="btn btn-primary1 filter-btn" ng-click="c.applyFilters()">Apply</button>
+      <button class="btn btn-clear" ng-click="c.clearFilters()" title="Clear all">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+          <path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z"/>
+          <path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708z"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <sp-widget widget="c.dataTableWidget"></sp-widget>
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

@@ -1,0 +1,2239 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller() {
+
+    var c = this;
+
+
+    // ============================================================
+    // WAITING ON YOU - SELECTED ROW (blue outline)
+    // ============================================================
+
+    c.selectedItemId = '';
+
+    c.selectItem = function(item) {
+
+        c.selectedItemId = (c.selectedItemId === item.id) ? '' : item.id;
+
+    };
+
+
+    // In hand / Awaiting Customs rows share the same single selection.
+    c.selectLaneItem = function(lane, item) {
+
+        var key = lane.key + ':' + item.id;
+
+        c.selectedItemId = (c.selectedItemId === key) ? '' : key;
+
+    };
+
+
+    // ============================================================
+    // PIPELINES - "At stage" / "Reached" toggle
+    // At stage : jobs sitting at the stage now
+    // Reached  : jobs at this stage or any later stage
+    // Bar      : value as a share of all jobs in the pipeline
+    // ============================================================
+
+    c.pipelineMode = 'stage';
+
+    function pipelineTotal(pipe) {
+
+        var total = 0;
+
+        angular.forEach(pipe.stages, function(st) {
+
+            total += parseInt(st.count, 10) || 0;
+
+        });
+
+        return total;
+
+    }
+
+    c.stageValue = function(pipe, index) {
+
+        if (c.pipelineMode !== 'reached') {
+
+            return parseInt(pipe.stages[index].count, 10) || 0;
+
+        }
+
+        var reached = 0;
+
+        for (var i = index; i < pipe.stages.length; i++) {
+
+            reached += parseInt(pipe.stages[i].count, 10) || 0;
+
+        }
+
+        return reached;
+
+    };
+
+    c.stageWidth = function(pipe, index) {
+
+        var total = pipelineTotal(pipe);
+
+        return total ? Math.round(c.stageValue(pipe, index) / total * 100) : 0;
+
+    };
+
+
+    // ============================================================
+    // LOOK UP A SHIPMENT - one reference per line
+    // ============================================================
+
+    c.lookupText = '';
+
+    c.lookupRefs = [];
+
+    c.trackLookup = function() {
+
+        c.lookupRefs = (c.lookupText || '').split(/\r?\n/)
+            .map(function(line) { return line.trim(); })
+            .filter(function(line) { return !!line; });
+
+    };
+
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* Reference design font (Inter) - loaded by the &lt;link&gt; at the top of
+   the HTML template and forced here, because the portal theme was
+   replacing it with its own font. */
+
+.tsc-row,
+.tsc-row *,
+.tsc-wait-card,
+.tsc-wait-card *,
+.tsc-lane-row,
+.tsc-lane-row * {
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+/* =========================================================
+   TRACK - SCORE CARDS
+   ========================================================= */
+
+.tsc-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 18px;
+    margin: 12px 0;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif;
+}
+
+.tsc-card {
+    min-width: 0;
+    padding: 14px 16px 16px 16px;
+    background: #FFFFFF;
+    border: 1px solid #E3E7EE;
+    border-radius: 10px;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+    box-sizing: border-box;
+}
+
+.tsc-label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 18px;
+    color: #3B4556;
+}
+
+.tsc-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    background: #2F6FD0;
+    flex: 0 0 auto;
+}
+
+.tsc-value {
+    margin-top: 8px;
+    font-size: 29px;
+    font-weight: 700;
+    line-height: 34px;
+    letter-spacing: -0.3px;
+    color: #111827;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tsc-tone-red {
+    color: #B42318;
+}
+
+.tsc-tone-dark {
+    color: #111827;
+}
+
+.tsc-tone-amber {
+    color: #A15C07;
+}
+
+.tsc-sub {
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 17px;
+    color: #7A8699;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+@media (max-width: 1100px) {
+    .tsc-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 560px) {
+    .tsc-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+
+/* =========================================================
+   WAITING ON YOU - ACTION LIST
+   ========================================================= */
+
+.tsc-wait-card {
+    margin: 16px 0;
+    padding: 18px 18px 16px 18px;
+    background: #FFFFFF;
+    border: 1px solid #E3E7EE;
+    border-radius: 10px;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif;
+    box-sizing: border-box;
+}
+
+.tsc-wait-card *,
+.tsc-wait-card *::before,
+.tsc-wait-card *::after {
+    box-sizing: border-box;
+}
+
+.tsc-wait-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.tsc-pill-action {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 5px;
+    background: #FDECEA;
+    color: #C0352B;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+}
+
+.tsc-wait-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #111827;
+}
+
+.tsc-wait-intro {
+    margin: 6px 0 14px 0;
+    font-size: 13px;
+    line-height: 18px;
+    color: #7A8699;
+}
+
+.tsc-wait-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.tsc-wait-item {
+    padding: 13px 16px 14px 16px;
+    background: #FCECEB;
+    border: 1px solid #F2D4D1;
+    border-left: 3px solid #C0352B;
+    border-radius: 8px;
+    cursor: pointer;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tsc-wait-item:hover {
+    border-color: #B9A3A1;
+    border-left-color: #C0352B;
+}
+
+.tsc-wait-item.selected,
+.tsc-wait-item.selected:hover {
+    border: 2px solid #2F6FD0;
+    border-left: 3px solid #C0352B;
+    box-shadow: 0 0 0 2px rgba(47, 111, 208, 0.12);
+}
+
+.tsc-wait-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.tsc-dir {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 12px;
+    font-size: 13.5px;
+    font-weight: 600;
+}
+
+.tsc-dir-import {
+    background: #E3EAF8;
+    color: #3A66C4;
+}
+
+.tsc-dir-export {
+    background: #DCEFEA;
+    color: #1F7A64;
+}
+
+.tsc-wait-no {
+    font-size: 14.5px;
+    color: #4B5565;
+}
+
+.tsc-wait-flag {
+    font-size: 13px;
+    font-weight: 700;
+    color: #B42318;
+}
+
+.tsc-wait-issue {
+    margin-top: 10px;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 21px;
+    color: #111827;
+}
+
+.tsc-wait-action {
+    margin-top: 5px;
+    font-size: 14.5px;
+    line-height: 20px;
+    color: #1F2937;
+}
+
+.tsc-wait-meta {
+    margin-top: 8px;
+    font-size: 13.5px;
+    line-height: 19px;
+    color: #7A8699;
+}
+
+.tsc-wait-ref {
+    font-weight: 600;
+    color: #4B5565;
+}
+
+.tsc-wait-sep {
+    margin: 0 6px;
+    color: #A0AABA;
+}
+
+.tsc-wait-over {
+    margin-left: 12px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #B42318;
+}
+
+.tsc-wait-empty {
+    padding: 14px;
+    font-size: 13.5px;
+    color: #7A8699;
+}
+
+
+/* =========================================================
+   IN HAND | AWAITING CUSTOMS OR A PGA - TWO LANES
+   ========================================================= */
+
+.tsc-lane-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    margin: 16px 0;
+    align-items: stretch;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif;
+}
+
+.tsc-lane-card {
+    min-width: 0;
+    padding: 18px 18px 16px 18px;
+    background: #FFFFFF;
+    border: 1px solid #E3E7EE;
+    border-radius: 10px;
+    box-sizing: border-box;
+}
+
+.tsc-lane-card *,
+.tsc-lane-card *::before,
+.tsc-lane-card *::after {
+    box-sizing: border-box;
+}
+
+.tsc-lane-tag {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 5px;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+}
+
+.tsc-lane-blue .tsc-lane-tag {
+    background: #E6EEFB;
+    color: #2F6FD0;
+}
+
+.tsc-lane-amber .tsc-lane-tag {
+    background: #FDF1D3;
+    color: #A0620A;
+}
+
+.tsc-lane-item {
+    padding: 13px 16px 14px 16px;
+    border: 1px solid #DFE5EE;
+    border-left: 3px solid #2F6FD0;
+    border-radius: 8px;
+    background: #F8FAFD;
+    cursor: pointer;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tsc-lane-amber .tsc-lane-item {
+    border-color: #ECE3D2;
+    border-left-color: #D4891A;
+    background: #FFFCF7;
+}
+
+.tsc-lane-item:hover {
+    border-color: #AEB8C7;
+    border-left-color: #2F6FD0;
+}
+
+.tsc-lane-amber .tsc-lane-item:hover {
+    border-color: #CBBFA8;
+    border-left-color: #D4891A;
+}
+
+.tsc-lane-item.selected,
+.tsc-lane-amber .tsc-lane-item.selected {
+    border: 2px solid #2F6FD0;
+    border-left-width: 3px;
+    box-shadow: 0 0 0 2px rgba(47, 111, 208, 0.12);
+}
+
+.tsc-lane-amber .tsc-lane-item.selected {
+    border-left-color: #D4891A;
+}
+
+/* FLAG PILLS (held / preferential duty / demurrage / past target) */
+
+.tsc-flag-pill,
+.tsc-over-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 5px;
+    font-size: 12.5px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.tsc-flag-grey {
+    background: #EEF0F4;
+    color: #4B5565;
+}
+
+.tsc-flag-amber {
+    background: #FDF3D5;
+    color: #8F5A06;
+}
+
+.tsc-flag-red,
+.tsc-over-pill {
+    background: #FDECEA;
+    color: #B42318;
+}
+
+.tsc-over-pill {
+    margin-left: 8px;
+    height: 20px;
+    padding: 0 6px;
+    vertical-align: 1px;
+}
+
+@media (max-width: 1100px) {
+    .tsc-lane-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+
+/* =========================================================
+   IN HAND | AWAITING CUSTOMS - COMPACT SIZE (~78%)
+   Same scale as Waiting on you: the reference design sizes x0.78,
+   because the portal renders this widget ~1.28x larger.
+   Scoped to the two lane cards; !important so the theme can't win.
+   ========================================================= */
+
+.tsc-lane-row {
+    gap: 14px !important;
+    margin: 12px 0 !important;
+}
+
+.tsc-lane-card {
+    padding: 14px 14px 12px 14px !important;
+    border-radius: 8px !important;
+}
+
+.tsc-lane-card .tsc-wait-head {
+    gap: 8px !important;
+}
+
+.tsc-lane-card .tsc-lane-tag {
+    height: 19px !important;
+    padding: 0 6px !important;
+    border-radius: 4px !important;
+    font-size: 10px !important;
+    line-height: 19px !important;
+}
+
+.tsc-lane-card .tsc-wait-title {
+    font-size: 12.5px !important;
+    line-height: 16px !important;
+}
+
+.tsc-lane-card .tsc-wait-intro {
+    margin: 5px 0 11px 0 !important;
+    font-size: 10px !important;
+    line-height: 14px !important;
+}
+
+.tsc-lane-card .tsc-wait-list {
+    gap: 8px !important;
+}
+
+.tsc-lane-card .tsc-lane-item {
+    padding: 10px 12px 11px 12px !important;
+    border-radius: 6px !important;
+}
+
+.tsc-lane-card .tsc-wait-top {
+    gap: 8px !important;
+}
+
+.tsc-lane-card .tsc-dir {
+    height: 19px !important;
+    padding: 0 8px !important;
+    border-radius: 10px !important;
+    font-size: 10.5px !important;
+    line-height: 19px !important;
+}
+
+.tsc-lane-card .tsc-wait-no {
+    font-size: 11.5px !important;
+    line-height: 19px !important;
+}
+
+.tsc-lane-card .tsc-flag-pill {
+    height: 17px !important;
+    padding: 0 5px !important;
+    border-radius: 4px !important;
+    font-size: 10px !important;
+    line-height: 17px !important;
+}
+
+.tsc-lane-card .tsc-wait-issue {
+    margin-top: 8px !important;
+    font-size: 12.5px !important;
+    line-height: 16px !important;
+}
+
+.tsc-lane-card .tsc-wait-action {
+    margin-top: 4px !important;
+    font-size: 11.5px !important;
+    line-height: 15px !important;
+}
+
+.tsc-lane-card .tsc-wait-meta {
+    margin-top: 6px !important;
+    font-size: 10.5px !important;
+    line-height: 16px !important;
+}
+
+.tsc-lane-card .tsc-wait-meta span {
+    font-size: 10.5px !important;
+}
+
+.tsc-lane-card .tsc-wait-sep {
+    margin: 0 5px !important;
+}
+
+.tsc-lane-card .tsc-wait-meta .tsc-over-pill {
+    height: 16px !important;
+    margin-left: 6px !important;
+    padding: 0 5px !important;
+    border-radius: 4px !important;
+    font-size: 10px !important;
+    line-height: 16px !important;
+}
+
+
+/* =========================================================
+   SCORE CARDS + WAITING ON YOU - COMPACT SIZE (~78%)
+   The portal renders this widget ~1.28x larger than the
+   reference design, so these sizes are scaled down to match
+   the reference on screen. !important so the theme can't win.
+   Scoped to .tsc-row / .tsc-wait-card only.
+   ========================================================= */
+
+/* SCORE CARDS */
+
+.tsc-row {
+    gap: 14px !important;
+    margin: 10px 0 !important;
+}
+
+.tsc-row .tsc-card {
+    padding: 11px 12px 12px 12px !important;
+    border-radius: 8px !important;
+}
+
+.tsc-row .tsc-label {
+    gap: 6px !important;
+    font-size: 11px !important;
+    line-height: 14px !important;
+}
+
+.tsc-row .tsc-dot {
+    width: 7px !important;
+    height: 7px !important;
+}
+
+.tsc-row .tsc-value {
+    margin-top: 6px !important;
+    font-size: 22.5px !important;
+    line-height: 27px !important;
+}
+
+.tsc-row .tsc-sub {
+    margin-top: 4px !important;
+    font-size: 10px !important;
+    line-height: 13px !important;
+}
+
+/* WAITING ON YOU */
+
+.tsc-wait-card {
+    margin: 12px 0 !important;
+    padding: 14px 14px 12px 14px !important;
+    border-radius: 8px !important;
+}
+
+.tsc-wait-card .tsc-wait-head {
+    gap: 8px !important;
+}
+
+.tsc-wait-card .tsc-pill-action {
+    height: 19px !important;
+    padding: 0 6px !important;
+    border-radius: 4px !important;
+    font-size: 10px !important;
+    line-height: 19px !important;
+}
+
+.tsc-wait-card .tsc-wait-title {
+    font-size: 12.5px !important;
+    line-height: 16px !important;
+}
+
+.tsc-wait-card .tsc-wait-intro {
+    margin: 5px 0 11px 0 !important;
+    font-size: 10px !important;
+    line-height: 14px !important;
+}
+
+.tsc-wait-card .tsc-wait-list {
+    gap: 8px !important;
+}
+
+.tsc-wait-card .tsc-wait-item {
+    padding: 10px 12px 11px 12px !important;
+    border-radius: 6px !important;
+}
+
+.tsc-wait-card .tsc-wait-top {
+    gap: 8px !important;
+}
+
+.tsc-wait-card .tsc-dir {
+    height: 19px !important;
+    padding: 0 8px !important;
+    border-radius: 10px !important;
+    font-size: 10.5px !important;
+    line-height: 19px !important;
+}
+
+.tsc-wait-card .tsc-wait-no {
+    font-size: 11.5px !important;
+    line-height: 19px !important;
+}
+
+.tsc-wait-card .tsc-wait-flag {
+    font-size: 10px !important;
+    line-height: 19px !important;
+}
+
+.tsc-wait-card .tsc-wait-issue {
+    margin-top: 8px !important;
+    font-size: 12.5px !important;
+    line-height: 16px !important;
+}
+
+.tsc-wait-card .tsc-wait-action {
+    margin-top: 4px !important;
+    font-size: 11.5px !important;
+    line-height: 15px !important;
+}
+
+.tsc-wait-card .tsc-wait-meta {
+    margin-top: 6px !important;
+    font-size: 10.5px !important;
+    line-height: 15px !important;
+}
+
+.tsc-wait-card .tsc-wait-meta span {
+    font-size: 10.5px !important;
+}
+
+.tsc-wait-card .tsc-wait-sep {
+    margin: 0 5px !important;
+}
+
+.tsc-wait-card .tsc-wait-meta .tsc-wait-over {
+    margin-left: 9px !important;
+    font-size: 10px !important;
+}
+
+
+/* Keep each detail item ("open 2d 16h", "target 48 h") on one line -
+   long detail lines wrap between items, like the reference. */
+.tsc-wait-meta &gt; span {
+    display: inline-block !important;
+    white-space: nowrap !important;
+}
+
+
+/* Shown only when the Server Script is outdated (no data.lanes) */
+.tsc-setup-note {
+    margin: 12px 0;
+    padding: 10px 12px;
+    border: 1px dashed #D4891A;
+    border-radius: 6px;
+    background: #FFFBF2;
+    color: #8F5A06;
+    font-size: 12px;
+}
+
+
+/* =========================================================
+   COMING UP (NEXT 10 DAYS) | FREE TIME REMAINING
+   Reference design sizes x0.78 (same scale as the rest of this
+   widget in the portal). !important so the theme can't win.
+   ========================================================= */
+
+.tsc-soon-card {
+    min-width: 0;
+    padding: 14px 14px 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E3E7EE !important;
+    border-radius: 8px !important;
+    box-sizing: border-box;
+}
+
+.tsc-soon-card *,
+.tsc-soon-card *::before,
+.tsc-soon-card *::after {
+    box-sizing: border-box;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.tsc-soon-title {
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    line-height: 16px !important;
+    color: #111827 !important;
+}
+
+.tsc-soon-intro {
+    margin: 5px 0 9px 0 !important;
+    font-size: 10px !important;
+    line-height: 14.5px !important;
+    color: #7A8699 !important;
+}
+
+/* COMING UP ROWS */
+
+.tsc-soon-item {
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    padding: 7px 6px !important;
+    border-bottom: 1px solid #E9EDF2 !important;
+    cursor: pointer;
+    outline: none;
+    transition: background-color 0.15s ease;
+}
+
+.tsc-soon-item:last-child {
+    border-bottom: 0 !important;
+}
+
+.tsc-soon-item:hover,
+.tsc-soon-item.selected {
+    background: #EEF1F5 !important;
+}
+
+.tsc-date {
+    flex: 0 0 auto;
+    width: 50px !important;
+    height: 42px !important;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #E3E7EE;
+    border-radius: 5px !important;
+    background: #FFFFFF;
+}
+
+.tsc-date-day {
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    line-height: 17px !important;
+    color: #111827;
+}
+
+.tsc-date-mon {
+    margin-top: 2px !important;
+    font-size: 8.5px !important;
+    font-weight: 500 !important;
+    letter-spacing: 0.6px !important;
+    line-height: 11px !important;
+    color: #7A8699 !important;
+}
+
+.tsc-date-past {
+    border-color: #F0C7C3 !important;
+    background: #FDF5F4 !important;
+}
+
+.tsc-date-past .tsc-date-day {
+    color: #C0352B !important;
+}
+
+.tsc-date-today {
+    border-color: #2F6FD0 !important;
+    background: #F3F7FD !important;
+}
+
+.tsc-date-today .tsc-date-day {
+    color: #2F6FD0 !important;
+}
+
+.tsc-soon-body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.tsc-soon-what {
+    font-size: 11.5px !important;
+    font-weight: 400 !important;
+    line-height: 15px !important;
+    color: #111827 !important;
+}
+
+.tsc-soon-sub {
+    margin-top: 2px !important;
+    font-size: 10px !important;
+    line-height: 13px !important;
+    color: #7A8699 !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tsc-soon-value {
+    flex: 0 0 auto;
+    font-size: 11.5px !important;
+    font-weight: 700 !important;
+    color: #111827 !important;
+    white-space: nowrap;
+}
+
+/* FREE TIME ROWS */
+
+.tsc-free-list {
+    display: flex;
+    flex-direction: column;
+    gap: 13px !important;
+    padding: 0 2px;
+}
+
+.tsc-free-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 5px !important;
+}
+
+.tsc-free-label {
+    min-width: 0;
+    font-size: 11.5px !important;
+    line-height: 15px !important;
+    color: #1F2937 !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tsc-free-accrued {
+    color: #7A8699 !important;
+}
+
+.tsc-free-status {
+    flex: 0 0 auto;
+    font-size: 10.5px !important;
+    font-weight: 700 !important;
+    white-space: nowrap;
+}
+
+.tsc-free-red {
+    color: #B42318 !important;
+}
+
+.tsc-free-amber,
+.tsc-free-green {
+    font-size: 11px !important;
+    color: #111827 !important;
+}
+
+.tsc-free-track {
+    height: 6px !important;
+    border-radius: 3px !important;
+    background: #E8ECF1 !important;
+    overflow: hidden;
+}
+
+.tsc-free-fill {
+    height: 100%;
+    border-radius: 3px;
+}
+
+.tsc-fill-red {
+    background: #C0352B !important;
+}
+
+.tsc-fill-amber {
+    background: #A86A06 !important;
+}
+
+.tsc-fill-green {
+    background: #1F7A52 !important;
+}
+
+
+/* =========================================================
+   PIPELINES + LOOK UP A SHIPMENT
+   Reference design sizes x0.78 (same scale as the rest of this
+   widget in the portal). !important so the theme can't win.
+   ========================================================= */
+
+.tsc-pipe-card,
+.tsc-lookup-card {
+    min-width: 0;
+    padding: 14px 14px 13px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E3E7EE !important;
+    border-radius: 8px !important;
+    box-sizing: border-box;
+}
+
+.tsc-lookup-card {
+    margin: 12px 0 !important;
+}
+
+.tsc-pipe-card *,
+.tsc-lookup-card * {
+    box-sizing: border-box;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.tsc-pipe-head {
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: space-between !important;
+    gap: 10px !important;
+    margin-bottom: 12px !important;
+}
+
+.tsc-pipe-titleline {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+}
+
+.tsc-pipe-tag {
+    display: inline-flex;
+    align-items: center;
+    height: 19px !important;
+    padding: 0 6px !important;
+    border-radius: 4px !important;
+    font-size: 10px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.6px !important;
+}
+
+.tsc-pipe-blue .tsc-pipe-tag {
+    background: #E6EEFB !important;
+    color: #2F6FD0 !important;
+}
+
+.tsc-pipe-teal .tsc-pipe-tag {
+    background: #DCEFEA !important;
+    color: #1F7A64 !important;
+}
+
+.tsc-pipe-title {
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    color: #111827 !important;
+}
+
+.tsc-pipe-sub {
+    margin-top: 5px !important;
+    font-size: 10px !important;
+    line-height: 13px !important;
+    color: #7A8699 !important;
+}
+
+/* AT STAGE | REACHED toggle */
+
+.tsc-toggle {
+    flex: 0 0 auto;
+    display: inline-flex !important;
+    border: 1px solid #DDE2EA !important;
+    border-radius: 5px !important;
+    overflow: hidden;
+    background: #FFFFFF;
+}
+
+.tsc-toggle button {
+    height: 24px !important;
+    padding: 0 9px !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: #4B5565 !important;
+    font-size: 11px !important;
+    font-weight: 500 !important;
+    cursor: pointer;
+    outline: none;
+}
+
+.tsc-toggle button.active {
+    background: #2F6FD0 !important;
+    color: #FFFFFF !important;
+    font-weight: 600 !important;
+}
+
+/* STAGE TILES */
+
+.tsc-stage-grid {
+    display: grid !important;
+    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+}
+
+.tsc-stage {
+    min-width: 0;
+    padding: 10px 9px 11px 9px !important;
+    background: #F8FAFC !important;
+    border: 1px solid #E3E7EE !important;
+    border-radius: 6px !important;
+}
+
+.tsc-stage-no {
+    font-size: 9.5px !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.4px !important;
+    color: #7A8699 !important;
+}
+
+.tsc-stage-name {
+    min-height: 26px !important;
+    margin-top: 6px !important;
+    font-size: 11px !important;
+    font-weight: 500 !important;
+    line-height: 13px !important;
+    color: #1F2937 !important;
+    overflow-wrap: break-word;
+}
+
+.tsc-stage-count {
+    margin-top: 5px !important;
+    font-size: 20px !important;
+    font-weight: 700 !important;
+    line-height: 24px !important;
+    color: #111827 !important;
+}
+
+.tsc-stage-last .tsc-stage-count {
+    color: #6B7280 !important;
+}
+
+.tsc-stage-track {
+    margin-top: 9px !important;
+    height: 3px !important;
+    border-radius: 2px !important;
+    background: #E8ECF1 !important;
+    overflow: hidden;
+}
+
+.tsc-stage-fill {
+    height: 100%;
+    min-width: 2px;
+    border-radius: 2px;
+}
+
+.tsc-pipe-blue .tsc-stage-fill {
+    background: #2F6FD0 !important;
+}
+
+.tsc-pipe-teal .tsc-stage-fill {
+    background: #1F8A74 !important;
+}
+
+/* LOOK UP A SHIPMENT */
+
+.tsc-lookup-grid {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) 205px !important;
+    gap: 12px !important;
+    align-items: start !important;
+}
+
+.tsc-lookup-input {
+    width: 100% !important;
+    height: 90px !important;
+    min-height: 60px;
+    padding: 10px 12px !important;
+    background: #F8FAFC !important;
+    border: 1px solid #E3E7EE !important;
+    border-radius: 6px !important;
+    color: #1F2937 !important;
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace !important;
+    font-size: 12px !important;
+    line-height: 20px !important;
+    resize: vertical;
+    outline: none;
+}
+
+.tsc-lookup-input::placeholder {
+    color: #8A94A6 !important;
+    opacity: 1;
+}
+
+.tsc-lookup-input:focus {
+    border-color: #2F6FD0 !important;
+}
+
+.tsc-track-btn {
+    width: 100% !important;
+    height: 43px !important;
+    border: 0 !important;
+    border-radius: 6px !important;
+    background: #0F3B66 !important;
+    color: #FFFFFF !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    cursor: pointer;
+}
+
+.tsc-track-btn:hover {
+    background: #0B2F52 !important;
+}
+
+.tsc-lookup-note {
+    margin-top: 9px !important;
+    font-size: 11px !important;
+    line-height: 16.5px !important;
+    color: #8A94A6 !important;
+}
+
+.tsc-lookup-count {
+    margin-top: 6px !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    color: #2F6FD0 !important;
+}
+
+@media (max-width: 1100px) {
+    .tsc-stage-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    }
+
+    .tsc-lookup-grid {
+        grid-template-columns: 1fr !important;
+    }
+}
+
+
+/* =========================================================
+   MEASURE DEFINITIONS AND STATUTORY BASIS
+   Reference design sizes x0.78. !important so the theme can't win.
+   ========================================================= */
+
+.tsc-def-card {
+    margin: 12px 0 !important;
+    padding: 16px 16px 14px 16px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E3E7EE !important;
+    border-radius: 8px !important;
+    box-sizing: border-box;
+}
+
+.tsc-def-card * {
+    box-sizing: border-box;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.tsc-def-title {
+    margin-bottom: 9px !important;
+    font-size: 10.5px !important;
+    font-weight: 700 !important;
+    letter-spacing: 1px !important;
+    color: #1F2937 !important;
+}
+
+.tsc-def-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px !important;
+}
+
+.tsc-def-row {
+    display: grid !important;
+    grid-template-columns: 148px minmax(0, 1fr) !important;
+    gap: 12px !important;
+}
+
+.tsc-def-term {
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    line-height: 18px !important;
+    color: #111827 !important;
+}
+
+.tsc-def-text {
+    font-size: 11.5px !important;
+    line-height: 18px !important;
+    color: #4B5565 !important;
+}
+
+.tsc-def-text strong {
+    font-weight: 700 !important;
+    color: #111827 !important;
+}
+
+.tsc-def-note {
+    margin-top: 12px !important;
+    padding: 9px 11px !important;
+    background: #FDF6E7 !important;
+    border: 1px solid #F0D9A8 !important;
+    border-radius: 6px !important;
+    font-size: 10.5px !important;
+    line-height: 17px !important;
+    color: #8F5A06 !important;
+}
+
+.tsc-def-note strong {
+    font-weight: 700 !important;
+    color: #7A4C05 !important;
+}
+
+@media (max-width: 700px) {
+    .tsc-def-row {
+        grid-template-columns: 1fr !important;
+        gap: 0 !important;
+    }
+}
+
+
+/* =========================================================
+   SHIPMENT OVERVIEW LOOK (same as the Shipment overview widget's
+   Deferred Duty dashboard look) - appended overrides, styling only.
+     ink #1B2A47 | grey #6C7A8E | line #DBDFE7 / #E9ECF1
+     info #1D6BC6 | ok #1F8A5B | warn #C77700 | crit #C0392B
+   Score cards  = KPI cards (3px left edge in the value's own tone,
+                  uppercase grey label)
+   Other cards  = 3px info top edge, title left in the card
+   Pills        = 3px radius
+   ========================================================= */
+
+.tsc-row,
+.tsc-row *,
+.tsc-wait-card,
+.tsc-wait-card *,
+.tsc-lane-card,
+.tsc-lane-card *,
+.tsc-soon-card,
+.tsc-soon-card *,
+.tsc-pipe-card,
+.tsc-pipe-card *,
+.tsc-lookup-card,
+.tsc-lookup-card *,
+.tsc-def-card,
+.tsc-def-card * {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+/* ---------- score cards ---------- */
+
+.tsc-row {
+    gap: 12px !important;
+    margin: 12px 0 16px 0 !important;
+}
+
+.tsc-row .tsc-card {
+    padding: 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-left: 3px solid #1B2A47 !important;
+    border-radius: 4px !important;
+    box-shadow: none !important;
+}
+
+.tsc-row .tsc-label {
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    line-height: 14px !important;
+    color: #6C7A8E !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.4px !important;
+}
+
+.tsc-row .tsc-dot { display: none !important; }
+
+.tsc-row .tsc-value {
+    margin-top: 4px !important;
+    font-size: 22px !important;
+    font-weight: 700 !important;
+    line-height: 1.15 !important;
+    letter-spacing: 0 !important;
+}
+
+.tsc-row .tsc-sub {
+    margin-top: 3px !important;
+    font-size: 11.5px !important;
+    line-height: 15px !important;
+    color: #6C7A8E !important;
+}
+
+/* value colours stay as the data sets them (red / dark / amber);
+   left edge per card: Waiting on you = crit, Duty falling due = info,
+   Demurrage accruing = crit, Recoverable duty = warn */
+.tsc-row .tsc-value.tsc-tone-red   { color: #C0392B !important; }
+.tsc-row .tsc-value.tsc-tone-dark  { color: #1B2A47 !important; }
+.tsc-row .tsc-value.tsc-tone-amber { color: #C77700 !important; }
+.tsc-row .tsc-card:nth-child(1) { border-left-color: #C0392B !important; }
+.tsc-row .tsc-card:nth-child(2) { border-left-color: #1D6BC6 !important; }
+.tsc-row .tsc-card:nth-child(3) { border-left-color: #C0392B !important; }
+.tsc-row .tsc-card:nth-child(4) { border-left-color: #C77700 !important; }
+
+/* ---------- section cards ---------- */
+
+.tsc-wait-card,
+.tsc-lane-card,
+.tsc-soon-card,
+.tsc-pipe-card,
+.tsc-lookup-card,
+.tsc-def-card {
+    padding: 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-top: 3px solid #1D6BC6 !important;
+    border-radius: 4px !important;
+    box-shadow: none !important;
+}
+
+.tsc-wait-card,
+.tsc-lookup-card,
+.tsc-def-card {
+    margin: 0 0 16px 0 !important;
+}
+
+.tsc-lane-row {
+    gap: 12px !important;
+    margin: 0 0 16px 0 !important;
+}
+
+/* titles - ink, 12.5px bold, left */
+.tsc-wait-card .tsc-wait-title,
+.tsc-lane-card .tsc-wait-title,
+.tsc-soon-card .tsc-soon-title,
+.tsc-pipe-card .tsc-pipe-title,
+.tsc-def-card .tsc-def-title {
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    line-height: 16px !important;
+    letter-spacing: 0 !important;
+    color: #1B2A47 !important;
+}
+
+/* intros / sub text - grey 11.5px */
+.tsc-wait-card .tsc-wait-intro,
+.tsc-lane-card .tsc-wait-intro,
+.tsc-soon-card .tsc-soon-intro,
+.tsc-pipe-card .tsc-pipe-sub {
+    font-size: 11.5px !important;
+    line-height: 15px !important;
+    color: #6C7A8E !important;
+}
+
+/* list rows keep their colours; corners match the cards */
+.tsc-wait-card .tsc-wait-item,
+.tsc-lane-card .tsc-lane-item,
+.tsc-soon-card .tsc-soon-item {
+    border-radius: 4px !important;
+}
+
+/* ---------- pills (shape only, colours unchanged) ---------- */
+
+.tsc-wait-card .tsc-pill-action,
+.tsc-lane-card .tsc-lane-tag,
+.tsc-pipe-card .tsc-pipe-tag,
+.tsc-wait-card .tsc-dir,
+.tsc-lane-card .tsc-dir,
+.tsc-lane-card .tsc-flag-pill,
+.tsc-lane-card .tsc-wait-meta .tsc-over-pill {
+    border-radius: 3px !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.2px !important;
+}
+
+/* ---------- measure definitions ---------- */
+
+.tsc-def-term { font-size: 12px !important; color: #1B2A47 !important; }
+.tsc-def-text { font-size: 12px !important; color: #43536E !important; }
+
+.tsc-def-note {
+    background: #EAF2FC !important;
+    border: 1px solid #DCE4F5 !important;
+    border-radius: 3px !important;
+    color: #43536E !important;
+    font-size: 12px !important;
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id/>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>track_overview</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.agent,x_satr_project_a_0.special agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.admin,x_satr_project_a_0.KAM,x_satr_project_a_0.Customer Support,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+    // ============================================================
+    // TRACK - SCORE CARDS (sys_id f57b7947932b8710a36507dbd7373c97)
+    // Embedded in the Import Export Tracker widget's Track tab.
+    //
+    // Card values and the Waiting on you list are design placeholders - they will be
+    // connected to the backend in the next step.
+    //
+    // tone: red | dark | amber  (colour of the big value)
+    // dot : true shows the small blue square before the label
+    // ============================================================
+
+    data.cards = [
+        {
+            key: 'waitingOnYou',
+            label: 'Waiting on you',
+            value: '5',
+            sub: '₹86.92 L of goods held',
+            tone: 'red',
+            dot: false
+        },
+        {
+            key: 'dutyFallingDue',
+            label: 'Duty falling due',
+            value: '₹24.68 L',
+            sub: '8 Bills of Entry — Section 47(2)',
+            tone: 'dark',
+            dot: true
+        },
+        {
+            key: 'demurrageAccruing',
+            label: 'Demurrage accruing',
+            value: '₹63,500',
+            sub: '3 containers past free time',
+            tone: 'red',
+            dot: false
+        },
+        {
+            key: 'recoverableDuty',
+            label: 'Recoverable duty',
+            value: '₹80.09 L',
+            sub: 'Preferential benefit not yet claimed',
+            tone: 'amber',
+            dot: false
+        }
+    ];
+
+
+    // ============================================================
+    // WAITING ON YOU - ACTION LIST (design placeholders)
+    // direction: Import | Export
+    // meta     : shown after the reference, joined with " · "
+    // over     : true shows the red "over" marker
+    // ============================================================
+
+    data.waiting = {
+        title: 'Waiting on you',
+        intro: 'Ranked by financial consequence, not by age \u2014 demurrage exposure, duty at stake and preferential benefit at risk. Cargomen cannot move these without you.',
+        items: [
+            {
+                id: '4242324',
+                direction: 'Import',
+                number: '4242324',
+                flag: '\u20B926,000 demurrage accrued',
+                issue: 'Document pending \u2014 CoO',
+                action: 'Send the Certificate of Origin \u2014 preferential duty is at risk',
+                reference: 'CGM/IMP/26-27/01939',
+                meta: ['Mundra Sea', 'Fratelli Meccanica S.p.A.', '\u20B958.23 L', 'open 7d 15h', 'target 24 h'],
+                over: true
+            },
+            {
+                id: '7112433',
+                direction: 'Export',
+                number: '7112433',
+                flag: '352 h past target',
+                issue: 'Document pending \u2014 CoO',
+                action: 'Send the Certificate of Origin \u2014 preferential duty is at risk',
+                reference: 'CGM/EXP/26-27/02221',
+                meta: ['Tuticorin Sea', 'Al Manar Industrial LLC', '\u20B91.80 L', 'open 15d 16h', 'target 24 h'],
+                over: true
+            },
+            {
+                id: '4239027',
+                direction: 'Import',
+                number: '4239027',
+                flag: '220 h past target',
+                issue: 'Bond / BG shortfall',
+                action: 'Top up the continuity bond or bank guarantee',
+                reference: 'CGM/IMP/26-27/01843',
+                meta: ['Mumbai Air', 'Southern Cross Alloys Pty Ltd', '\u20B912.17 L', 'open 10d 4h', 'target 24 h'],
+                over: true
+            },
+            {
+                id: '4239261',
+                direction: 'Import',
+                number: '4239261',
+                flag: '204 h past target',
+                issue: 'PGA hold \u2014 licence pending \u2014 BIS',
+                action: 'Upload the import licence / NOC for BIS',
+                reference: 'CGM/IMP/26-27/01849',
+                meta: ['Delhi Air', 'Jebel Ali Components FZE', '\u20B912.48 L', 'open 9d 12h', 'target 24 h'],
+                over: true
+            },
+            {
+                id: '4241883',
+                direction: 'Import',
+                number: '4241883',
+                flag: '88 h past target',
+                issue: 'Document pending \u2014 CoO',
+                action: 'Send the Certificate of Origin \u2014 preferential duty is at risk',
+                reference: 'CGM/IMP/26-27/01931',
+                meta: ['Nhava Sheva Sea', 'Penang Advanced Materials Sdn Bhd', '\u20B92.24 L', 'open 4d 16h', 'target 24 h'],
+                over: true
+            }
+        ]
+    };
+
+    // ============================================================
+    // IN HAND (WITH CARGOMEN) | AWAITING CUSTOMS OR A PGA
+    // (WITH THE DEPARTMENT) - design placeholders
+    // tone     : blue | amber  (lane colour)
+    // flagTone : grey (held) | amber (duty at risk / near target)
+    //            | red (demurrage / past target)
+    // ============================================================
+
+    data.lanes = [
+        {
+            key: 'inHand',
+            tone: 'blue',
+            tag: 'WITH CARGOMEN',
+            title: 'In hand',
+            intro: 'We own the next move. Shown against our internal service target.',
+            items: [
+                {
+                    id: '4242388',
+                    direction: 'Import',
+                    number: '4242388',
+                    flag: '\u20b968.67 L held',
+                    flagTone: 'grey',
+                    issue: 'Classification difference \u2014 CTH',
+                    action: 'Classification opinion being prepared with the GRI chain',
+                    reference: 'CGM/IMP/26-27/01947',
+                    meta: ['Chennai Air', 'Dongguan Sanhe Metal Works', '\u20b968.67 L', 'open 20 h', 'target 24 h'],
+                    over: false
+                },
+                {
+                    id: '4241669',
+                    direction: 'Import',
+                    number: '4241669',
+                    flag: '\u20b91.78 L preferential duty at risk',
+                    flagTone: 'amber',
+                    issue: 'Classification difference \u2014 CTH',
+                    action: 'Classification opinion being prepared with the GRI chain',
+                    reference: 'CGM/IMP/26-27/01924',
+                    meta: ['Hyderabad Air', 'Kobayashi Seiki KK', '\u20b916.22 L', 'open 5.8 h', 'target 24 h'],
+                    over: false
+                },
+                {
+                    id: '4242952',
+                    direction: 'Import',
+                    number: '4242952',
+                    flag: '\u20b919,500 demurrage accrued',
+                    flagTone: 'red',
+                    issue: 'Classification difference \u2014 CTH',
+                    action: 'Classification opinion being prepared with the GRI chain',
+                    reference: 'CGM/IMP/26-27/01979',
+                    meta: ['Nhava Sheva Sea', 'Siam Precision Parts Co., Ltd', '\u20b997,168', 'open 9d 17h', 'target 24 h'],
+                    over: true
+                },
+                {
+                    id: '7122236',
+                    direction: 'Export',
+                    number: '7122236',
+                    flag: '195 h past target',
+                    flagTone: 'red',
+                    issue: 'SB error \u2014 EGM mismatch',
+                    action: 'EGM amendment being filed with the carrier',
+                    reference: 'CGM/EXP/26-27/02465',
+                    meta: ['Cochin Sea', 'Thameside Engineering Ltd', '\u20b943.28 L', 'open 9d 3h', 'target 24 h'],
+                    over: true
+                },
+                {
+                    id: '7125188',
+                    direction: 'Export',
+                    number: '7125188',
+                    flag: '71 h past target',
+                    flagTone: 'red',
+                    issue: 'Shipping bill amendment (Sec 149)',
+                    action: 'Amendment application under Section 149 in progress',
+                    reference: 'CGM/EXP/26-27/02547',
+                    meta: ['Tuticorin Sea', 'Pennine Drivetrain Ltd', '\u20b918.94 L', 'open 4d 23h', 'target 48 h'],
+                    over: true
+                },
+                {
+                    id: '7121170',
+                    direction: 'Export',
+                    number: '7121170',
+                    flag: '\u20b97.18 L held',
+                    flagTone: 'grey',
+                    issue: 'SB error \u2014 EGM mismatch',
+                    action: 'EGM amendment being filed with the carrier',
+                    reference: 'CGM/EXP/26-27/02450',
+                    meta: ['Tuticorin Sea', 'Emirates Drive Components FZE', '\u20b97.18 L', 'open 14 h', 'target 24 h'],
+                    over: false
+                }
+            ]
+        },
+        {
+            key: 'withDepartment',
+            tone: 'amber',
+            tag: 'WITH THE DEPARTMENT',
+            title: 'Awaiting Customs or a PGA',
+            intro: 'Filed and pending with the assessing officer, examination shed or participating agency.',
+            items: [
+                {
+                    id: '4242872',
+                    direction: 'Import',
+                    number: '4242872',
+                    flag: '16 h past target',
+                    flagTone: 'amber',
+                    issue: 'Examination discrepancy',
+                    action: 'Re-examination requested; Cargomen representative at the shed',
+                    reference: 'CGM/IMP/26-27/01971',
+                    meta: ['Nhava Sheva Sea', 'Shenzhen Hongli Precision Co., Ltd', '\u20b952.54 L', 'open 2d 16h', 'target 48 h'],
+                    over: true
+                },
+                {
+                    id: '4243239',
+                    direction: 'Import',
+                    number: '4243239',
+                    flag: '\u20b91.76 L preferential duty at risk',
+                    flagTone: 'amber',
+                    issue: 'Valuation query \u2014 SVB / Rule 12',
+                    action: 'SVB questionnaire submitted; awaiting Special Valuation Branch',
+                    reference: 'CGM/IMP/26-27/01991',
+                    meta: ['Tuticorin Sea', 'Daeyang Electronics Co.', '\u20b925.74 L', 'open 3.5 h', 'target 72 h'],
+                    over: false
+                },
+                {
+                    id: '4242011',
+                    direction: 'Import',
+                    number: '4242011',
+                    flag: '\u20b918,000 demurrage accrued',
+                    flagTone: 'red',
+                    issue: 'Examination discrepancy',
+                    action: 'Re-examination requested; Cargomen representative at the shed',
+                    reference: 'CGM/IMP/26-27/01934',
+                    meta: ['Tuticorin Sea', 'Suzhou Weiming Electronics Co.', '\u20b923.73 L', 'open 8d 4h', 'target 48 h'],
+                    over: true
+                },
+                {
+                    id: '7122924',
+                    direction: 'Export',
+                    number: '7122924',
+                    flag: '52 h past target',
+                    flagTone: 'red',
+                    issue: 'LEO pending \u2014 examination',
+                    action: 'Goods presented for examination; awaiting Let Export Order',
+                    reference: 'CGM/EXP/26-27/02485',
+                    meta: ['Tuticorin Sea', 'Cascade Drive Systems LLC', '\u20b938.14 L', 'open 3d 4h', 'target 24 h'],
+                    over: true
+                },
+                {
+                    id: '7120805',
+                    direction: 'Export',
+                    number: '7120805',
+                    flag: '\u20b953.97 L held',
+                    flagTone: 'grey',
+                    issue: 'RoDTEP scrip not generated',
+                    action: 'RoDTEP e-scrip pending on ICEGATE',
+                    reference: 'CGM/EXP/26-27/02447',
+                    meta: ['Delhi Air', 'Bayfront Equipment Corp.', '\u20b953.97 L', 'open 5d 5h', 'target 168 h'],
+                    over: false
+                },
+                {
+                    id: '7124833',
+                    direction: 'Export',
+                    number: '7124833',
+                    flag: '66 h past target',
+                    flagTone: 'red',
+                    issue: 'LEO pending \u2014 examination',
+                    action: 'Goods presented for examination; awaiting Let Export Order',
+                    reference: 'CGM/EXP/26-27/02538',
+                    meta: ['Cochin Sea', 'Keppel Drive Components Pte Ltd', '\u20b99.99 L', 'open 3d 18h', 'target 24 h'],
+                    over: true
+                },
+                {
+                    id: '4240512',
+                    direction: 'Import',
+                    number: '4240512',
+                    flag: '\u20b926.16 L held',
+                    flagTone: 'grey',
+                    issue: 'Examination discrepancy',
+                    action: 'Re-examination requested; Cargomen representative at the shed',
+                    reference: 'CGM/IMP/26-27/01884',
+                    meta: ['Nhava Sheva Sea', 'Tokai Bearing KK', '\u20b926.16 L', 'open 1.1 h', 'target 48 h'],
+                    over: false
+                },
+                {
+                    id: '7121499',
+                    direction: 'Export',
+                    number: '7121499',
+                    flag: '31 h past target',
+                    flagTone: 'red',
+                    issue: 'Drawback pending scroll',
+                    action: 'Drawback scroll not yet generated at the port',
+                    reference: 'CGM/EXP/26-27/02456',
+                    meta: ['Chennai Sea', 'Yamashiro Industrial Co.', '\u20b93.66 L', 'open 8d 7h', 'target 168 h'],
+                    over: true
+                },
+                {
+                    id: '4240584',
+                    direction: 'Import',
+                    number: '4240584',
+                    flag: '\u20b92,865 preferential duty at risk',
+                    flagTone: 'amber',
+                    issue: 'Examination discrepancy',
+                    action: 'Re-examination requested; Cargomen representative at the shed',
+                    reference: 'CGM/IMP/26-27/01895',
+                    meta: ['ICD Tughlakabad', 'Bangkok Metal Forming Ltd', '\u20b91.15 L', 'open 4.6 h', 'target 48 h'],
+                    over: false
+                }
+            ]
+        }
+    ];
+
+    // ============================================================
+    // COMING UP (NEXT 10 DAYS) | FREE TIME REMAINING
+    // (design placeholders)
+    // comingUp tone : past (red date) | today (blue date) | future
+    // freeTime tone : red (over) | amber (1 day left) | green
+    //          percent = days / 7 (bar length, capped at 100)
+    // ============================================================
+
+    data.comingUp = {
+        title: 'Coming up \u2014 next 10 days',
+        intro: 'Duty falling due under Section 47(2) and the Deferred Payment Rules 2016, arrivals against documents held, and warehousing bond expiries under Section 61.',
+        items: [
+            { day: '17', month: 'AUG', tone: 'past', title: 'Duty payable \u2014 Section 47(2)', sub: 'CGM/IMP/26-27/01939 \u00B7 Mundra Sea', value: '\u20B94.86 L' },
+            { day: '22', month: 'AUG', tone: 'past', title: 'Duty payable \u2014 Section 47(2)', sub: 'CGM/IMP/26-27/01971 \u00B7 Nhava Sheva Sea', value: '\u20B96.82 L' },
+            { day: '22', month: 'AUG', tone: 'past', title: 'Arrival expected \u2014 AI', sub: 'CGM/IMP/26-27/01955 \u00B7 490-73615317', value: '2d overdue' },
+            { day: '22', month: 'AUG', tone: 'past', title: 'Departure expected \u2014 MAERSK', sub: 'CGM/EXP/26-27/02526 \u00B7 MSKU7194002', value: '2d overdue' },
+            { day: '23', month: 'AUG', tone: 'past', title: 'Departure expected \u2014 CX', sub: 'CGM/EXP/26-27/02447 \u00B7 917-87632117', value: '1d overdue' },
+            { day: '23', month: 'AUG', tone: 'past', title: 'Departure expected \u2014 MAERSK', sub: 'CGM/EXP/26-27/02471 \u00B7 HLXU5130369 \u00B7 documents not yet complete', value: '1d overdue' },
+            { day: '24', month: 'AUG', tone: 'today', title: 'Arrival expected \u2014 CMA CGM', sub: 'CGM/IMP/26-27/01895 \u00B7 MSKU4526153', value: 'today' },
+            { day: '26', month: 'AUG', tone: 'future', title: 'Arrival expected \u2014 COSCO', sub: 'CGM/IMP/26-27/01820 \u00B7 OOLU0444190 \u00B7 documents not yet complete', value: 'in 2d' },
+            { day: '26', month: 'AUG', tone: 'future', title: 'Departure expected \u2014 MAERSK', sub: 'CGM/EXP/26-27/02498 \u00B7 CMAU7448057', value: 'in 2d' },
+            { day: '27', month: 'AUG', tone: 'future', title: 'Arrival expected \u2014 CMA CGM', sub: 'CGM/IMP/26-27/01832 \u00B7 CMAU7857846 \u00B7 documents not yet complete', value: 'in 3d' },
+            { day: '27', month: 'AUG', tone: 'future', title: 'Arrival expected \u2014 LH', sub: 'CGM/IMP/26-27/01878 \u00B7 333-66639589 \u00B7 documents not yet complete', value: 'in 3d' },
+            { day: '28', month: 'AUG', tone: 'future', title: 'Arrival expected \u2014 SQ', sub: 'CGM/IMP/26-27/01924 \u00B7 638-13728455 \u00B7 documents not yet complete', value: 'in 4d' },
+            { day: '01', month: 'SEP', tone: 'future', title: 'Duty payable \u2014 deferred payment cycle', sub: 'CGM/IMP/26-27/01934 \u00B7 Tuticorin Sea \u00B7 DPID eligible importer', value: '\u20B92.31 L' },
+            { day: '01', month: 'SEP', tone: 'future', title: 'Duty payable \u2014 deferred payment cycle', sub: 'CGM/IMP/26-27/01947 \u00B7 Chennai Air \u00B7 DPID eligible importer', value: '\u20B98.92 L' }
+        ]
+    };
+
+    data.freeTime = {
+        title: 'Free time remaining',
+        intro: 'Container detention and port demurrage clock on open sea imports. Negative days are accruing charges now.',
+        items: [
+            { job: '4242011', port: 'Tuticorin Sea', accrued: '\u20B918,000 accrued', status: '5 d over', tone: 'red', percent: 71 },
+            { job: '4242324', port: 'Mundra Sea', accrued: '\u20B926,000 accrued', status: '4 d over', tone: 'red', percent: 57 },
+            { job: '4242952', port: 'Nhava Sheva Sea', accrued: '\u20B919,500 accrued', status: '3 d over', tone: 'red', percent: 43 },
+            { job: '4241883', port: 'Nhava Sheva Sea', accrued: '', status: '1 d left', tone: 'amber', percent: 14 },
+            { job: '4240724', port: 'Mundra Sea', accrued: '', status: '3 d left', tone: 'green', percent: 43 },
+            { job: '4242872', port: 'Nhava Sheva Sea', accrued: '', status: '4 d left', tone: 'green', percent: 57 },
+            { job: '4240512', port: 'Nhava Sheva Sea', accrued: '', status: '6 d left', tone: 'green', percent: 86 },
+            { job: '4240584', port: 'ICD Tughlakabad', accrued: '', status: '7 d left', tone: 'green', percent: 100 },
+            { job: '4243239', port: 'Tuticorin Sea', accrued: '', status: '7 d left', tone: 'green', percent: 100 }
+        ]
+    };
+
+    // ============================================================
+    // BILL OF ENTRY / SHIPPING BILL PIPELINES + LOOK UP A SHIPMENT
+    // (design placeholders)
+    // stages[].count = jobs sitting AT that stage now; the client
+    // derives "Reached" (this stage or beyond) from these counts.
+    // ============================================================
+
+    data.pipelines = [
+        {
+            key: 'import',
+            tone: 'blue',
+            tag: 'IMPORT',
+            title: 'Bill of Entry pipeline',
+            subtitle: 'Customs Act 1962, Sections 46 \u2192 47',
+            showToggle: true,
+            stages: [
+                { label: 'Docs Received', count: 4 },
+                { label: 'Arrived / IGM', count: 2 },
+                { label: 'BoE Filed', count: 2 },
+                { label: 'Assessed', count: 2 },
+                { label: 'Duty Paid', count: 6 },
+                { label: 'Out of Charge', count: 1 },
+                { label: 'Delivered', count: 125 }
+            ]
+        },
+        {
+            key: 'export',
+            tone: 'teal',
+            tag: 'EXPORT',
+            title: 'Shipping Bill pipeline',
+            subtitle: 'Customs Act 1962, Sections 50 \u2192 51',
+            showToggle: false,
+            stages: [
+                { label: 'Docs Received', count: 1 },
+                { label: 'SB Filed', count: 3 },
+                { label: 'Carting / Gate-In', count: 3 },
+                { label: 'Let Export Order', count: 5 },
+                { label: 'Departed', count: 2 },
+                { label: 'EGM Filed', count: 3 },
+                { label: 'Incentive Credited', count: 93 }
+            ]
+        }
+    ];
+
+    data.lookup = {
+        title: 'Look up a shipment',
+        intro: 'Paste one reference or a whole list \u2014 bill of entry, shipping bill, job number, container, air waybill or invoice. Each line resolves on its own.',
+        placeholder: '4242324\nCGM/IMP/26-27/01939\nTGHU4757925',
+        note: 'Bill of entry and shipping bill numbers are both seven digits, so they resolve against your account rather than by pattern. Everything open is already on this page above.'
+    };
+
+    // ============================================================
+    // MEASURE DEFINITIONS AND STATUTORY BASIS (text from the design)
+    // bold / textAfter: optional bold phrase inside a definition
+    // ============================================================
+
+    data.definitions = {
+        title: 'MEASURE DEFINITIONS AND STATUTORY BASIS',
+        items: [
+            { term: 'Assessable value', text: 'Transaction value under Section 14, Customs Act 1962, read with the Customs Valuation (Determination of Value of Imported Goods) Rules 2007. Freight and insurance added under Rule 10(2) where the term of delivery is FOB / FCA / EXW.', bold: '', textAfter: '' },
+            { term: 'Duty paid', text: 'BCD + Social Welfare Surcharge (Section 110, Finance Act 2018) + AIDC (Section 124, Finance Act 2021) + Anti-Dumping Duty. ', bold: 'IGST is excluded', textAfter: ' from duty spend \u2014 it is creditable under Section 16, CGST Act 2017. It is added back in the Landed Cost view because it is a cash outflow at the time of import.' },
+            { term: 'Landed cost', text: 'Assessable value + duty + IGST + terminal handling + inland transport + brokerage + demurrage. Cost per unit uses the declared quantity on the Bill of Entry line.', bold: '', textAfter: '' },
+            { term: 'Duty due date', text: 'Section 47(2) \u2014 the end of the day following the day of return of the Bill of Entry for payment. Deferred Payment of Import Duty Rules 2016 apply the fortnightly cycle for eligible importers.', bold: '', textAfter: '' },
+            { term: 'Turnaround', text: 'Import: documents received \u2192 Out of Charge (Section 47). Export: documents received \u2192 Let Export Order (Section 51). Median, excluding shipments still in the pipeline.', bold: '', textAfter: '' },
+            { term: 'Preferential duty forgone', text: 'MFN BCD grossed for SWS at 10% on FTA / CEPA-eligible lines cleared at MFN for want of a valid Certificate of Origin.', bold: '', textAfter: '' },
+            { term: 'Export incentives', text: 'All Industry Rate drawback under the Customs (N.T.) drawback schedule plus RoDTEP at the rate notified in Appendix 4R, FTP 2023. Tracked accrued \u2192 sanctioned \u2192 credited.', bold: '', textAfter: '' },
+            { term: 'Benchmark', text: 'Median turnaround across Cargomen\'s book at the same port and in the same direction, anonymised. Shown for context, not as a service commitment.', bold: '', textAfter: '' }
+        ],
+        noteLead: 'Demonstration dataset.',
+        note: 'Entity, supplier, buyer, container and shipment identifiers are fictional and generated for this prototype. Exemption and FTA notification references (50/2017-Cus, 69/2011-Cus, 152/2009-Cus, 46/2011-Cus, 22/2022-Cus, 62/2022-Cus, 45/2017-Cus) and the case and circular references above are genuine; anti-dumping rates, drawback rates, Product Specific Rules and brokerage charges shown are illustrative and must be re-validated against the live CBIC and DGFT corpus before any production use. Replace the DATA constant with a live ICEGATE / ERP extract to productionise \u2014 the column contract is documented in the accompanying design note.'
+    };
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-30 05:35:20</sys_created_on>
+        <sys_id>f57b7947932b8710a36507dbd7373c97</sys_id>
+        <sys_mod_count>13</sys_mod_count>
+        <sys_name>track_overview</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_f57b7947932b8710a36507dbd7373c97</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-23 05:00:50</sys_updated_on>
+        <template><![CDATA[<!-- Reference design font (Inter) -->
+<link rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+
+<!-- =====================================================
+     TRACK - SCORE CARDS
+     Waiting on you | Duty falling due | Demurrage accruing |
+     Recoverable duty
+     ===================================================== -->
+
+<div class="tsc-row">
+
+    <div class="tsc-card" ng-repeat="card in data.cards">
+
+        <div class="tsc-label">
+            <span class="tsc-dot" ng-if="card.dot"></span>
+            {{card.label}}
+        </div>
+
+        <div class="tsc-value tsc-tone-{{card.tone}}">{{card.value}}</div>
+
+        <div class="tsc-sub">{{card.sub}}</div>
+
+    </div>
+
+</div>
+
+
+<!-- =====================================================
+     WAITING ON YOU - ACTION LIST
+     Ranked by financial consequence. Click a row to select it.
+     ===================================================== -->
+
+<section class="tsc-wait-card">
+
+    <div class="tsc-wait-head">
+        <span class="tsc-pill-action">ACTION REQUIRED</span>
+        <span class="tsc-wait-title">{{data.waiting.title}}</span>
+    </div>
+
+    <div class="tsc-wait-intro">{{data.waiting.intro}}</div>
+
+    <div class="tsc-wait-list">
+
+        <div class="tsc-wait-item"
+             ng-repeat="item in data.waiting.items"
+             ng-class="{ 'selected': c.selectedItemId === item.id }"
+             ng-click="c.selectItem(item)"
+             role="button"
+             tabindex="0">
+
+            <div class="tsc-wait-top">
+                <span class="tsc-dir tsc-dir-{{item.direction | lowercase}}">{{item.direction}}</span>
+                <span class="tsc-wait-no">{{item.number}}</span>
+                <span class="tsc-wait-flag">{{item.flag}}</span>
+            </div>
+
+            <div class="tsc-wait-issue">{{item.issue}}</div>
+
+            <div class="tsc-wait-action">{{item.action}}</div>
+
+            <div class="tsc-wait-meta">
+                <span class="tsc-wait-ref">{{item.reference}}<span class="tsc-wait-sep">&middot;</span></span><span ng-repeat="part in item.meta">{{part}}<span class="tsc-wait-sep" ng-if="!$last">&middot;</span></span>
+                <span class="tsc-wait-over" ng-if="item.over">over</span>
+            </div>
+
+        </div>
+
+        <div class="tsc-wait-empty" ng-if="!data.waiting.items.length">
+            Nothing is waiting on you.
+        </div>
+
+    </div>
+
+</section>
+
+
+<!-- =====================================================
+     IN HAND (WITH CARGOMEN) | AWAITING CUSTOMS OR A PGA
+     (WITH THE DEPARTMENT) - two lanes side by side
+     ===================================================== -->
+
+<div class="tsc-setup-note" ng-if="!data.lanes">
+    In hand / Awaiting Customs could not load: paste the latest Server Script
+    into this widget (f57b7947932b8710a36507dbd7373c97) and save.
+</div>
+
+<div class="tsc-lane-row" ng-if="data.lanes">
+
+    <section class="tsc-lane-card tsc-lane-{{lane.tone}}" ng-repeat="lane in data.lanes">
+
+        <div class="tsc-wait-head">
+            <span class="tsc-lane-tag">{{lane.tag}}</span>
+            <span class="tsc-wait-title">{{lane.title}}</span>
+        </div>
+
+        <div class="tsc-wait-intro">{{lane.intro}}</div>
+
+        <div class="tsc-wait-list">
+
+            <div class="tsc-lane-item"
+                 ng-repeat="item in lane.items"
+                 ng-class="{ 'selected': c.selectedItemId === lane.key + ':' + item.id }"
+                 ng-click="c.selectLaneItem(lane, item)"
+                 role="button"
+                 tabindex="0">
+
+                <div class="tsc-wait-top">
+                    <span class="tsc-dir tsc-dir-{{item.direction | lowercase}}">{{item.direction}}</span>
+                    <span class="tsc-wait-no">{{item.number}}</span>
+                    <span class="tsc-flag-pill tsc-flag-{{item.flagTone}}">{{item.flag}}</span>
+                </div>
+
+                <div class="tsc-wait-issue">{{item.issue}}</div>
+
+                <div class="tsc-wait-action">{{item.action}}</div>
+
+                <div class="tsc-wait-meta">
+                    <span class="tsc-wait-ref">{{item.reference}}<span class="tsc-wait-sep">&middot;</span></span><span ng-repeat="part in item.meta">{{part}}<span class="tsc-wait-sep" ng-if="!$last">&middot;</span></span>
+                    <span class="tsc-over-pill" ng-if="item.over">over</span>
+                </div>
+
+            </div>
+
+            <div class="tsc-wait-empty" ng-if="!lane.items.length">
+                Nothing here right now.
+            </div>
+
+        </div>
+
+    </section>
+
+</div>
+
+
+<!-- =====================================================
+     COMING UP (NEXT 10 DAYS) | FREE TIME REMAINING
+     ===================================================== -->
+
+<div class="tsc-lane-row tsc-soon-row" ng-if="data.comingUp">
+
+    <!-- COMING UP -->
+    <section class="tsc-soon-card">
+
+        <div class="tsc-soon-title">{{data.comingUp.title}}</div>
+        <div class="tsc-soon-intro">{{data.comingUp.intro}}</div>
+
+        <div class="tsc-soon-list">
+            <div class="tsc-soon-item"
+                 ng-repeat="ev in data.comingUp.items"
+                 ng-class="{ 'selected': c.selectedItemId === 'soon:' + $index }"
+                 ng-click="c.selectedItemId = (c.selectedItemId === 'soon:' + $index) ? '' : 'soon:' + $index"
+                 role="button"
+                 tabindex="0">
+
+                <div class="tsc-date tsc-date-{{ev.tone}}">
+                    <div class="tsc-date-day">{{ev.day}}</div>
+                    <div class="tsc-date-mon">{{ev.month}}</div>
+                </div>
+
+                <div class="tsc-soon-body">
+                    <div class="tsc-soon-what">{{ev.title}}</div>
+                    <div class="tsc-soon-sub">{{ev.sub}}</div>
+                </div>
+
+                <div class="tsc-soon-value">{{ev.value}}</div>
+
+            </div>
+        </div>
+
+    </section>
+
+    <!-- FREE TIME REMAINING -->
+    <section class="tsc-soon-card">
+
+        <div class="tsc-soon-title">{{data.freeTime.title}}</div>
+        <div class="tsc-soon-intro">{{data.freeTime.intro}}</div>
+
+        <div class="tsc-free-list">
+            <div class="tsc-free-item" ng-repeat="ft in data.freeTime.items">
+
+                <div class="tsc-free-top">
+                    <span class="tsc-free-label">{{ft.job}} &middot; {{ft.port}}<span class="tsc-free-accrued" ng-if="ft.accrued"> &middot; {{ft.accrued}}</span></span>
+                    <span class="tsc-free-status tsc-free-{{ft.tone}}">{{ft.status}}</span>
+                </div>
+
+                <div class="tsc-free-track">
+                    <div class="tsc-free-fill tsc-fill-{{ft.tone}}" ng-style="{ width: ft.percent + '%' }"></div>
+                </div>
+
+            </div>
+        </div>
+
+    </section>
+
+</div>
+
+
+<!-- =====================================================
+     BILL OF ENTRY PIPELINE | SHIPPING BILL PIPELINE
+     "At stage" = jobs sitting at that stage now;
+     "Reached"  = jobs that reached that stage or went beyond.
+     ===================================================== -->
+
+<div class="tsc-lane-row tsc-pipe-row" ng-if="data.pipelines">
+
+    <section class="tsc-pipe-card tsc-pipe-{{pipe.tone}}" ng-repeat="pipe in data.pipelines">
+
+        <div class="tsc-pipe-head">
+            <div class="tsc-pipe-heading">
+                <div class="tsc-pipe-titleline">
+                    <span class="tsc-pipe-tag">{{pipe.tag}}</span>
+                    <span class="tsc-pipe-title">{{pipe.title}}</span>
+                </div>
+                <div class="tsc-pipe-sub">{{pipe.subtitle}}</div>
+            </div>
+
+            <div class="tsc-toggle" ng-if="pipe.showToggle">
+                <button type="button"
+                        ng-class="{ 'active': c.pipelineMode === 'stage' }"
+                        ng-click="c.pipelineMode = 'stage'">At stage</button>
+                <button type="button"
+                        ng-class="{ 'active': c.pipelineMode === 'reached' }"
+                        ng-click="c.pipelineMode = 'reached'">Reached</button>
+            </div>
+        </div>
+
+        <div class="tsc-stage-grid">
+            <div class="tsc-stage" ng-repeat="st in pipe.stages" ng-class="{ 'tsc-stage-last': $last }">
+                <div class="tsc-stage-no">{{('0' + ($index + 1)).slice(-2)}}</div>
+                <div class="tsc-stage-name">{{st.label}}</div>
+                <div class="tsc-stage-count">{{c.stageValue(pipe, $index)}}</div>
+                <div class="tsc-stage-track">
+                    <div class="tsc-stage-fill" ng-style="{ width: c.stageWidth(pipe, $index) + '%' }"></div>
+                </div>
+            </div>
+        </div>
+
+    </section>
+
+</div>
+
+
+<!-- =====================================================
+     LOOK UP A SHIPMENT
+     ===================================================== -->
+
+<section class="tsc-lookup-card" ng-if="data.lookup">
+
+    <div class="tsc-soon-title">{{data.lookup.title}}</div>
+    <div class="tsc-soon-intro">{{data.lookup.intro}}</div>
+
+    <div class="tsc-lookup-grid">
+        <textarea class="tsc-lookup-input"
+                  ng-model="c.lookupText"
+                  placeholder="{{data.lookup.placeholder}}"
+                  spellcheck="false"></textarea>
+
+        <div class="tsc-lookup-side">
+            <button type="button" class="tsc-track-btn" ng-click="c.trackLookup()">Track</button>
+            <div class="tsc-lookup-note">{{data.lookup.note}}</div>
+            <div class="tsc-lookup-count" ng-if="c.lookupRefs.length">
+                {{c.lookupRefs.length}} reference{{c.lookupRefs.length === 1 ? '' : 's'}} to look up
+            </div>
+        </div>
+    </div>
+
+</section>
+
+
+<!-- =====================================================
+     MEASURE DEFINITIONS AND STATUTORY BASIS
+     ===================================================== -->
+
+<section class="tsc-def-card" ng-if="data.definitions">
+
+    <div class="tsc-def-title">{{data.definitions.title}}</div>
+
+    <div class="tsc-def-list">
+        <div class="tsc-def-row" ng-repeat="d in data.definitions.items">
+            <div class="tsc-def-term">{{d.term}}</div>
+            <div class="tsc-def-text">{{d.text}}<strong ng-if="d.bold">{{d.bold}}</strong>{{d.textAfter}}</div>
+        </div>
+    </div>
+
+    <div class="tsc-def-note" ng-if="data.definitions.note">
+        <strong>{{data.definitions.noteLead}}</strong> {{data.definitions.note}}
+    </div>
+
+</section>
+]]></template>
+    </sp_widget>
+</record_update>

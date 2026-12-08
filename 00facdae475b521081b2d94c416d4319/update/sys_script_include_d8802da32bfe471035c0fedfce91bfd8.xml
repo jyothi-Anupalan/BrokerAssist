@@ -1,0 +1,341 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>false</active>
+        <api_name>x_satr_project_a_0.EPCGLicenseExtraction</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>EPCGLicenseExtraction</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var EPCGLicenseExtraction = Class.create();
+
+EPCGLicenseExtraction.prototype = {
+
+    initialize: function() {
+    },
+
+    processAttachment: function(attachmentSysId) {
+
+        if (!attachmentSysId) {
+            return {
+                success: false,
+                message: 'Attachment Sys ID is empty'
+            };
+        }
+
+        attachmentSysId = String(attachmentSysId);
+
+        // --------------------------------------------------
+        // 1. Get Attachment
+        // --------------------------------------------------
+
+        var attachmentGR = new GlideRecord('sys_attachment');
+
+        if (!attachmentGR.get(attachmentSysId)) {
+            return {
+                success: false,
+                message: 'Attachment not found: ' + attachmentSysId
+            };
+        }
+
+        // --------------------------------------------------
+        // 2. Get License table and License record Sys ID
+        // --------------------------------------------------
+
+        var tableName = attachmentGR.getValue('table_name');
+        var tableSysId = (attachmentGR.getValue('table_sys_id') || '').toString().trim();
+
+        gs.info('Attachment Sys ID: ' + attachmentSysId);
+        gs.info('Attachment Table: ' + tableName);
+        gs.info('Attachment Table Sys ID: ' + tableSysId);
+
+        if (tableName != 'x_satr_project_a_0_license') {
+            return {
+                success: false,
+                message: 'Attachment is not attached to License table. Table: ' + tableName
+            };
+        }
+
+        if (!tableSysId) {
+            return {
+                success: false,
+                message: 'table_sys_id is empty in attachment'
+            };
+        }
+
+        // --------------------------------------------------
+        // 3. Get License record
+        //
+        // This Business Rule runs async_always, which executes via a
+        // queued background job - NOT inside the same transaction as
+        // the attachment insert. If this attachment was added moments
+        // after the License record itself was created (e.g. a brand
+        // new record with a document attached right away), the async
+        // job can start running before that transaction has fully
+        // committed, so GlideRecord.get() briefly can't see a License
+        // record that genuinely exists (a manual background-script
+        // check moments later would already see it, since the
+        // transaction has committed by then). A short bounded retry
+        // costs nothing here - this rule already runs off the user's
+        // request, so a brief pause has zero UI impact - and resolves
+        // that race without changing anything else.
+        // --------------------------------------------------
+
+        var licenseGR = new GlideRecord('x_satr_project_a_0_license');
+
+        var licenseFound = licenseGR.get(tableSysId);
+
+        var retryAttempts = 0;
+
+        while (!licenseFound && retryAttempts < 3) {
+
+            gs.sleep(500);
+
+            licenseGR = new GlideRecord('x_satr_project_a_0_license');
+
+            licenseFound = licenseGR.get(tableSysId);
+
+            retryAttempts++;
+        }
+
+        if (!licenseFound) {
+            return {
+                success: false,
+                message: 'License record not found: ' + tableSysId
+            };
+        }
+
+        // --------------------------------------------------
+        // 4. Read JSON from Attachment
+        // --------------------------------------------------
+
+        var gsa = new GlideSysAttachment();
+        var content = gsa.getContent(attachmentGR);
+
+        if (!content) {
+            return {
+                success: false,
+                message: 'Attachment content is empty'
+            };
+        }
+
+        // --------------------------------------------------
+        // 5. Parse JSON
+        // --------------------------------------------------
+
+        var jsonObj;
+
+        try {
+            jsonObj = JSON.parse(content);
+        } catch (e) {
+            return {
+                success: false,
+                message: 'Invalid JSON in attachment: ' + e.message
+            };
+        }
+
+        // --------------------------------------------------
+        // 6. Get the record data
+        // --------------------------------------------------
+        //
+        // The API can return:
+        //   { "invoices": [ {...} ] }  (current /api/extract shape)
+        //   { "records": [ {...} ] }   (older/legacy shape)
+        //   { ...fields directly... }  (flat shape, no wrapper)
+        //
+        // getRecordData() accepts all three, same as the UI Page's
+        // own getRecord() helper and EPCGLicenseAjax.updateLicense().
+        // --------------------------------------------------
+
+        var data = this.getRecordData(jsonObj);
+
+        if (!data) {
+            return {
+                success: false,
+                message: 'No usable record data found in JSON'
+            };
+        }
+
+        // --------------------------------------------------
+        // 7. Update ONLY required EPCG fields
+        // --------------------------------------------------
+        //
+        // pick() reads the CURRENT API's key first (Title_Case, e.g.
+        // "Authorisation_Number"), and falls back to the OLD
+        // lowercase key (e.g. "authorisation_number") if the new one
+        // isn't present. This keeps the script working for both the
+        // legacy JSON shape AND the current one, without guessing at
+        // fields that have no real source in the new JSON (those are
+        // simply left out below so existing values are never wiped).
+        // --------------------------------------------------
+
+        var pick = this.pickValue;
+
+        var fields = {
+
+            authorisation_number: pick(data, 'Authorisation_Number', 'authorisation_number'),
+            date: pick(data, 'Authorisation_Date', 'date'),
+            import_validity: pick(data, 'Import_Validity', 'import_validity'),
+            eo_period: pick(data, 'Export_Obligation_Period', 'eo_period'),
+            applicant_name: pick(data, 'Licensee_Name', 'applicant_name'),
+            applicant_address: pick(data, 'Licensee_Address', 'applicant_address'),
+            iec: pick(data, 'IEC', 'iec'),
+            exporter_type: pick(data, null, 'exporter_type'),
+            transferable_actual_user: pick(data, 'Transferability', 'transferable_actual_user'),
+            file_number: pick(data, 'File_Number', 'file_number'),
+
+            // No distinct source for licence_number / licence_date in
+            // the current API response (only Authorisation_Number /
+            // Authorisation_Date exist). Left as fallback-only - they
+            // will keep whatever value an OLDER-shape JSON already
+            // set, but will NOT be auto-filled from the new shape.
+            // Confirm with the business whether these should equal
+            // Authorisation_Number / Authorisation_Date before adding
+            // that mapping.
+            licence_number: pick(data, null, 'licence_number'),
+            licence_date: pick(data, null, 'licence_date'),
+
+            amendment_no: pick(data, null, 'amendment_no'),
+            amendment_remark: pick(data, null, 'amendment_remark'),
+
+            fob_value_rs: pick(data, 'FOB_Value_INR', 'fob_value_rs'),
+            fob_value_usd: pick(data, 'FOB_Value_USD', 'fob_value_usd'),
+            duty_saved_rs: pick(data, 'Duty_Saved_INR', 'duty_saved_rs'),
+            annual_average_rs: pick(data, 'Average_Export_Performance_INR', 'annual_average_rs'),
+            port_of_registration: pick(data, 'Port_of_Registration', 'port_of_registration'),
+            export_obligation_period: pick(data, 'Export_Obligation_Period', 'export_obligation_period'),
+            validity_import: pick(data, 'Import_Validity', 'validity_import'),
+            custom_notification: pick(data, 'Customs_Notification', 'custom_notification'),
+            currency_area: pick(data, 'Currency_Area', 'currency_area'),
+
+            // Assumption: Scheme ("Zero duty EPCG Scheme") is used as
+            // the Licence Type. Revert this one line if that's wrong.
+            licence_type: pick(data, 'Scheme', 'licence_type'),
+
+            co_licensee: pick(data, null, 'co_licensee'),
+            office_issuing_name: pick(data, 'Issuing_Office', 'office_issuing_name'),
+            digital_signatory_name: pick(data, 'Signed_By', 'digital_signatory_name'),
+            digital_signatory_date: pick(data, null, 'digital_signatory_date'),
+            digital_signatory_location: pick(data, null, 'digital_signatory_location'),
+
+            // --------------------------------------------------
+            // NEW fields from the current API response. These only
+            // get written once the matching column is added to
+            // x_satr_project_a_0_license in Studio - until then
+            // isValidField() below skips them safely (no error).
+            // --------------------------------------------------
+
+            udin: pick(data, 'UDIN', null),
+            scheme: pick(data, 'Scheme', null),
+            export_item_name: pick(data, 'Export_Item_Name', null),
+            export_item_itc_hs_code: pick(data, 'Export_Item_ITC_HS_Code', null),
+            export_obligation_end_date: pick(data, 'Export_Obligation_End_Date', null),
+            export_obligation_value_usd: pick(data, 'Export_Obligation_Value_USD', null),
+            supporting_manufacturer_name: pick(data, 'Supporting_Manufacturer_Name', null),
+            export_product_group: pick(data, 'Export_Product_Group', null),
+
+            // Line items have no child table yet - stored as a JSON
+            // string in an optional "items_json" field (if/when that
+            // field is added) so the data isn't silently dropped.
+            items_json: (data.items ? JSON.stringify(data.items) : null)
+
+        };
+
+        // --------------------------------------------------
+        // 8. Set values only if fields exist
+        // --------------------------------------------------
+
+        for (var fieldName in fields) {
+
+            if (fields[fieldName] !== undefined &&
+                fields[fieldName] !== null &&
+                licenseGR.isValidField(fieldName)) {
+
+                licenseGR.setValue(
+                    fieldName,
+                    String(fields[fieldName])
+                );
+
+            }
+        }
+
+        // --------------------------------------------------
+        // 9. Save License record
+        // --------------------------------------------------
+
+        licenseGR.update();
+
+        gs.info(
+            'EPCG License updated successfully. Sys ID: ' +
+            tableSysId
+        );
+
+        return {
+            success: true,
+            message: 'EPCG License updated successfully',
+            license_sys_id: String(tableSysId),
+            license_number: String(fields.licence_number || fields.authorisation_number || '')
+        };
+    },
+
+    // --------------------------------------------------
+    // Accepts { invoices: [ {...} ] }, { records: [ {...} ] },
+    // or a flat object.
+    // --------------------------------------------------
+
+    getRecordData: function(jsonObj) {
+
+        if (jsonObj && jsonObj.invoices && jsonObj.invoices.length > 0) {
+            return jsonObj.invoices[0];
+        }
+
+        if (jsonObj && jsonObj.records && jsonObj.records.length > 0) {
+            return jsonObj.records[0];
+        }
+
+        return jsonObj || null;
+    },
+
+    // --------------------------------------------------
+    // Reads primaryKey from data if present, else fallbackKey.
+    // Pass null for a key that doesn't apply.
+    // --------------------------------------------------
+
+    pickValue: function(data, primaryKey, fallbackKey) {
+
+        if (primaryKey &&
+            data[primaryKey] !== undefined &&
+            data[primaryKey] !== null &&
+            data[primaryKey] !== '') {
+
+            return data[primaryKey];
+        }
+
+        if (fallbackKey &&
+            data[fallbackKey] !== undefined) {
+
+            return data[fallbackKey];
+        }
+
+        return undefined;
+    },
+
+    type: 'EPCGLicenseExtraction'
+};
+]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-25 10:23:03</sys_created_on>
+        <sys_id>d8802da32bfe471035c0fedfce91bfd8</sys_id>
+        <sys_mod_count>6</sys_mod_count>
+        <sys_name>EPCGLicenseExtraction</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_d8802da32bfe471035c0fedfce91bfd8</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-09 10:27:54</sys_updated_on>
+    </sys_script_include>
+</record_update>

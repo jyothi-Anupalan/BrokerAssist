@@ -1,0 +1,336 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller=function(){};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.compliance-card {
+  background: transparent; /* Lets the dashboard card background show */
+  border: none;            /* Removes that extra inner border */
+  border-radius: 8px;
+  padding: 20px 10px 0px 10px; /* Reduces the extra space at the bottom */
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.pga-header {
+  background-color: #2d3e5f;
+  color: #ffffff;
+  padding: 10px 15px;
+  /* Pulls the header out to the edges to overcome the 20px top and 10px side card padding */
+  margin: -20px -10px 20px -10px; 
+  /* Matches the inner curve of your 8px card border */
+  border-top-left-radius: 7px; 
+  border-top-right-radius: 7px;
+}
+.graph-container{
+    padding:8px 15px 15px 2px;
+}
+
+.chart-main-row{
+    display:flex;
+    align-items:flex-start;
+}
+
+.y-axis-labels{
+    width:45px;
+    height:220px;
+    margin-top:17px;
+    padding-right:10px;
+    display:flex;
+    flex-direction:column;
+    justify-content:space-between;
+    align-items:flex-end;
+    font-size:12px;
+    color:#1a2332;
+    font-weight:500;
+    line-height:1;
+}
+
+.chart-and-x-axis{
+    flex:1;
+    display:flex;
+    flex-direction:column;
+}
+
+.chart{
+    display:flex;
+    align-items:flex-end;
+    justify-content:space-between;
+    height:220px;
+    width:100%;
+    margin-top:17px;
+    border-left:2px solid #888;
+    border-bottom:2px solid #888;
+}
+
+.column{
+    flex:1;
+    min-width:0;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    cursor:pointer;
+}
+
+.bar-wrapper{
+    width:100%;
+    height:220px;
+    display:flex;
+    justify-content:center;
+    align-items:flex-end;
+}
+
+.bar{
+    width:45%;
+    background:#1a2332;
+    border-radius:6px 6px 0 0;
+    position:relative;
+    display:flex;
+    justify-content:center;
+    transition:height .3s ease,background .2s ease;
+}
+
+.column:hover .bar {
+    background: #2b3b56;
+}
+
+.value{
+    opacity: 0;
+    position: absolute;
+    top: -28px; 
+    left: 50%; 
+    transform: translateX(-50%); 
+    margin-left: 0;
+    padding:4px 6px;
+    background:#fff;
+    color:#1a2332;
+    font-size:11px;
+    font-weight:bold;
+    white-space:nowrap;
+    border-radius:4px;
+    box-shadow:0 2px 4px rgba(0,0,0,.2);
+    transition:opacity .2s ease;
+    pointer-events:none;
+    z-index:10;
+}
+
+.column:hover .value{
+    opacity:1;
+}
+
+.x-axis-labels{
+    display:flex;
+    justify-content:space-between;
+    margin-top:8px;
+  	color:#1a2332;
+}
+
+.month{
+    flex:1;
+    text-align:center;
+    font-size:10px;
+    line-height:12px;
+    padding:0 2px;
+    word-break:break-word;
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>pga_compliance_coverage</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>PGA Compliance Coverage</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+    var userGR = new GlideRecord("sys_user");
+    var userBranches = "";
+
+    if (userGR.get(gs.getUserID())) {
+        userBranches = userGR.getValue("u_branches");
+    }
+
+    function applyBranchFilter(gr) {
+
+        if (userBranches) {
+            gr.addEncodedQuery(
+                "branch_serial_numberIN" +
+                userBranches +
+                "^active=true"
+            );
+        } else {
+            gr.addQuery("sys_id", "-1");
+        }
+
+    }
+
+    var boolFields = [
+        {label:"BIS",field:"bis"},
+        {label:"SIMS",field:"sims"},
+        {label:"CHIMS",field:"chims"},
+        {label:"EPR",field:"epr"},
+        {label:"LMPC",field:"lmpc"},
+        {label:"FSSAI",field:"fssai"},
+        {label:"DRUG LICENSE",field:"drug_license"},
+        {label:"CDSCO",field:"cdsco_license"},
+        {label:"MD-15",field:"md_15"},
+        {label:"RL",field:"restrictied_license"},
+        {label:"NFMIMS",field:"nfmims"},
+        {label:"PIMS",field:"pims"},
+        {label:"PESO",field:"peso"},
+        {label:"CPCB",field:"cpcb"},
+        {label:"DGCA",field:"dgca"},
+        {label:"COUNCIL OF LEATHER EXPORTS",field:"council_of_leather_exports"},
+        {label:"TEC",field:"tec"},
+        {label:"PICC",field:"tea_board"},
+        {label:"COTPA",field:"tobacco_board"},
+        {label:"RUBBER BOARD",field:"rubber_board"}
+    ];
+
+    data.compliances = [];
+
+    var results = [];
+    var max = 1;
+
+    boolFields.forEach(function(item) {
+
+        var ga = new GlideAggregate("x_satr_project_a_0_product_master");
+
+        applyBranchFilter(ga);
+
+        ga.addQuery(item.field, true);
+        ga.addAggregate("COUNT");
+        ga.query();
+
+        if (ga.next()) {
+
+            var count = parseInt(
+                ga.getAggregate("COUNT"),
+                10
+            );
+
+            if (count > 0) {
+
+                if (count > max) {
+                    max = count;
+                }
+
+                results.push({
+                    label: item.label,
+                    count: count
+                });
+
+            }
+
+        }
+
+    });
+
+    results.sort(function(a, b) {
+        return b.count - a.count;
+    });
+
+    var roundTo = max > 1000 ? 500 : (max > 100 ? 100 : 20);
+    var yMax = Math.ceil(max / roundTo) * roundTo;
+
+    data.yAxis = [
+        yMax,
+        Math.round(yMax * 0.75),
+        Math.round(yMax * 0.50),
+        Math.round(yMax * 0.25),
+        0
+    ];
+
+    results.forEach(function(item) {
+
+        var percent = Math.round(
+            (item.count / yMax) * 100
+        );
+
+        item.percent = (item.count > 0 && percent === 0)
+            ? 2
+            : percent;
+
+        data.compliances.push(item);
+
+    });
+
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-01 04:22:34</sys_created_on>
+        <sys_id>b85281b993b18f10a36507dbd7373c3e</sys_id>
+        <sys_mod_count>65</sys_mod_count>
+        <sys_name>PGA Compliance Coverage</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_b85281b993b18f10a36507dbd7373c3e</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-06 10:19:29</sys_updated_on>
+        <template><![CDATA[<div class="compliance-card">
+
+    <div class="pga-header">
+      <h2 class="panel-title">
+        <i class="fa fa-shield m-r-sm"></i> PGA Compliance Coverage
+      </h2>
+    </div>
+    <div class="graph-container">
+
+        <div class="chart-main-row">
+
+            <div class="y-axis-labels">
+                <div ng-repeat="val in c.data.yAxis track by $index">
+                    {{val}}
+                </div>
+            </div>
+
+            <div class="chart-and-x-axis">
+
+                <div class="chart">
+
+                    <div class="column" ng-repeat="item in c.data.compliances">
+
+                        <div class="bar-wrapper">
+
+                            <div class="bar"
+                                 ng-style="{'height':item.percent+'%'}">
+
+                                <div class="value">
+                                    Count: {{item.count}}
+                                </div>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+                <div class="x-axis-labels">
+
+                    <div class="month"
+                         ng-repeat="item in c.data.compliances">
+                        {{item.label}}
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</div>]]></template>
+    </sp_widget>
+</record_update>

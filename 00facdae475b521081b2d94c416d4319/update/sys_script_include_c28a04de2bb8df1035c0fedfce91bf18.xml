@@ -1,0 +1,352 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>public</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.LicenseExcelImportAjax</api_name>
+        <caller_access/>
+        <client_callable>true</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>LicenseExcelImportAjax</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var LicenseExcelImportAjax = Class.create();
+LicenseExcelImportAjax.prototype = Object.extendsObject(global.AbstractAjaxProcessor, {
+
+    // Maps the Excel header text (exactly as it appears in row 1) to the
+    // backend field name on the EXISTING staging table
+    // x_satr_project_a_0_license_excel_import. The 8 entries marked
+    // CONFIRMED are taken directly from your existing Transform Map's
+    // Field Maps - these are the columns that actually feed License
+    // creation. The entries marked VERIFY are a best-effort guess - check
+    // System Definition > Tables > x_satr_project_a_0_license_excel_import
+    // (Columns related list) if you ever need one corrected.
+    _HEADER_TO_FIELD: {
+        'script number': 'u_script_number',      // CONFIRMED (source of license_no)
+        'script value': 'u_script_value',         // CONFIRMED (source of duty_saved_inr)
+        'lic date': 'u_lic_date',                 // CONFIRMED (source of license_date)
+        'port of regn.': 'u_port_of_regn_',        // CONFIRMED (source of port_of_lic_registration)
+        'port of regn': 'u_port_of_regn_',         // same column, without the trailing period, in case your header has no "."
+        'lic type': 'u_lic_type',                 // CONFIRMED (source of scheme_type)
+        'organization': 'u_organization',          // CONFIRMED (source of organization_name)
+        'regn. date': 'u_regn__date',             // CONFIRMED (source of edi_registration_date)
+        'edi regn. no.': 'u_edi_regn__no_',        // CONFIRMED (source of edi_registration_no)
+        'service provider': 'u_service_provider', // VERIFY
+        'expiry date': 'u_expiry_date'             // VERIFY
+    },
+
+    // The 9 columns your Excel file always has. Header text here must
+    // match the keys above (lowercase, trimmed). "Port of Regn." is
+    // checked as either form (with or without the trailing period) since
+    // Excel headers sometimes drop punctuation.
+    _REQUIRED_HEADERS: [
+        'script number', 'script value', 'service provider', 'lic date',
+        'expiry date', 'organization', 'edi regn. no.', 'regn. date'
+    ],
+
+    // The 3 staging fields known to hold dates - these are the only
+    // fields _normalizeDate() is applied to. Uses your current field
+    // name u_regn__date (double underscore).
+    _DATE_FIELDS: {
+        'u_lic_date': true,
+        'u_regn__date': true,
+        'u_expiry_date': true
+    },
+
+    _MONTH_MAP: {
+        jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
+        jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12'
+    },
+
+    // Normalizes a date cell value to yyyy-MM-dd, accepting any of:
+    //   - ISO already: "2022-10-13" (optionally with a time suffix)
+    //   - D-MMM-YY / DD-MMM-YYYY: "2-Jul-25", "02-Jul-2025"
+    //   - DD-MM-YYYY numeric: "02-07-2025" - confirmed via testing to be
+    //     exactly what sn_impex.GlideExcelParser returns for a genuine
+    //     Excel date-typed cell on this instance, regardless of the
+    //     cell's own display format in Excel.
+    // Anything matching none of these is returned completely unchanged.
+    _normalizeDate: function(rawValue) {
+        if (rawValue === null || rawValue === undefined) {
+            return rawValue;
+        }
+
+        var value = String(rawValue).trim();
+        if (!value) {
+            return rawValue;
+        }
+
+        // Already ISO (yyyy-MM-dd), optionally followed by a time portion.
+        var isoMatch = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (isoMatch) {
+            return isoMatch[1] + '-' + isoMatch[2] + '-' + isoMatch[3];
+        }
+
+        // D-MMM-YY or DD-MMM-YYYY, e.g. "2-Jul-25" or "02-Jul-2025".
+        var monthNameMatch = value.match(/^(\d{1,2})-([A-Za-z]{3,})-(\d{2}|\d{4})$/);
+        if (monthNameMatch) {
+            var day = monthNameMatch[1];
+            var monKey = monthNameMatch[2].substring(0, 3).toLowerCase();
+            var month = this._MONTH_MAP[monKey];
+            var yearPart = monthNameMatch[3];
+
+            if (month) {
+                var year = (yearPart.length === 2) ? ('20' + yearPart) : yearPart;
+                var dayPadded = (day.length === 1) ? ('0' + day) : day;
+                return year + '-' + month + '-' + dayPadded;
+            }
+        }
+
+        // DD-MM-YYYY numeric, e.g. "02-07-2025" - the actual raw format
+        // GlideExcelParser hands back for a true Excel date cell here.
+        var dmyMatch = value.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+        if (dmyMatch) {
+            var d = (dmyMatch[1].length === 1) ? ('0' + dmyMatch[1]) : dmyMatch[1];
+            var m = (dmyMatch[2].length === 1) ? ('0' + dmyMatch[2]) : dmyMatch[2];
+            var y = dmyMatch[3];
+            return y + '-' + m + '-' + d;
+        }
+
+        // Unrecognized format - leave untouched.
+        return rawValue;
+    },
+
+    uploadAndTransform: function() {
+        var fileName = this.getParameter('sysparm_file_name');
+        var base64Content = this.getParameter('sysparm_file_content');
+
+        if (!fileName || !base64Content) {
+            return this._errorResult('No file received by the server.');
+        }
+
+        var lowerName = fileName.toLowerCase();
+        if (lowerName.indexOf('.xlsx') === -1) {
+            return this._errorResult('Only .xlsx files are supported. Please save the file as .xlsx and try again.');
+        }
+
+        var importSetGR = null;
+        var parser = null;
+
+        try {
+            // ----------------------------------------------------------
+            // STEP 1 - Create the Import Set record by hand.
+            // ----------------------------------------------------------
+            importSetGR = new GlideRecord('sys_import_set');
+            importSetGR.initialize();
+            importSetGR.setValue('name', 'License Excel Import - ' + new GlideDateTime().getDisplayValue());
+            importSetGR.setValue('table_name', 'x_satr_project_a_0_license_excel_import');
+            importSetGR.setValue('state', 'loading');
+            var importSetSysId = importSetGR.insert();
+
+            if (!importSetSysId) {
+                gs.error('LicenseExcelImportAjax: failed to create sys_import_set - ' + importSetGR.getLastErrorMessage());
+                return this._errorResult('Failed to create the Import Set record.');
+            }
+
+            // ----------------------------------------------------------
+            // STEP 2 - Attach the uploaded file to the Import Set record.
+            // ----------------------------------------------------------
+            var attachmentSysId = new GlideSysAttachment().writeBase64(
+                importSetGR,
+                fileName,
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                base64Content
+            );
+
+            if (!attachmentSysId) {
+                gs.error('LicenseExcelImportAjax: failed to attach uploaded file to Import Set ' + importSetSysId);
+                return this._errorResult('Failed to attach the uploaded file.');
+            }
+
+            // ----------------------------------------------------------
+            // STEP 3 - Parse the Excel file with the scoped Excel parser.
+            // ----------------------------------------------------------
+            var attachmentStream = new GlideSysAttachment().getContentStream(attachmentSysId);
+
+            if (!attachmentStream) {
+                gs.error('LicenseExcelImportAjax: getContentStream returned nothing for attachment ' + attachmentSysId);
+                return this._errorResult('Failed to open the uploaded file for reading.');
+            }
+
+            parser = new sn_impex.GlideExcelParser();
+            parser.setHeaderRowNumber(0);
+
+            if (!parser.parse(attachmentStream)) {
+                var parseErr = parser.getErrorMessage();
+                gs.error('LicenseExcelImportAjax: GlideExcelParser.parse() failed - ' + parseErr);
+                return this._errorResult('Could not parse the uploaded Excel file' + (parseErr ? (': ' + parseErr) : '.'));
+            }
+
+            var headers = parser.getColumnHeaders();
+            if (!headers || headers.length === 0) {
+                return this._errorResult('No column headers were found on row 1 of the Excel file.');
+            }
+
+            // ----------------------------------------------------------
+            // STEP 3b - Validate the required headers are present.
+            // ----------------------------------------------------------
+            var normalizedHeaders = [];
+            for (var h = 0; h < headers.length; h++) {
+                normalizedHeaders.push(String(headers[h] || '').trim().toLowerCase());
+            }
+
+            var missingHeaders = [];
+            var hasPortColumn = (normalizedHeaders.indexOf('port of regn.') > -1) || (normalizedHeaders.indexOf('port of regn') > -1);
+            if (!hasPortColumn) {
+                missingHeaders.push('Port of Regn.');
+            }
+            for (var r = 0; r < this._REQUIRED_HEADERS.length; r++) {
+                var reqHeader = this._REQUIRED_HEADERS[r];
+                if (normalizedHeaders.indexOf(reqHeader) === -1) {
+                    missingHeaders.push(reqHeader);
+                }
+            }
+
+            if (missingHeaders.length > 0) {
+                return this._errorResult('The Excel file is missing required column(s): ' + missingHeaders.join(', ') + '.');
+            }
+
+            // ----------------------------------------------------------
+            // STEP 4 - Read each data row, validate it, and insert valid
+            // rows into the EXISTING staging table.
+            // ----------------------------------------------------------
+            var rowsInserted = 0;
+            var rowsSkippedBlank = 0;
+            var unmappedHeadersSeen = {};
+
+            while (parser.next()) {
+                var row = parser.getRow();
+
+                var hasAnyValue = false;
+                var stagingGR = new GlideRecord('x_satr_project_a_0_license_excel_import');
+                stagingGR.initialize();
+                stagingGR.setValue('sys_import_set', importSetSysId);
+
+                for (var key in row) {
+                    var normalizedKey = String(key || '').trim().toLowerCase();
+                    var fieldName = this._HEADER_TO_FIELD[normalizedKey];
+
+                    if (!fieldName) {
+                        if (normalizedKey) {
+                            unmappedHeadersSeen[normalizedKey] = true;
+                        }
+                        continue;
+                    }
+
+                    var cellValue = row[key];
+                    if (cellValue !== null && cellValue !== undefined && String(cellValue).trim() !== '') {
+                        hasAnyValue = true;
+
+                        if (this._DATE_FIELDS[fieldName]) {
+                            cellValue = this._normalizeDate(cellValue);
+                        }
+
+                        stagingGR.setValue(fieldName, cellValue);
+                    }
+                }
+
+                if (!hasAnyValue) {
+                    rowsSkippedBlank++;
+                    continue;
+                }
+
+                var newRowSysId = stagingGR.insert();
+                if (newRowSysId) {
+                    rowsInserted++;
+                } else {
+                    gs.error('LicenseExcelImportAjax: failed to insert staging row - ' + stagingGR.getLastErrorMessage());
+                }
+            }
+
+            var unmappedList = [];
+            for (var u in unmappedHeadersSeen) {
+                unmappedList.push(u);
+            }
+            if (unmappedList.length > 0) {
+                gs.warn('LicenseExcelImportAjax: no staging field mapped for Excel column(s): ' + unmappedList.join(', ') + ' - those column(s) were skipped.');
+            }
+
+            if (rowsInserted === 0) {
+                gs.error('LicenseExcelImportAjax: no valid data rows found in ' + fileName + ' (rowsSkippedBlank=' + rowsSkippedBlank + ')');
+                return this._errorResult('No valid data rows were found in the uploaded Excel file.');
+            }
+
+            // ----------------------------------------------------------
+            // STEP 5 - Transform using the EXISTING Transform Map(s).
+            // ----------------------------------------------------------
+            importSetGR.setValue('state', 'loaded');
+            importSetGR.update();
+
+            var transformer = new GlideImportSetTransformer();
+            transformer.transformAllMaps(importSetGR);
+
+            // ----------------------------------------------------------
+            // STEP 6 - Count results directly from the staging rows this
+            // Import Set just inserted.
+            // ----------------------------------------------------------
+            var created = 0;
+            var failed = 0;
+            var ignored = 0;
+
+            var rowGR = new GlideRecord('x_satr_project_a_0_license_excel_import');
+            rowGR.addQuery('sys_import_set', importSetSysId);
+            rowGR.query();
+
+            while (rowGR.next()) {
+                var state = rowGR.getValue('sys_import_state');
+                if (state === 'inserted' || state === 'updated') {
+                    created++;
+                } else if (state === 'error') {
+                    failed++;
+                } else {
+                    ignored++;
+                }
+            }
+
+            gs.info('LicenseExcelImportAjax: import set ' + importSetSysId +
+                ' - rowsInserted=' + rowsInserted + ' rowsSkippedBlank=' + rowsSkippedBlank +
+                ' created=' + created + ' failed=' + failed + ' ignored=' + ignored);
+
+            return JSON.stringify({
+                status: 'SUCCESS',
+                importSetId: importSetSysId,
+                created: created,
+                failed: failed,
+                ignored: ignored,
+                total: created + failed + ignored
+            });
+
+        } catch (e) {
+            gs.error('LicenseExcelImportAjax: uploadAndTransform failed - ' + e.message);
+            return this._errorResult(e.message);
+        } finally {
+            if (parser) {
+                try {
+                    parser.close();
+                } catch (closeErr) {
+                    gs.error('LicenseExcelImportAjax: parser.close() failed - ' + closeErr.message);
+                }
+            }
+        }
+    },
+
+    _errorResult: function(message) {
+        return JSON.stringify({ status: 'ERROR', message: message });
+    },
+
+    type: 'LicenseExcelImportAjax'
+});
+]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>harshitha@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-28 16:44:30</sys_created_on>
+        <sys_id>c28a04de2bb8df1035c0fedfce91bf18</sys_id>
+        <sys_mod_count>12</sys_mod_count>
+        <sys_name>LicenseExcelImportAjax</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_c28a04de2bb8df1035c0fedfce91bf18</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-01 06:55:12</sys_updated_on>
+    </sys_script_include>
+</record_update>

@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_export_invoice</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_export_invoice">invoice_currencyVALCHANGES^ORfreight_currencyVALCHANGES^ORinsurance_currencyVALCHANGES^ORfob_currencyVALCHANGES^ORfob_currencyVALCHANGES^ORcommission_currencyVALCHANGES^EQ<item endquery="false" field="invoice_currency" goto="false" newquery="false" operator="VALCHANGES" or="false" value=""/>
+            <item endquery="false" field="freight_currency" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="insurance_currency" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="fob_currency" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="fob_currency" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="commission_currency" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>ExchnageRate</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous) {
+   
+
+    // gs.addErrorMessage("Step 1 - Rule triggered");
+    var cur_list = ["invoice_currency", "freight_currency",
+        "insurance_currency", "fob_currency", "other_deductions_currency", "commission_currency"
+    ];
+    for (var i = 0; i < cur_list.length; i++) {
+        var currencyValue = current.getValue(cur_list[i]);
+		
+           if (gs.nil(currencyValue) || currencyValue.trim() == '') {
+
+        gs.info("Skipping empty currency for field: " + cur_list[i]);
+
+        continue;
+    }
+	//gs.addErrorMessage(currencyValue);
+
+
+
+        var gr = new GlideRecord("x_satr_project_a_0_export_exchange_rate");
+        gr.addQuery("export_transaction", current.export_transaction.sys_id);
+        gr.addQuery("currency", currencyValue);
+        gr.query();
+
+        // gs.addErrorMessage("Step 2 - Query executed");
+
+        if (!gr.next()) {
+
+            //gs.addErrorMessage("Step 3 - Entering insert block");
+
+            var newRec = new GlideRecord(
+                "x_satr_project_a_0_export_exchange_rate"
+            );
+
+            newRec.initialize();
+
+            newRec.export_invoice = current.sys_id;
+            newRec.export_transaction =
+                current.export_transaction.sys_id;
+
+            newRec.setValue("currency", currencyValue);
+
+            //newRec.exchange_rate =current.currency.u_rate_export;
+
+            var curr = new GlideRecord("fx_currency");
+
+            curr.get(current.invoice_currency);
+
+            if (curr.isValidRecord()) {
+
+                // gs.addErrorMessage("Step 4 - Currency record found");
+
+                var stad = false;
+
+                if (curr.u_type == "Standard") {
+
+                    stad = true;
+
+                } else {
+
+                    newRec.bank_for_non_standard =
+                        current.export_transaction.bank_name;
+
+                    newRec.certificate_date =
+                        current.export_transaction.certificate_date;
+
+                    newRec.effective_date =
+                        current.export_transaction.effective_date;
+
+                }
+                newRec.setValue("standard", stad);
+                newRec.setValue("exchange_rate", curr.u_rate_export);
+                //gs.addErrorMessage(stad+"hello"+newRec.getValue("standard"));
+
+
+            }
+
+            newRec.insert();
+            // gs.addErrorMessage("Step 5 - Record inserted");
+
+        } else {
+			gr.export_invoice=current.sys_id;
+			gr.exchange_rate=current.invoice_currency.u_rate_export;
+			gr.update();
+
+        }
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-03-27 12:47:04</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>f1cb58cf93ff3690a36507dbd7373ca8</sys_id>
+        <sys_mod_count>47</sys_mod_count>
+        <sys_name>ExchnageRate</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_f1cb58cf93ff3690a36507dbd7373ca8</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-03-30 10:07:52</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=f1cb58cf93ff3690a36507dbd7373ca8"/>
+</record_update>

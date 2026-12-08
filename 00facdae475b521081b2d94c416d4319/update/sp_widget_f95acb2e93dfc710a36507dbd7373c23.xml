@@ -1,0 +1,2652 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($scope, $window, $document, $http, $timeout, spUtil, $rootScope, spModal) {
+
+    /* widget controller */
+    var c = this;
+
+
+    // ============================================================
+    // RELOAD FROM SERVER
+    //
+    // c.data.headerFilters carries whatever was last selected in
+    // the PCP Header widget's filter bar (Status, HSN, Importer,
+    // Location, Item Code, Description, Material Group/Category).
+    // It is included in every request - not just the one fired
+    // when the filters change - so it survives pagination and the
+    // real-time record-watch refresh below.
+    // ============================================================
+
+    function load(overrides) {
+
+        var request = angular.extend(
+            {
+                currentPage: c.data.currentPage,
+                filter: c.data.filter,
+                sortBy: c.data.sortBy || '',
+                sortDir: c.data.sortDir || ''
+            },
+            c.data.headerFilters || {},
+            overrides || {}
+        );
+
+        var requestId = ++latestRequestId;
+
+        return c.server.get(request).then(function(response) {
+
+            // Ignore an older response that arrives after a newer one.
+            if (requestId !== latestRequestId) {
+                return;
+            }
+
+            angular.extend(c.data, response.data);
+
+            // Keep the PCP Header's "Product Master (N)" tab count
+            // in step with the filtered total.
+            $rootScope.$broadcast(
+                'pcpProductMaster.countChanged',
+                c.data.totalCount || 0
+            );
+        });
+    }
+
+    var latestRequestId = 0;
+
+
+    // ============================================================
+    // PCP HEADER FILTERS
+    // Same event the PCP Header widget broadcasts to PCP Overview.
+    // ============================================================
+
+    var filterListener = $rootScope.$on(
+        'pcpOverviewFilters.changed',
+        function(event, filters) {
+
+            c.data.headerFilters = angular.copy(filters || {});
+
+            // A new filter selection always starts back at page 1.
+            load({ currentPage: 1 });
+
+        }
+    );
+
+    // Listener is removed with the widget, so re-opening the tab
+    // does not stack up duplicate listeners.
+    $scope.$on('$destroy', function() {
+        filterListener();
+    });
+
+    // The tab is created when it is opened - apply the filters
+    // already selected in the PCP Header.
+    (function applyCurrentHeaderFilters() {
+        var current = $rootScope.pcpHeaderFilters;
+        if (!current) {
+            return;
+        }
+        for (var key in current) {
+            if (current.hasOwnProperty(key) && current[key]) {
+                c.data.headerFilters = angular.copy(current);
+                load({ currentPage: 1 });
+                return;
+            }
+        }
+    })();
+
+
+    // ============================================================
+    // COLUMN SORTING
+    // Click a header to sort ascending; click it again to reverse.
+    // Sorting runs on the server across ALL matching records (not
+    // just the visible page) and starts again at page 1.
+    // ============================================================
+
+    c.sortColumn = function(col) {
+
+        if (!col || !col.sortable) {
+            return;
+        }
+
+        // First click: products with PGA agencies first (desc);
+        // next click: products without agencies first (asc).
+        var dir = (c.data.sortBy === col.name && c.data.sortDir === 'desc')
+            ? 'asc'
+            : 'desc';
+
+        load({
+            currentPage: 1,
+            sortBy: col.name,
+            sortDir: dir
+        });
+    };
+
+    c.sortIndicator = function(col) {
+
+        if (!col || !col.sortable) {
+            return '';
+        }
+
+        if (c.data.sortBy !== col.name) {
+            return '⇅';
+        }
+
+        return c.data.sortDir === 'desc' ? '▼' : '▲';
+    };
+
+
+    // ============================================================
+    // PAGINATION
+    // « ‹ 1 2 3 ... 10 › »   Rows 1 - 20 of N
+    // ============================================================
+
+    c.pagesPerGroup = 10;
+
+
+    c.goToPage = function(pageNumber) {
+
+        pageNumber = parseInt(pageNumber, 10);
+
+        if (
+            isNaN(pageNumber) ||
+            pageNumber < 1 ||
+            pageNumber > c.data.totalPages ||
+            pageNumber === c.data.currentPage
+        ) {
+            return;
+        }
+
+        load({ currentPage: pageNumber });
+    };
+
+
+    c.getVisiblePages = function() {
+
+        var totalPages = parseInt(c.data.totalPages, 10) || 1;
+
+        var currentPage = parseInt(c.data.currentPage, 10) || 1;
+
+        var groupStart =
+            Math.floor((currentPage - 1) / c.pagesPerGroup) *
+            c.pagesPerGroup + 1;
+
+        var groupEnd =
+            Math.min(groupStart + c.pagesPerGroup - 1, totalPages);
+
+        var pages = [];
+
+        for (var i = groupStart; i <= groupEnd; i++) {
+            pages.push(i);
+        }
+
+        return pages;
+    };
+
+
+    c.rowsFrom = function() {
+
+        if (!c.data.totalCount) {
+            return 0;
+        }
+
+        return (c.data.currentPage - 1) * c.data.pageSize + 1;
+    };
+
+
+    c.rowsTo = function() {
+
+        return Math.min(
+            c.data.currentPage * c.data.pageSize,
+            c.data.totalCount
+        );
+    };
+
+
+    // ============================================================
+    // RECORD LINK - opens the record's form
+    //
+    // Built from the CURRENT browser address (same instance, same
+    // portal), so it works unchanged on dev, test and prod.
+    // e.g. /acp?id=form&table=...&sys_id=...
+    // ============================================================
+
+    c.recordLink = function(row) {
+
+        return $window.location.pathname +
+            '?id=' + encodeURIComponent(c.data.linkPage) +
+            '&table=' + encodeURIComponent(c.data.table) +
+            '&sys_id=' + encodeURIComponent(row.sys_id);
+    };
+
+
+    // ============================================================
+    // NEW BUTTON - opens a blank Product Master form
+    // (sys_id=-1 is the portal's "new record" form).
+    // ============================================================
+
+    c.newRecordLink = function() {
+
+        return $window.location.pathname +
+            '?id=' + encodeURIComponent(c.data.linkPage) +
+            '&table=' + encodeURIComponent(c.data.table) +
+            '&sys_id=-1';
+    };
+
+    c.createNew = function() {
+
+        c.exportMenuOpen = false;
+
+        $window.location.assign(c.newRecordLink());
+    };
+
+
+    // ============================================================
+    // APPROVE - approves the logged-in user's "requested"
+    // approval (sysapproval_approver) for this Product Master
+    // record, same as the Org Approvals widget.
+    // ============================================================
+
+    function runApprovalAction(row, action, comments) {
+
+        var cell = row.cells.approval_action || {};
+
+        row.approving = true;
+
+        load({
+            action: action,
+            approvalId: cell.approvalId,
+            comments: comments || ''
+        }).then(function() {
+
+                row.approving = false;
+
+                if (c.data.actionError) {
+                    spUtil.addErrorMessage(c.data.actionError);
+                } else if (c.data.actionMessage) {
+                    spUtil.addInfoMessage(c.data.actionMessage);
+                }
+
+                c.data.actionError = '';
+                c.data.actionMessage = '';
+        });
+    }
+
+    function rowNumber(row) {
+        return (row.cells.number && row.cells.number.value) || 'this record';
+    }
+
+    c.approveRecord = function(row, $event) {
+
+        if ($event) {
+            $event.stopPropagation();
+        }
+
+        var cell = row.cells.approval_action || {};
+
+        if (!cell.approvalId || row.approving) {
+            return;
+        }
+
+        spModal.prompt(
+            'Approve ' + rowNumber(row) + '? Comments (optional):',
+            ''
+        ).then(function(comments) {
+            runApprovalAction(row, 'approve', comments);
+        });
+    };
+
+    // Reject - comments are required (same as Org Approvals).
+    c.rejectRecord = function(row, $event) {
+
+        if ($event) {
+            $event.stopPropagation();
+        }
+
+        var cell = row.cells.approval_action || {};
+
+        if (!cell.approvalId || row.approving) {
+            return;
+        }
+
+        spModal.prompt(
+            'Reject ' + rowNumber(row) + '? Rejection comments (required):',
+            ''
+        ).then(function(comments) {
+
+            if (!comments || !String(comments).trim()) {
+                spUtil.addErrorMessage('Please enter rejection comments.');
+                return;
+            }
+
+            runApprovalAction(row, 'reject', comments);
+        });
+    };
+
+
+    // ============================================================
+    // EXPORT MENU (Excel Export / CSV Export)
+    // ============================================================
+
+    c.exportMenuOpen = false;
+
+    c.exporting = false;
+
+
+    c.toggleExportMenu = function($event) {
+
+        if ($event) {
+            $event.stopPropagation();
+        }
+
+        c.exportMenuOpen = !c.exportMenuOpen;
+    };
+
+
+    // Close the menu when clicking anywhere else on the page
+    function closeExportMenu() {
+
+        if (c.exportMenuOpen) {
+
+            $scope.$applyAsync(function() {
+                c.exportMenuOpen = false;
+            });
+        }
+    }
+
+    $document.on('click', closeExportMenu);
+
+    $scope.$on('$destroy', function() {
+        $document.off('click', closeExportMenu);
+    });
+
+
+    // ------------------------------------------------------------
+    // Same method as "Copy of Data Table Transaction":
+    // fetch the platform list export (/<table>_list.do?...&XLSX or
+    // &CSV) and save it. The root-relative URL means it works on
+    // dev, test and prod without changes.
+    // ------------------------------------------------------------
+
+    function fileTimestamp() {
+
+        var now = new Date();
+
+        function pad(n) {
+            return (n < 10 ? '0' : '') + n;
+        }
+
+        return '(' +
+            pad(now.getDate()) + '-' +
+            pad(now.getMonth() + 1) + '-' +
+            now.getFullYear() + '_' +
+            pad(now.getHours()) + '_' +
+            pad(now.getMinutes()) + '_' +
+            pad(now.getSeconds()) +
+            ')';
+    }
+
+
+    c.exportData = function(format) {
+
+        c.exportMenuOpen = false;
+
+        if (c.exporting) {
+            return;
+        }
+
+        var fileType = format === 'csv' ? 'CSV' : 'XLSX';
+
+        var exportUrl =
+            '/' + c.data.table + '_list.do' +
+            '?sysparm_query=' + (c.data.exportQueryEncoded || '') +
+            '&sysparm_fields=' + (c.data.exportFields || '') +
+            '&' + fileType;
+
+        c.exporting = true;
+
+        $http.get(exportUrl, {
+            responseType: 'arraybuffer'
+        }).then(function(response) {
+
+            var mimeType = fileType === 'XLSX'
+                ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                : 'text/csv';
+
+            var blob = new Blob([response.data], { type: mimeType });
+
+            var fileName =
+                c.data.title + '_' + fileTimestamp() +
+                (fileType === 'XLSX' ? '.xlsx' : '.csv');
+
+            if ($window.navigator && $window.navigator.msSaveOrOpenBlob) {
+
+                $window.navigator.msSaveOrOpenBlob(blob, fileName);
+
+                c.exporting = false;
+
+                return;
+            }
+
+            var downloadUrl = $window.URL.createObjectURL(blob);
+
+            var link = $window.document.createElement('a');
+
+            link.style.display = 'none';
+            link.href = downloadUrl;
+            link.download = fileName;
+
+            $window.document.body.appendChild(link);
+
+            link.click();
+
+            $timeout(function() {
+
+                c.exporting = false;
+
+                $window.document.body.removeChild(link);
+
+                $window.URL.revokeObjectURL(downloadUrl);
+
+            }, 100);
+
+        }, function(error) {
+
+            c.exporting = false;
+
+            spUtil.addErrorMessage('Export failed. Please try again.');
+
+            console.error('PCP Product Master export failed:', error);
+        });
+    };
+
+
+    // ============================================================
+    // REAL-TIME: refresh when a Product Master record changes
+    // ============================================================
+
+    spUtil.recordWatch(
+        $scope,
+        c.data.table,
+        c.data.filter || 'sys_idISNOTEMPTY',
+        function() {
+            load();
+        }
+    );
+
+};
+
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   PCP PRODUCT MASTER
+   WIDGET 3
+   ========================================================= */
+
+.pcp-product-master {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 0 8px 0 8px;
+    box-sizing: border-box;
+    background: #eef1f6;
+    color: #172033;
+    font-family: "Segoe UI", Arial, sans-serif;
+    font-size: 12px;
+    overflow-x: auto;
+}
+
+.pcp-product-master *,
+.pcp-product-master *::before,
+.pcp-product-master *::after {
+    box-sizing: border-box;
+}
+
+/* =========================================================
+   HEADER
+   ========================================================= */
+
+.pm-header {
+    width: 100%;
+    min-height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    background: #eaf0f9;
+    border: 1px solid #d7dee9;
+    border-bottom: 0;
+    border-radius: 4px 4px 0 0;
+}
+
+.pm-title {
+    color: #14233b;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.pm-record-count {
+    color: #71809a;
+    font-size: 10px;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+
+.pm-record-count strong {
+    color: #71809a;
+    font-weight: 500;
+}
+
+/* =========================================================
+   TABLE WRAPPER
+   ========================================================= */
+
+.pm-table-wrapper {
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    background: #ffffff;
+    border-left: 1px solid #d7dee9;
+    border-right: 1px solid #d7dee9;
+}
+
+/* =========================================================
+   TABLE
+   ========================================================= */
+
+.pm-table {
+    width: 100%;
+    min-width: 1480px;
+    table-layout: fixed;
+    border-collapse: collapse;
+    background: #ffffff;
+    color: #172033;
+}
+
+/* =========================================================
+   COLUMN WIDTHS
+   ========================================================= */
+
+.pm-table .col-cth {
+    width: 115px;
+}
+
+.pm-table .col-description {
+    width: 265px;
+}
+
+.pm-table .col-bcd {
+    width: 72px;
+}
+
+.pm-table .col-eff-bcd {
+    width: 88px;
+}
+
+.pm-table .col-igst {
+    width: 65px;
+}
+
+.pm-table .col-effective-duty {
+    width: 125px;
+}
+
+.pm-table .col-exemption {
+    width: 215px;
+}
+
+.pm-table .col-fta {
+    width: 145px;
+}
+
+.pm-table .col-pga {
+    width: 145px;
+}
+
+.pm-table .col-status {
+    width: 145px;
+}
+
+.pm-table .col-disputes {
+    width: 80px;
+}
+
+.pm-table .col-importers {
+    width: 105px;
+}
+
+.pm-table .col-assessed {
+    width: 125px;
+}
+
+/* =========================================================
+   TABLE HEADER
+   ========================================================= */
+
+.pm-table thead th {
+    height: 37px;
+    padding: 0 13px;
+    background: #f5f7fa;
+    border-top: 1px solid #d7dee9;
+    border-bottom: 1px solid #d7dee9;
+    color: #6e7d98;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0.55px;
+    text-align: left;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+
+/* =========================================================
+   TABLE BODY
+   ALTERNATING WHITE AND LIGHT BLUE-GREY ROWS
+   MATCHING PCP PGA &amp;amp; CERTIFICATIONS
+   ========================================================= */
+
+.pm-table tbody tr {
+    background: #ffffff;
+}
+
+.pm-table tbody td {
+    padding: 12px 13px;
+    border-bottom: 1px solid #e3e8ef;
+    vertical-align: top;
+    font-size: 11px;
+    line-height: 1.45;
+}
+
+/* Even rows: very light blue-grey */
+
+.pm-table tbody tr:nth-child(even) &amp;gt; td {
+    background-color: #fbfcfe !important;
+}
+
+/* Odd rows: white */
+
+.pm-table tbody tr:nth-child(odd) &amp;gt; td {
+    background-color: #ffffff !important;
+}
+
+/* Hover: light blue */
+
+.pm-table tbody tr:hover &amp;gt; td {
+    background-color: #f5f8fd !important;
+}
+
+/* =========================================================
+   CTH
+   ========================================================= */
+
+.cth-cell {
+    color: #07549e;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 11px !important;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* =========================================================
+   DESCRIPTION
+   ========================================================= */
+
+.description-cell {
+    padding-right: 18px !important;
+}
+
+.product-name {
+    color: #172033;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.45;
+}
+
+.product-category {
+    margin-top: 2px;
+    color: #50627e;
+    font-size: 10px;
+    line-height: 1.5;
+}
+
+/* =========================================================
+   NUMERIC CELLS
+   ========================================================= */
+
+.number-cell {
+    color: #172033;
+    font-size: 11px !important;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.effective-duty-cell {
+    color: #172033;
+    font-size: 11px !important;
+    font-weight: 600;
+    text-align: center;
+    white-space: nowrap;
+}
+
+/* =========================================================
+   EXEMPTION
+   ========================================================= */
+
+.exemption-cell {
+    color: #50627e;
+    white-space: normal;
+}
+
+.exemption-badge {
+    display: inline-block;
+    padding: 4px 7px;
+    border-radius: 3px;
+    background: #e6effb;
+    color: #185c9d;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.empty-value {
+    color: #71809a;
+    font-size: 11px;
+}
+
+/* =========================================================
+   FTA
+   ========================================================= */
+
+.fta-cell {
+    color: #50627e;
+    vertical-align: top !important;
+}
+
+.fta-badge {
+    display: block;
+    width: fit-content;
+    margin-bottom: 4px;
+    padding: 4px 7px;
+    border-radius: 3px;
+    background: #e5f4ed;
+    color: #08784f;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.15;
+    white-space: nowrap;
+}
+
+.fta-badge:last-child {
+    margin-bottom: 0;
+}
+
+.fta-badge[ng-if] {
+    color: #08784f;
+}
+
+.mfn-value {
+    color: #71809a;
+    font-size: 11px;
+}
+
+/* =========================================================
+   PGA
+   ========================================================= */
+
+.pga-cell {
+    vertical-align: top !important;
+}
+
+.pga-badge {
+    display: block;
+    width: fit-content;
+    margin-bottom: 4px;
+    padding: 4px 7px;
+    border-radius: 3px;
+    background: #e5f4ed;
+    color: #08784f;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.15;
+    white-space: nowrap;
+}
+
+.pga-badge:last-child {
+    margin-bottom: 0;
+}
+
+.none-value {
+    color: #71809a;
+    font-size: 11px;
+}
+
+/* =========================================================
+   BADGE ICON
+   ========================================================= */
+
+.badge-icon {
+    margin-right: 2px;
+    font-weight: 700;
+}
+
+/* =========================================================
+   STATUS
+   ========================================================= */
+
+.status-cell {
+    vertical-align: top !important;
+}
+
+.status-badge {
+    display: inline-block;
+    padding: 4px 8px;
+    border-radius: 3px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.15;
+    white-space: nowrap;
+}
+
+.status-approved {
+    background: #e4f4ed;
+    color: #08784f;
+}
+
+.status-pending {
+    background: #fff0d8;
+    color: #b76a00;
+}
+
+.status-rejected {
+    background: #fde7e5;
+    color: #c9342d;
+}
+
+/* =========================================================
+   DISPUTES
+   ========================================================= */
+
+.disputes-cell {
+    color: #172033;
+    font-size: 11px !important;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.disputes-cell .has-disputes {
+    color: #c9342d;
+    font-weight: 500;
+}
+
+/* =========================================================
+   IMPORTERS
+   ========================================================= */
+
+.importers-cell {
+    color: #172033;
+    font-size: 11px !important;
+    white-space: normal;
+    line-height: 1.4;
+}
+
+/* =========================================================
+   LAST ASSESSED
+   ========================================================= */
+
+.assessed-cell {
+    color: #172033;
+    font-size: 11px !important;
+    white-space: nowrap;
+}
+
+/* =========================================================
+   FOOTER
+   ========================================================= */
+
+.pm-footer {
+    width: 100%;
+    padding: 10px 18px;
+    background: #ffffff;
+    border: 1px solid #d7dee9;
+    border-top: 0;
+    border-radius: 0 0 4px 4px;
+    color: #657594;
+    font-size: 10px;
+    line-height: 1.55;
+}
+
+.pm-footer strong {
+    color: #405574;
+    font-weight: 600;
+}
+
+/* =========================================================
+   SCROLLBAR
+   ========================================================= */
+
+.pm-table-wrapper::-webkit-scrollbar {
+    height: 7px;
+}
+
+.pm-table-wrapper::-webkit-scrollbar-track {
+    background: #eef1f6;
+}
+
+.pm-table-wrapper::-webkit-scrollbar-thumb {
+    background: #c4ccd8;
+    border-radius: 4px;
+}
+
+.pm-table-wrapper::-webkit-scrollbar-thumb:hover {
+    background: #aeb8c6;
+}
+
+/* =========================================================
+   RESPONSIVE
+   ========================================================= */
+
+@media (max-width: 1200px) {
+    .pm-header {
+        padding-left: 12px;
+        padding-right: 12px;
+    }
+
+    .pm-table thead th {
+        padding-left: 10px;
+        padding-right: 10px;
+    }
+
+    .pm-table tbody td {
+        padding-left: 10px;
+        padding-right: 10px;
+    }
+
+    .pm-footer {
+        padding-left: 12px;
+        padding-right: 12px;
+    }
+}
+
+@media (max-width: 700px) {
+    .pcp-product-master {
+        padding-left: 5px;
+        padding-right: 5px;
+    }
+
+    .pm-header {
+        min-height: 42px;
+        padding-left: 10px;
+        padding-right: 10px;
+    }
+
+    .pm-title {
+        font-size: 12px;
+    }
+
+    .pm-record-count {
+        font-size: 9px;
+    }
+
+    .pm-footer {
+        font-size: 9.5px;
+    }
+}
+
+/* =========================================================
+   LIVE PRODUCT MASTER ADDITIONS
+   ========================================================= */
+
+.pm-table.pm-table-live {
+    width: max-content;
+    min-width: 100%;
+    table-layout: auto;
+}
+
+.pm-table.pm-table-live tbody td {
+    white-space: nowrap;
+}
+
+.pm-table.pm-table-live td.description-cell {
+    min-width: 220px;
+    max-width: 265px;
+    white-space: normal;
+}
+
+/* PGA Agencies - comma-separated list of every selected PGA
+   compliance, replacing the 20 individual checkbox columns.
+   Wraps instead of forcing the table wider. */
+.pm-table.pm-table-live td.pga-cell {
+    min-width: 200px;
+    max-width: 320px;
+    white-space: normal;
+}
+
+.pm-table.pm-table-live .product-name {
+    font-size: 11px;
+}
+
+/* Record link (Number column) */
+
+.pm-record-link {
+    color: #07549e;
+    font-family: Consolas, "Courier New", monospace;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.pm-record-link:hover {
+    text-decoration: underline;
+}
+
+/* No records */
+
+.pm-no-records {
+    padding: 18px 13px !important;
+    color: #71809a;
+    text-align: left;
+}
+
+/* Header right side: record count + Export */
+
+.pm-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+/* Export button + menu */
+
+.pm-export {
+    position: relative;
+}
+
+.pm-export-btn {
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 13px;
+    border: 1px solid #c9d3e1;
+    border-radius: 5px;
+    background: #ffffff;
+    color: #1f5fbf;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.pm-export-btn:hover,
+.pm-export-btn.open {
+    background: #f2f6fd;
+    border-color: #8fabd6;
+}
+
+.pm-export-btn[disabled] {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.pm-export-icon {
+    width: 14px;
+    height: 14px;
+}
+
+.pm-export-caret {
+    width: 10px;
+    height: 10px;
+    transition: transform 0.15s ease;
+}
+
+.pm-export-btn.open .pm-export-caret {
+    transform: rotate(180deg);
+}
+
+.pm-export-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 20;
+    width: 250px;
+    padding: 6px;
+    background: #ffffff;
+    border: 1px solid #d7dee9;
+    border-radius: 8px;
+    box-shadow: 0 10px 28px rgba(20, 35, 59, 0.16);
+}
+
+.pm-export-menu-head {
+    padding: 6px 8px 8px 8px;
+    border-bottom: 1px solid #edf0f4;
+    margin-bottom: 4px;
+    color: #71809a;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+}
+
+.pm-export-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px;
+    border-radius: 6px;
+    color: #172033;
+    text-decoration: none;
+    transition: background-color 0.12s ease;
+}
+
+.pm-export-item:hover,
+.pm-export-item:focus {
+    background: #f2f6fd;
+    color: #172033;
+    text-decoration: none;
+}
+
+.pm-file-badge {
+    flex: 0 0 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+}
+
+.pm-file-xls {
+    background: #e4f4ed;
+    color: #08784f;
+}
+
+.pm-file-csv {
+    background: #e6effb;
+    color: #185c9d;
+}
+
+.pm-export-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.pm-export-title {
+    color: #172033;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.pm-export-sub {
+    color: #71809a;
+    font-size: 10px;
+    line-height: 1.4;
+}
+
+/* Pagination (between table and footer) */
+
+.pm-pagination {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 8px 10px;
+    background: #ffffff;
+    border-left: 1px solid #d7dee9;
+    border-right: 1px solid #d7dee9;
+    border-top: 1px solid #e3e8ef;
+}
+
+.pm-pages {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.pm-page-btn {
+    min-width: 26px;
+    height: 26px;
+    padding: 0 6px;
+    border: 1px solid #d5dce6;
+    border-radius: 4px;
+    background: #ffffff;
+    color: #344054;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 24px;
+    text-align: center;
+    cursor: pointer;
+}
+
+.pm-page-btn:hover {
+    background: #f5f8fd;
+    border-color: #b8c6da;
+}
+
+.pm-page-btn.active {
+    background: #eaf2ff;
+    border-color: #2f6fd6;
+    color: #1f5fbf;
+    font-weight: 600;
+    cursor: default;
+}
+
+.pm-page-btn[disabled],
+.pm-page-btn[disabled]:hover {
+    background: #ffffff;
+    border-color: #e3e8ef;
+    color: #b5bfcc;
+    cursor: default;
+}
+
+.pm-page-info {
+    color: #667085;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+    .pm-header-actions {
+        gap: 8px;
+    }
+
+    .pm-export-menu {
+        width: 220px;
+    }
+
+    .pm-page-btn {
+        min-width: 24px;
+        height: 24px;
+        line-height: 22px;
+        font-size: 10px;
+    }
+
+    .pm-page-info {
+        font-size: 10px;
+    }
+}
+
+/* Small spacing below the Product Master table card */
+.pcp-product-master {
+    padding-bottom: 10px;
+}
+
+
+/* =========================================================
+   SORTABLE COLUMN HEADERS
+   Click a header to sort; click again to reverse.
+   ========================================================= */
+
+.pm-table th.sortable {
+    cursor: pointer;
+    user-select: none;
+}
+
+.pm-table th.sortable:hover {
+    color: #1f5fbf !important;
+    background: #edf3fc !important;
+}
+
+.pm-table th.sortable .sort-ind {
+    display: inline-block;
+    margin-left: 4px;
+    font-size: 9px;
+    color: #b5bfcc;
+    vertical-align: middle;
+}
+
+.pm-table th.sortable.sorted {
+    color: #1f5fbf !important;
+}
+
+.pm-table th.sortable.sorted .sort-ind {
+    color: #1f5fbf;
+}
+
+
+/* =========================================================
+   NEW BUTTON (right of Export)
+   ========================================================= */
+
+.pm-new-btn {
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 14px;
+    border: 1px solid #1f5fbf;
+    border-radius: 5px;
+    background: #1f5fbf;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.pm-new-btn:hover,
+.pm-new-btn:focus {
+    background: #184f9e;
+    border-color: #184f9e;
+    color: #ffffff;
+    outline: none;
+}
+
+.pm-new-btn:focus-visible {
+    box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #1f5fbf;
+}
+
+.pm-new-icon {
+    width: 13px;
+    height: 13px;
+}
+
+
+/* =========================================================
+   APPROVAL COLUMNS (Approved By / Approval)
+   ========================================================= */
+
+.pm-table.pm-table-live td.approval-cell {
+    min-width: 130px;
+    max-width: 220px;
+    white-space: normal;
+}
+
+.pm-approve-btn {
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid #08784f;
+    border-radius: 4px;
+    background: #08784f;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.pm-approve-btn:hover,
+.pm-approve-btn:focus {
+    background: #066140;
+    border-color: #066140;
+    outline: none;
+}
+
+.pm-approve-btn[disabled] {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.pm-reject-btn {
+    height: 26px;
+    margin-left: 4px;
+    padding: 0 10px;
+    border: 1px solid #c9342d;
+    border-radius: 4px;
+    background: #ffffff;
+    color: #c9342d;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.pm-reject-btn:hover,
+.pm-reject-btn:focus {
+    background: #fde7e5;
+    outline: none;
+}
+
+.pm-reject-btn[disabled] {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.pm-table.pm-table-live td.approval-cell {
+    min-width: 175px;
+}
+
+.pm-pending-with {
+    margin-top: 3px;
+    color: #71809a;
+    font-size: 10px;
+    line-height: 1.3;
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>pcp_product_master</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>PCP Product Master</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal,x_satr_project_a_0.agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.special agent,x_satr_project_a_0.admin,x_satr_project_a_0.KAM,x_satr_project_a_0.Customer Support</roles>
+        <script><![CDATA[(function() {
+
+    // ============================================================
+    // PCP PRODUCT MASTER
+    // Live data from x_satr_project_a_0_product_master
+    // Logged-in user's organizations + active record filtering
+    // ============================================================
+
+
+    // ------------------------------------------------------------
+    // PAGE URL FILTER - NOT USED
+    // The Overview KPI cards put "filter=statusIN..." in the page
+    // address. Reading it here made this tab open showing only
+    // that status (e.g. Pending Review) and Clear Filter could not
+    // remove it. The tab now follows only the PCP Header filter
+    // bar (which has its own Status filter), like the other tabs.
+    // ------------------------------------------------------------
+
+    var urlFilter = '';
+
+
+    // ------------------------------------------------------------
+    // TABLE OPTIONS
+    // ------------------------------------------------------------
+
+    var options = {
+
+        label: "Product Master",
+
+        table: "x_satr_project_a_0_product_master",
+
+        // The 20 individual PGA compliance boolean fields are no
+        // longer listed here as separate columns - they are
+        // collapsed into the single "pga_agencies" virtual column
+        // below (see PGA_FIELD_NAMES).
+        fields: "number,organization,branch_serial_number,location_code,alias,item_code,item_description,generic_description,harmonized_system_hs_code,bcd,bcd_si_no,sws,social_welfare_surch_sl_no,aidc,aidc_sl_no,igst,igst_sl_no,pga_agencies,approved_by,approval_action",
+
+        maximum_entries: "5",
+        window_size: 20,
+
+        o: "sys_created_on",
+        d: "desc",
+
+        page: "form",
+
+        filter: urlFilter,
+
+        show_header: true
+
+    };
+
+
+    // ------------------------------------------------------------
+    // PGA AGENCIES - SINGLE COLUMN REPLACING THE 20 INDIVIDUAL
+    // COMPLIANCE CHECKBOX COLUMNS
+    //
+    // For each row, every one of these 20 boolean fields that is
+    // checked contributes its dictionary label to one
+    // comma-separated value shown under "PGA Agencies"
+    // (e.g. "BIS, SIMS, PESO, CPCB").
+    // ------------------------------------------------------------
+
+    var PGA_FIELD_NAMES = [
+        'cdsco_license',
+        'bis',
+        'sims',
+        'chims',
+        'epr',
+        'lmpc',
+        'fssai',
+        'drug_license',
+        'md_15',
+        'restrictied_license',
+        'nfmims',
+        'pims',
+        'peso',
+        'cpcb',
+        'dgca',
+        'council_of_leather_exports',
+        'tec',
+        'tea_board',
+        'tobacco_board',
+        'rubber_board'
+    ];
+
+
+    // ------------------------------------------------------------
+    // CELL STYLES - EXISTING PCP TABLE CLASSES
+    // ------------------------------------------------------------
+
+    var CODE_FIELDS = {
+        number: true,
+        harmonized_system_hs_code: true
+    };
+
+    var RATE_FIELDS = {
+        bcd: true,
+        sws: true,
+        aidc: true,
+        igst: true
+    };
+
+    var DESCRIPTION_FIELDS = {
+        item_description: true,
+        generic_description: true
+    };
+
+
+    function getCellClass(fieldName, fieldType) {
+
+        if (CODE_FIELDS[fieldName]) {
+            return 'cth-cell';
+        }
+
+        if (RATE_FIELDS[fieldName]) {
+            return 'number-cell';
+        }
+
+        if (DESCRIPTION_FIELDS[fieldName]) {
+            return 'description-cell';
+        }
+
+        if (fieldType === 'boolean') {
+            return 'pga-cell';
+        }
+
+        return '';
+    }
+
+
+    // ------------------------------------------------------------
+    // INPUT: PAGE / FILTER / EXPORT FROM THE CLIENT
+    // ------------------------------------------------------------
+
+    input = input || {};
+
+
+    // ------------------------------------------------------------
+    // APPROVE ACTION
+    // Approves the logged-in user's own "requested" approval
+    // (sysapproval_approver) on a Product Master record - same
+    // update as the Org Approvals widget. Runs before the rows
+    // are read, so the refreshed table shows the new state.
+    // ------------------------------------------------------------
+
+    var APPROVAL_TABLE = 'sysapproval_approver';
+
+    var myUserId = gs.getUserID();
+
+    // Admins can approve any pending Product Master approval.
+    var isApprovalAdmin =
+        gs.hasRole('admin') ||
+        gs.hasRole('x_satr_project_a_0.admin') ||
+        gs.hasRole('x_satr_project_a_0.tenant_admin');
+
+    // Users who delegated their approvals to the logged-in user
+    // (sys_user_delegate, approvals = true, currently in effect).
+    var delegators = {};
+    try {
+        var nowValue = new GlideDateTime().getValue();
+        var dlg = new GlideRecord('sys_user_delegate');
+        if (dlg.isValid()) {
+            dlg.addQuery('delegate', myUserId);
+            dlg.addQuery('approvals', true);
+            dlg.addQuery('starts', '<=', nowValue);
+            dlg.addQuery('ends', '>=', nowValue);
+            dlg.query();
+            while (dlg.next()) {
+                delegators[dlg.getValue('user')] = true;
+            }
+        }
+    } catch (e) {
+        gs.warn('PCP PRODUCT MASTER: delegate lookup failed: ' + e);
+    }
+
+    function canApproveAs(approverId) {
+        return approverId === myUserId ||
+            !!delegators[approverId] ||
+            isApprovalAdmin;
+    }
+
+    data.actionMessage = '';
+    data.actionError = '';
+
+    var isApprove = input.action === 'approve';
+    var isReject = input.action === 'reject';
+
+    if ((isApprove || isReject) && input.approvalId) {
+
+        var apprGR = new GlideRecord(APPROVAL_TABLE);
+
+        if (!apprGR.get(input.approvalId) ||
+            apprGR.getValue('source_table') !== options.table) {
+
+            data.actionError = 'Approval record not found.';
+
+        } else if (!canApproveAs(apprGR.getValue('approver'))) {
+
+            data.actionError = 'You are not allowed to approve this record.';
+
+        } else if (apprGR.getValue('state') !== 'requested') {
+
+            data.actionError = 'This approval is no longer pending.';
+
+        } else if (isReject && !String(input.comments || '').trim()) {
+
+            data.actionError = 'Please enter rejection comments.';
+
+        } else {
+
+            apprGR.setValue('state', isApprove ? 'approved' : 'rejected');
+            apprGR.comments = input.comments ||
+                (isApprove ? 'Approved via Portal' : 'Rejected via Portal');
+            apprGR.update();
+
+            data.actionMessage =
+                (apprGR.document_id.number.getDisplayValue() || 'Record') +
+                (isApprove ? ' approved.' : ' rejected.');
+        }
+    }
+
+
+    // ------------------------------------------------------------
+    // PCP HEADER FILTERS
+    // Same 7 fields as the PCP Header widget's filter bar
+    // (Status, HSN, Importer, Location, Item Code, Description,
+    // Material Group/Category), applied on top of the existing
+    // branch + active restriction in applyConditions() below, so
+    // this table only shows the data matching what was selected
+    // there.
+    // ------------------------------------------------------------
+
+    var HEADER_FILTER_FIELDS = [
+        { key: 'status', column: 'status' },
+        { key: 'hsn', column: 'harmonized_system_hs_code' },
+        { key: 'importer', column: 'organization' },
+        // Location = branch sys_id chosen in the PCP Header
+        // (user's u_branches), matched on the product's branch.
+        { key: 'location', column: 'branch_serial_number' },
+        { key: 'itemCode', column: 'item_code' },
+        // Item Description is a free-text search: "contains".
+        { key: 'description', column: 'item_description', contains: true },
+        { key: 'materialGroup', column: 'material_group_category' }
+    ];
+
+    function applyHeaderFilters(gr) {
+
+        HEADER_FILTER_FIELDS.forEach(function(fieldConfig) {
+
+            var value = input[fieldConfig.key];
+
+            if (!value) {
+                return;
+            }
+
+            if (fieldConfig.contains) {
+                gr.addQuery(fieldConfig.column, 'CONTAINS', value);
+            } else {
+                gr.addQuery(fieldConfig.column, value);
+            }
+
+        });
+
+    }
+
+    var pageSize =
+        parseInt(options.window_size, 10) || 20;
+
+    var currentPage =
+        parseInt(input.currentPage, 10) || 1;
+
+    var filter =
+        (typeof input.filter !== 'undefined' &&
+         input.filter !== null)
+            ? input.filter.toString()
+            : options.filter;
+
+
+    data.title = options.label;
+    data.table = options.table;
+    data.linkPage = options.page;
+    data.showHeader = options.show_header;
+    data.filter = filter;
+
+    // "New" button is shown only to users allowed to create
+    // Product Master records (table ACLs).
+    data.canCreate = new GlideRecord(options.table).canCreate();
+
+
+    // ------------------------------------------------------------
+    // COLUMNS: LABEL + TYPE FROM THE DICTIONARY
+    // ------------------------------------------------------------
+
+    var metaGR =
+        new GlideRecordSecure(options.table);
+
+    metaGR.initialize();
+
+    data.columns = [];
+
+    options.fields.split(',').forEach(function(fieldName) {
+
+        fieldName = fieldName.trim();
+
+        if (!fieldName) {
+            return;
+        }
+
+        // Approval columns - read from sysapproval_approver,
+        // not from the Product Master table.
+        if (fieldName === 'approved_by') {
+
+            data.columns.push({
+                name: 'approved_by',
+                label: 'Approved By',
+                type: 'approved_by',
+                virtual: true,
+                cssClass: 'approval-cell'
+            });
+
+            return;
+        }
+
+        if (fieldName === 'approval_action') {
+
+            data.columns.push({
+                name: 'approval_action',
+                label: 'Approval',
+                type: 'approval_action',
+                virtual: true,
+                cssClass: 'approval-cell'
+            });
+
+            return;
+        }
+
+        // Virtual column - not a real field on the table, so it
+        // is not run through isValidField()/getElement() below.
+        if (fieldName === 'pga_agencies') {
+
+            data.columns.push({
+                name: 'pga_agencies',
+                label: 'PGA Agencies',
+                type: 'pga_agencies',
+                cssClass: 'pga-cell'
+            });
+
+            return;
+        }
+
+        if (!metaGR.isValidField(fieldName)) {
+
+            gs.warn(
+                'PCP PRODUCT MASTER: field "' + fieldName +
+                '" does not exist on ' + options.table
+            );
+
+            return;
+        }
+
+        var element =
+            metaGR.getElement(fieldName);
+
+        var fieldType =
+            element.getED().getInternalType();
+
+        data.columns.push({
+            name: fieldName,
+            label: element.getLabel() || fieldName,
+            type: fieldType,
+            cssClass: getCellClass(fieldName, fieldType)
+        });
+    });
+
+
+    // ------------------------------------------------------------
+    // PGA AGENCY FIELD LABELS - pulled from the dictionary, same
+    // as every other column, so nothing is hardcoded/guessed.
+    // ------------------------------------------------------------
+
+    var pgaFieldLabels = [];
+
+    PGA_FIELD_NAMES.forEach(function(fieldName) {
+
+        if (!metaGR.isValidField(fieldName)) {
+
+            gs.warn(
+                'PCP PRODUCT MASTER: PGA field "' + fieldName +
+                '" does not exist on ' + options.table
+            );
+
+            return;
+        }
+
+        var element =
+            metaGR.getElement(fieldName);
+
+        pgaFieldLabels.push({
+            name: fieldName,
+            label: element.getLabel() || fieldName
+        });
+    });
+
+
+    // ------------------------------------------------------------
+    // COLUMN SORTING - PGA AGENCIES ONLY
+    // Only the PGA Agencies header is clickable.
+    //   desc (first click) = products WITH at least one PGA agency
+    //                        first, products with none last
+    //   asc  (second click) = products with none first
+    // Done in the database by ordering on the 20 PGA checkboxes
+    // (true before false): any product with one or more agencies
+    // ticked sorts ahead of a product with none, across ALL pages.
+    // Within each group the default order (newest first) is kept.
+    // ------------------------------------------------------------
+
+    data.columns.forEach(function(col) {
+        col.sortable = (col.type === 'pga_agencies');
+    });
+
+    var sortBy = (input.sortBy === 'pga_agencies') ? 'pga_agencies' : '';
+    var sortDir = (input.sortDir === 'asc') ? 'asc' : 'desc';
+
+    data.sortBy = sortBy;
+    data.sortDir = sortBy ? sortDir : '';
+
+    // ------------------------------------------------------------
+    // FIELD VALIDATION
+    // ------------------------------------------------------------
+
+    var hasActiveField =
+        metaGR.isValidField('active');
+
+    var hasOrgField =
+        metaGR.isValidField('organization');
+
+    if (!hasActiveField) {
+
+        gs.error(
+            'PCP PRODUCT MASTER: active field does not exist on ' +
+            options.table
+        );
+    }
+
+    if (!hasOrgField) {
+
+        gs.error(
+            'PCP PRODUCT MASTER: organization field ' +
+            'does not exist on ' + options.table
+        );
+    }
+
+
+    // ------------------------------------------------------------
+    // ORGANIZATION SCOPE - LOGGED-IN USER
+    // Only products of the user's own organizations
+    // (sys_user.u_organization), matched on the product's
+    // organization field. This replaces the old default-branch
+    // (sys_user.u_branches) restriction. A user with no
+    // organization sees no records.
+    // When u_organization and the product's organization field
+    // point at different tables, the same organization is found
+    // by its name.
+    // ------------------------------------------------------------
+    function getUserOrganizationIds(productTable) {
+        var ids = [];
+        var seenIds = {};
+        var u = new GlideRecord('sys_user');
+        if (!u.get(gs.getUserID())) {
+            return ids;
+        }
+        var raw = String(u.getValue('u_organization') || '').split(',')
+            .map(function(v) { return v.replace(/^\s+|\s+$/g, ''); })
+            .filter(function(v) { return !!v; });
+        if (!raw.length) {
+            return ids;
+        }
+        var refTable = function(table, element) {
+            var d = new GlideRecord('sys_dictionary');
+            d.addQuery('name', table);
+            d.addQuery('element', element);
+            d.query();
+            return d.next() ? (d.getValue('reference') || '') : '';
+        };
+        var userOrgTable = refTable('sys_user', 'u_organization');
+        var productOrgTable = refTable(productTable, 'organization');
+        var add = function(id) {
+            if (id && !seenIds[id]) { seenIds[id] = true; ids.push(id); }
+        };
+        if (!userOrgTable || !productOrgTable || userOrgTable === productOrgTable) {
+            raw.forEach(add);
+            return ids;
+        }
+        // different tables: match the organization by its name
+        var displayField = '';
+        var dd = new GlideRecord('sys_dictionary');
+        dd.addQuery('name', productOrgTable);
+        dd.addQuery('display', true);
+        dd.query();
+        if (dd.next()) { displayField = dd.getValue('element'); }
+        var src = new GlideRecord(userOrgTable);
+        src.addQuery('sys_id', 'IN', raw.join(','));
+        src.query();
+        while (src.next()) {
+            var name = src.getDisplayValue();
+            var dst = new GlideRecord(productOrgTable);
+            var field = displayField || (dst.isValidField('organization_name') ? 'organization_name' : 'name');
+            dst.addQuery(field, name);
+            dst.setLimit(1);
+            dst.query();
+            if (dst.next()) { add(dst.getUniqueValue()); }
+        }
+        return ids;
+    }
+
+    var userOrganizations = getUserOrganizationIds(options.table).join(',');
+
+
+    // ------------------------------------------------------------
+    // SHARED CONDITIONS
+    //
+    // 1. active = true
+    // 2. Logged-in user's organizations (u_organization)
+    // 3. Existing optional filter
+    // 4. No organization or missing required fields = no records
+    // ------------------------------------------------------------
+
+    function applyConditions(gr) {
+
+        if (!hasActiveField || !hasOrgField) {
+            gr.addQuery('sys_id', '-1');
+            return;
+        }
+
+        if (!userOrganizations) {
+            gr.addQuery('sys_id', '-1');
+            return;
+        }
+
+        gr.addQuery('active', true);
+
+        // Only the logged-in user's organizations.
+        gr.addQuery(
+            'organization',
+            'IN',
+            userOrganizations
+        );
+
+        applyHeaderFilters(gr);
+
+        if (filter) {
+            gr.addEncodedQuery(filter);
+        }
+    }
+
+
+    // ------------------------------------------------------------
+    // SORTING
+    // ------------------------------------------------------------
+
+    function applyOrder(gr) {
+
+        if (sortBy === 'pga_agencies') {
+
+            pgaFieldLabels.forEach(function(pgaField) {
+                if (sortDir === 'asc') {
+                    gr.orderBy(pgaField.name);
+                } else {
+                    gr.orderByDesc(pgaField.name);
+                }
+            });
+        }
+
+        // Default order (also the order inside each PGA group)
+        if (options.d === 'asc') {
+            gr.orderBy(options.o);
+        } else {
+            gr.orderByDesc(options.o);
+        }
+
+        // Stable order across pages when values repeat
+        gr.orderBy('sys_id');
+    }
+
+
+    // ------------------------------------------------------------
+    // READ CELL - ACL AWARE
+    // ------------------------------------------------------------
+
+    function readCell(gr, col) {
+
+        // Filled in after the page is read (see APPROVALS below)
+        if (col.type === 'approved_by' || col.type === 'approval_action') {
+            return {
+                value: ''
+            };
+        }
+
+        if (col.type === 'pga_agencies') {
+
+            var selectedLabels = [];
+
+            pgaFieldLabels.forEach(function(pgaField) {
+
+                var pgaElement = gr.getElement(pgaField.name);
+
+                if (!pgaElement || !pgaElement.canRead()) {
+                    return;
+                }
+
+                var rawFlag =
+                    (gr.getValue(pgaField.name) || '').toString();
+
+                if (rawFlag === '1' || rawFlag === 'true') {
+                    selectedLabels.push(pgaField.label);
+                }
+            });
+
+            return {
+                value: selectedLabels.join(', ')
+            };
+        }
+
+        var element = gr.getElement(col.name);
+
+        if (!element || !element.canRead()) {
+            return {
+                value: ''
+            };
+        }
+
+        if (col.type === 'boolean') {
+
+            var raw =
+                (gr.getValue(col.name) || '').toString();
+
+            return {
+                value: '',
+                flag: raw === '1' || raw === 'true'
+            };
+        }
+
+        return {
+            value: gr.getDisplayValue(col.name) || ''
+        };
+    }
+
+
+    // ------------------------------------------------------------
+    // TOTAL COUNT
+    // Same conditions as the displayed rows
+    // ------------------------------------------------------------
+
+    var countGA =
+        new GlideAggregate(options.table);
+
+    applyConditions(countGA);
+
+    countGA.addAggregate('COUNT');
+    countGA.query();
+
+    data.totalCount =
+        countGA.next()
+            ? parseInt(countGA.getAggregate('COUNT'), 10) || 0
+            : 0;
+
+
+    // ------------------------------------------------------------
+    // EXPORT QUERY
+    // Active records + organization scope + header filters + optional
+    // URL filter + sorting - the exported file matches exactly
+    // what the table is currently showing.
+    // ------------------------------------------------------------
+
+    data.exportQueryEncoded =
+        encodeURIComponent('sys_id=-1');
+
+    if (hasActiveField &&
+        hasOrgField &&
+        userOrganizations) {
+
+        // Export uses the same order as the table on screen
+        var orderToken = '';
+
+        if (sortBy === 'pga_agencies') {
+            orderToken = pgaFieldLabels.map(function(pgaField) {
+                return (sortDir === 'asc' ? 'ORDERBY' : 'ORDERBYDESC') + pgaField.name;
+            }).join('^') + '^';
+        }
+
+        orderToken +=
+            options.d === 'asc'
+                ? 'ORDERBY' + options.o
+                : 'ORDERBYDESC' + options.o;
+
+        var headerFilterQuery = '';
+
+        HEADER_FILTER_FIELDS.forEach(function(fieldConfig) {
+
+            // "^" would split the encoded query - drop it.
+            var value = (input[fieldConfig.key] || '')
+                .toString()
+                .replace(/\^/g, '');
+
+            if (value) {
+                headerFilterQuery +=
+                    '^' + fieldConfig.column +
+                    (fieldConfig.contains ? 'LIKE' : '=') +
+                    value;
+            }
+
+        });
+
+        var branchExportQuery =
+            'active=true^organizationIN' +
+            userOrganizations +
+            headerFilterQuery;
+
+        if (filter) {
+            branchExportQuery += '^' + filter;
+        }
+
+        data.exportQueryEncoded = encodeURIComponent(
+            branchExportQuery +
+            '^' + orderToken
+        );
+    }
+
+
+    // Only valid columns, in table order. The "pga_agencies"
+    // virtual column isn't a real field, so the export (which
+    // goes straight to the platform's own list export URL) gets
+    // the original 20 PGA compliance fields in its place.
+    data.exportFields =
+        data.columns.filter(function(col) {
+            // approval columns are not Product Master fields
+            return !(col.type === 'approved_by' || col.type === 'approval_action');
+        }).map(function(col) {
+
+            if (col.name === 'pga_agencies') {
+                return pgaFieldLabels.map(function(pgaField) {
+                    return pgaField.name;
+                }).join(',');
+            }
+
+            return col.name;
+
+        }).join(',');
+
+
+    // ------------------------------------------------------------
+    // PAGINATION
+    // ------------------------------------------------------------
+
+    data.totalPages =
+        Math.max(1, Math.ceil(data.totalCount / pageSize));
+
+    if (currentPage > data.totalPages) {
+        currentPage = data.totalPages;
+    }
+
+    data.currentPage = currentPage;
+    data.pageSize = pageSize;
+
+
+    // ------------------------------------------------------------
+    // ROWS - CURRENT PAGE ONLY, ACL AWARE
+    // ------------------------------------------------------------
+
+    var gr =
+        new GlideRecordSecure(options.table);
+
+    applyConditions(gr);
+
+    applyOrder(gr);
+
+    gr.chooseWindow(
+        (currentPage - 1) * pageSize,
+        currentPage * pageSize
+    );
+
+    gr.query();
+
+    data.rows = [];
+
+    while (gr.next()) {
+
+        var row = {
+            sys_id: gr.getUniqueValue(),
+            cells: {}
+        };
+
+        data.columns.forEach(function(col) {
+            row.cells[col.name] = readCell(gr, col);
+        });
+
+        data.rows.push(row);
+    }
+
+
+    // ------------------------------------------------------------
+    // APPROVALS - CURRENT PAGE ONLY
+    // From sysapproval_approver (document_id = product record):
+    //   Approved By = approvers whose approval state is approved
+    //   Approval    = Approve button when the logged-in user has a
+    //                 "requested" approval on the record, otherwise
+    //                 the record's approval status
+    // ------------------------------------------------------------
+
+    var rowIds = data.rows.map(function(r) { return r.sys_id; });
+
+    var approvalInfo = {};
+
+    if (rowIds.length) {
+
+        var ap = new GlideRecord(APPROVAL_TABLE);
+        ap.addQuery('source_table', options.table);
+        ap.addQuery('document_id', 'IN', rowIds.join(','));
+        ap.orderBy('sys_updated_on');
+        ap.query();
+
+        while (ap.next()) {
+
+            var docId = ap.getValue('document_id');
+            var state = ap.getValue('state');
+
+            var info = approvalInfo[docId] || (approvalInfo[docId] = {
+                latestApprovedBy: '',
+                pendingWith: [],
+                states: {},
+                myApprovalId: ''
+            });
+
+            info.states[state] = true;
+
+            // Ordered oldest -> newest update, so the last approved
+            // one seen is the latest approver.
+            if (state === 'approved') {
+                info.latestApprovedBy = ap.getDisplayValue('approver') || info.latestApprovedBy;
+            }
+
+            if (state === 'requested') {
+
+                var pendingName = ap.getDisplayValue('approver');
+                if (pendingName && info.pendingWith.indexOf(pendingName) === -1) {
+                    info.pendingWith.push(pendingName);
+                }
+
+                // The user's own approval wins over one they may
+                // approve as delegate/admin.
+                if (canApproveAs(ap.getValue('approver')) &&
+                    (!info.myApprovalId || ap.getValue('approver') === myUserId)) {
+                    info.myApprovalId = ap.getUniqueValue();
+                }
+            }
+        }
+    }
+
+    data.rows.forEach(function(r) {
+
+        var info = approvalInfo[r.sys_id];
+
+        if (r.cells.approved_by) {
+            r.cells.approved_by = {
+                value: info ? info.latestApprovedBy : ''
+            };
+        }
+
+        if (r.cells.approval_action) {
+
+            var status = '';
+
+            if (info) {
+                if (info.states.requested) {
+                    status = 'requested';
+                } else if (info.states.rejected) {
+                    status = 'rejected';
+                } else if (info.states.approved) {
+                    status = 'approved';
+                }
+            }
+
+            r.cells.approval_action = {
+                value: status,
+                approvalId: info ? info.myApprovalId : '',
+                pendingWith: info ? info.pendingWith.join(', ') : ''
+            };
+        }
+    });
+
+})();
+
+
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-16 11:46:20</sys_created_on>
+        <sys_id>f95acb2e93dfc710a36507dbd7373c23</sys_id>
+        <sys_mod_count>23</sys_mod_count>
+        <sys_name>PCP Product Master</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_f95acb2e93dfc710a36507dbd7373c23</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-19 13:17:59</sys_updated_on>
+        <template><![CDATA[<div class="pcp-product-master">
+
+    <!-- =====================================================
+         HEADER
+         ===================================================== -->
+    <div class="pm-header" ng-if="c.data.showHeader">
+
+        <div class="pm-title">
+            {{c.data.title}}
+        </div>
+
+        <div class="pm-header-actions">
+
+            <div class="pm-record-count">
+                <strong>{{c.data.totalCount}}</strong>
+                record(s)
+            </div>
+
+
+            <!-- EXPORT -->
+            <div class="pm-export">
+
+                <button
+                    type="button"
+                    class="pm-export-btn"
+                    ng-class="{ 'open': c.exportMenuOpen }"
+                    ng-disabled="c.exporting || !c.data.totalCount"
+                    ng-click="c.toggleExportMenu($event)">
+
+                    <!-- download icon -->
+                    <svg class="pm-export-icon" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M8 1.5v8.2M4.6 6.6 8 10l3.4-3.4M2.5 11.5v2h11v-2"
+                              fill="none" stroke="currentColor" stroke-width="1.6"
+                              stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+
+                    <span ng-if="!c.exporting">Export</span>
+                    <span ng-if="c.exporting">Exporting…</span>
+
+                    <svg class="pm-export-caret" viewBox="0 0 10 10" aria-hidden="true">
+                        <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor"
+                              stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+
+                </button>
+
+                <div
+                    class="pm-export-menu"
+                    ng-if="c.exportMenuOpen"
+                    ng-click="$event.stopPropagation()">
+
+                    <div class="pm-export-menu-head">
+                        Export {{c.data.totalCount}} record(s) as
+                    </div>
+
+                    <a href="" class="pm-export-item" ng-click="c.exportData('excel')">
+
+                        <span class="pm-file-badge pm-file-xls">XLS</span>
+
+                        <span class="pm-export-text">
+                            <span class="pm-export-title">Excel Export</span>
+                            <span class="pm-export-sub">Excel workbook (.xlsx)</span>
+                        </span>
+
+                    </a>
+
+                    <a href="" class="pm-export-item" ng-click="c.exportData('csv')">
+
+                        <span class="pm-file-badge pm-file-csv">CSV</span>
+
+                        <span class="pm-export-text">
+                            <span class="pm-export-title">CSV Export</span>
+                            <span class="pm-export-sub">Comma-separated values (.csv)</span>
+                        </span>
+
+                    </a>
+
+                </div>
+
+            </div>
+
+
+            <!-- NEW -->
+            <button
+                type="button"
+                class="pm-new-btn"
+                ng-if="c.data.canCreate"
+                ng-click="c.createNew()"
+                title="Create a new Product Master record">
+
+                <!-- plus icon -->
+                <svg class="pm-new-icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M8 3v10M3 8h10" fill="none" stroke="currentColor"
+                          stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+
+                <span>New</span>
+
+            </button>
+
+        </div>
+
+    </div>
+
+    <!-- =====================================================
+         TABLE
+         ===================================================== -->
+    <div class="pm-table-wrapper">
+
+        <table class="pm-table pm-table-live">
+
+            <thead>
+                <tr>
+
+                    <th ng-repeat="col in c.data.columns"
+                        ng-class="{ 'sortable': col.sortable, 'sorted': c.data.sortBy == col.name }"
+                        ng-click="c.sortColumn(col)"
+                        ng-attr-title="{{col.sortable ? 'Sort: products with PGA agencies first' : undefined}}"
+                        ng-attr-aria-sort="{{c.data.sortBy == col.name ? (c.data.sortDir == 'asc' ? 'ascending' : 'descending') : undefined}}">
+                        {{col.label | uppercase}}<span class="sort-ind" ng-if="col.sortable">{{c.sortIndicator(col)}}</span>
+                    </th>
+
+                </tr>
+            </thead>
+
+
+            <tbody>
+
+                <tr ng-repeat="row in c.data.rows">
+
+                    <td
+                        ng-repeat="col in c.data.columns"
+                        ng-class="col.cssClass">
+
+                        <!-- NUMBER - opens the record -->
+                        <a
+                            ng-if="col.name == 'number'"
+                            class="pm-record-link"
+                            ng-href="{{c.recordLink(row)}}">
+                            {{row.cells[col.name].value}}
+                        </a>
+
+                        <!-- APPROVAL - Approve button / status -->
+                        <span ng-if="col.type == 'approval_action'">
+
+                            <button
+                                type="button"
+                                class="pm-approve-btn"
+                                ng-if="row.cells[col.name].approvalId"
+                                ng-disabled="row.approving"
+                                ng-click="c.approveRecord(row, $event)">
+                                <span ng-if="!row.approving">&#10003; Approve</span>
+                                <span ng-if="row.approving">Saving…</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                class="pm-reject-btn"
+                                ng-if="row.cells[col.name].approvalId"
+                                ng-disabled="row.approving"
+                                ng-click="c.rejectRecord(row, $event)">
+                                &#10005; Reject
+                            </button>
+
+                            <span
+                                class="status-badge"
+                                ng-if="!row.cells[col.name].approvalId && row.cells[col.name].value"
+                                ng-class="{
+                                    'status-approved': row.cells[col.name].value == 'approved',
+                                    'status-pending': row.cells[col.name].value == 'requested',
+                                    'status-rejected': row.cells[col.name].value == 'rejected'
+                                }">
+                                {{row.cells[col.name].value == 'requested' ? 'Pending' : (row.cells[col.name].value | uppercase)}}
+                            </span>
+
+                            <span
+                                class="empty-value"
+                                ng-if="!row.cells[col.name].approvalId && !row.cells[col.name].value">
+                                —
+                            </span>
+
+                        </span>
+
+                        <!-- TRUE / FALSE (licences) -->
+                        <span ng-if="col.name != 'number' && col.type == 'boolean'">
+
+                            <span class="pga-badge" ng-if="row.cells[col.name].flag">
+                                <span class="badge-icon">✓</span>
+                                Yes
+                            </span>
+
+                            <span class="none-value" ng-if="!row.cells[col.name].flag">
+                                —
+                            </span>
+
+                        </span>
+
+                        <!-- DESCRIPTIONS -->
+                        <div
+                            class="product-name"
+                            ng-if="col.name != 'number' && col.type != 'boolean' && col.cssClass == 'description-cell' && row.cells[col.name].value">
+                            {{row.cells[col.name].value}}
+                        </div>
+
+                        <!-- EVERYTHING ELSE -->
+                        <span
+                            ng-if="col.name != 'number' && col.type != 'boolean' && col.type != 'approval_action' && col.cssClass != 'description-cell' && row.cells[col.name].value">
+                            {{row.cells[col.name].value}}
+                        </span>
+
+                        <!-- EMPTY -->
+                        <span
+                            class="empty-value"
+                            ng-if="col.name != 'number' && col.type != 'boolean' && col.type != 'approval_action' && !row.cells[col.name].value">
+                            —
+                        </span>
+
+                    </td>
+
+                </tr>
+
+
+                <tr ng-if="c.data.rows.length == 0">
+
+                    <td
+                        class="pm-no-records"
+                        colspan="{{c.data.columns.length}}">
+                        No Product Master records found
+                    </td>
+
+                </tr>
+
+            </tbody>
+
+        </table>
+
+    </div>
+
+
+    <!-- =====================================================
+         PAGINATION
+         «  ‹  1 2 3 ... 10  ›  »     Rows 1 - 20 of N
+         ===================================================== -->
+    <div class="pm-pagination" ng-if="c.data.totalCount > 0">
+
+        <div class="pm-pages">
+
+            <button
+                type="button"
+                class="pm-page-btn"
+                title="First page"
+                ng-disabled="c.data.currentPage <= 1"
+                ng-click="c.goToPage(1)">«</button>
+
+            <button
+                type="button"
+                class="pm-page-btn"
+                title="Previous page"
+                ng-disabled="c.data.currentPage <= 1"
+                ng-click="c.goToPage(c.data.currentPage - 1)">‹</button>
+
+            <button
+                type="button"
+                class="pm-page-btn"
+                ng-repeat="pageNumber in c.getVisiblePages()"
+                ng-class="{ 'active': pageNumber == c.data.currentPage }"
+                ng-click="c.goToPage(pageNumber)">{{pageNumber}}</button>
+
+            <button
+                type="button"
+                class="pm-page-btn"
+                title="Next page"
+                ng-disabled="c.data.currentPage >= c.data.totalPages"
+                ng-click="c.goToPage(c.data.currentPage + 1)">›</button>
+
+            <button
+                type="button"
+                class="pm-page-btn"
+                title="Last page"
+                ng-disabled="c.data.currentPage >= c.data.totalPages"
+                ng-click="c.goToPage(c.data.totalPages)">»</button>
+
+        </div>
+
+        <span class="pm-page-info">
+            Rows {{c.rowsFrom()}} - {{c.rowsTo()}} of {{c.data.totalCount}}
+        </span>
+
+    </div>
+
+
+    <!-- =====================================================
+         FOOTER
+         ===================================================== -->
+    <div class="pm-footer">
+
+        <strong>Effective duty</strong>
+        = BCD + SWS (10% of BCD) + IGST on
+        (AV + BCD + SWS), expressed on assessable value.
+
+        IGST is creditable for a GST-registered importer;
+        BCD and SWS are cost.
+
+        <strong>Eff. BCD</strong>
+        reflects any exemption notification in force.
+
+    </div>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

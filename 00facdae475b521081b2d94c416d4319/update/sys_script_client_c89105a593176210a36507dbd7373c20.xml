@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description>On change of HSN Auto Populate the UOM</description>
+        <field>ritc_hsn_code</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>AutopopulateUOM-HSNAndRodTep</name>
+        <order>300</order>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading) {
+	//update
+    if (isLoading || !newValue) return;
+
+    function num(v) {
+        return parseFloat(v || 0);
+    }
+
+    // function calc() {
+    //     var amt = num(g_form.getValue('quantit0')) * num(g_form.getValue('rate'));
+    //     g_form.setValue('rodtep_amount_inr', amt.toFixed(2));
+    // }
+
+    g_form.getReference('scheme_code', function(schemeRef) {
+        g_form.getReference('export_transaction', function(txRef) {
+
+            var scheme = (schemeRef.u_scheme_description || '').toLowerCase();
+            var sbType = (txRef.sb_type || '').toLowerCase();
+
+            // NFEI logic
+            if (scheme === 'nfei') {
+                g_form.setValue('rodtep_claim', 'no');
+                g_form.setValue('igst_pymt_status', 'na_not_applicable');
+                g_form.setValue('rate', '0');
+                calc();
+                return;
+            }
+
+            g_form.setValue('rodtep_claim', 'yes');
+
+            g_form.getReference('ritc_hsn_code', function(hsnRef) {
+                if (!hsnRef) return;
+
+                var hsn = hsnRef.u_hsn_code;
+
+                if (hsnRef.u_uom) {
+                    g_form.setValue('sqc_uom', hsnRef.u_uom);
+                } 
+				var sqc_uom = g_form.getValue('sqc_uom');
+				var uom = g_form.getValue('uom');
+				if(sqc_uom == uom){
+					var qty = g_form.getValue('quantity');
+					g_form.setValue('sqc_qty',qty);
+				}
+
+				
+                var isScheme = scheme.includes('advance') || scheme.includes('deec') ||
+                    scheme.includes('eou') || sbType.includes('sez');
+
+                var ga = new GlideAjax('LoadDetails');
+                ga.addParam('sysparm_name', isScheme ? 'rodtepAutopopulationSchemeCode' : 'rodtepAutopopulation');
+                ga.addParam('sysparm_hsn', hsn);
+                if (!isScheme) ga.addParam('sysparm_transaction', g_form.getValue('export_transaction'));
+
+                ga.getXMLAnswer(function(res) {
+                    if (!res) return;
+                    var data = JSON.parse(res);
+
+                  //  g_form.setValue('rate', (num(data.u_rate_as_age_of_fob)).toFixed(1));
+                  
+                    g_form.setValue('cap_value', data.u_cap_rs_per_uqc || '');
+					g_form.setValue('rate', (num(data.u_rate_as_age_of_fob)).toFixed(1));
+					g_form.setValue('rodtep_claim', (data.u_rodtep_claim || 'no').toLowerCase().replace(/ /g, '_'));
+                    g_form.setValue('quantit0', g_form.getValue('sqc_qty'));
+
+                    calc();
+                });
+            });
+        });
+    });
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-11 06:59:20</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>c89105a593176210a36507dbd7373c20</sys_id>
+        <sys_mod_count>67</sys_mod_count>
+        <sys_name>AutopopulateUOM-HSNAndRodTep</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_c89105a593176210a36507dbd7373c20</sys_update_name>
+        <sys_updated_by>samba@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-02-23 09:00:12</sys_updated_on>
+        <table>x_satr_project_a_0_export_item_details</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

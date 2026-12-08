@@ -1,0 +1,250 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_instruction</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Map compensation if scrip, sapta if fta</name>
+        <order>600</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /* null when async */) {
+
+    // =========================================================
+    // 1. Check whether items are selected
+    // =========================================================
+
+    if (!current.item) {
+        return;
+    }
+
+    var itemIds = current.getValue('item').split(',');
+
+    // =========================================================
+    // 2. Schemes & SCRIPS
+    // =========================================================
+
+    if (current.instruction_type.getDisplayValue() == 'Schemes & SCRIPS') {
+
+        for (var i = 0; i < itemIds.length; i++) {
+
+            var itemSysId = itemIds[i].trim();
+
+            if (!itemSysId) {
+                continue;
+            }
+
+            var itemGr = new GlideRecord('x_satr_project_a_0_item_details');
+
+            if (itemGr.get(itemSysId)) {
+
+                // Get display value
+                var scheme = itemGr.getDisplayValue('scheme_type');
+
+                // Remove extra spaces
+                scheme = scheme.replace(/^\s+|\s+$/g, '');
+
+                // Debug
+                // gs.addErrorMessage(
+                //     'Scheme = [' + scheme + ']'
+                // );
+
+                // =================================================
+                // RODTEP CHECK
+                // =================================================
+
+                if (scheme == 'RODTEP - Remission of Duties and Taxes on') {
+
+                    // gs.addErrorMessage(
+                    //     'RODTEP detected - skipping update'
+                    // );
+
+                } else {
+
+                    // gs.addErrorMessage(
+                    //     'Other scheme detected - updating item'
+                    // );
+
+                    itemGr.setValue(
+                        'exemption',
+                        'Custom Notn.'
+                    );
+
+                    itemGr.setValue(
+                        'compensation_cess_duty',
+                        '69c550f92bfda61035c0fedfce91bfc9'
+                    );
+
+                    itemGr.setValue(
+                        'compensation_cess_sl_no',
+                        '56'
+                    );
+
+                    itemGr.update();
+                }
+            }
+        }
+    }
+
+    // =========================================================
+    // 3. SAPTA
+    // =========================================================
+
+    if (current.instruction_type.getDisplayValue() == 'SAPTA') {
+
+        for (var j = 0; j < itemIds.length; j++) {
+
+            var itemSysId1 = itemIds[j].trim();
+
+            if (!itemSysId1) {
+                continue;
+            }
+
+            var itemGr1 = new GlideRecord(
+                'x_satr_project_a_0_item_details'
+            );
+
+            if (itemGr1.get(itemSysId1)) {
+
+                itemGr1.setValue(
+                    'sapta',
+                    current.getValue('notfn')
+                );
+
+                itemGr1.setValue(
+                    'sapta_notn_rate',
+                    current.getValue('rate')
+                );
+
+                itemGr1.setValue(
+                    'sapta_sl_no',
+                    current.getValue('notfn_sl_no')
+                );
+
+                itemGr1.setValue(
+                    'cntry_of_orig',
+                    current.getValue('country_of_origin')
+                );
+
+                itemGr1.setValue(
+                    'manufacture_s_source_country',
+                    current.getValue('country_of_origin')
+                );
+
+                itemGr1.setValue(
+                    'manufacture_s_transit_country',
+                    current.getValue('country_of_origin')
+                );
+
+                itemGr1.update();
+            }
+        }
+    }
+
+    // =========================================================
+    // 4. FTA
+    // =========================================================
+
+    if (current.instruction_type.getDisplayValue() == 'FTA') {
+
+        var itemGr2 = new GlideRecord(
+            'x_satr_project_a_0_item_details'
+        );
+
+        itemGr2.addQuery(
+            'sys_id',
+            'IN',
+            current.getValue('item')
+        );
+
+        itemGr2.query();
+
+        while (itemGr2.next()) {
+
+            itemGr2.setValue('bcd', '');
+
+            itemGr2.setValue(
+                'fta_notn',
+                current.getValue('fta_notfn')
+            );
+
+            itemGr2.setValue(
+                'bcd_rate',
+                current.getValue('fta_rate')
+            );
+
+            itemGr2.setValue(
+                'bcd_sl_no',
+                current.getValue('fta_notfn_sl_no')
+            );
+
+            itemGr2.setValue(
+                'cntry_of_orig',
+                current.getValue('country_of_origin')
+            );
+
+            itemGr2.setValue(
+                'manufacture_s_source_country',
+                current.getValue('country_of_origin')
+            );
+
+            itemGr2.setValue(
+                'manufacture_s_transit_country',
+                current.getValue('country_of_origin')
+            );
+
+            itemGr2.update();
+        }
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-06 13:36:25</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>bc14ead02bcaee1035c0fedfce91bfba</sys_id>
+        <sys_mod_count>86</sys_mod_count>
+        <sys_name>Map compensation if scrip, sapta if fta</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_bc14ead02bcaee1035c0fedfce91bfba</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-09 07:05:07</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=bc14ead02bcaee1035c0fedfce91bfba"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>bc14ead02bcaee1035c0fedfce91bfba</id>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-06 13:36:25</sys_created_on>
+        <sys_id>2d55a2142bcaee1035c0fedfce91bfb0</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>nishitha.kannan@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-06 13:36:25</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

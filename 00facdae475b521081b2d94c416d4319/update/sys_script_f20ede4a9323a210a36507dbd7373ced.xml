@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_export_controls</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>FlowtheControlsDetailstoItem</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous) {
+
+    if (!current.item)
+        return;
+
+    var itemIds = current.item.split(',');
+
+    for (var i = 0; i < itemIds.length; i++) {
+
+        var itemGR = new GlideRecord('x_satr_project_a_0_export_item_details');
+        if (!itemGR.get(itemIds[i]))
+            continue;
+
+        /* Copy basic fields */
+        itemGR.scheme_code = current.scheme_code;
+        itemGR.reward_availed = current.reward_availed;
+        itemGR.end_use_of_the_item = current.end_use;
+        itemGR.pta_fta_info = current.pta_fta_info;
+		//gs.addErrorMessage("Before Rodtep"+current.rodtep_claim);
+        itemGR.setValue("rodtep_claim", current.getValue("rodtep_claim"));
+		//gs.addErrorMessage("After Rodtep"+itemGR.rodtep_claim);
+        itemGR.igst_pymt_status = current.igst_payment_status;
+        itemGR.igst_rate = current.igst_rate;
+        itemGR.comp_cess = current.comp_cess;
+        itemGR.origin_district = current.origin_district;
+		//gs.addErrorMessage("After Rodtep"+current.origin_district);
+
+        /* Origin State from District */
+        if (current.origin_district) {
+            var districtGR = new GlideRecord('u_district');
+            if (districtGR.get(current.origin_district)) {
+
+                var stateGR = new GlideRecord('u_state');
+                stateGR.addQuery('u_state_code', districtGR.u_state_code);
+                stateGR.query();
+
+                if (stateGR.next()) {
+                    itemGR.origin_state = stateGR.sys_id;
+                }
+            }
+        }
+
+        /* Drawback calculation */
+        if (current.drawback_serial_number) {
+            var db = current.drawback_serial_number;
+
+            itemGR.drawback = db;
+            itemGR.drawback_cap = db.u_drawback_cap_rs;
+            itemGR.drawback_description = db.u_description;
+            itemGR.drawback_rate = db.u_drawback_rate;
+            itemGR.drawback_cap_units = db.u_drawback_unit;
+
+            var drawbackRate = parseFloat(db.u_drawback_rate) || 0;
+            var fob = parseFloat(itemGR.fob_value) || 0;
+            itemGR.drawback_amount = (fob * drawbackRate / 100).toFixed(4);
+        }
+
+        /* Quantity & UOM */
+        itemGR.quantity = itemGR.sqc_qty;
+        itemGR.unit_of_measurement = itemGR.sqc_uom;
+        itemGR.drawback_quantity = itemGR.sqc_qty;
+        itemGR.uom = itemGR.sqc_uom;
+
+        /* RODTEP */
+        var rodtepRate = (parseFloat(itemGR.getValue('rate')) || 0) / 100;
+        var fobValue = parseFloat(itemGR.getValue('fob_value')) || 0;
+
+        itemGR.rodtep_amount_inr = (fobValue * rodtepRate).toFixed(4);
+
+        /* Taxable Value */
+        var exportRate = parseFloat(itemGR.invoice_no.invoice_currency.u_rate_export) || 0;
+        var itemValue = parseFloat(itemGR.item_value) || 0;
+        var taxableValue = itemValue * exportRate;
+        itemGR.taxable_value_inr = taxableValue.toFixed(4);
+
+        /* IGST */
+        var igstRate = parseFloat(current.igst_rate) || 0;
+        itemGR.igst_amt_inr = (taxableValue * igstRate / 100).toFixed(4);
+		//gs.addErrorMessage("End");
+
+        itemGR.update();
+		//gs.addErrorMessage("After Rodtep"+itemGR.rodtep_claim);
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-25 13:22:19</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>f20ede4a9323a210a36507dbd7373ced</sys_id>
+        <sys_mod_count>40</sys_mod_count>
+        <sys_name>FlowtheControlsDetailstoItem</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_f20ede4a9323a210a36507dbd7373ced</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-03-09 06:45:42</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=f20ede4a9323a210a36507dbd7373ced"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>f20ede4a9323a210a36507dbd7373ced</id>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-25 13:22:18</sys_created_on>
+        <sys_id>7241e60e9323a210a36507dbd7373c92</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-08-25 13:22:18</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

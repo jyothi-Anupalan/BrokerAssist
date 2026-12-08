@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_email">
+    <sys_script_email action="INSERT_OR_UPDATE">
+        <name>monthly_branch_item_details_attach</name>
+        <new_lines_to_html>false</new_lines_to_html>
+        <script><![CDATA[(function runMailScript(current, template, email, email_action, event) {
+
+    // ============================================================
+    // MONTHLY BRANCH ITEM DETAILS REPORT - MAIL SCRIPT (v4)
+    //
+    // Referenced from the "Scheduled Item Details Report" Email
+    // Notification (table: x_satr_project_a_0_branches, trigger
+    // event: x_satr_project_a_0.monthly_item_report) via
+    // ${mail_script:monthly_branch_item_details_attach} in that
+    // Notification's Message HTML field.
+    //
+    // v2 relied on the Notification's "Include Attachments" flag to
+    // embed the actual .xls file in the outbound email (this is the
+    // version confirmed working end-to-end). This version instead
+    // prints a clickable link to that same attachment (which the
+    // scheduled job already wrote to the branch record before
+    // firing the event) and does NOT require "Include Attachments"
+    // to be checked - turn it OFF on the Notification when using
+    // this script, otherwise the file gets sent both as a raw
+    // attachment AND linked.
+    //
+    // The link below works without the recipient logging into the
+    // instance because it points at the unauthenticated Scripted
+    // REST API resource (GET /api/x_satr_project_a_0/
+    // item_details_download/{sys_id}, "Requires authentication"
+    // unchecked on that Resource) rather than sys_attachment.do -
+    // that classic-UI page always demands a session to render at
+    // all, regardless of the attachment's own public flag, which is
+    // why an earlier version of this (v3, using sys_attachment.do +
+    // sys_attachment.public = true) did not actually work.
+    //
+    // SECURITY NOTE: this endpoint serves the file to anyone who
+    // has the URL, indefinitely, with no login and no audit trail -
+    // same tradeoff as the public-attachment attempt, just through
+    // a mechanism that actually works. This file contains GSTIN,
+    // invoice values, and duty amounts. Intentional per explicit
+    // instruction - revisit if that changes.
+    // ============================================================
+
+    var periodStart = new GlideDateTime(event.parm1);
+    var periodEnd = new GlideDateTime(event.parm2);
+
+    var branchGR = current;
+
+    var branchName =
+        branchGR.getDisplayValue('branch_name') ||
+        branchGR.getDisplayValue('branch_serial_code') ||
+        branchGR.getUniqueValue();
+
+    var contactName =
+        branchGR.primary_contact.getDisplayValue();
+
+    var monthLabel =
+        event.parm1.toString().substring(0, 7);
+
+
+    // ============================================================
+    // ITEM COUNT FOR THE PERIOD (for the body text only - the
+    // scheduled job already built and attached the actual report)
+    // ============================================================
+
+    var itemGR =
+        new GlideRecord('x_satr_project_a_0_item_details');
+
+    itemGR.addQuery(
+        'transaction.x_satr_project_a_0_importer_name',
+        branchGR.getUniqueValue()
+    );
+
+    itemGR.addQuery(
+        'transaction.sys_created_on',
+        '>=',
+        periodStart
+    );
+
+    itemGR.addQuery(
+        'transaction.sys_created_on',
+        '<=',
+        periodEnd
+    );
+
+    itemGR.query();
+
+    var itemCount = 0;
+
+    while (itemGR.next()) {
+        itemCount++;
+    }
+
+    if (itemCount === 0) {
+
+        // Shouldn't happen - the scheduled job only fires this
+        // event when it already found and attached rows for this
+        // branch/period - but bail out safely if the data changed
+        // in between.
+        gs.warn(
+            'Monthly Branch Item Details mail script - no rows ' +
+            'found for branch "' +
+            branchName +
+            '" for the period; leaving default subject/body.'
+        );
+
+        return;
+    }
+
+
+    // ============================================================
+    // FIND THE ATTACHMENT THE SCHEDULED JOB WROTE
+    //
+    // File name is deterministic (branch + month), matching exactly
+    // how the scheduled job built it - so this looks it up rather
+    // than needing the attachment's sys_id passed through the
+    // event. orderByDesc + setLimit(1) means a re-fired event for
+    // the same branch/month (e.g. manual re-testing) always links
+    // to the most recently written copy.
+    // ============================================================
+
+    var fileName =
+        'Item_Details_' +
+        branchName.replace(/[^a-zA-Z0-9]/g, '_') +
+        '_' +
+        monthLabel +
+        '.xls';
+
+    var attachmentGR =
+        new GlideRecord('sys_attachment');
+
+    attachmentGR.addQuery('table_name', 'x_satr_project_a_0_branches');
+    attachmentGR.addQuery('table_sys_id', branchGR.getUniqueValue());
+    attachmentGR.addQuery('file_name', fileName);
+    attachmentGR.orderByDesc('sys_created_on');
+    attachmentGR.setLimit(1);
+    attachmentGR.query();
+
+    var attachmentLinkHtml = '';
+
+    if (attachmentGR.next()) {
+
+        var attachmentUrl =
+            gs.getProperty('glide.servlet.uri') +
+            'api/x_satr_project_a_0/item_details_download/' +
+            attachmentGR.getUniqueValue();
+
+        attachmentLinkHtml =
+            '<div style="margin-top:10px;">' +
+            '<strong>Attachment:</strong> ' +
+            '<a href="' + attachmentUrl + '">' +
+            fileName +
+            '</a>' +
+            '</div>';
+
+    } else {
+
+        gs.warn(
+            'Monthly Branch Item Details mail script - expected ' +
+            'attachment "' + fileName + '" not found on branch "' +
+            branchName + '"; sending without a link.'
+        );
+    }
+
+
+    // ============================================================
+    // SUBJECT + BODY
+    // ============================================================
+
+    email.setSubject(
+        'Item Details Report - ' +
+        branchName +
+        ' - ' +
+        monthLabel
+    );
+
+    template.print(
+        'Hello ' +
+        (contactName || 'there') +
+        ',<br><br>' +
+        'Please find below the Item Details report for ' +
+        branchName +
+        ' covering ' +
+        event.parm1.toString().substring(0, 10) +
+        ' to ' +
+        event.parm2.toString().substring(0, 10) +
+        ' (' +
+        itemCount +
+        ' item(s)).' +
+        attachmentLinkHtml +
+        '<br><br>' +
+        'This is an automated monthly report.'
+    );
+
+    gs.info(
+        'Monthly Branch Item Details mail script - set subject/body/link for branch "' +
+        branchName +
+        '" (' +
+        itemCount +
+        ' items) for notification to ' +
+        branchGR.primary_contact.email.toString()
+    );
+
+})(current, template, email, email_action, event);
+]]></script>
+        <sys_class_name>sys_script_email</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-19 09:42:34</sys_created_on>
+        <sys_id>4cda4aa32b5b4f1035c0fedfce91bf76</sys_id>
+        <sys_mod_count>7</sys_mod_count>
+        <sys_name>monthly_branch_item_details_attach</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_email_4cda4aa32b5b4f1035c0fedfce91bf76</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-21 07:07:37</sys_updated_on>
+    </sys_script_email>
+</record_update>

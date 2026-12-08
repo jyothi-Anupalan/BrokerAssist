@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>false</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field>organization_name</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Clear importer details on importer chang</name>
+        <order/>
+        <script><![CDATA[/*
+ * Client Script : Clear importer details on change
+ * Table         : x_satr_project_a_0_transaction (Transaction)
+ * Type          : onChange
+ * Field name    : Importer Name   (organization_name)
+ * UI Type       : All
+ * Order         : 50
+ *
+ * When a different importer is selected, everything entered for the
+ * old importer is cleared. The existing scripts then fill the new
+ * importer's IEC, and the new branch details once Branch Sl No is picked.
+ *
+ * Not cleared: Number, Agent Status, Importer Name itself, Exchange Rate,
+ * Custom Broker Name and Bond No (system / default values).
+ */
+function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+    if (isLoading || isTemplate) {
+        return;
+    }
+
+    // same importer selected again - keep everything
+    if (newValue === oldValue) {
+        return;
+    }
+
+    var newDisplay = g_form.getDisplayValue('organization_name');
+
+    // INBOND Trx No: its existing onChange copies the bond's importer back
+    // into Importer Name, so clear it first and put the new importer back
+    // afterwards if that script overwrote it.
+    var hadInbond = g_form.hasField('into_bond') && g_form.getValue('into_bond') !== '';
+
+    var fields = [
+        // Importer particulars
+        'x_satr_project_a_0_importer_name',                       // Branch Sl No
+        'branch_id_location_code',                                // Branch ID/Location Code
+        'x_satr_project_a_0_address_ip',                          // Importer Address
+        'city',                                                   // City
+        'state',                                                  // State
+        'x_satr_project_a_0_importer_exporter_code',              // Importer Exporter Code
+        'x_satr_project_a_0_gstin',                               // GSTIN
+        'x_satr_project_a_0_authorized_dealer_code_of_the_bank',  // AD Code
+        'warehouse_custom_site_id',                               // Warehouse Custom Site ID
+        'importer_ref_no',                                        // Importer Ref no
+
+        // Transaction details
+        'type_of_bill_of_entry',                                  // BE Type
+        'x_satr_project_a_0_mode_of_transport_air_sea',           // Mode of Transport
+        'terms_of_invoice',                                       // Inco Terms/TOI
+        'x_satr_project_a_0_ice_gate_location',                   // Custom House
+        'x_satr_project_a_0_payment_method_code',                 // Payment Method Code
+        'terms_of_payment',                                       // Terms of Payment
+        'nature_of_transaction',                                  // Nature of Transaction
+
+        // Instruction flag details
+        'fta_attachment',
+        'reimpor0',
+        'export_shipping_bill',
+        'scheme_code',
+        'special_instruction0',
+        'deliver_to',
+        'delivery_address',
+        'hss_certificate',
+        'hss_invoice',
+
+        // Ex-Bond filing instruction
+        'into_bond',                                              // INBOND Trx No
+        'exbond_cha',                                             // Exbond Type
+        'be_numbe0',                                              // W/H BE No
+        'be_dat0',                                                // W/H BE Dt
+        'invoice_exbnd',                                          // Invoice
+        'applicable_for',
+
+        'remarks'                                                 // Remarks
+    ];
+
+    // Instruction flags (checkboxes)
+    var flags = [
+        'fta',                                                    // FTA/PTA
+        'x_satr_project_a_0_high_sea_sale_details',               // HSS
+        'delivery_instruction',                                   // Delivery Instruction
+        'reimport',                                               // Re-Import
+        'used',                                                   // Used
+        'schemes',                                                // Schemes
+        'if_special_instructions',                                // Special Instructions
+        'previous_import'                                         // Previous Import
+    ];
+
+    var i;
+    for (i = 0; i < fields.length; i++) {
+        if (g_form.hasField(fields[i]) && g_form.getValue(fields[i]) !== '') {
+            g_form.clearValue(fields[i]);
+        }
+    }
+
+    for (i = 0; i < flags.length; i++) {
+        if (g_form.hasField(flags[i]) && g_form.getValue(flags[i]) === 'true') {
+            g_form.setValue(flags[i], 'false');
+        }
+    }
+
+    if (hadInbond && newValue) {
+        setTimeout(function() {
+            if (g_form.getValue('organization_name') !== newValue) {
+                g_form.setValue('organization_name', newValue, newDisplay);
+            }
+        }, 1500);
+    }
+}
+]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-16 04:51:26</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>4fe3b3462b2c931035c0fedfce91bfe8</sys_id>
+        <sys_mod_count>1</sys_mod_count>
+        <sys_name>Clear importer details on importer chang</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_4fe3b3462b2c931035c0fedfce91bfe8</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-16 05:00:53</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <type>onChange</type>
+        <ui_type>0</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

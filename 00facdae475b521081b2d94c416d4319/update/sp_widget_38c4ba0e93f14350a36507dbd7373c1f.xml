@@ -1,0 +1,253 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller=function(){};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.origin-card {
+    display: flex;
+    flex-wrap: nowrap; /* Changed from wrap */
+    gap: 18px;
+    overflow-x: auto;  /* Adds horizontal scroll if needed */
+    padding-bottom: 10px; /* Optional: adds space for the scrollbar */
+}
+
+.title{
+    display:flex;
+    align-items:center;
+    font-size:18px;
+    font-weight:600;
+    color:#1a2332;
+    margin-bottom:16px;
+}
+
+.title i{
+    margin-right:10px;
+    color:#1a2332;
+}
+
+.origin-card{
+    display:flex;
+    flex-wrap:wrap;
+    gap:18px;
+}
+
+.title{
+    width:100%;
+}
+
+.country-card {
+    flex: 0 0 220px; /* Prevents stretching/shrinking, fixes width at 220px */
+    min-width: 220px;
+    border: 1px solid #dbeafe;
+    border-radius: 14px;
+    padding: 18px 16px;
+    background: #fff;
+    box-sizing: border-box;
+}
+
+.country-header{
+    display:flex;
+    align-items:center;
+    margin-bottom:18px;
+}
+
+.country-name{
+    display:flex;
+    align-items:center;
+    font-size:16px;
+    font-weight:500;
+    color:#111827;
+}
+
+.country-name img{
+    width:22px;
+    height:16px;
+    border-radius:2px;
+    margin-right:10px;
+    box-shadow:0 1px 2px rgba(0,0,0,.15);
+}
+
+.country-name .code{
+    font-weight:700;
+    margin-right:10px;
+    color:#111827;
+}
+
+.count{
+    font-size:36px;
+    font-weight:700;
+    color:#1a2332;
+    margin-bottom:12px;
+    line-height:1;
+}
+
+.progress{
+    width:100%;
+    height:10px;
+    background:#eef2f7;
+    border-radius:30px;
+    overflow:hidden;
+    margin-bottom:10px;
+}
+
+.progress-fill{
+    height:100%;
+    background:#1a2332;
+    border-radius:30px;
+    transition:width .4s ease;
+}
+
+.percent{
+    font-size:15px;
+    color:#000000;
+}
+
+@media(max-width:1200px){
+
+    .country-card{
+        flex:1 1 calc(50% - 18px);
+    }
+
+}
+
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>pm_ooc_dashboard</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Product Master COO Dashboard</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+    var userGR = new GlideRecord('sys_user');
+    var userBranches = "";
+
+    if (userGR.get(gs.getUserID())) {
+        userBranches = userGR.getValue('u_branches');
+    }
+
+    function applyBranchFilter(gr) {
+        if (userBranches) {
+            gr.addEncodedQuery('branch_serial_numberIN' + userBranches+"^ORbranch_serial_numberISEMPTY");
+        } else {
+            gr.addQuery('sys_id', '-1');
+        }
+    }
+
+    data.countries = [];
+
+    var counts = {};
+    var totalProducts = 0;
+
+    var gr = new GlideRecord('x_satr_project_a_0_product_master');
+
+    applyBranchFilter(gr);
+    gr.addNotNullQuery('country_of_origin');
+    gr.query();
+
+    while (gr.next()) {
+
+        totalProducts++;
+
+        var code = gr.getElement('country_of_origin.u_country_code').toString();
+        var name = gr.getDisplayValue('country_of_origin');
+
+        if (!counts[code]) {
+
+            counts[code] = {
+                code: code.toUpperCase(),
+                name: name,
+                count: 0
+            };
+
+        }
+
+        counts[code].count++;
+
+    }
+
+    var list = [];
+
+    for (var key in counts) {
+        list.push(counts[key]);
+    }
+
+    list.sort(function(a, b) {
+        return b.count - a.count;
+    });
+
+    list = list.slice(0, 6);
+
+    list.forEach(function(item) {
+
+        item.percent = Math.round((item.count / totalProducts) * 100);
+
+        data.countries.push(item);
+
+    });
+
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-02 07:20:24</sys_created_on>
+        <sys_id>38c4ba0e93f14350a36507dbd7373c1f</sys_id>
+        <sys_mod_count>19</sys_mod_count>
+        <sys_name>Product Master COO Dashboard</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_38c4ba0e93f14350a36507dbd7373c1f</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-02 09:12:59</sys_updated_on>
+        <template><![CDATA[<div class="origin-card">
+
+    <div class="title">
+        <i class="fa fa-globe"></i>
+        Top Countries of Origin
+    </div>
+
+    <div class="country-card" ng-repeat="c in data.countries">
+
+        <div class="country-header">
+
+            <div class="country-name">
+
+                <img ng-src="https://flagcdn.com/w20/{{c.code | lowercase}}.png">
+
+               	<span>{{c.name}}</span>
+
+            </div>
+
+        </div>
+
+        <div class="count">
+            {{c.count}}
+        </div>
+
+        <div class="progress">
+
+            <div class="progress-fill"
+                 ng-style="{'width':c.percent+'%'}">
+            </div>
+
+        </div>
+
+        <div class="percent">
+            {{c.percent}}% of products
+        </div>
+
+    </div>
+
+</div>]]></template>
+    </sp_widget>
+</record_update>

@@ -1,0 +1,3035 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($scope, $rootScope, $window, $timeout, spUtil) {
+
+    // Open button (Today, All BEs): the transaction's import form on
+    // this portal (acp), not the platform form
+    this.openTrx = function(id) {
+        if (!id) return;
+        $window.open('/acp?id=form&table=x_satr_project_a_0_transaction&sys_id=' + id + '&view=mobile&type=import', '_blank');
+    };
+
+    var c = this;
+
+    // ============================================================
+    // THEME (Auto / Light / Dark) - remembered in this browser
+    // ============================================================
+    var mq = $window.matchMedia ? $window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+    // default theme = Light (does not follow the device's dark mode,
+    // and an old saved Auto / Dark choice is not used)
+    c.theme = 'light';
+
+    function applyTheme() {
+        c.themeApplied = c.theme === 'auto' ? ((mq && mq.matches) ? 'dark' : 'light') : c.theme;
+    }
+
+    c.setTheme = function(t) {
+        c.theme = t;
+        try { $window.localStorage.setItem('svb.theme', t); } catch (e) {}
+        applyTheme();
+        $rootScope.$broadcast('svb.theme', c.themeApplied);
+    };
+
+    applyTheme();
+
+    if (mq && mq.addListener) {
+        mq.addListener(function() {
+            if (c.theme === 'auto') {
+                $scope.$applyAsync(applyTheme);
+            }
+        });
+    }
+
+    // ============================================================
+    // AMOUNTS (Cr / L or full rupees)
+    // ============================================================
+    c.units = 'crl';
+
+    c.setUnits = function(u) {
+        c.units = u;
+        $rootScope.$broadcast('svb.units', u);
+    };
+
+    // ============================================================
+    // FILTERS - sent to every widget on the page as
+    // 'svb.filtersChanged' (Importer, Port, Basis, Reference,
+    // Waiting on, Finalisation clock, Search, BE dates)
+    // ============================================================
+    function emptyFilters() {
+        return { importer: '', port: '', basis: '', svbRef: '', waitingOn: '', clock: '',
+                 search: '', beFrom: null, beTo: null };
+    }
+
+    // date shown as 'Snapshot' in the notes at the bottom
+    c.snapshot = new Date();
+
+    c.filters = emptyFilters();
+    c.datePop = false;
+
+    c.onFilterChange = function() {
+        $rootScope.$broadcast('svb.filtersChanged', angular.copy(c.filters));
+    };
+
+    var searchTimer = null;
+
+    c.onSearchInput = function() {
+        if (searchTimer) {
+            $timeout.cancel(searchTimer);
+        }
+        searchTimer = $timeout(c.onFilterChange, 400);
+    };
+
+    c.resetFilters = function() {
+        c.filters = emptyFilters();
+        c.onFilterChange();
+    };
+
+    // ============================================================
+    // OPEN CASES / ALL BEs TABLES - search, column sort, 12 rows a page
+    // (rows come from the server: data.caseRows / data.beRows)
+    // ============================================================
+    var PAGE_SIZE = 12;
+
+    c.tbl = {
+        cases: { q: '', key: 'assessableNum', asc: false, page: 0, src: 'caseRows',
+                 search: ['importer', 'portCode', 'portName', 'reference', 'waiting'] },
+        bes:   { q: '', key: 'beDateSort', asc: true, page: 0, src: 'beRows',
+                 search: ['beNo', 'trxNo', 'importer', 'portCode', 'portName', 'reference', 'waiting'] }
+    };
+
+    c.rows = function(name) {
+        var t = c.tbl[name];
+        var q = (t.q || '').toLowerCase();
+        var list = (c.data[t.src] || []).filter(function(r) {
+            if (!q) return true;
+            return t.search.some(function(f) {
+                return String(r[f] || '').toLowerCase().indexOf(q) > -1;
+            });
+        });
+        list.sort(function(a, b) {
+            var x = a[t.key], y = b[t.key];
+            if (typeof x === 'string') x = x.toLowerCase();
+            if (typeof y === 'string') y = y.toLowerCase();
+            if (x < y) return t.asc ? -1 : 1;
+            if (x > y) return t.asc ? 1 : -1;
+            return 0;
+        });
+        return list;
+    };
+
+    c.pageRows = function(name) {
+        var t = c.tbl[name];
+        var start = t.page * PAGE_SIZE;
+        return c.rows(name).slice(start, start + PAGE_SIZE);
+    };
+
+    c.pageInfo = function(name) {
+        var t = c.tbl[name];
+        var total = c.rows(name).length;
+        var pages = Math.max(Math.ceil(total / PAGE_SIZE), 1);
+        if (t.page > pages - 1) t.page = pages - 1;
+        var from = total ? t.page * PAGE_SIZE + 1 : 0;
+        var to = Math.min((t.page + 1) * PAGE_SIZE, total);
+        return { from: from, to: to, total: total, first: t.page === 0, last: t.page >= pages - 1 };
+    };
+
+    c.sortBy = function(name, key) {
+        var t = c.tbl[name];
+        if (t.key === key) {
+            t.asc = !t.asc;
+        } else {
+            t.key = key;
+            t.asc = true;
+        }
+        t.page = 0;
+    };
+
+    c.arrow = function(name, key) {
+        var t = c.tbl[name];
+        return t.key === key ? (t.asc ? ' ▲' : ' ▼') : '';
+    };
+
+    // ============================================================
+    // LIVE SCORE CARDS - refresh "Open provisional cases" and
+    // "Duty at stake" when an invoice or a transaction is added,
+    // changed or deleted. Several changes together refresh once.
+    // ============================================================
+    var liveTimer = null;
+
+    function liveRefresh() {
+        if (liveTimer) {
+            $timeout.cancel(liveTimer);
+        }
+        liveTimer = $timeout(function() {
+            // update() (not refresh()) so the SVB DashBoard filters
+            // in c.data.svbFilters are sent again
+            c.server.update();
+        }, 1500);
+    }
+
+    // ============================================================
+    // SVB DASHBOARD FILTERS - the filter bar of the SVB DashBoard
+    // sends svb.filtersChanged; reload the cards / tables with them
+    // (the server script reads input.svbFilters)
+    // ============================================================
+    c.data.svbFilters = c.data.svbFilters || {};
+    var filterTimer = null;
+    $scope.$on('svb.filtersChanged', function(e, f) {
+        // own filter bar (removed) used different keys - ignore those
+        if (!f || f.port !== undefined || f.basis !== undefined) return;
+        c.data.svbFilters = angular.copy(f);
+        if (filterTimer) $timeout.cancel(filterTimer);
+        filterTimer = $timeout(function() {
+            c.server.update();
+        }, 300);
+    });
+
+    // invoices: SVB Status Provisional -> Open provisional cases
+    spUtil.recordWatch($scope, 'x_satr_project_a_0_invoice_details', '', liveRefresh);
+
+    // transactions: Total Duty / assessable value -> Duty at stake
+    spUtil.recordWatch($scope, 'x_satr_project_a_0_transaction', '', liveRefresh);
+
+    // bonds: Bonds & Security report card
+    spUtil.recordWatch($scope, 'x_satr_project_a_0_bond', '', liveRefresh);
+};
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   SVB DASHBOARD - HEADER + FILTERS (standalone widget)
+   ========================================================= */
+
+/* page background behind the header + filters */
+.svb-hdr-page {
+    background: #f3f6fb !important;
+    margin: -10px -10px 0 -10px !important;
+    padding: 0 0 2px 0 !important;
+}
+.svb-hdr-page[data-theme="dark"] {
+    background: #0d1220 !important;
+}
+.svb-hdr-body {
+    padding: 16px 22px 0 22px !important;
+}
+
+/* =========================================================
+   SVB DASHBOARD - TEMPLATE HEADER + FILTERS (SVB_Dashboard_v2)
+   Paste at the END of the SVB Dashboard widget CSS
+   (after the v2 look add-on). Goes with SVB_Header_HTML.txt.
+   ========================================================= */
+
+/* ---------- tokens (own, so this works with or without the v2 add-on) ---------- */
+.svb-head-v2, .svb-fcard-v2 {
+    --bg: #f3f6fb; --card: #ffffff; --ink: #0f1b3d; --ink2: #334155; --muted: #64748b;
+    --line: #e3e8f0; --field: #ffffff; --fieldline: #d5dce7; --hover: #f1f5fb;
+    --track: #e9eef5; --blue: #2d5be3; --link: #2d5be3;
+    --shadow: 0 2px 8px rgba(15,27,61,.07);
+    font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+    color: var(--ink) !important;
+    box-sizing: border-box !important;
+}
+.svb-head-v2 *, .svb-fcard-v2 * { box-sizing: border-box !important; }
+[data-theme="dark"] .svb-head-v2, [data-theme="dark"] .svb-fcard-v2 {
+    --bg: #0d1220; --card: #151c2e; --ink: #e6ebf5; --ink2: #c3ccdb; --muted: #8d9ab0;
+    --line: #253049; --field: #1a2236; --fieldline: #2f3b57; --hover: #1c2640;
+    --track: #222c44; --link: #7fa6ff; --shadow: 0 0 0 rgba(0,0,0,0);
+}
+
+/* selects / inputs inside the filter cards */
+.svb-fcard-v2 select, .svb-fcard-v2 input[type="text"] {
+    display: block !important;
+    width: 100% !important;
+    height: 36px !important;
+    margin: 0 !important;
+    padding: 0 30px 0 10px !important;
+    border: 1px solid var(--fieldline) !important;
+    border-radius: 7px !important;
+    background-color: var(--field) !important;
+    color: var(--ink) !important;
+    font-size: 13px !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+.svb-fcard-v2 select {
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 10px center !important;
+    cursor: pointer !important;
+}
+.svb-fcard-v2 input[type="text"] { padding: 0 10px !important; }
+
+/* settings switches in the header (Cr / L, theme) */
+.svb-head-v2 .svb-seg {
+    display: inline-flex !important;
+    border: 1px solid var(--fieldline) !important;
+    border-radius: 8px !important;
+    overflow: hidden !important;
+    background: var(--card) !important;
+    box-shadow: var(--shadow) !important;
+}
+.svb-head-v2 .svb-seg button {
+    margin: 0 !important;
+    padding: 10px 14px !important;
+    border: 0 !important;
+    border-left: 1px solid var(--fieldline) !important;
+    border-radius: 0 !important;
+    background: var(--card) !important;
+    color: var(--ink) !important;
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+    cursor: pointer !important;
+}
+.svb-head-v2 .svb-seg button:first-child { border-left: 0 !important; }
+.svb-head-v2 .svb-seg button.on { background: #e7efff !important; color: var(--link) !important; font-weight: 600 !important; }
+[data-theme="dark"] .svb-head-v2 .svb-seg button.on { background: #1f2d52 !important; }
+
+/* ---------- header ---------- */
+.svb-head.svb-head-v2 {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: flex-start !important;
+    flex-wrap: wrap !important;
+    gap: 16px !important;
+    padding: 20px 22px 4px 22px !important;
+    background: var(--bg) !important;
+}
+.svb-head.svb-head-v2 .svb-titles {
+    display: block !important;
+    min-width: 0 !important;
+}
+.svb-head.svb-head-v2 .svb-title {
+    margin: 0 0 8px 0 !important;
+    font-size: 30px !important;
+    line-height: 1.15 !important;
+    font-weight: 750 !important;
+    letter-spacing: -.6px !important;
+    color: var(--ink) !important;
+    white-space: normal !important;
+}
+.svb-head-v2 .svb-crumb {
+    font-size: 14px !important;
+    color: var(--muted) !important;
+}
+.svb-head-v2 .svb-crumb span {
+    margin: 0 10px !important;
+    opacity: .6 !important;
+}
+
+/* right side buttons (template .hbtn) */
+.svb-head-v2 .svb-hact {
+    position: relative !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    flex-wrap: wrap !important;
+}
+.svb-head-v2 .svb-hbtn {
+    display: flex !important;
+    align-items: center !important;
+    gap: 9px !important;
+    margin: 0 !important;
+    padding: 10px 14px !important;
+    background: var(--card) !important;
+    border: 1px solid var(--fieldline) !important;
+    border-radius: 8px !important;
+    box-shadow: var(--shadow) !important;
+    color: var(--ink) !important;
+    font-size: 13px !important;
+    font-weight: 400 !important;
+    line-height: 1.45 !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+}
+.svb-head-v2 .svb-hbtn:hover {
+    border-color: var(--muted) !important;
+}
+.svb-head-v2 .svb-hbtn svg {
+    width: 17px !important;
+    height: 17px !important;
+    flex: none !important;
+}
+
+/* date popup (template .dpop) */
+.svb-head-v2 .svb-dpop {
+    position: absolute !important;
+    left: 0 !important;
+    top: calc(100% + 6px) !important;
+    z-index: 50 !important;
+    width: 280px !important;
+    padding: 14px !important;
+    background: var(--card) !important;
+    border: 1px solid var(--fieldline) !important;
+    border-radius: 10px !important;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, .2) !important;
+}
+.svb-head-v2 .svb-dpop-scrim {
+    position: fixed !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    z-index: 40 !important;
+}
+.svb-head-v2 .svb-dpop-label {
+    display: block !important;
+    margin: 0 0 3px 0 !important;
+    font-size: 11px !important;
+    font-weight: 400 !important;
+    color: var(--muted) !important;
+}
+.svb-head-v2 .svb-dpop-input {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 0 10px 0 !important;
+    padding: 7px 9px !important;
+    border: 1px solid var(--fieldline) !important;
+    border-radius: 6px !important;
+    background: var(--field) !important;
+    color: var(--ink) !important;
+    font-size: 13px !important;
+}
+.svb-head-v2 .svb-dpop-ft {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    font-size: 11px !important;
+    color: var(--muted) !important;
+}
+.svb-head-v2 .svb-dpop-ft button {
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: none !important;
+    color: var(--link) !important;
+    font-size: 11px !important;
+    cursor: pointer !important;
+}
+
+/* ---------- filters (template .fcard / .fbox) ---------- */
+.svb-filter-card.svb-fcard-v2 {
+    display: grid !important;
+    grid-template-columns: repeat(7, minmax(0, 1fr)) auto !important;
+    gap: 12px !important;
+    align-items: stretch !important;
+    margin: 0 0 16px 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+}
+.svb-filter-card.svb-fcard-v2 .svb-field {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 6px !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 9px 10px 10px 10px !important;
+    background: var(--card) !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 10px !important;
+    box-shadow: var(--shadow) !important;
+    flex: none !important;
+}
+.svb-filter-card.svb-fcard-v2 .svb-field-label {
+    margin: 0 0 0 2px !important;
+    font-size: 12.5px !important;
+    font-weight: 400 !important;
+    color: var(--ink2) !important;
+}
+.svb-filter-card.svb-fcard-v2 .svb-select,
+.svb-filter-card.svb-fcard-v2 .svb-input {
+    width: 100% !important;
+    height: 36px !important;
+    font-size: 13px !important;
+}
+
+/* Clear filters (template .clear) - grey until a filter is set */
+.svb-fcard-v2 .svb-clear {
+    align-self: center !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    margin: 0 !important;
+    padding: 13px 20px !important;
+    border: 0 !important;
+    border-radius: 9px !important;
+    background: var(--track) !important;
+    color: var(--muted) !important;
+    font-size: 13px !important;
+    font-weight: 650 !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    cursor: pointer !important;
+}
+.svb-fcard-v2 .svb-clear svg {
+    width: 16px !important;
+    height: 16px !important;
+}
+.svb-fcard-v2 .svb-clear.on {
+    background: var(--blue) !important;
+    color: #ffffff !important;
+    box-shadow: 0 4px 12px rgba(45, 91, 227, .25) !important;
+}
+.svb-fcard-v2 .svb-clear.on:hover {
+    background: #2049c4 !important;
+}
+
+/* narrow screens (template breakpoints) */
+@media (max-width: 1400px) {
+    .svb-filter-card.svb-fcard-v2 {
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    }
+    .svb-fcard-v2 .svb-clear {
+        justify-self: start !important;
+    }
+}
+@media (max-width: 860px) {
+    .svb-filter-card.svb-fcard-v2 {
+        grid-template-columns: 1fr 1fr !important;
+    }
+    .svb-head.svb-head-v2 .svb-title {
+        font-size: 24px !important;
+    }
+}
+
+/* =========================================================
+   SVB SCORE CARDS (same as SVB_Dashboard_v2.html)
+   white card, 5px coloured left bar, round coloured icon,
+   label 13.5px, value 26px bold, line 12px grey
+   ========================================================= */
+
+.svk-kpis {
+    display: grid !important;
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+    margin: 0 0 16px 0 !important;
+    font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+}
+
+.svk-kpi {
+    position: relative !important;
+    display: grid !important;
+    grid-template-columns: 44px 1fr !important;
+    gap: 4px 14px !important;
+    align-items: start !important;
+    align-content: start !important;
+    padding: 16px 16px 14px 18px !important;
+    background: #ffffff !important;
+    border: 1px solid #e3e8f0 !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 2px rgba(15, 27, 61, .05), 0 4px 14px rgba(15, 27, 61, .04) !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+}
+
+/* coloured left bar */
+.svk-kpi:before {
+    content: "" !important;
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    width: 5px !important;
+}
+
+/* round icon */
+.svk-ic {
+    grid-row: span 3 !important;
+    width: 44px !important;
+    height: 44px !important;
+    border-radius: 50% !important;
+    display: grid !important;
+    place-items: center !important;
+    color: #ffffff !important;
+}
+
+.svk-ic svg {
+    width: 22px !important;
+    height: 22px !important;
+}
+
+.svk-lb {
+    font-size: 13.5px !important;
+    font-weight: 500 !important;
+    color: #334155 !important;
+}
+
+.svk-v {
+    margin-top: 2px !important;
+    font-size: 26px !important;
+    font-weight: 750 !important;
+    letter-spacing: -.5px !important;
+    line-height: 1.2 !important;
+    color: #0f1b3d !important;
+    white-space: nowrap !important;
+}
+
+.svk-d {
+    grid-column: 2 !important;
+    margin-top: 8px !important;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+    color: #64748b !important;
+}
+
+.svk-d b {
+    font-weight: 700 !important;
+}
+
+/* card colours (bar + icon) */
+.svk-blue:before,   .svk-blue .svk-ic   { background: #3b6cf0 !important; }
+.svk-red:before,    .svk-red .svk-ic    { background: #d64545 !important; }
+.svk-amber:before,  .svk-amber .svk-ic  { background: #f2a33a !important; }
+.svk-violet:before, .svk-violet .svk-ic { background: #7a4ff0 !important; }
+.svk-green:before,  .svk-green .svk-ic  { background: #22a06b !important; }
+.svk-teal:before,   .svk-teal .svk-ic   { background: #2bb3c0 !important; }
+
+/* screen sizes (same breakpoints as the template) */
+@media (max-width: 1400px) {
+    .svk-kpis { grid-template-columns: repeat(3, 1fr) !important; }
+}
+@media (max-width: 860px) {
+    .svk-kpis { grid-template-columns: 1fr 1fr !important; }
+}
+@media (max-width: 520px) {
+    .svk-kpis { grid-template-columns: 1fr !important; }
+}
+
+/* score cards in the dark theme */
+.svb-hdr-page[data-theme="dark"] .svk-kpi {
+    background: #151c2e !important;
+    border-color: #253049 !important;
+    box-shadow: none !important;
+}
+.svb-hdr-page[data-theme="dark"] .svk-lb { color: #c3ccdb !important; }
+.svb-hdr-page[data-theme="dark"] .svk-v  { color: #e6ebf5 !important; }
+.svb-hdr-page[data-theme="dark"] .svk-d  { color: #8d9ab0 !important; }
+
+/* =========================================================
+   SVB ROW: FINALISATION RUNWAY | WHY EACH SHIPMENT IS
+   PROVISIONAL | NEEDS ACTION  (same as SVB_Dashboard_v2.html)
+   All classes start with svr1- so nothing else is affected.
+   ========================================================= */
+
+.svr1 {
+    --card: #ffffff; --ink: #0f1b3d; --ink2: #334155; --muted: #64748b;
+    --line: #e3e8f0; --line2: #eef2f7; --field: #ffffff; --fieldline: #d5dce7;
+    --hover: #f1f5fb; --sel: #e7efff; --grid: #e8edf4;
+    --blue: #2d5be3; --amber: #f2a33a; --red: #d64545; --violet: #7a4ff0;
+
+    display: grid !important;
+    grid-template-columns: 1.12fr 1fr .93fr !important;
+    gap: 14px !important;
+    margin: 0 0 14px 0 !important;
+    font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+    color: var(--ink) !important;
+}
+.svr1 *, .svr1 *:before, .svr1 *:after { box-sizing: border-box !important; }
+
+/* dark theme (when the page has data-theme="dark") */
+[data-theme="dark"] .svr1 {
+    --card: #151c2e; --ink: #e6ebf5; --ink2: #c3ccdb; --muted: #8d9ab0;
+    --line: #253049; --line2: #1d263b; --field: #1a2236; --fieldline: #2f3b57;
+    --hover: #1c2640; --sel: #1f2d52; --grid: #232d45;
+}
+
+/* ---------- panel (template .pan) ---------- */
+.svr1 .svr1-pan {
+    display: flex !important;
+    flex-direction: column !important;
+    min-width: 0 !important;
+    padding: 16px 16px 14px 16px !important;
+    background: var(--card) !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 2px rgba(15, 27, 61, .05), 0 4px 14px rgba(15, 27, 61, .04) !important;
+}
+[data-theme="dark"] .svr1 .svr1-pan { box-shadow: none !important; }
+
+.svr1 .svr1-pan h3 {
+    margin: 0 0 2px 0 !important;
+    font-size: 17px !important;
+    font-weight: 700 !important;
+    letter-spacing: -.2px !important;
+    line-height: 1.3 !important;
+    color: var(--ink) !important;
+}
+.svr1 .svr1-sub {
+    margin-bottom: 10px !important;
+    font-size: 12px !important;
+    color: var(--muted) !important;
+}
+.svr1 .svr1-sub b { color: var(--ink2) !important; }
+
+.svr1 .svr1-ph { display: flex !important; align-items: flex-start !important; gap: 10px !important; }
+.svr1 .svr1-ph &gt; div:first-child { flex: 1 !important; min-width: 0 !important; }
+
+/* ---------- legend ---------- */
+.svr1 .svr1-legend {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 16px !important;
+    margin: 4px 0 6px 0 !important;
+    font-size: 12px !important;
+    color: var(--ink2) !important;
+}
+.svr1 .svr1-legend i {
+    display: inline-block !important;
+    width: 14px !important;
+    height: 9px !important;
+    margin-right: 6px !important;
+    border-radius: 2px !important;
+    vertical-align: middle !important;
+}
+.svr1 .svr1-legend i.svr1-ln {
+    height: 2px !important;
+    border-radius: 0 !important;
+    position: relative !important;
+    top: -1px !important;
+}
+
+/* ---------- charts ---------- */
+.svr1 svg.svr1-ch { display: block !important; width: 100% !important; height: auto !important; }
+.svr1 svg.svr1-ch text { font-family: inherit !important; fill: var(--muted); font-size: 11px; }
+.svr1 svg.svr1-ch rect.svr1-bar,
+.svr1 svg.svr1-ch path.svr1-sl { cursor: pointer !important; }
+.svr1 svg.svr1-ch rect.svr1-bar:hover,
+.svr1 svg.svr1-ch path.svr1-sl:hover { opacity: .85 !important; }
+
+/* ---------- donut + its list ---------- */
+.svr1 .svr1-dn {
+    flex: 1 !important;
+    display: grid !important;
+    grid-template-columns: minmax(150px, 200px) 1fr !important;
+    gap: 18px !important;
+    align-items: center !important;
+}
+.svr1 .svr1-dl { display: grid !important; gap: 12px !important; }
+.svr1 .svr1-dl .svr1-it {
+    display: grid !important;
+    grid-template-columns: 12px minmax(0, 1fr) auto auto !important;
+    gap: 8px !important;
+    align-items: center !important;
+    padding: 5px 6px !important;
+    border-radius: 7px !important;
+    cursor: pointer !important;
+}
+.svr1 .svr1-dl .svr1-it:hover { background: var(--hover) !important; }
+.svr1 .svr1-dl .svr1-it i { width: 11px !important; height: 11px !important; border-radius: 50% !important; }
+.svr1 .svr1-dl .svr1-n { font-size: 14px !important; font-weight: 600 !important; color: var(--ink) !important; }
+.svr1 .svr1-dl .svr1-n small { display: block !important; font-size: 11px !important; font-weight: 400 !important; color: var(--muted) !important; }
+.svr1 .svr1-dl .svr1-p { font-size: 14px !important; color: var(--ink2) !important; font-variant-numeric: tabular-nums !important; }
+.svr1 .svr1-dl .svr1-a {
+    min-width: 64px !important;
+    text-align: right !important;
+    font-size: 13px !important;
+    color: var(--muted) !important;
+    font-variant-numeric: tabular-nums !important;
+}
+
+/* ---------- Needs Action list (template .act) ---------- */
+.svr1 .svr1-tw { flex: 1 !important; min-width: 0 !important; overflow: auto !important; }
+.svr1 .svr1-tw.svr1-cap { max-height: 300px !important; }
+
+.svr1 .svr1-act {
+    display: grid !important;
+    grid-template-columns: 10px 1fr auto !important;
+    gap: 12px !important;
+    align-items: start !important;
+    padding: 11px 4px !important;
+    border-bottom: 1px solid var(--line2) !important;
+}
+.svr1 .svr1-act:last-child { border-bottom: 0 !important; }
+.svr1 .svr1-act .svr1-dot {
+    width: 9px !important;
+    height: 9px !important;
+    margin-top: 4px !important;
+    border-radius: 50% !important;
+    background: var(--blue) !important;
+}
+.svr1 .svr1-act.svr1-crit .svr1-dot { background: var(--red) !important; }
+.svr1 .svr1-act.svr1-warn .svr1-dot { background: var(--amber) !important; }
+.svr1 .svr1-act .svr1-t { font-size: 13.5px !important; font-weight: 650 !important; color: var(--ink) !important; }
+.svr1 .svr1-act .svr1-d { margin-top: 2px !important; font-size: 12px !important; line-height: 1.45 !important; color: var(--muted) !important; }
+.svr1 .svr1-act button {
+    margin: 0 !important;
+    padding: 5px 11px !important;
+    border: 1px solid var(--fieldline) !important;
+    border-radius: 7px !important;
+    background: var(--field) !important;
+    color: var(--ink) !important;
+    font-size: 12px !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+}
+
+/* ---------- screen sizes (template breakpoints) ---------- */
+@media (max-width: 1400px) {
+    .svr1 { grid-template-columns: 1fr 1fr !important; }
+    .svr1 &gt; :first-child { grid-column: 1 / -1 !important; }
+}
+@media (max-width: 860px) {
+    .svr1 { grid-template-columns: 1fr !important; }
+    .svr1 .svr1-dn { grid-template-columns: 1fr !important; }
+}
+
+/* =========================================================
+   SVB ROW: WHERE THE CHASE SITS | BONDS &amp; SECURITY |
+   SVB COVERAGE OF RELATED-PARTY LINES (same as SVB_Dashboard_v2.html)
+   All classes start with svr2- so nothing else is affected.
+   ========================================================= */
+
+.svr2 {
+    --card: #ffffff; --ink: #0f1b3d; --ink2: #334155; --muted: #64748b;
+    --line: #e3e8f0; --line2: #eef2f7; --field: #ffffff; --fieldline: #d5dce7;
+    --hover: #f1f5fb; --sel: #e7efff; --track: #e9eef5;
+    --blue: #2d5be3; --red: #d64545;
+    --okBg: #dcf5e8; --okInk: #16794c; --waitBg: #fdf0d5; --waitInk: #9a5b00;
+    --badBg: #fde2e2; --badInk: #b42323;
+
+    display: grid !important;
+    grid-template-columns: .82fr 1.15fr 1fr !important;
+    gap: 14px !important;
+    margin: 0 0 14px 0 !important;
+    font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+    color: var(--ink) !important;
+}
+.svr2 *, .svr2 *:before, .svr2 *:after { box-sizing: border-box !important; }
+
+/* dark theme (when the page has data-theme="dark") */
+[data-theme="dark"] .svr2 {
+    --card: #151c2e; --ink: #e6ebf5; --ink2: #c3ccdb; --muted: #8d9ab0;
+    --line: #253049; --line2: #1d263b; --field: #1a2236; --fieldline: #2f3b57;
+    --hover: #1c2640; --sel: #1f2d52; --track: #222c44;
+    --okBg: #12392a; --okInk: #7ee2b0; --waitBg: #3d2c0c; --waitInk: #f7c96b;
+    --badBg: #3d1717; --badInk: #f5a3a3;
+}
+
+/* ---------- panel (template .pan) ---------- */
+.svr2 .svr2-pan {
+    display: flex !important;
+    flex-direction: column !important;
+    min-width: 0 !important;
+    padding: 16px 16px 14px 16px !important;
+    background: var(--card) !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 2px rgba(15, 27, 61, .05), 0 4px 14px rgba(15, 27, 61, .04) !important;
+}
+[data-theme="dark"] .svr2 .svr2-pan { box-shadow: none !important; }
+
+.svr2 .svr2-pan h3 {
+    margin: 0 0 2px 0 !important;
+    font-size: 17px !important;
+    font-weight: 700 !important;
+    letter-spacing: -.2px !important;
+    line-height: 1.3 !important;
+    color: var(--ink) !important;
+}
+.svr2 .svr2-sub {
+    margin-bottom: 10px !important;
+    font-size: 12px !important;
+    color: var(--muted) !important;
+}
+.svr2 .svr2-sub b { color: var(--ink2) !important; }
+
+/* ---------- Where the Chase Sits: port bars (template .hb) ---------- */
+.svr2 .svr2-hb {
+    flex: 1 !important;
+    display: grid !important;
+    gap: 13px !important;
+    margin-top: 8px !important;
+    align-content: center !important;
+}
+.svr2 .svr2-hb .svr2-it {
+    display: grid !important;
+    grid-template-columns: 118px 1fr !important;
+    gap: 12px !important;
+    align-items: center !important;
+    padding: 2px 4px !important;
+    border-radius: 7px !important;
+    cursor: pointer !important;
+}
+.svr2 .svr2-hb .svr2-it:hover { background: var(--hover) !important; }
+.svr2 .svr2-hb .svr2-nm {
+    display: flex !important;
+    align-items: center !important;
+    align-self: stretch !important;
+    padding-right: 10px !important;
+    border-right: 1px solid var(--line) !important;
+    font-size: 14px !important;
+    color: var(--ink) !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+.svr2 .svr2-hb .svr2-tr { display: flex !important; align-items: center !important; gap: 8px !important; min-width: 0 !important; }
+.svr2 .svr2-hb .svr2-tr i { display: block !important; height: 28px !important; min-width: 4px !important; border-radius: 3px !important; }
+.svr2 .svr2-hb .svr2-tr span {
+    font-size: 13px !important;
+    color: var(--ink2) !important;
+    white-space: nowrap !important;
+    font-variant-numeric: tabular-nums !important;
+}
+
+/* ---------- tables (template table.tb) ---------- */
+.svr2 .svr2-tw { flex: 1 !important; min-width: 0 !important; overflow: auto !important; }
+.svr2 .svr2-tw.svr2-cap { max-height: 300px !important; }
+
+.svr2 table.svr2-tb {
+    width: 100% !important;
+    min-width: 100% !important;
+    margin: 0 !important;
+    border-collapse: collapse !important;
+    background: transparent !important;
+    font-size: 13px !important;
+}
+.svr2 table.svr2-tb thead th {
+    padding: 10px 10px !important;
+    background: var(--line2) !important;
+    border: 0 !important;
+    color: var(--ink2) !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+}
+.svr2 table.svr2-tb thead th:first-child { border-radius: 7px 0 0 7px !important; }
+.svr2 table.svr2-tb thead th:last-child { border-radius: 0 7px 7px 0 !important; }
+.svr2 table.svr2-tb td {
+    padding: 11px 10px !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--line2) !important;
+    color: var(--ink) !important;
+    white-space: nowrap !important;
+    vertical-align: middle !important;
+}
+.svr2 table.svr2-tb td.svr2-num,
+.svr2 table.svr2-tb th.svr2-num { text-align: right !important; font-variant-numeric: tabular-nums !important; }
+.svr2 table.svr2-tb tbody tr { cursor: pointer !important; }
+.svr2 table.svr2-tb tbody tr:hover td { background: var(--hover) !important; }
+.svr2 table.svr2-tb td .svr2-s2 { display: block !important; font-size: 11px !important; color: var(--muted) !important; }
+
+/* drawn / share bars (template .rb) */
+.svr2 .svr2-rb { display: flex !important; align-items: center !important; gap: 8px !important; }
+.svr2 .svr2-rb b {
+    min-width: 34px !important;
+    text-align: right !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    font-variant-numeric: tabular-nums !important;
+}
+.svr2 .svr2-rb .svr2-t {
+    display: block !important;
+    width: 72px !important;
+    height: 7px !important;
+    border-radius: 4px !important;
+    background: var(--track) !important;
+    overflow: hidden !important;
+}
+.svr2 .svr2-rb .svr2-t i { display: block !important; height: 100% !important; background: var(--blue); }
+
+/* badges (template .pill) */
+.svr2 .svr2-pill {
+    display: inline-block !important;
+    padding: 2px 9px !important;
+    border-radius: 14px !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    white-space: nowrap !important;
+}
+.svr2 .svr2-p-ok   { background: var(--okBg) !important;   color: var(--okInk) !important; }
+.svr2 .svr2-p-wait { background: var(--waitBg) !important; color: var(--waitInk) !important; }
+.svr2 .svr2-p-bad  { background: var(--badBg) !important;  color: var(--badInk) !important; }
+
+/* small buttons (template .hbtn.xs) */
+.svr2 .svr2-hbtn.svr2-xs {
+    margin: 0 !important;
+    padding: 5px 10px !important;
+    border: 1px solid var(--fieldline) !important;
+    border-radius: 7px !important;
+    background: var(--card) !important;
+    color: var(--ink) !important;
+    font-size: 11.5px !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+}
+.svr2 .svr2-hbtn.svr2-xs:hover { border-color: var(--muted) !important; }
+
+/* note under the bond table */
+.svr2 .svr2-mnote {
+    margin-top: 6px !important;
+    padding-top: 7px !important;
+    border-top: 1px dashed var(--line) !important;
+    font-size: 11.5px !important;
+    color: var(--muted) !important;
+}
+
+/* ---------- screen sizes (template breakpoints) ---------- */
+@media (max-width: 1400px) {
+    .svr2 { grid-template-columns: 1fr 1fr !important; }
+    .svr2 &gt; :nth-child(2) { grid-column: 1 / -1 !important; }
+}
+@media (max-width: 860px) {
+    .svr2 { grid-template-columns: 1fr !important; }
+}
+
+/* =========================================================
+   SVB PANEL: TODAY - cases to chase (same as SVB_Dashboard_v2.html)
+   All classes start with svr3- so nothing else is affected.
+   ========================================================= */
+
+.svr3 {
+    --card: #ffffff; --ink: #0f1b3d; --ink2: #334155; --muted: #64748b;
+    --line: #e3e8f0; --line2: #eef2f7; --fieldline: #d5dce7; --hover: #f1f5fb;
+    --waitBg: #fdf0d5; --waitInk: #9a5b00;
+
+    margin: 0 0 14px 0 !important;
+    font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+    color: var(--ink) !important;
+}
+.svr3 *, .svr3 *:before, .svr3 *:after { box-sizing: border-box !important; }
+
+/* dark theme (when the page has data-theme="dark") */
+[data-theme="dark"] .svr3 {
+    --card: #151c2e; --ink: #e6ebf5; --ink2: #c3ccdb; --muted: #8d9ab0;
+    --line: #253049; --line2: #1d263b; --fieldline: #2f3b57; --hover: #1c2640;
+    --waitBg: #3d2c0c; --waitInk: #f7c96b;
+}
+
+/* ---------- panel (template .pan) ---------- */
+.svr3 .svr3-pan {
+    display: flex !important;
+    flex-direction: column !important;
+    min-width: 0 !important;
+    padding: 16px 16px 14px 16px !important;
+    background: var(--card) !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 2px rgba(15, 27, 61, .05), 0 4px 14px rgba(15, 27, 61, .04) !important;
+}
+[data-theme="dark"] .svr3 .svr3-pan { box-shadow: none !important; }
+
+.svr3 .svr3-ph { display: flex !important; align-items: flex-start !important; gap: 10px !important; }
+.svr3 .svr3-ph &gt; div:first-child { flex: 1 !important; min-width: 0 !important; }
+
+.svr3 .svr3-pan h3 {
+    margin: 0 0 2px 0 !important;
+    font-size: 17px !important;
+    font-weight: 700 !important;
+    letter-spacing: -.2px !important;
+    line-height: 1.3 !important;
+    color: var(--ink) !important;
+}
+.svr3 .svr3-sub {
+    margin-bottom: 10px !important;
+    font-size: 12px !important;
+    color: var(--muted) !important;
+}
+.svr3 .svr3-sub b { color: var(--ink2) !important; }
+
+/* ---------- table (template table.tb) ---------- */
+.svr3 .svr3-tw { flex: 1 !important; min-width: 0 !important; overflow: auto !important; }
+.svr3 .svr3-tw.svr3-cap { max-height: 300px !important; }
+
+.svr3 table.svr3-tb {
+    width: 100% !important;
+    min-width: 100% !important;
+    margin: 0 !important;
+    border-collapse: collapse !important;
+    background: transparent !important;
+    font-size: 13px !important;
+}
+.svr3 table.svr3-tb td {
+    padding: 11px 10px !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--line2) !important;
+    color: var(--ink) !important;
+    white-space: nowrap !important;
+    vertical-align: middle !important;
+}
+.svr3 table.svr3-tb td.svr3-num { text-align: right !important; }
+.svr3 table.svr3-tb tbody tr:hover td { background: var(--hover) !important; }
+.svr3 table.svr3-tb td .svr3-s2 { display: block !important; font-size: 11px !important; color: var(--muted) !important; }
+
+/* badge (template .pill) */
+.svr3 .svr3-pill {
+    display: inline-block !important;
+    padding: 2px 9px !important;
+    border-radius: 14px !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    white-space: nowrap !important;
+}
+.svr3 .svr3-p-wait { background: var(--waitBg) !important; color: var(--waitInk) !important; }
+
+/* Log chase / Draft / Open (template .hbtn.xs - one under the other) */
+.svr3 .svr3-hbtn.svr3-xs {
+    display: flex !important;
+    align-items: center !important;
+    margin: 0 0 4px 0 !important;
+    padding: 5px 10px !important;
+    border: 1px solid var(--fieldline) !important;
+    border-radius: 7px !important;
+    background: var(--card) !important;
+    color: var(--ink) !important;
+    font-size: 11.5px !important;
+    white-space: nowrap !important;
+    box-shadow: 0 1px 2px rgba(15, 27, 61, .05), 0 4px 14px rgba(15, 27, 61, .04) !important;
+    cursor: pointer !important;
+}
+.svr3 .svr3-hbtn.svr3-xs:last-child { margin-bottom: 0 !important; }
+.svr3 .svr3-hbtn.svr3-xs:hover { border-color: var(--muted) !important; }
+
+/* =========================================================
+   SVB PANEL: OPEN CASES (same as SVB_Dashboard_v2.html)
+   All classes start with svr4- so nothing else is affected.
+   ========================================================= */
+
+.svr4 {
+    --card: #ffffff; --ink: #0f1b3d; --ink2: #334155; --muted: #64748b;
+    --line: #e3e8f0; --line2: #eef2f7; --field: #ffffff; --fieldline: #d5dce7;
+    --hover: #f1f5fb; --blue: #2d5be3;
+    --okBg: #dcf5e8; --okInk: #16794c; --waitBg: #fdf0d5; --waitInk: #9a5b00;
+    --badBg: #fde2e2; --badInk: #b42323; --naBg: #eef2f7; --naInk: #475569;
+
+    margin: 0 0 14px 0 !important;
+    font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+    color: var(--ink) !important;
+}
+.svr4 *, .svr4 *:before, .svr4 *:after { box-sizing: border-box !important; }
+
+/* dark theme (when the page has data-theme="dark") */
+[data-theme="dark"] .svr4 {
+    --card: #151c2e; --ink: #e6ebf5; --ink2: #c3ccdb; --muted: #8d9ab0;
+    --line: #253049; --line2: #1d263b; --field: #1a2236; --fieldline: #2f3b57;
+    --hover: #1c2640;
+    --okBg: #12392a; --okInk: #7ee2b0; --waitBg: #3d2c0c; --waitInk: #f7c96b;
+    --badBg: #3d1717; --badInk: #f5a3a3; --naBg: #222b40; --naInk: #c3ccdb;
+}
+
+/* ---------- panel (template .pan.det) ---------- */
+.svr4 .svr4-pan {
+    display: flex !important;
+    flex-direction: column !important;
+    min-width: 0 !important;
+    padding: 16px 16px 14px 16px !important;
+    background: var(--card) !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 2px rgba(15, 27, 61, .05), 0 4px 14px rgba(15, 27, 61, .04) !important;
+}
+[data-theme="dark"] .svr4 .svr4-pan { box-shadow: none !important; }
+
+/* title row: title + note | Cases / All BEs | search */
+.svr4 .svr4-ph {
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    margin-bottom: 10px !important;
+}
+.svr4 .svr4-ph &gt; div:first-child { flex: 1 !important; min-width: 0 !important; }
+.svr4 .svr4-pan h3 {
+    margin: 0 0 2px 0 !important;
+    font-size: 17px !important;
+    font-weight: 700 !important;
+    letter-spacing: -.2px !important;
+    line-height: 1.3 !important;
+    color: var(--ink) !important;
+}
+.svr4 .svr4-sub {
+    font-size: 12px !important;
+    color: var(--muted) !important;
+}
+
+/* Cases / All BEs switch (template .seg2) */
+.svr4 .svr4-seg2 {
+    display: inline-flex !important;
+    flex: none !important;
+    border: 1px solid var(--fieldline) !important;
+    border-radius: 7px !important;
+    overflow: hidden !important;
+}
+.svr4 .svr4-seg2 button {
+    margin: 0 !important;
+    padding: 5px 11px !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: var(--field) !important;
+    color: var(--muted) !important;
+    font-size: 12px !important;
+    cursor: pointer !important;
+}
+.svr4 .svr4-seg2 button.svr4-on {
+    background: var(--blue) !important;
+    color: #ffffff !important;
+    font-weight: 600 !important;
+}
+
+/* search box */
+.svr4 .svr4-ph input[type="search"] {
+    flex: none !important;
+    min-width: 250px !important;
+    margin: 0 !important;
+    padding: 9px 12px !important;
+    border: 1px solid var(--fieldline) !important;
+    border-radius: 8px !important;
+    background: var(--field) !important;
+    color: var(--ink) !important;
+    font-size: 13px !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+/* ---------- table (template table.tb) ---------- */
+.svr4 .svr4-tw { flex: 1 !important; min-width: 0 !important; overflow: auto !important; }
+
+.svr4 table.svr4-tb {
+    width: 100% !important;
+    min-width: 100% !important;
+    margin: 0 !important;
+    border-collapse: collapse !important;
+    background: transparent !important;
+    font-size: 13px !important;
+}
+.svr4 table.svr4-tb thead th {
+    padding: 10px 10px !important;
+    background: var(--line2) !important;
+    border: 0 !important;
+    color: var(--ink2) !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+    user-select: none !important;
+}
+.svr4 table.svr4-tb thead th:first-child { border-radius: 7px 0 0 7px !important; }
+.svr4 table.svr4-tb thead th:last-child { border-radius: 0 7px 7px 0 !important; }
+.svr4 table.svr4-tb td {
+    padding: 8px 10px !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--line2) !important;
+    color: var(--ink) !important;
+    white-space: nowrap !important;
+    vertical-align: middle !important;
+}
+.svr4 table.svr4-tb td.svr4-num,
+.svr4 table.svr4-tb th.svr4-num { text-align: right !important; font-variant-numeric: tabular-nums !important; }
+.svr4 table.svr4-tb tbody tr { cursor: pointer !important; }
+.svr4 table.svr4-tb tbody tr:hover td { background: var(--hover) !important; }
+.svr4 table.svr4-tb td .svr4-s2 { display: block !important; font-size: 11px !important; color: var(--muted) !important; }
+
+/* badges (template .pill) */
+.svr4 .svr4-pill {
+    display: inline-block !important;
+    padding: 2px 9px !important;
+    border-radius: 14px !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    white-space: nowrap !important;
+}
+.svr4 .svr4-p-ok   { background: var(--okBg);   color: var(--okInk); }
+.svr4 .svr4-p-wait { background: var(--waitBg); color: var(--waitInk); }
+.svr4 .svr4-p-bad  { background: var(--badBg);  color: var(--badInk); }
+.svr4 .svr4-p-na   { background: var(--naBg);   color: var(--naInk); }
+
+/* Chase / Draft (template .hbtn.xs - one under the other) */
+.svr4 .svr4-hbtn.svr4-xs {
+    display: flex !important;
+    align-items: center !important;
+    margin: 0 0 4px 0 !important;
+    padding: 5px 10px !important;
+    border: 1px solid var(--fieldline) !important;
+    border-radius: 7px !important;
+    background: var(--card) !important;
+    color: var(--ink) !important;
+    font-size: 11.5px !important;
+    white-space: nowrap !important;
+    box-shadow: 0 1px 2px rgba(15, 27, 61, .05), 0 4px 14px rgba(15, 27, 61, .04) !important;
+    cursor: pointer !important;
+}
+.svr4 .svr4-hbtn.svr4-xs:last-child { margin-bottom: 0 !important; }
+.svr4 .svr4-hbtn.svr4-xs:hover { border-color: var(--muted) !important; }
+
+/* ---------- pager (template .pager) ---------- */
+.svr4 .svr4-pager {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 10px !important;
+    margin-top: 10px !important;
+    font-size: 12px !important;
+    color: var(--muted) !important;
+}
+.svr4 .svr4-pager button {
+    margin: 0 !important;
+    padding: 6px 12px !important;
+    border: 1px solid var(--fieldline) !important;
+    border-radius: 7px !important;
+    background: var(--field) !important;
+    color: var(--ink) !important;
+    font-size: 12px !important;
+    cursor: pointer !important;
+}
+.svr4 .svr4-pager button:disabled { opacity: .45 !important; cursor: default !important; }
+
+/* narrow screens */
+@media (max-width: 860px) {
+    .svr4 .svr4-ph { flex-wrap: wrap !important; }
+    .svr4 .svr4-ph input[type="search"] { min-width: 0 !important; width: 100% !important; }
+}
+
+/* =========================================================
+   SVB: YOUR WORK panel + notes footer (same as SVB_Dashboard_v2.html)
+   All classes start with svr5- so nothing else is affected.
+   ========================================================= */
+
+.svr5 {
+    --card: #ffffff; --ink: #0f1b3d; --ink2: #334155; --muted: #64748b;
+    --line: #e3e8f0; --line2: #eef2f7; --fieldline: #d5dce7;
+
+    margin: 0 0 14px 0 !important;
+    font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+    color: var(--ink) !important;
+}
+.svr5 *, .svr5 *:before, .svr5 *:after { box-sizing: border-box !important; }
+
+/* dark theme (when the page has data-theme="dark") */
+[data-theme="dark"] .svr5 {
+    --card: #151c2e; --ink: #e6ebf5; --ink2: #c3ccdb; --muted: #8d9ab0;
+    --line: #253049; --line2: #1d263b; --fieldline: #2f3b57;
+}
+
+/* ---------- panel (template .pan) ---------- */
+.svr5 .svr5-pan {
+    display: flex !important;
+    flex-direction: column !important;
+    min-width: 0 !important;
+    padding: 16px 16px 14px 16px !important;
+    background: var(--card) !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 2px rgba(15, 27, 61, .05), 0 4px 14px rgba(15, 27, 61, .04) !important;
+}
+[data-theme="dark"] .svr5 .svr5-pan { box-shadow: none !important; }
+
+.svr5 .svr5-ph { display: flex !important; align-items: flex-start !important; gap: 10px !important; }
+.svr5 .svr5-ph &gt; div:first-child { flex: 1 !important; min-width: 0 !important; }
+.svr5 .svr5-pan h3 {
+    margin: 0 0 2px 0 !important;
+    font-size: 17px !important;
+    font-weight: 700 !important;
+    letter-spacing: -.2px !important;
+    line-height: 1.3 !important;
+    color: var(--ink) !important;
+}
+.svr5 .svr5-sub {
+    margin-bottom: 10px !important;
+    font-size: 12px !important;
+    color: var(--muted) !important;
+}
+
+/* Add order row / Export changes (template .hbtn) */
+.svr5 .svr5-hbtn {
+    display: flex !important;
+    align-items: center !important;
+    gap: 9px !important;
+    margin: 0 !important;
+    padding: 10px 14px !important;
+    background: var(--card) !important;
+    border: 1px solid var(--fieldline) !important;
+    border-radius: 8px !important;
+    box-shadow: 0 1px 2px rgba(15, 27, 61, .05), 0 4px 14px rgba(15, 27, 61, .04) !important;
+    color: var(--ink) !important;
+    font-size: 13px !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+}
+.svr5 .svr5-hbtn:hover { border-color: var(--muted) !important; }
+[data-theme="dark"] .svr5 .svr5-hbtn { box-shadow: none !important; }
+
+/* four counters (template .chgs / .chg) */
+.svr5 .svr5-chgs {
+    display: grid !important;
+    grid-template-columns: repeat(4, 1fr) !important;
+    gap: 12px !important;
+    margin-top: 4px !important;
+}
+.svr5 .svr5-chg {
+    padding: 12px 14px !important;
+    background: var(--line2) !important;
+    border-radius: 9px !important;
+}
+.svr5 .svr5-chg .svr5-n {
+    font-size: 21px !important;
+    font-weight: 750 !important;
+    line-height: 1.3 !important;
+    color: var(--ink) !important;
+}
+.svr5 .svr5-chg .svr5-l {
+    margin-top: 2px !important;
+    font-size: 11.5px !important;
+    color: var(--muted) !important;
+}
+
+/* notes under the dashboard (template .foot) */
+.svr5 .svr5-foot {
+    margin-top: 14px !important;
+    font-size: 12px !important;
+    line-height: 1.6 !important;
+    color: var(--muted) !important;
+}
+.svr5 .svr5-foot b { color: var(--ink2) !important; }
+
+@media (max-width: 860px) {
+    .svr5 .svr5-chgs { grid-template-columns: 1fr 1fr !important; }
+    .svr5 .svr5-ph { flex-wrap: wrap !important; }
+}
+
+/* ---------- score cards: no symbols, compact size ---------- */
+.svk-kpis .svk-kpi {
+    grid-template-columns: 1fr !important;
+    gap: 2px !important;
+    min-height: 112px !important;
+    padding: 14px 16px 12px 20px !important;
+}
+.svk-kpis .svk-ic { display: none !important; }
+.svk-kpis .svk-d {
+    grid-column: auto !important;
+    margin-top: 6px !important;
+}
+
+/* ---------- donut list: no overlap when the panel is narrow ---------- */
+.svr1 .svr1-dn {
+    grid-template-columns: minmax(120px, 180px) minmax(0, 1fr) !important;
+    gap: 14px !important;
+}
+.svr1 .svr1-dl .svr1-it {
+    grid-template-columns: 12px minmax(0, 1fr) auto !important;
+    grid-template-rows: auto auto !important;
+    column-gap: 10px !important;
+    row-gap: 0 !important;
+    align-items: center !important;
+}
+.svr1 .svr1-dl .svr1-it i { grid-column: 1 !important; grid-row: 1 / 3 !important; }
+.svr1 .svr1-dl .svr1-n {
+    grid-column: 2 !important;
+    grid-row: 1 / 3 !important;
+    min-width: 0 !important;
+    line-height: 1.3 !important;
+    overflow-wrap: break-word !important;
+}
+.svr1 .svr1-dl .svr1-p {
+    grid-column: 3 !important;
+    grid-row: 1 !important;
+    text-align: right !important;
+    line-height: 1.3 !important;
+}
+.svr1 .svr1-dl .svr1-a {
+    grid-column: 3 !important;
+    grid-row: 2 !important;
+    min-width: 0 !important;
+    line-height: 1.3 !important;
+    white-space: nowrap !important;
+}
+@media (max-width: 1100px) {
+    .svr1 .svr1-dn { grid-template-columns: 1fr !important; justify-items: center !important; }
+    .svr1 .svr1-dn &gt; svg { max-width: 200px !important; }
+    .svr1 .svr1-dl { width: 100% !important; }
+}
+
+/* =========================================================
+   DEFERRED DUTY LOOK (same fonts, sizes and colours as the
+   Deferred Duty dashboard / Deferred Duty Infocard widget)
+   Light theme. Keep this block at the END of the CSS.
+   ========================================================= */
+.svb-hdr-page[data-theme=light]{background:#FFFFFF!important;font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif!important;color:#1B2A47!important;}
+[data-theme=light] *{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif!important;}
+[data-theme=light] .svb-head.svb-head-v2{background:#FFFFFF!important;padding:14px 18px 4px 18px!important;}
+[data-theme=light] .svb-head-v2 .svb-title{font-size:22px!important;font-weight:700!important;letter-spacing:-0.3px!important;color:#1B2A47!important;margin:0 0 4px 0!important;}
+[data-theme=light] .svb-head-v2 .svb-crumb{font-size:12.5px!important;color:#6C7A8E!important;}
+[data-theme=light] .svb-head-v2 .svb-hbtn{padding:8px 12px!important;background:#FFFFFF!important;border:1px solid #DBDFE7!important;border-radius:4px!important;box-shadow:none!important;color:#1B2A47!important;font-size:12.5px!important;font-weight:600!important;}
+[data-theme=light] .svb-head-v2 .svb-hbtn:hover{background:#F3F5F8!important;border-color:#DBDFE7!important;}
+[data-theme=light] .svb-head-v2 .svb-seg{border:1px solid #DBDFE7!important;border-radius:4px!important;box-shadow:none!important;background:#FFFFFF!important;}
+[data-theme=light] .svb-head-v2 .svb-seg button{padding:8px 12px!important;border-left:1px solid #DBDFE7!important;background:#FFFFFF!important;color:#6C7A8E!important;font-size:12.5px!important;font-weight:600!important;}
+[data-theme=light] .svb-head-v2 .svb-seg button:first-child{border-left:0!important;}
+[data-theme=light] .svb-head-v2 .svb-seg button.on{background:#EAF2FC!important;color:#1D6BC6!important;}
+[data-theme=light] .svb-head-v2 .svb-dpop{border:1px solid #DBDFE7!important;border-radius:4px!important;box-shadow:0 2px 8px rgba(16, 24, 40, 0.12)!important;}
+[data-theme=light] .svb-head-v2 .svb-dpop-label{font-size:11px!important;font-weight:600!important;text-transform:uppercase!important;letter-spacing:0.4px!important;color:#6C7A8E!important;}
+[data-theme=light] .svb-head-v2 .svb-dpop-input{border:1px solid #DBDFE7!important;border-radius:3px!important;font-size:12.5px!important;}
+[data-theme=light] .svb-hdr-body{padding:12px 18px 0 18px!important;}
+[data-theme=light] .svb-fcard-v2{gap:12px!important;margin-bottom:16px!important;}
+[data-theme=light] .svb-fcard-v2 .svb-field{padding:10px 12px!important;background:#FFFFFF!important;border:1px solid #DBDFE7!important;border-radius:4px!important;box-shadow:none!important;}
+[data-theme=light] .svb-fcard-v2 .svb-field-label{font-size:11px!important;font-weight:600!important;text-transform:uppercase!important;letter-spacing:0.4px!important;color:#6C7A8E!important;}
+[data-theme=light] .svb-fcard-v2 select,[data-theme=light] .svb-fcard-v2 input[type="text"]{height:32px!important;border:1px solid #DBDFE7!important;border-radius:3px!important;background-color:#FFFFFF!important;color:#1B2A47!important;font-size:12.5px!important;}
+[data-theme=light] .svb-fcard-v2 .svb-clear{padding:9px 16px!important;border-radius:3px!important;background:#F3F5F8!important;color:#6C7A8E!important;font-size:12.5px!important;font-weight:700!important;box-shadow:none!important;}
+[data-theme=light] .svb-fcard-v2 .svb-clear.on{background:#0B5FBA!important;color:#FFFFFF!important;box-shadow:none!important;}
+[data-theme=light] .svb-fcard-v2 .svb-clear.on:hover{background:#094c96!important;}
+[data-theme=light] .svk-kpis{gap:12px!important;margin-bottom:16px!important;}
+[data-theme=light] .svk-kpis .svk-kpi{min-height:0!important;padding:12px 14px!important;background:#FFFFFF!important;border:1px solid #DBDFE7!important;border-left:3px solid #1B2A47!important;border-radius:4px!important;box-shadow:none!important;gap:0!important;}
+[data-theme=light] .svk-kpis .svk-kpi:before{display:none!important;}
+[data-theme=light] .svk-kpis .svk-lb{font-size:11px!important;font-weight:600!important;text-transform:uppercase!important;letter-spacing:0.4px!important;color:#6C7A8E!important;}
+[data-theme=light] .svk-kpis .svk-v{margin-top:4px!important;font-size:22px!important;font-weight:700!important;line-height:1.15!important;letter-spacing:0!important;color:#1B2A47!important;}
+[data-theme=light] .svk-kpis .svk-d{margin-top:3px!important;font-size:11.5px!important;line-height:1.4!important;color:#6C7A8E!important;}
+[data-theme=light] .svk-kpis .svk-blue{border-left-color:#1D6BC6!important;}
+[data-theme=light] .svk-kpis .svk-blue .svk-v{color:#1D6BC6!important;}
+[data-theme=light] .svk-kpis .svk-red{border-left-color:#C0392B!important;}
+[data-theme=light] .svk-kpis .svk-red .svk-v{color:#C0392B!important;}
+[data-theme=light] .svk-kpis .svk-amber{border-left-color:#C77700!important;}
+[data-theme=light] .svk-kpis .svk-amber .svk-v{color:#C77700!important;}
+[data-theme=light] .svk-kpis .svk-violet{border-left-color:#6C7A8E!important;}
+[data-theme=light] .svk-kpis .svk-violet .svk-v{color:#1B2A47!important;}
+[data-theme=light] .svk-kpis .svk-green{border-left-color:#1F8A5B!important;}
+[data-theme=light] .svk-kpis .svk-green .svk-v{color:#1F8A5B!important;}
+[data-theme=light] .svk-kpis .svk-teal{border-left-color:#1D6BC6!important;}
+[data-theme=light] .svk-kpis .svk-teal .svk-v{color:#1D6BC6!important;}
+[data-theme=light] .svr1 .svr1-pan,[data-theme=light] .svr2 .svr2-pan,[data-theme=light] .svr3 .svr3-pan,[data-theme=light] .svr4 .svr4-pan,[data-theme=light] .svr5 .svr5-pan{padding:12px 14px!important;background:#FFFFFF!important;border:1px solid #DBDFE7!important;border-top:3px solid #1D6BC6!important;border-radius:4px!important;box-shadow:none!important;}
+[data-theme=light] .svr1 .svr1-pan h3,[data-theme=light] .svr2 .svr2-pan h3,[data-theme=light] .svr3 .svr3-pan h3,[data-theme=light] .svr4 .svr4-pan h3,[data-theme=light] .svr5 .svr5-pan h3{margin:0 0 2px 0!important;font-size:12.5px!important;font-weight:700!important;letter-spacing:0!important;line-height:1.4!important;color:#1B2A47!important;}
+[data-theme=light] .svr1 .svr1-sub,[data-theme=light] .svr2 .svr2-sub,[data-theme=light] .svr3 .svr3-sub,[data-theme=light] .svr4 .svr4-sub,[data-theme=light] .svr5 .svr5-sub{font-size:11.5px!important;color:#6C7A8E!important;}
+[data-theme=light] .svr1 .svr1-sub b,[data-theme=light] .svr2 .svr2-sub b,[data-theme=light] .svr3 .svr3-sub b,[data-theme=light] .svr5 .svr5-sub b{color:#1B2A47!important;}
+[data-theme=light] .svr1,[data-theme=light] .svr2{gap:12px!important;}
+[data-theme=light] .svr1 .svr1-legend,[data-theme=light] .svr1 .svr1-legend span{font-size:11.5px!important;color:#6C7A8E!important;}
+[data-theme=light] .svr1,[data-theme=light] .svr2,[data-theme=light] .svr3,[data-theme=light] .svr4,[data-theme=light] .svr5{--red:#C0392B!important;--amber:#C77700!important;--blue:#0B5FBA!important;--violet:#1B2A47!important;--grid:#E9ECF1!important;--muted:#6C7A8E!important;--ink:#1B2A47!important;--ink2:#1B2A47!important;--line:#DBDFE7!important;--line2:#E9ECF1!important;--hover:#F3F5F8!important;--track:#F3F5F8!important;}
+[data-theme=light] .svr1 .svr1-dn svg path.svr1-sl:nth-of-type(1){fill:#0B5FBA!important;}
+[data-theme=light] .svr1 .svr1-dl .svr1-it:nth-child(1) i{background:#0B5FBA!important;}
+[data-theme=light] .svr1 .svr1-dn svg path.svr1-sl:nth-of-type(2){fill:#C77700!important;}
+[data-theme=light] .svr1 .svr1-dl .svr1-it:nth-child(2) i{background:#C77700!important;}
+[data-theme=light] .svr1 .svr1-dn svg path.svr1-sl:nth-of-type(3){fill:#C0392B!important;}
+[data-theme=light] .svr1 .svr1-dl .svr1-it:nth-child(3) i{background:#C0392B!important;}
+[data-theme=light] .svr1 .svr1-dn svg path.svr1-sl:nth-of-type(4){fill:#6C7A8E!important;}
+[data-theme=light] .svr1 .svr1-dl .svr1-it:nth-child(4) i{background:#6C7A8E!important;}
+[data-theme=light] .svr1 .svr1-dl .svr1-n{font-size:12.5px!important;color:#1B2A47!important;}
+[data-theme=light] .svr1 .svr1-dl .svr1-n small,[data-theme=light] .svr1 .svr1-dl .svr1-a{font-size:11px!important;color:#6C7A8E!important;}
+[data-theme=light] .svr1 .svr1-dl .svr1-p{font-size:12.5px!important;color:#1B2A47!important;}
+[data-theme=light] .svr1 .svr1-act .svr1-t{font-size:12.5px!important;font-weight:700!important;color:#1B2A47!important;}
+[data-theme=light] .svr1 .svr1-act .svr1-d{font-size:11.5px!important;color:#6C7A8E!important;}
+[data-theme=light] .svr1 .svr1-act.svr1-crit .svr1-dot{background:#C0392B!important;}
+[data-theme=light] .svr1 .svr1-act.svr1-warn .svr1-dot{background:#C77700!important;}
+[data-theme=light] .svr2 .svr2-hb .svr2-it:nth-child(1) .svr2-tr i{background:#0B5FBA!important;}
+[data-theme=light] .svr2 .svr2-hb .svr2-it:nth-child(2) .svr2-tr i{background:#5A8FD6!important;}
+[data-theme=light] .svr2 .svr2-hb .svr2-it:nth-child(3) .svr2-tr i{background:#8CB4E4!important;}
+[data-theme=light] .svr2 .svr2-hb .svr2-nm{font-size:12px!important;color:#1B2A47!important;}
+[data-theme=light] .svr2 .svr2-hb .svr2-tr span{font-size:11px!important;color:#6C7A8E!important;}
+[data-theme=light] .svr2 .svr2-rb .svr2-t{background:#F3F5F8!important;border-radius:3px!important;}
+[data-theme=light] .svr2 table.svr2-tb thead th,[data-theme=light] .svr3 table.svr3-tb thead th,[data-theme=light] .svr4 table.svr4-tb thead th{padding:9px 10px!important;background:#F3F5F8!important;color:#6C7A8E!important;font-size:11px!important;font-weight:600!important;text-transform:uppercase!important;letter-spacing:0.4px!important;}
+[data-theme=light] .svr2 table.svr2-tb thead th:first-child,[data-theme=light] .svr3 table.svr3-tb thead th:first-child,[data-theme=light] .svr4 table.svr4-tb thead th:first-child{border-radius:3px 0 0 3px!important;}
+[data-theme=light] .svr2 table.svr2-tb thead th:last-child,[data-theme=light] .svr3 table.svr3-tb thead th:last-child,[data-theme=light] .svr4 table.svr4-tb thead th:last-child{border-radius:0 3px 3px 0!important;}
+[data-theme=light] .svr2 table.svr2-tb td,[data-theme=light] .svr3 table.svr3-tb td,[data-theme=light] .svr4 table.svr4-tb td{font-size:12px!important;color:#1B2A47!important;border-bottom:1px solid #E9ECF1!important;}
+[data-theme=light] .svr2 table.svr2-tb tbody tr:hover td,[data-theme=light] .svr3 table.svr3-tb tbody tr:hover td,[data-theme=light] .svr4 table.svr4-tb tbody tr:hover td{background:#F3F5F8!important;}
+[data-theme=light] .svr2 table.svr2-tb td .svr2-s2,[data-theme=light] .svr3 table.svr3-tb td .svr3-s2,[data-theme=light] .svr4 table.svr4-tb td .svr4-s2{font-size:11px!important;color:#6C7A8E!important;}
+[data-theme=light] .svr2 .svr2-pill{padding:2px 8px!important;border-radius:3px!important;font-size:11px!important;font-weight:600!important;letter-spacing:0.2px!important;}
+[data-theme=light] .svr2 .svr2-p-ok{background:#E8F5EE!important;color:#1F8A5B!important;}
+[data-theme=light] .svr2 .svr2-p-wait{background:#FDF3E2!important;color:#C77700!important;}
+[data-theme=light] .svr2 .svr2-p-bad{background:#FCEDEB!important;color:#C0392B!important;}
+[data-theme=light] .svr2 .svr2-p-na{background:#F3F5F8!important;color:#6C7A8E!important;}
+[data-theme=light] .svr3 .svr3-pill{padding:2px 8px!important;border-radius:3px!important;font-size:11px!important;font-weight:600!important;letter-spacing:0.2px!important;}
+[data-theme=light] .svr3 .svr3-p-ok{background:#E8F5EE!important;color:#1F8A5B!important;}
+[data-theme=light] .svr3 .svr3-p-wait{background:#FDF3E2!important;color:#C77700!important;}
+[data-theme=light] .svr3 .svr3-p-bad{background:#FCEDEB!important;color:#C0392B!important;}
+[data-theme=light] .svr3 .svr3-p-na{background:#F3F5F8!important;color:#6C7A8E!important;}
+[data-theme=light] .svr4 .svr4-pill{padding:2px 8px!important;border-radius:3px!important;font-size:11px!important;font-weight:600!important;letter-spacing:0.2px!important;}
+[data-theme=light] .svr4 .svr4-p-ok{background:#E8F5EE!important;color:#1F8A5B!important;}
+[data-theme=light] .svr4 .svr4-p-wait{background:#FDF3E2!important;color:#C77700!important;}
+[data-theme=light] .svr4 .svr4-p-bad{background:#FCEDEB!important;color:#C0392B!important;}
+[data-theme=light] .svr4 .svr4-p-na{background:#F3F5F8!important;color:#6C7A8E!important;}
+[data-theme=light] .svr4 .svr4-p-na[style*="2d5be3"]{background:#EAF2FC!important;color:#1D6BC6!important;}
+[data-theme=light] .svr4 .svr4-p-na[style*="d64545"]{background:#FCEDEB!important;color:#C0392B!important;}
+[data-theme=light] .svr4 .svr4-p-na[style*="f2a33a"]{background:#FDF3E2!important;color:#C77700!important;}
+[data-theme=light] .svr1 .svr1-act button,[data-theme=light] .svr2 .svr2-hbtn.svr2-xs,[data-theme=light] .svr3 .svr3-hbtn.svr3-xs,[data-theme=light] .svr4 .svr4-hbtn.svr4-xs,[data-theme=light] .svr4 .svr4-pager button,[data-theme=light] .svr5 .svr5-hbtn{border:1px solid #DBDFE7!important;border-radius:3px!important;background:#FFFFFF!important;color:#1B2A47!important;box-shadow:none!important;font-size:11.5px!important;font-weight:600!important;}
+[data-theme=light] .svr1 .svr1-act button:hover,[data-theme=light] .svr2 .svr2-hbtn.svr2-xs:hover,[data-theme=light] .svr3 .svr3-hbtn.svr3-xs:hover,[data-theme=light] .svr4 .svr4-hbtn.svr4-xs:hover,[data-theme=light] .svr4 .svr4-pager button:hover,[data-theme=light] .svr5 .svr5-hbtn:hover{background:#F3F5F8!important;border-color:#DBDFE7!important;}
+[data-theme=light] .svr5 .svr5-hbtn{padding:8px 12px!important;font-size:12.5px!important;}
+[data-theme=light] .svr5 .svr5-chg{background:#F3F5F8!important;border-radius:4px!important;padding:10px 12px!important;}
+[data-theme=light] .svr5 .svr5-chg .svr5-n{font-size:22px!important;font-weight:700!important;color:#1B2A47!important;}
+[data-theme=light] .svr5 .svr5-chg .svr5-l{font-size:11px!important;font-weight:600!important;text-transform:uppercase!important;letter-spacing:0.4px!important;color:#6C7A8E!important;}
+[data-theme=light] .svr5 .svr5-foot{font-size:11.5px!important;color:#6C7A8E!important;}
+[data-theme=light] .svr5 .svr5-foot b{color:#1B2A47!important;}
+
+/* ===== OPEN CASES / ALL BEs table = Import Export Tracker "Transactions" table look (light theme) ===== */
+.svb-hdr-page[data-theme=light] .svr4 .svr4-pan{padding:13px 14px!important;background:#FFFFFF!important;border:1px solid #E1E6EE!important;border-radius:10px!important;box-shadow:0 1px 2px rgba(15,20,25,.05),0 1px 3px rgba(15,20,25,.04)!important}
+.svb-hdr-page[data-theme=light] .svr4 .svr4-ph{flex-wrap:wrap!important;align-items:center!important;gap:8px!important;margin-bottom:9px!important}
+.svb-hdr-page[data-theme=light] .svr4 .svr4-ph&gt;div:first-child{display:contents!important}
+.svb-hdr-page[data-theme=light] .svr4 .svr4-pan h3{order:1!important;margin:0 6px 0 0!important;font-size:12.5px!important;font-weight:650!important;color:#0F1419!important}
+.svb-hdr-page[data-theme=light] .svr4 .svr4-seg2{order:2!important;border:1px solid #E1E6EE!important;border-radius:7px!important;background:#F7F9FC!important}
+.svb-hdr-page[data-theme=light] .svr4 .svr4-seg2 button{padding:4px 10px!important;background:transparent!important;color:#5F6B7C!important;font-size:11.5px!important;font-weight:550!important}
+.svb-hdr-page[data-theme=light] .svr4 .svr4-seg2 button.svr4-on{background:#2F6FD0!important;color:#FFFFFF!important}
+.svb-hdr-page[data-theme=light] .svr4 .svr4-ph input[type=search]{order:3!important;flex:1!important;min-width:150px!important;padding:6px 9px!important;border:1px solid #E1E6EE!important;border-radius:7px!important;background:#F7F9FC!important;color:#0F1419!important;font-size:12.5px!important}
+.svb-hdr-page[data-theme=light] .svr4 .svr4-ph input[type=search]:focus{border-color:#2F6FD0!important}
+.svb-hdr-page[data-theme=light] .svr4 .svr4-sub{order:4!important;margin:0!important;font-size:11.5px!important;color:#8A94A6!important}
+.svb-hdr-page[data-theme=light] .svr4 .svr4-tw{border:1px solid #E1E6EE!important;border-radius:8px!important;overflow-x:auto!important}
+.svb-hdr-page[data-theme=light] .svr4 table.svr4-tb{font-size:12px!important}
+.svb-hdr-page[data-theme=light] .svr4 table.svr4-tb thead th{position:sticky!important;top:0!important;z-index:2!important;padding:8px 10px!important;background:#F7F9FC!important;border:0!important;border-bottom:1px solid #E1E6EE!important;border-radius:0!important;color:#5F6B7C!important;font-size:10.5px!important;font-weight:650!important;letter-spacing:.04em!important;text-transform:uppercase!important}
+.svb-hdr-page[data-theme=light] .svr4 table.svr4-tb thead th:hover{color:#0F1419!important}
+.svb-hdr-page[data-theme=light] .svr4 table.svr4-tb td{padding:7px 10px!important;border:0!important;border-bottom:1px solid #EDF1F6!important;color:#2B333D!important;font-size:12px!important;background:transparent!important}
+.svb-hdr-page[data-theme=light] .svr4 table.svr4-tb tbody tr:last-child td{border-bottom:0!important}
+.svb-hdr-page[data-theme=light] .svr4 table.svr4-tb tbody tr:hover td{background:#EDF1F6!important}
+.svb-hdr-page[data-theme=light] .svr4 table.svr4-tb td .svr4-s2{display:inline!important;margin-left:6px!important;font-size:11px!important;color:#8A94A6!important}
+.svb-hdr-page[data-theme=light] .svr4 .svr4-hbtn.svr4-xs{display:inline-flex!important;margin:0 0 0 4px!important;padding:3px 9px!important;border:1px solid #E1E6EE!important;border-radius:6px!important;background:#F7F9FC!important;color:#2B333D!important;font-size:11.5px!important;font-weight:500!important;box-shadow:none!important}
+.svb-hdr-page[data-theme=light] .svr4 .svr4-hbtn.svr4-xs:hover{border-color:#8A94A6!important}
+.svb-hdr-page[data-theme=light] .svr4 .svr4-pager{gap:9px!important;margin-top:9px!important;font-size:12px!important;color:#5F6B7C!important}
+.svb-hdr-page[data-theme=light] .svr4 .svr4-pager button{padding:4px 9px!important;border:1px solid #E1E6EE!important;border-radius:6px!important;background:#F7F9FC!important;color:#2B333D!important;font-size:12px!important;font-weight:400!important}
+.svb-hdr-page[data-theme=light] .svr4 .svr4-pager button:disabled{opacity:.4!important}
+
+/* =========================================================
+   CARDS GRID - every card the same size, two per row
+   (Finalisation Runway ... Order Ageing). The row wrappers
+   (.svr1 / .svr2) keep their colours and styles but take no
+   space of their own (display: contents).
+   ========================================================= */
+
+.svd-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    grid-auto-rows: 400px !important;
+    gap: 14px !important;
+    margin: 0 0 14px 0 !important;
+}
+
+.svd-grid &gt; .svr1,
+.svd-grid &gt; .svr2 {
+    display: contents !important;
+}
+
+.svd-grid .svr1-pan,
+.svd-grid .svr2-pan {
+    height: 400px !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+}
+
+/* lists / tables inside a card scroll when long */
+.svd-grid .svr1-tw,
+.svd-grid .svr2-tw,
+.svd-grid .svr1-tw.svr1-cap,
+.svd-grid .svr2-tw.svr2-cap {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: auto !important;
+}
+
+.svd-grid .svr2-pan &gt; div[style*="max-height:260px"] {
+    flex: 1 1 auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+}
+
+.svd-grid .svr2-hb {
+    flex: 1 1 auto !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+}
+
+/* charts fit the card height */
+.svd-grid .svr1-ch {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    max-height: 100% !important;
+}
+
+.svd-grid .svr1-dn {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    align-items: center !important;
+}
+
+.svd-grid .svr1-dn .svr1-ch {
+    max-height: 260px !important;
+}
+
+@media (max-width: 1000px) {
+    .svd-grid {
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+}
+
+/* ---------- Coverage by Importer / Order Ageing ---------- */
+
+.svd-ph {
+    display: flex !important;
+    align-items: baseline !important;
+    justify-content: space-between !important;
+    gap: 10px !important;
+    margin-bottom: 10px !important;
+}
+
+.svd-note {
+    font-size: 11.5px !important;
+    color: #6C7A8E !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+.svd-body {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+}
+
+.svd-line {
+    display: flex !important;
+    align-items: center !important;
+    gap: 12px !important;
+    min-height: 38px !important;
+    border-bottom: 1px solid #E9ECF1 !important;
+}
+
+.svd-line:last-child {
+    border-bottom: 0 !important;
+}
+
+.svd-label {
+    flex: 0 0 38% !important;
+    min-width: 0 !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    color: #1B2A47 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+.svd-label-sm {
+    flex-basis: 70px !important;
+}
+
+.svd-track {
+    flex: 1 1 auto !important;
+    height: 10px !important;
+    background: #F3F5F8 !important;
+    border-radius: 3px !important;
+    overflow: hidden !important;
+}
+
+.svd-split {
+    display: flex !important;
+    gap: 3px !important;
+    background: #F3F5F8 !important;
+}
+
+.svd-seg {
+    flex-basis: 0;          /* width = share of lines (flex-grow set per segment) */
+    flex-shrink: 1;
+    min-width: 3px !important;
+    height: 100% !important;
+    border-radius: 3px !important;
+}
+
+.svd-part {
+    height: 100% !important;
+    border-radius: 3px !important;
+}
+
+.svd-val {
+    flex: 0 0 auto !important;
+    min-width: 70px !important;
+    font-size: 11.5px !important;
+    color: #6C7A8E !important;
+    text-align: right !important;
+    white-space: nowrap !important;
+}
+
+.svd-seg-covered     { background: #1F8A5B !important; }
+.svd-seg-provisional { background: #8CB4E4 !important; }
+.svd-seg-notsupp     { background: #C77700 !important; }
+.svd-seg-noref       { background: #C0392B !important; }
+.svd-seg-outscope    { background: #DBDFE7 !important; }
+.svd-fill-blue       { background: #0B5FBA !important; }
+.svd-fill-amber      { background: #C77700 !important; }
+.svd-fill-red        { background: #C0392B !important; }
+
+.svd-legend {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px 16px !important;
+    padding-top: 10px !important;
+    font-size: 11.5px !important;
+    color: #6C7A8E !important;
+}
+
+.svd-legend-item {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+}
+
+.svd-sq {
+    width: 9px !important;
+    height: 9px !important;
+    border-radius: 2px !important;
+}
+
+.svd-foot {
+    padding-top: 10px !important;
+    border-top: 1px solid #E9ECF1 !important;
+    font-size: 11.5px !important;
+    color: #6C7A8E !important;
+}
+
+.svd-foot b {
+    color: #1B2A47 !important;
+}
+
+/* =========================================================
+   CARDS GRID - 3 columns, every row the same height.
+     Finalisation Runway (wide)  | Why Each Shipment Is Provisional
+     Needs Action                | Bonds and Security (wide)
+     Port                        | Valuation Method | SVB Coverage
+     Top Suppliers               | Coverage by Importer | Order Ageing
+   ========================================================= */
+
+.svd-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    grid-auto-flow: row dense !important;
+}
+
+.svd-grid .svd-wide { grid-column: span 2 !important; }
+
+.svd-o1 { order: 1 !important; }
+.svd-o2 { order: 2 !important; }
+.svd-o3 { order: 3 !important; }
+.svd-o4 { order: 4 !important; }
+.svd-o5 { order: 5 !important; }
+.svd-o6 { order: 6 !important; }
+.svd-o7 { order: 7 !important; }
+.svd-o8 { order: 8 !important; }
+.svd-o9 { order: 9 !important; }
+.svd-o10 { order: 10 !important; }
+
+/* Coverage by Importer in a one-third card: shorter name column */
+.svd-o9 .svd-label { flex-basis: 34% !important; }
+.svd-o9 .svd-val { min-width: 58px !important; }
+
+@media (max-width: 1200px) {
+    .svd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
+
+@media (max-width: 1000px) {
+    .svd-grid { grid-template-columns: minmax(0, 1fr) !important; }
+    .svd-grid .svd-wide { grid-column: auto !important; }
+}
+
+
+/* =========================================================
+   REPORT CARD ORDER - live cards first, Work in progress last
+   (3 columns, every row full):
+     Row 1: Why Each Shipment Is Provisional | Needs Action | Port - Where the Chase Sits
+     Row 2: Bonds &amp; Security (2 columns) | Valuation Method
+     Row 3: Top Suppliers by Duty Paid | Coverage by Importer | Bond Validity Ageing
+     Row 4: Finalisation Runway (2 columns, WIP) | SVB Coverage of Related-Party Lines (WIP)
+   (the svd-oN class names stay on the same cards; only their
+   order changes)
+   ========================================================= */
+.svd-grid .svd-o2  { order: 1 !important; }   /* Why Each Shipment Is Provisional */
+.svd-grid .svd-o3  { order: 2 !important; }   /* Needs Action */
+.svd-grid .svd-o5  { order: 3 !important; }   /* Port - Where the Chase Sits */
+.svd-grid .svd-o4  { order: 4 !important; }   /* Bonds &amp; Security (wide) */
+.svd-grid .svd-o6  { order: 5 !important; }   /* Valuation Method */
+.svd-grid .svd-o8  { order: 6 !important; }   /* Top Suppliers by Duty Paid */
+.svd-grid .svd-o9  { order: 7 !important; }   /* Coverage by Importer */
+.svd-grid .svd-o10 { order: 8 !important; }   /* Bond Validity Ageing */
+.svd-grid .svd-o1  { order: 9 !important; }   /* Finalisation Runway - WIP (wide) */
+.svd-grid .svd-o7  { order: 10 !important; }  /* SVB Coverage - WIP */
+
+/* no back-filling of gaps: cards keep exactly this order */
+.svd-grid {
+    grid-auto-flow: row !important;
+}
+
+
+/* =========================================================
+   BIGGER TEXT - the SVB DashBoard page shrinks everything to
+   80% (zoom: 0.8), which made this tab's text too small.
+   zoom: 1.25 brings this tab back to its designed sizes
+   (fonts, cards, charts and spacing grow together, and the
+   cards still fill the page width).
+   ========================================================= */
+.svb-hdr-page .svb-hdr-body {
+    zoom: 1.25;
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id/>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>SVB Master1</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.admin,x_satr_project_a_0.Customer Support,x_satr_project_a_0.KAM,x_satr_project_a_0.agent,x_satr_project_a_0.special agent,x_satr_project_a_0.tenant_admin,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+    // ============================================================
+    // SVB DASHBOARD FILTERS - sent by the SVB DashBoard filter bar
+    // (input.svbFilters). Same block in Overview, Provisional watch
+    // and Bonds & security.
+    //   Transactions (x_satr_project_a_0_transaction):
+    //     Importer       -> organization_name
+    //     Location       -> x_satr_project_a_0_importer_name
+    //     BE No          -> be_number (or the transaction number) contains the text
+    //     Consignor Name -> has an invoice with that consignor_name
+    //     SVB Reference  -> has an invoice whose SVB Reference No.
+    //                       (svb_reference_no) carries that SVB ref
+    //     Bond No / Bond Validity -> importer holds a matching bond
+    //   Bonds (x_satr_project_a_0_bond):
+    //     Importer       -> organization_name
+    //     Bond No        -> Bond No / EDI Bond Number / BG No /
+    //                       Certificate Number
+    //     Bond Validity  -> bond_validity inside the chosen range
+    //     Location / Consignor Name / SVB Reference / BE No ->
+    //                       importer has a matching transaction
+    //   SVB Master: Importer, Consignor Name, SVB Reference
+    // ============================================================
+    var SVBF = (function(f) {
+        f = f || {};
+        var api = { filters: f, trxMap: null };
+        var TRXT = 'x_satr_project_a_0_transaction';
+        var BONDT = 'x_satr_project_a_0_bond';
+
+        function keys(m) {
+            var a = [];
+            for (var k in m) a.push(k);
+            return a;
+        }
+
+        // ---- bond criteria ----
+        function bondLabel(g) {
+            return g.getValue('bond_no') || g.getValue('edi_bond_number') || g.getValue('bg_no') || g.getValue('certificate_number') || '';
+        }
+        var wantBond = '';
+        if (f.bondNo) {
+            var fb = new GlideRecord(BONDT);
+            wantBond = fb.get(f.bondNo) ? bondLabel(fb) : '-';
+        }
+        function dayFromToday(n) {
+            var g = new GlideDateTime();
+            g.addDaysLocalTime(n);
+            return g.getLocalDate().getValue();   // yyyy-MM-dd
+        }
+        var lo = '', hi = '';
+        switch (f.bondValidity) {
+            case 'expired':   hi = dayFromToday(-1); break;
+            case 'next_30':   lo = dayFromToday(0); hi = dayFromToday(30); break;
+            case 'next_90':   lo = dayFromToday(0); hi = dayFromToday(90); break;
+            case 'next_180':  lo = dayFromToday(0); hi = dayFromToday(180); break;
+            case 'next_365':  lo = dayFromToday(0); hi = dayFromToday(365); break;
+            case 'after_365': lo = dayFromToday(366); break;
+            case 'custom':    lo = f.bondValidFrom || ''; hi = f.bondValidTo || ''; break;
+        }
+
+        // the bond's own fields (Importer, Bond No, Bond Validity)
+        function bondFieldsOk(g) {
+            if (f.importer && g.getValue('organization_name') !== f.importer) return false;
+            if (wantBond && bondLabel(g) !== wantBond) return false;
+            if (lo || hi) {
+                var v = String(g.getValue('bond_validity') || '').split(' ')[0];
+                if (!v) return false;
+                if (lo && v < lo) return false;
+                if (hi && v > hi) return false;
+            }
+            return true;
+        }
+
+        // Bond No / Bond Validity chosen -> importers holding such a bond
+        var bondImporters = null;
+        if (wantBond || lo || hi) {
+            bondImporters = {};
+            var bi = new GlideRecord(BONDT);
+            if (bi.isValidField('active')) bi.addQuery('active', true);
+            bi.query();
+            while (bi.next()) {
+                if (bondFieldsOk(bi) && bi.getValue('organization_name')) bondImporters[bi.getValue('organization_name')] = true;
+            }
+        }
+
+        // ---- transactions ----
+        var trxImporters = null;   // importers of the matching transactions
+        var trxSideFilter = !!(f.location || f.beNo || f.supplier || f.svbRef);
+        if (f.importer || trxSideFilter || bondImporters) {
+            var viaInv = null;
+            if (f.supplier || f.svbRef) {
+                viaInv = [];
+                var seenInv = {};
+                var fi = new GlideRecord('x_satr_project_a_0_invoice_details');
+                fi.addNotNullQuery('transaction_number');
+                if (f.supplier) fi.addQuery('consignor_name', f.supplier);
+                if (f.svbRef) {
+                    var refText = '';
+                    var fm = new GlideRecord('x_satr_project_a_0_relationship_master');
+                    if (fm.get(f.svbRef)) refText = fm.getValue('svb_ref') || '';
+                    if (refText) fi.addQuery('svb_reference_no.svb_ref', refText);
+                    else fi.addQuery('svb_reference_no', f.svbRef);
+                }
+                fi.query();
+                while (fi.next()) {
+                    var fid = fi.getValue('transaction_number');
+                    if (!seenInv[fid]) { seenInv[fid] = true; viaInv.push(fid); }
+                }
+            }
+            api.trxMap = {};
+            trxImporters = {};
+            var ft = new GlideRecord(TRXT);
+            if (f.importer) ft.addQuery('organization_name', f.importer);
+            if (f.location) ft.addQuery('x_satr_project_a_0_importer_name', f.location);
+            if (f.beNo) ft.addQuery('be_number', 'CONTAINS', f.beNo).addOrCondition('number', 'CONTAINS', f.beNo);
+            if (viaInv) ft.addQuery('sys_id', 'IN', viaInv.length ? viaInv.join(',') : '-1');
+            if (bondImporters) {
+                var bk = keys(bondImporters);
+                ft.addQuery('organization_name', 'IN', bk.length ? bk.join(',') : '-1');
+            }
+            ft.query();
+            while (ft.next()) {
+                api.trxMap[ft.getUniqueValue()] = true;
+                if (ft.getValue('organization_name')) trxImporters[ft.getValue('organization_name')] = true;
+            }
+        }
+
+        api.trxIdList = function() {
+            var ids = keys(api.trxMap || {});
+            return ids.length ? ids.join(',') : '-1';
+        };
+
+        // limit a query on transactions (field 'sys_id') or on a table
+        // that points to a transaction (field = that reference)
+        api.trx = function(gr, field) {
+            if (api.trxMap) gr.addQuery(field || 'sys_id', 'IN', api.trxIdList());
+            return gr;
+        };
+
+        api.trxOk = function(id) {
+            return !api.trxMap || !!api.trxMap[String(id || '')];
+        };
+
+        // a bond passes its own fields and, when a transaction-side
+        // filter is chosen, belongs to an importer of those transactions
+        api.bondOk = function(g) {
+            if (!bondFieldsOk(g)) return false;
+            if (trxSideFilter && !trxImporters[g.getValue('organization_name') || '']) return false;
+            return true;
+        };
+
+        // SVB Master rows (x_satr_project_a_0_relationship_master):
+        // Importer -> importer, Consignor Name -> consignor,
+        // SVB Reference -> svb_ref
+        api.master = function(gr) {
+            if (f.importer) gr.addQuery('importer', f.importer);
+            if (f.supplier) gr.addQuery('consignor', f.supplier);
+            if (f.svbRef) {
+                var mr = new GlideRecord('x_satr_project_a_0_relationship_master');
+                if (mr.get(f.svbRef) && mr.getValue('svb_ref')) gr.addQuery('svb_ref', mr.getValue('svb_ref'));
+                else gr.addQuery('sys_id', f.svbRef);
+            }
+            return gr;
+        };
+
+        return api;
+    })((typeof input !== 'undefined' && input) ? input.svbFilters : null);
+
+    // kept in data so live refreshes (c.server.update) keep the filters
+    data.svbFilters = SVBF.filters;
+
+
+    // ============================================================
+    // Dropdown choices for the filter bar, from the SVB Master
+    // table (x_satr_project_a_0_relationship_master)
+    // ============================================================
+
+    var MASTER = 'x_satr_project_a_0_relationship_master';
+
+    function choices(field) {
+        var list = [];
+        var ga = new GlideAggregate(MASTER);
+        ga.addNotNullQuery(field);
+        ga.groupBy(field);
+        ga.query();
+        while (ga.next()) {
+            var value = ga.getValue(field);
+            var label = ga.getDisplayValue(field) || value;
+            list.push({ value: value, label: label });
+        }
+        list.sort(function(a, b) { return a.label > b.label ? 1 : (a.label < b.label ? -1 : 0); });
+        return list;
+    }
+
+    data.importerChoices = choices('importer');
+    data.svbRefChoices = choices('svb_ref');
+    data.portChoices = choices('registration_port');
+
+    // ============================================================
+    // SCORE CARD - Open provisional cases (live)
+    // A transaction is an open provisional case when ANY of its
+    // invoices (x_satr_project_a_0_invoice_details) has
+    // SVB Status (status) = Provisional (P).
+    //   cases      : distinct transactions (transaction_number)
+    //   invoices   : invoices with SVB Status Provisional
+    //   assessable : total assessable value of those transactions
+    //   duty       : Duty at stake = Total Duty (total_duty) of those transactions
+    // ============================================================
+    var INV_TABLE = 'x_satr_project_a_0_invoice_details';
+    var TRX_TABLE = 'x_satr_project_a_0_transaction';
+
+    var provTrx = [];
+    var provInvoices = 0;
+    var provAgg = new GlideAggregate(INV_TABLE);
+    provAgg.addQuery('status', 'P');
+    provAgg.addNotNullQuery('transaction_number');
+    provAgg.addAggregate('COUNT');
+    provAgg.groupBy('transaction_number');
+    SVBF.trx(provAgg, 'transaction_number');   // SVB DashBoard filters
+    provAgg.query();
+    while (provAgg.next()) {
+        provInvoices += parseInt(provAgg.getAggregate('COUNT'), 10) || 0;
+        provTrx.push(provAgg.getValue('transaction_number'));
+    }
+
+    var provAssessable = 0;
+    var provDuty = 0;
+    var portMap = {};   // Custom House -> { name, count, value }
+
+    // Open Cases / All BEs tables
+    // SVB references on the provisional invoices of each transaction
+    // (invoice SVB Reference No. - svb_reference_no)
+    var refsByTrx = {};
+    var refInv = new GlideRecord(INV_TABLE);
+    refInv.addQuery('status', 'P');
+    refInv.addNotNullQuery('transaction_number');
+    SVBF.trx(refInv, 'transaction_number');   // SVB DashBoard filters
+    refInv.query();
+    var valMap = {};          // valuation method spelling -> { name, trx: {} }
+    var supplierOfTrx = {};   // transaction -> consignor (first provisional invoice)
+    while (refInv.next()) {
+        var refTrx = refInv.getValue('transaction_number');
+
+        // Valuation Method card - spelling exactly as on the invoice
+        var vm = String(refInv.getDisplayValue('valuation_method') || '').replace(/^\s+|\s+$/g, '');
+        if (vm) {
+            if (!valMap[vm]) valMap[vm] = { name: vm, trx: {} };
+            valMap[vm].trx[refTrx] = true;
+        }
+
+        // Top Suppliers card - consignor of the transaction
+        if (!supplierOfTrx[refTrx]) {
+            var supId = refInv.getValue('consignor_name') || '';
+            var sup = String(refInv.getDisplayValue('consignor_name') || '').replace(/^\s+|\s+$/g, '');
+            if (supId || sup) supplierOfTrx[refTrx] = { id: supId || sup, name: sup };
+        }
+
+        var refTxt = refInv.getDisplayValue('svb_reference_no');
+        if (!refsByTrx[refTrx]) refsByTrx[refTrx] = [];
+        if (refTxt && refsByTrx[refTrx].indexOf(refTxt) < 0) refsByTrx[refTrx].push(refTxt);
+    }
+
+    // Top Suppliers card - the provisional invoice has no consignor:
+    // take it from any other invoice of the same transaction that has
+    // Consignor Name (consignor_name) filled (same as Duty Spend Analysis)
+    var noSupTrx = provTrx.filter(function(t) { return !supplierOfTrx[t]; });
+    if (noSupTrx.length) {
+        var supInv = new GlideRecord(INV_TABLE);
+        supInv.addQuery('transaction_number', 'IN', noSupTrx.join(','));
+        supInv.addNotNullQuery('consignor_name');
+        supInv.query();
+        while (supInv.next()) {
+            var supTrx = supInv.getValue('transaction_number');
+            if (supplierOfTrx[supTrx]) continue;
+            var supInvId = String(supInv.getValue('consignor_name') || '').replace(/^\s+|\s+$/g, '');
+            if (!supInvId) continue;
+            supplierOfTrx[supTrx] = {
+                id: supInvId,
+                name: String(supInv.getDisplayValue('consignor_name') || '').replace(/^\s+|\s+$/g, '')
+            };
+        }
+    }
+
+    // "Bangalore ACC-INBLR4" -> { code: 'INBLR4', name: 'Bangalore ACC' }
+    function splitPort(display) {
+        if (!display) return { code: '–', name: '' };
+        var m = /^(.*?)[\s\-]*([A-Z]{5}[0-9A-Z])\s*$/.exec(display);
+        return m ? { code: m[2], name: m[1] } : { code: display, name: '' };
+    }
+
+    // Amount of a Transaction field, read the same way for every
+    // card (Open provisional cases, Duty at stake, Top Suppliers):
+    // works for decimal and currency fields - "INR;123456.00",
+    // "1,23,456.00" or "₹ 1,23,456.00" all give 123456.
+    function amountOf(gr, field) {
+        function num(x) {
+            x = String(x || '');
+            if (x.indexOf(';') > -1) x = x.split(';').pop();
+            x = x.replace(/[^0-9.\-]/g, '');
+            var n = parseFloat(x);
+            return isNaN(n) ? null : n;
+        }
+        var n = num(gr.getValue(field));
+        if (n === null) n = num(gr.getDisplayValue(field));
+        return n === null ? 0 : n;
+    }
+
+    var beRows = [];
+    var caseMap = {};
+    var provLimits = [];   // finalisation limit of each open provisional transaction ('' = no date)
+    var supplierDuty = {};    // consignor -> { name, value }
+    if (provTrx.length) {
+        var trx = new GlideRecord(TRX_TABLE);
+        trx.addQuery('sys_id', 'IN', provTrx.join(','));
+        trx.query();
+        while (trx.next()) {
+            var v = amountOf(trx, 'total_assessable_value');
+            if (!isNaN(v)) provAssessable += v;
+            var dt = amountOf(trx, 'total_duty');
+            if (!isNaN(dt)) provDuty += dt;
+
+            // Port - Where the Chase Sits: group by Custom House
+            var portId = trx.getValue('x_satr_project_a_0_ice_gate_location') || 'none';
+            if (!portMap[portId]) {
+                portMap[portId] = {
+                    name: portId === 'none' ? 'No custom house' : (trx.getDisplayValue('x_satr_project_a_0_ice_gate_location') || 'No custom house'),
+                    count: 0,
+                    value: 0
+                };
+            }
+            portMap[portId].count++;
+            if (!isNaN(v)) portMap[portId].value += v;
+
+            // Top Suppliers by Duty Paid - Total Duty per consignor
+            // (same transactions and Total Duty as the Duty at stake card)
+            var supOf = supplierOfTrx[trx.getUniqueValue()] || { id: 'none', name: 'No consignor' };
+            if (!isNaN(dt) && dt > 0) {
+                if (!supplierDuty[supOf.id]) supplierDuty[supOf.id] = { id: supOf.id, name: supOf.name, value: 0 };
+                supplierDuty[supOf.id].value += dt;
+            }
+
+            // All BEs - one row per open provisional transaction
+            var trxId = trx.getUniqueValue();
+            var port = splitPort(trx.getDisplayValue('x_satr_project_a_0_ice_gate_location'));
+            var refs = (refsByTrx[trxId] || []).slice().sort();
+            var importer = trx.getDisplayValue('organization_name') || '–';
+            var waiting = trx.getDisplayValue('agent_state') || '–';
+            var assessNum = isNaN(v) ? 0 : v;
+            var dutyNum = isNaN(dt) ? 0 : dt;
+
+            beRows.push({
+                sysId: trxId,
+                beNo: trx.getValue('be_number') || trx.getValue('number') || '–',
+                trxNo: trx.getValue('number') || '',
+                assessed: trx.getDisplayValue('assessment_date') || '',
+                beDate: trx.getDisplayValue('be_date') || '–',
+                beDateSort: trx.getValue('be_date') || '',
+                importer: importer,
+                portCode: port.code,
+                portName: port.name,
+                basis: 'SVB order',
+                reason: 'Awaiting SVB final order',
+                reference: refs.join(', '),
+                assessableNum: assessNum,
+                waiting: waiting
+            });
+
+            // Open Cases - one case per importer + port + SVB reference(s)
+            var caseKey = (trx.getValue('organization_name') || '') + '|' + portId + '|' + refs.join(',');
+            if (!caseMap[caseKey]) {
+                caseMap[caseKey] = {
+                    importer: importer,
+                    portCode: port.code,
+                    portName: port.name,
+                    basis: 'SVB order',
+                    reference: refs.join(', ') || '–',
+                    bes: 0,
+                    assessableNum: 0,
+                    atStakeNum: 0,
+                    waitingList: [],
+                    trxId: trxId,
+                    limit: ''
+                };
+            }
+            var cs = caseMap[caseKey];
+            cs.bes++;
+
+            // Today card - finalisation limit = 2 years from the
+            // provisional assessment (assessment_date, else be_date)
+            var asDate = String(trx.getValue('assessment_date') || trx.getValue('be_date') || '').split(' ')[0];
+            if (/^\d{4}-\d{2}-\d{2}$/.test(asDate)) {
+                var lim = (parseInt(asDate.substr(0, 4), 10) + 2) + asDate.substr(4);
+                if (!cs.limit || lim < cs.limit) { cs.limit = lim; cs.trxId = trxId; }
+            }
+            provLimits.push(/^\d{4}-\d{2}-\d{2}$/.test(asDate) ? (parseInt(asDate.substr(0, 4), 10) + 2) + asDate.substr(4) : '');
+            cs.assessableNum += assessNum;
+            cs.atStakeNum += dutyNum;
+            if (cs.waitingList.indexOf(waiting) < 0) cs.waitingList.push(waiting);
+        }
+    }
+
+    // Indian units: Cr / L / full rupees
+    function inrShort(n) {
+        if (n >= 10000000) return (n / 10000000).toFixed(2) + ' Cr';
+        if (n >= 100000) return (n / 100000).toFixed(2) + ' L';
+        var s = String(Math.round(n));
+        var last3 = s.slice(-3);
+        var rest = s.slice(0, -3);
+        return rest ? rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + last3 : last3;
+    }
+
+    // ============================================================
+    // REPORT CARD - Port - Where the Chase Sits (live)
+    // Open provisional transactions per Custom House
+    // (x_satr_project_a_0_ice_gate_location) with their assessable
+    // value. Bar = share of the total assessable value.
+    // ============================================================
+    var ports = [];
+    for (var pk in portMap) {
+        ports.push(portMap[pk]);
+    }
+    // descending: highest assessable value first, then most transactions
+    ports.sort(function(a, b) { return (b.value - a.value) || (b.count - a.count); });
+
+    var BAR_COLORS = ['#2d5be3', '#4f86f7', '#5aa6f0', '#8CB4E4', '#B5CDEB'];
+    ports.forEach(function(p, i) {
+        var share = provAssessable > 0 ? (p.value / provAssessable) : (p.count / provTrx.length);
+        p.width = Math.max(Math.round(share * 1000) / 10, 2);
+        p.color = BAR_COLORS[Math.min(i, BAR_COLORS.length - 1)];
+        p.assessable = inrShort(p.value);
+        // short label: port code at the end of the name (e.g. "Chennai ACC-INMAA4" -> INMAA4)
+        var m = /([A-Z]{5}[0-9A-Z])\s*$/.exec(p.name);
+        p.label = m ? m[1] : p.name;
+    });
+
+    data.portChase = {
+        total: provTrx.length,
+        ports: ports
+    };
+
+    // ============================================================
+    // REPORT CARD - Bonds & Security (live)
+    // Bonds & Certificates table (x_satr_project_a_0_bond), records
+    // that have a Bond No or a BG No:
+    //   Port of registration -> port_of_registration (else custom_house)
+    //   Bond no              -> bond_no
+    //   Bond value           -> bond_value
+    //   BG no                -> bg_no
+    //   BG value             -> bg_value
+    //   BG validity          -> bg_validity
+    // ============================================================
+    function num(val) {
+        var x = String(val || '');
+        if (x.indexOf(';') > -1) x = x.split(';').pop();   // currency "INR;1000"
+        x = x.replace(/[^0-9.\-]/g, '');
+        var n = parseFloat(x);
+        return isNaN(n) ? null : n;
+    }
+
+    // port code at the end of the name ("Chennai Sea-INMAA1" -> INMAA1)
+    function portCode(name) {
+        if (!name) return '–';
+        var m = /([A-Z]{5}[0-9A-Z])\s*$/.exec(name);
+        return m ? m[1] : name;
+    }
+
+    var bondRows = [];
+    var totalBond = 0;
+    var totalBg = 0;
+    var today = new GlideDate().getValue();   // yyyy-MM-dd
+
+    var BOND_TABLE = 'x_satr_project_a_0_bond';
+    var bond = new GlideRecord(BOND_TABLE);
+    if (bond.isValidField('active')) bond.addQuery('active', true);
+    bond.orderBy('port_of_registration');
+    bond.orderBy('bond_no');
+    bond.query();
+    while (bond.next()) {
+        if (!SVBF.bondOk(bond)) continue;   // SVB DashBoard filters
+        // skip records with no bond and no BG entered yet
+        if (!bond.getValue('bond_no') && !bond.getValue('bg_no')) {
+            continue;
+        }
+        var bondValue = num(bond.getValue('bond_value'));
+        var bgValue = num(bond.getValue('bg_value'));
+        var bgValidity = bond.getValue('bg_validity') || '';   // yyyy-MM-dd
+        var bondPort = bond.getDisplayValue('port_of_registration') || bond.getDisplayValue('custom_house') || '';
+
+        if (bondValue !== null) totalBond += bondValue;
+        if (bgValue !== null) totalBg += bgValue;
+
+        bondRows.push({
+            port: portCode(bondPort),
+            portName: bondPort,
+            bondNo: bond.getValue('bond_no') || '–',
+            bondValue: bondValue !== null ? '₹ ' + inrShort(bondValue) : '–',
+            bgNo: bond.getValue('bg_no') || '–',
+            bgValue: bgValue !== null ? '₹ ' + inrShort(bgValue) : '–',
+            bgValidity: bond.getDisplayValue('bg_validity') || '–',
+            bgExpired: bgValidity !== '' && bgValidity < today
+        });
+    }
+
+    data.bonds = {
+        rows: bondRows,
+        totalBond: inrShort(totalBond),
+        totalBg: inrShort(totalBg)
+    };
+
+    // ============================================================
+    // TABLES - Open Cases and All BEs (live)
+    //   Importer   -> organization_name       Port -> Custom House
+    //   BE no      -> be_number (else the transaction number)
+    //   BE date    -> be_date                 assessed -> assessment_date
+    //   Reference  -> invoice svb_reference_no (provisional invoices)
+    //   Assessable -> total_assessable_value  At stake -> total_duty
+    //   Waiting on -> Agent Status (agent_state)
+    // ============================================================
+    beRows.forEach(function(r) {
+        r.assessable = '₹ ' + inrShort(r.assessableNum);
+    });
+
+    var caseRows = [];
+    for (var ck in caseMap) {
+        var cr = caseMap[ck];
+        cr.assessable = '₹ ' + inrShort(cr.assessableNum);
+        cr.atStake = cr.atStakeNum ? '₹ ' + inrShort(cr.atStakeNum) : '–';
+        cr.waiting = cr.waitingList.join(', ');
+        delete cr.waitingList;
+        caseRows.push(cr);
+    }
+
+    data.caseRows = caseRows;
+    data.beRows = beRows;
+
+    // ============================================================
+    // TODAY (live) - the open provisional cases (transaction +
+    // provisional invoices), soonest finalisation limit first
+    //   importer / port / reference -> as in Open Cases
+    //   limit  -> 2 years from assessment_date (else be_date)
+    //   status -> Agent Status (agent_state)
+    // ============================================================
+    var todayNow = new GlideDate().getValue();   // yyyy-MM-dd
+    function daysTo(ymd) {
+        var a = todayNow.split('-'), b = ymd.split('-');
+        return Math.round((new Date(+b[0], +b[1] - 1, +b[2]) - new Date(+a[0], +a[1] - 1, +a[2])) / 86400000);
+    }
+    // ============================================================
+    // NEEDS ACTION (live) - most urgent first; only items with a count
+    //   limits   -> open provisional transactions (2 yrs from assessment)
+    //   security -> Bonds & Certificates (x_satr_project_a_0_bond)
+    //               bond_validity / bg_validity
+    //   SVB ref  -> invoices with SVB ticked (whether_relationship_examined_earlier)
+    //               and no SVB Reference No. (svb_reference_no)
+    //   loading  -> SVB Master rows with SVB Loading ticked (svb) but
+    //               Load Rate % (load_rate) or Load on (load_on) blank
+    // ============================================================
+    var naItems = [];
+    function fmtYmd(ymd) { return ymd.split('-').reverse().join('-'); }
+
+    var pastLimit = 0, soonLimit = 0, noDate = 0, limitCount = {}, firstLimit = '';
+    provLimits.forEach(function(l) {
+        if (!l) { noDate++; return; }
+        var dl = daysTo(l);
+        if (dl < 0) pastLimit++;
+        else if (dl <= 90) soonLimit++;
+        limitCount[l] = (limitCount[l] || 0) + 1;
+        if (dl >= 0 && (!firstLimit || l < firstLimit)) firstLimit = l;
+    });
+    if (pastLimit) naItems.push({ tone: 'crit', title: '<b>' + pastLimit + '</b> provisional ' + (pastLimit === 1 ? 'BE is' : 'BEs are') + ' past the finalisation limit', text: 'Two years from the provisional assessment have passed' });
+    if (soonLimit) naItems.push({ tone: 'crit', title: '<b>' + soonLimit + '</b> provisional ' + (soonLimit === 1 ? 'BE reaches' : 'BEs reach') + ' the finalisation limit within 90 days', text: 'Chase the assessing officer for the final order' });
+    if (firstLimit && limitCount[firstLimit] > 1) naItems.push({ tone: 'crit', title: limitCount[firstLimit] + ' BEs share one limit: <b>' + fmtYmd(firstLimit) + '</b>', text: 'They expire together on the same day' });
+
+    var naBond = new GlideRecord('x_satr_project_a_0_bond');
+    if (naBond.isValidField('active')) naBond.addQuery('active', true);
+    naBond.query();
+    while (naBond.next()) {
+        if (!SVBF.bondOk(naBond)) continue;   // SVB DashBoard filters
+        // same identifier as the Bond register: Bond No, else EDI Bond
+        // Number, BG No, Certificate Number
+        var bNo = naBond.getValue('bond_no') || naBond.getValue('edi_bond_number') ||
+            naBond.getValue('bg_no') || naBond.getValue('certificate_number');
+        if (!bNo) continue;
+        var bVal = String(naBond.getValue('bond_validity') || '').split(' ')[0];
+        var gVal = String(naBond.getValue('bg_validity') || '').split(' ')[0];
+        [[bVal, 'Bond'], [gVal, 'BG']].forEach(function(p) {
+            if (!p[0]) return;
+            var dl = daysTo(p[0]);
+            if (dl < 0) naItems.push({ tone: 'crit', title: 'Security expired: <b>' + bNo + '</b>', text: p[1] + ' validity ended ' + fmtYmd(p[0]) });
+            else if (dl <= 90) naItems.push({ tone: 'warn', title: 'Security lapses soon: <b>' + bNo + '</b>', text: p[1] + ' valid to ' + fmtYmd(p[0]) + ' (' + dl + ' d left) - renew or extend' });
+        });
+    }
+
+    if (noDate) naItems.push({ tone: 'warn', title: '<b>' + noDate + '</b> provisional ' + (noDate === 1 ? 'BE has' : 'BEs have') + ' no assessment or BE date', text: 'Assessment date and BE date are both blank, so the finalisation limit cannot be worked out' });
+
+    var noRef = new GlideAggregate(INV_TABLE);
+    noRef.addQuery('whether_relationship_examined_earlier', true);
+    noRef.addNullQuery('svb_reference_no');
+    noRef.addAggregate('COUNT');
+    SVBF.trx(noRef, 'transaction_number');   // SVB DashBoard filters
+    noRef.query();
+    var noRefCount = noRef.next() ? parseInt(noRef.getAggregate('COUNT'), 10) || 0 : 0;
+    if (noRefCount) naItems.push({ tone: 'warn', title: '<b>' + noRefCount + '</b> related-party ' + (noRefCount === 1 ? 'invoice carries' : 'invoices carry') + ' no SVB reference', text: 'SVB is ticked but the SVB Reference No. is blank' });
+
+    var noLoad = new GlideRecord(MASTER);
+    noLoad.addQuery('svb', true);
+    SVBF.master(noLoad);   // SVB DashBoard filters
+    noLoad.query();
+    var noLoadCount = 0;
+    while (noLoad.next()) {
+        if (!noLoad.getValue('load_rate') || !noLoad.getValue('load_on')) noLoadCount++;
+    }
+    if (noLoadCount) naItems.push({ tone: 'warn', title: '<b>' + noLoadCount + '</b> master ' + (noLoadCount === 1 ? 'row declares' : 'rows declare') + ' loading but cannot compute it', text: 'Load Rate % or Load on is blank, so the loading cannot be applied or verified' });
+
+    // title "text <b>bold</b> text" -> pre / bold / post (no HTML in the template)
+    naItems.forEach(function(it) {
+        var m = /^(.*?)<b>(.*?)<\/b>(.*)$/.exec(it.title);
+        it.pre = m ? m[1] : it.title;
+        it.bold = m ? m[2] : '';
+        it.post = m ? m[3].replace(/<\/?b>/g, '') : '';
+        delete it.title;
+    });
+
+    naItems.sort(function(x, y) { return (x.tone === 'crit' ? 0 : 1) - (y.tone === 'crit' ? 0 : 1); });
+    data.needsAction = {
+        items: naItems,
+        critical: naItems.filter(function(i) { return i.tone === 'crit'; }).length
+    };
+
+    // ============================================================
+    // SCORE CARD - Nearest finalisation limit (live)
+    // The bond that expires first: Bonds & Certificates
+    // (x_satr_project_a_0_bond), active, earliest Bond Validity
+    // (bond_validity) from today on.
+    //   days      -> days from today to that date
+    //   within 90 / 180 d -> bonds whose validity ends in that time
+    // ============================================================
+    var nlDate = '', nlBond = '', nl90 = 0, nl180 = 0;
+    var nlGr = new GlideRecord('x_satr_project_a_0_bond');
+    if (nlGr.isValidField('active')) nlGr.addQuery('active', true);
+    nlGr.addNotNullQuery('bond_validity');
+    nlGr.query();
+    while (nlGr.next()) {
+        if (!SVBF.bondOk(nlGr)) continue;   // SVB DashBoard filters
+        var nlv = String(nlGr.getValue('bond_validity') || '').split(' ')[0];
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(nlv)) continue;
+        var nld = daysTo(nlv);
+        if (nld < 0) continue;                      // already expired
+        if (nld <= 90) nl90++;
+        if (nld <= 180) nl180++;
+        if (!nlDate || nlv < nlDate) {
+            nlDate = nlv;
+            nlBond = nlGr.getValue('bond_no') || nlGr.getValue('certificate_number') || nlGr.getValue('bg_no') || '';
+        }
+    }
+    data.nearestLimit = {
+        date: nlDate ? nlDate.split('-').reverse().join('-') : '',
+        days: nlDate ? daysTo(nlDate) : null,
+        bondNo: nlBond,
+        within90: nl90,
+        within180: nl180
+    };
+
+    // ============================================================
+    // SCORE CARD - Waiting on the importer (live)
+    // Transactions (x_satr_project_a_0_transaction) with
+    // PRV - Provisional Assessment - Importer Request ticked
+    // (x_satr_project_a_0_prv_provisional_assessment_importer_request = true)
+    //   count      -> number of those transactions
+    //   assessable -> their total assessable value (total_assessable_value)
+    // ============================================================
+    var wiCount = 0, wiValue = 0;
+    var wiGr = new GlideRecord(TRX_TABLE);
+    wiGr.addQuery('x_satr_project_a_0_prv_provisional_assessment_importer_request', true);
+    SVBF.trx(wiGr);   // SVB DashBoard filters
+    wiGr.query();
+    while (wiGr.next()) {
+        wiCount++;
+        wiValue += amountOf(wiGr, 'total_assessable_value');
+    }
+    data.waitingImporter = { count: wiCount, assessable: inrShort(wiValue) };
+
+    data.todayRows = caseRows.map(function(c) {
+        var left = c.limit ? daysTo(c.limit) : null;
+        return {
+            importer: c.importer,
+            portCode: c.portCode,
+            basis: c.basis,
+            bes: c.bes,
+            reference: c.reference,
+            limit: c.limit,
+            limitText: c.limit ? c.limit.split('-').reverse().join('-') : '',
+            daysLeft: left,
+            urgent: left !== null && left <= 90,
+            status: c.waiting || '–',
+            trxId: c.trxId
+        };
+    }).sort(function(x, y) {
+        if (!x.limit) return 1;
+        if (!y.limit) return -1;
+        return x.limit < y.limit ? -1 : (x.limit > y.limit ? 1 : 0);
+    });
+
+    // ============================================================
+    // REPORT CARDS - Valuation Method | Top Suppliers by Duty Paid
+    // (open provisional transactions, live)
+    //   Valuation Method : invoice valuation_method (provisional
+    //                      invoices), distinct bills of entry per
+    //                      spelling; "N spellings - M rule(s)" groups
+    //                      spellings by their CVR 2007 rule number
+    //   Top Suppliers    : invoice consignor_name -> SUM transaction
+    //                      total_duty, top 10
+    // ============================================================
+    var valRows = [];
+    var rules = {};
+    for (var vk in valMap) {
+        var cnt = 0;
+        for (var tk in valMap[vk].trx) cnt++;
+        valRows.push({ name: valMap[vk].name, count: cnt });
+        var rm = /rule\s*-?\s*(\d+)/i.exec(valMap[vk].name);
+        rules[rm ? 'R' + rm[1] : vk.toUpperCase()] = true;
+    }
+    valRows.sort(function(a, b) { return b.count - a.count || (a.name > b.name ? 1 : -1); });
+    var valMax = valRows.length ? valRows[0].count : 0;
+    valRows.forEach(function(r) {
+        r.width = valMax ? Math.max(Math.round(r.count / valMax * 100), 3) : 0;
+    });
+    var ruleCount = 0;
+    for (var rk in rules) ruleCount++;
+
+    data.valuation = {
+        rows: valRows,
+        spellings: valRows.length,
+        rules: ruleCount
+    };
+
+    var supRows = [];
+    for (var sk in supplierDuty) {
+        var sd = supplierDuty[sk];
+        if (!sd.name && /^[0-9a-f]{32}$/.test(sd.id)) {
+            var supOrg = new GlideRecord('x_satr_project_a_0_organization_directory');
+            if (supOrg.get(sd.id)) sd.name = supOrg.getValue('organization_name') || '';
+        }
+        if (!sd.name) sd.name = /^[0-9a-f]{32}$/.test(sd.id) ? 'Unknown consignor' : sd.id;
+        supRows.push(sd);
+    }
+    supRows.sort(function(a, b) { return b.value - a.value; });
+    supRows = supRows.slice(0, 10);
+    var supMax = supRows.length ? supRows[0].value : 0;
+    supRows.forEach(function(r) {
+        r.amount = '₹ ' + inrShort(r.value);
+        r.width = supMax ? Math.max(Math.round(r.value / supMax * 100), 3) : 0;
+    });
+
+    data.topSuppliers = { rows: supRows };
+
+    data.openProv = {
+        cases: provTrx.length,
+        invoices: provInvoices,
+        assessable: inrShort(provAssessable),
+        duty: inrShort(provDuty)
+    };
+
+
+    // ============================================================
+    // REPORT CARD - Why Each Shipment Is Provisional (live)
+    // Transactions (x_satr_project_a_0_transaction) with
+    //   PRV - Provisional Assessment - Importer Request ticked
+    //     (x_satr_project_a_0_prv_provisional_assessment_importer_request = true)
+    //   and its reference filled
+    //     (prv_provisional_assessment_importer_request_1)
+    // grouped by that reference: SVB Order / FTA Origin
+    // Verification / ADD Investigation. Donut = share of the
+    // assessable value (total_assessable_value).
+    // ============================================================
+
+    var PRV_BASES = [
+        { id: 'd2a126f72ba89f1035c0fedfce91bf56', label: 'SVB order',               color: '#2d5be3' },
+        { id: '24e1eaf72ba89f1035c0fedfce91bfbb', label: 'FTA origin verification', color: '#f2a33a' },
+        { id: 'a1f16ef72ba89f1035c0fedfce91bfc6', label: 'ADD investigation',       color: '#d64545' }
+    ];
+
+    var prvById = {};
+    PRV_BASES.forEach(function(b) { b.bes = 0; b.value = 0; prvById[b.id] = b; });
+
+    var prvGr = new GlideRecord('x_satr_project_a_0_transaction');
+    prvGr.addQuery('x_satr_project_a_0_prv_provisional_assessment_importer_request', true);
+    prvGr.addNotNullQuery('prv_provisional_assessment_importer_request_1');
+    prvGr.addQuery('prv_provisional_assessment_importer_request_1', 'IN', PRV_BASES.map(function(b) { return b.id; }).join(','));
+    SVBF.trx(prvGr);   // SVB DashBoard filters
+    prvGr.query();
+    while (prvGr.next()) {
+        var pb = prvById[prvGr.getValue('prv_provisional_assessment_importer_request_1')];
+        if (!pb) continue;
+        pb.bes++;
+        pb.value += parseFloat(String(prvGr.getValue('total_assessable_value') || '0').replace(/,/g, '')) || 0;
+    }
+
+    var prvTotalValue = 0, prvTotalBes = 0;
+    PRV_BASES.forEach(function(b) { prvTotalValue += b.value; prvTotalBes += b.bes; });
+
+    // donut slices (centre 110,110 - outer radius 96, inner 58), clockwise from the top
+    function prvPoint(r, ang) {
+        return (110 + r * Math.cos(ang)).toFixed(2) + ',' + (110 + r * Math.sin(ang)).toFixed(2);
+    }
+
+    var prvAngle = -Math.PI / 2;
+    var prvSlices = [];
+    PRV_BASES.forEach(function(b) {
+        b.pct = prvTotalValue ? Math.round(b.value / prvTotalValue * 100) : 0;
+        b.assessable = inrShort(b.value);
+        if (!prvTotalValue || !b.value) return;
+        // each ring edge is drawn as two half arcs, so a 100% slice
+        // still shows as a full ring with the hole (donut, not pie)
+        var share = Math.min(b.value / prvTotalValue, 0.9999);
+        var a0 = prvAngle, a1 = prvAngle + share * 2 * Math.PI;
+        var mid = (a0 + a1) / 2;
+        prvSlices.push({
+            color: b.color,
+            label: b.label,
+            d: 'M' + prvPoint(96, a0) +
+               'A96,96 0 0 1 ' + prvPoint(96, mid) + 'A96,96 0 0 1 ' + prvPoint(96, a1) +
+               'L' + prvPoint(58, a1) +
+               'A58,58 0 0 0 ' + prvPoint(58, mid) + 'A58,58 0 0 0 ' + prvPoint(58, a0) + 'Z',
+            showPct: share >= 0.08,
+            pct: b.pct,
+            lx: (110 + 77 * Math.cos(mid)).toFixed(2),
+            ly: (110 + 77 * Math.sin(mid) + 4).toFixed(2)
+        });
+        prvAngle = a1;
+    });
+
+    var svbBasis = prvById['d2a126f72ba89f1035c0fedfce91bf56'];
+    data.prvBasis = {
+        rows: PRV_BASES.map(function(b) {
+            return { label: b.label, color: b.color, bes: b.bes, pct: b.pct, assessable: b.assessable };
+        }),
+        slices: prvSlices,
+        total: inrShort(prvTotalValue),
+        totalBes: prvTotalBes,
+        svbShare: prvTotalBes ? Math.round(svbBasis.bes / prvTotalBes * 100) : 0
+    };
+
+    // ============================================================
+    // REPORT CARD - Coverage by Importer (live)
+    // The open provisional cases (same transactions as the Open
+    // provisional cases score card) per importer - transaction
+    // Importer Name (organization_name). Bar = share of the cases.
+    // ============================================================
+    var impMap = {};
+    if (provTrx.length) {
+        var impGr = new GlideRecord(TRX_TABLE);
+        impGr.addQuery('sys_id', 'IN', provTrx.join(','));
+        impGr.query();
+        while (impGr.next()) {
+            var impId = impGr.getValue('organization_name') || 'none';
+            if (!impMap[impId]) {
+                impMap[impId] = {
+                    importer: impId === 'none' ? 'No importer' : (impGr.getDisplayValue('organization_name') || 'No importer'),
+                    cases: 0,
+                    value: 0
+                };
+            }
+            impMap[impId].cases++;
+            impMap[impId].value += amountOf(impGr, 'total_assessable_value');
+        }
+    }
+    var impRows = [];
+    for (var ik in impMap) impRows.push(impMap[ik]);
+    impRows.sort(function(x, y) { return y.cases - x.cases || y.value - x.value; });
+    var impMax = impRows.length ? impRows[0].cases : 0;
+    impRows.forEach(function(r) {
+        r.width = impMax ? Math.max(Math.round(r.cases / impMax * 100), 3) : 0;
+        r.assessable = inrShort(r.value);
+    });
+    data.coverage = { rows: impRows, total: provTrx.length };
+
+
+    // ============================================================
+    // REPORT CARD - Bond validity ageing (live)
+    // Bonds & Certificates (x_satr_project_a_0_bond): time left
+    // from today to Bond Validity (bond_validity), e.g. a bond
+    // valid to 2027 expires in < 1 yr.
+    // ============================================================
+    var AGE_BUCKETS = [
+        { key: 'expired', label: 'Expired',  tone: 'red' },
+        { key: 'lt1',     label: '< 1 yr',   tone: 'amber' },
+        { key: 'y13',     label: '1\u20133 yrs', tone: 'blue' },
+        { key: 'y35',     label: '3\u20135 yrs', tone: 'blue' },
+        { key: 'y5',      label: '5+ yrs',   tone: 'blue' }
+    ];
+    var ageCount = {};
+    AGE_BUCKETS.forEach(function(k) { ageCount[k.key] = 0; });
+    var noValidity = 0;
+
+    function daysUntil(yyyymmdd) {
+        var p = String(yyyymmdd).split(' ')[0].split('-');
+        var t = String(today).split('-');
+        var d1 = new Date(parseInt(t[0], 10), parseInt(t[1], 10) - 1, parseInt(t[2], 10));
+        var d2 = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+        return Math.round((d2 - d1) / 86400000);
+    }
+
+    var ageGr = new GlideRecord('x_satr_project_a_0_bond');
+    if (ageGr.isValidField('active')) ageGr.addQuery('active', true);
+    ageGr.query();
+    while (ageGr.next()) {
+        if (!SVBF.bondOk(ageGr)) continue;   // SVB DashBoard filters
+        if (!ageGr.getValue('bond_no') && !ageGr.getValue('bond_validity')) continue;   // no bond entered
+        var bv = ageGr.getValue('bond_validity');
+        if (!bv) { noValidity++; continue; }
+        var left = daysUntil(bv);
+        var key = left < 0 ? 'expired' : (left < 365 ? 'lt1' : (left < 3 * 365 ? 'y13' : (left < 5 * 365 ? 'y35' : 'y5')));
+        ageCount[key]++;
+    }
+
+    var ageMax = 0;
+    AGE_BUCKETS.forEach(function(k) { if (ageCount[k.key] > ageMax) ageMax = ageCount[k.key]; });
+    data.ageing = {
+        buckets: AGE_BUCKETS.map(function(k) {
+            var n = ageCount[k.key];
+            return { label: k.label, tone: k.tone, count: n, pct: ageMax ? Math.max(Math.round(n / ageMax * 100), n ? 3 : 0) : 0 };
+        }),
+        noValidity: noValidity
+    };
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-10 04:54:12</sys_created_on>
+        <sys_id>daab749c936cd710a36507dbd7373cd1</sys_id>
+        <sys_mod_count>35</sys_mod_count>
+        <sys_name>SVB Master1</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_daab749c936cd710a36507dbd7373cd1</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-23 06:11:37</sys_updated_on>
+        <template><![CDATA[<!-- =====================================================
+     SVB DASHBOARD - HEADER + FILTERS (standalone widget)
+     Same look as SVB_Dashboard_v2.html
+     ===================================================== -->
+<div class="svb-hdr-page" data-theme="{{c.themeApplied}}">
+
+    <!-- header (title, breadcrumb, All BE dates, Export, Cr/L, theme) removed - the SVB DashBoard shows its own -->
+
+    <div class="svb-hdr-body">
+        <!-- filter bar removed - the SVB DashBoard shows its own -->
+
+        <!-- ===================== SCORE CARDS (template .kpi) ===================== -->
+        <div class="svk-kpis">
+
+            <!-- Open provisional cases -->
+            <div class="svk-kpi svk-blue">
+                <div class="svk-lb">Open provisional cases</div>
+                <div class="svk-v">{{data.openProv.cases}}</div>
+                <div class="svk-d">{{data.openProv.invoices}} {{data.openProv.invoices === 1 ? 'invoice' : 'invoices'}} with SVB Status Provisional &middot; &#8377; {{data.openProv.assessable}} assessable</div>
+            </div>
+
+            <!-- Nearest finalisation limit -->
+            <div class="svk-kpi svk-red">
+                <div class="svk-lb">Nearest finalisation limit</div>
+                <div class="svk-v" ng-if="data.nearestLimit.date">{{data.nearestLimit.days}} {{data.nearestLimit.days === 1 ? 'day' : 'days'}}</div>
+                <div class="svk-d" ng-if="data.nearestLimit.date">{{data.nearestLimit.date}}<span ng-if="data.nearestLimit.bondNo"> &middot; {{data.nearestLimit.bondNo}}</span> &middot; <b>{{data.nearestLimit.within90}}</b> within 90 d &middot; {{data.nearestLimit.within180}} within 180 d</div>
+                <div class="svk-v" ng-if="!data.nearestLimit.date">&ndash;</div>
+                <div class="svk-d" ng-if="!data.nearestLimit.date">No bond with an upcoming Bond Validity</div>
+            </div>
+
+            <!-- Duty at stake -->
+            <div class="svk-kpi svk-amber">
+                <div class="svk-lb">Duty at stake</div>
+                <div class="svk-v">&#8377; {{data.openProv.duty}}</div>
+                <div class="svk-d">Total Duty on the {{data.openProv.cases}} open provisional {{data.openProv.cases === 1 ? 'transaction' : 'transactions'}}</div>
+            </div>
+
+            <!-- Waiting on the importer -->
+            <div class="svk-kpi svk-violet">
+                <div class="svk-lb">Importer on whom</div>
+                <div class="svk-v">{{data.waitingImporter.count}}</div>
+                <div class="svk-d">&#8377; {{data.waitingImporter.assessable}} assessable &middot; PRV importer request {{data.waitingImporter.count === 1 ? 'transaction' : 'transactions'}}</div>
+            </div>
+
+            <!-- Security gaps -->
+            <div class="svk-kpi svk-green">
+                <div class="svk-lb">Security gaps</div>
+                <div class="svk-v">21</div>
+                <div class="svk-d"><b>3</b> bonds flagged &middot; 18 BEs with no bond</div>
+            </div>
+
+            <!-- Related-party coverage -->
+            <div class="svk-kpi svk-teal">
+                <div class="svk-lb">Related-party coverage</div>
+                <div class="svk-v">&nbsp;</div>
+                <div class="svk-d">&nbsp;</div>
+                <!-- watermark, centred in the card -->
+                <div style="position:absolute !important;left:0 !important;right:0 !important;top:50% !important;transform:translateY(-50%) !important;text-align:center !important;color:rgba(29,107,198,0.18) !important;font-size:18px !important;font-weight:800 !important;letter-spacing:1px !important;line-height:1 !important;text-transform:uppercase !important;white-space:nowrap !important;user-select:none;pointer-events:none">Work in progress</div>
+            </div>
+
+        </div>
+
+        <!-- ===================== CARDS - one grid, all the same size ===================== -->
+        <div class="svd-grid">
+
+        <!-- ===================== FINALISATION RUNWAY | WHY PROVISIONAL | NEEDS ACTION ===================== -->
+        <div class="svr1">
+
+            <!-- FINALISATION RUNWAY -->
+            <div class="svr1-pan svd-o1 svd-wide" style="display:flex;flex-direction:column"><h3>Finalisation Runway</h3><div style="flex:1;min-height:200px;display:flex;align-items:center;justify-content:center;user-select:none;pointer-events:none"><span style="font-size:20px;font-weight:800;letter-spacing:1px;line-height:1;text-transform:uppercase;color:rgba(29,107,198,0.14);white-space:nowrap">Work in progress</span></div></div>
+
+            <!-- WHY EACH SHIPMENT IS PROVISIONAL -->
+            <div class="svr1-pan svd-o2"><h3>Why Each Shipment Is Provisional</h3><div class="svr1-sub"><b>{{data.prvBasis.svbShare}}%</b> of BEs sit under an SVB order &mdash; one final order releases them together</div><div class="svr1-dn"><svg class="svr1-ch" viewBox="0 0 220 220" role="img" aria-label="Provisional assessable value by basis"><circle ng-if="!data.prvBasis.slices.length" cx="110" cy="110" r="77" fill="none" stroke="#E9ECF1" stroke-width="38"></circle><path class="svr1-sl" ng-repeat="sl in data.prvBasis.slices" ng-attr-d="{{sl.d}}" ng-attr-fill="{{sl.color}}" stroke="var(--card)" stroke-width="2"><title>{{sl.label}}: {{sl.pct}}%</title></path><text ng-repeat="sl in data.prvBasis.slices" ng-if="sl.showPct" ng-attr-x="{{sl.lx}}" ng-attr-y="{{sl.ly}}" text-anchor="middle" style="fill:#fff;font-weight:700;font-size:12px">{{sl.pct}}%</text><text x="110" y="108" text-anchor="middle" style="fill:var(--ink);font-weight:750;font-size:16px">&#8377; {{data.prvBasis.total}}</text><text x="110" y="127" text-anchor="middle" style="font-size:12px">Assessable</text></svg><div class="svr1-dl"><div class="svr1-it" ng-repeat="r in data.prvBasis.rows"><i ng-style="{ background: r.color }"></i><span class="svr1-n">{{r.label}}<small>{{r.bes}} {{r.bes === 1 ? 'BE' : 'BEs'}}</small></span><span class="svr1-p">{{r.pct}}%</span><span class="svr1-a">&#8377; {{r.assessable}}</span></div></div></div></div>
+
+            <!-- NEEDS ACTION -->
+            <div class="svr1-pan svd-o3"><h3>Needs Action</h3><div class="svr1-sub">Most urgent first &middot; {{data.needsAction.critical}} critical</div><div class="svr1-tw svr1-cap"><div class="svr1-act" ng-repeat="it in data.needsAction.items" ng-class="it.tone === 'crit' ? 'svr1-crit' : 'svr1-warn'"><span class="svr1-dot"></span><div><div class="svr1-t">{{it.pre}}<b ng-if="it.bold">{{it.bold}}</b>{{it.post}}</div><div class="svr1-d">{{it.text}}</div></div><span></span></div><div class="svr1-sub" ng-if="!data.needsAction.items.length" style="padding:16px 0">Nothing needs action right now</div></div></div>
+
+        </div>
+
+        <!-- ===================== WHERE THE CHASE SITS | BONDS & SECURITY | SVB COVERAGE ===================== -->
+        <div class="svr2">
+
+            <!-- WHERE THE CHASE SITS -->
+            <div class="svr2-pan svd-o5"><h3>Port &ndash; Where the Chase Sits</h3><div class="svr2-sub"><b>{{data.portChase.total}}</b> provisional {{data.portChase.total === 1 ? 'transaction' : 'transactions'}} across {{data.portChase.ports.length}} {{data.portChase.ports.length === 1 ? 'port' : 'ports'}} &middot; highest value first</div><div class="svr2-hb" style="flex:0 0 auto !important;height:210px !important;max-height:210px !important;overflow-y:scroll !important;align-content:start !important;justify-content:stretch !important;grid-auto-rows:34px !important;grid-template-rows:none !important;row-gap:4px !important;margin-top:8px !important;padding-right:6px !important;scrollbar-width:thin;scrollbar-color:#B5C3D6 transparent"><div class="svr2-it" ng-repeat="p in data.portChase.ports" title="{{p.name}}: {{p.count}} provisional {{p.count === 1 ? 'transaction' : 'transactions'}}, &#8377; {{p.assessable}} assessable"><span class="svr2-nm" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{p.label}}</span><span class="svr2-tr"><i style="width:{{p.width}}%;background:{{p.color}};height:18px !important"></i><span>{{p.count}} {{p.count === 1 ? 'transaction' : 'transactions'}} &middot; &#8377; {{p.assessable}}</span></span></div><div class="svr2-sub" ng-if="!data.portChase.ports.length" style="padding:16px 0">No open provisional transactions</div></div></div>
+
+            <!-- BONDS & SECURITY -->
+            <div class="svr2-pan svd-o4 svd-wide"><h3>Bonds &amp; Security</h3><div class="svr2-sub"><b>{{data.bonds.rows.length}}</b> {{data.bonds.rows.length === 1 ? 'bond' : 'bonds'}} &middot; bond value &#8377; {{data.bonds.totalBond}} &middot; BG value &#8377; {{data.bonds.totalBg}}</div><div class="svr2-tw svr2-cap"><table class="svr2-tb"><thead><tr><th>Port of registration</th><th>Bond no</th><th class="svr2-num">Bond value</th><th>BG no</th><th class="svr2-num">BG value</th><th>BG validity</th></tr></thead><tbody><tr ng-repeat="b in data.bonds.rows"><td style="white-space:nowrap" title="{{b.portName}}">{{b.port}}</td><td style="white-space:nowrap">{{b.bondNo}}</td><td class="svr2-num">{{b.bondValue}}</td><td>{{b.bgNo}}</td><td class="svr2-num">{{b.bgValue}}</td><td style="white-space:nowrap" ng-style="b.bgExpired ? { color: '#C0392B', fontWeight: 600 } : {}" title="{{b.bgExpired ? 'BG validity has passed' : ''}}">{{b.bgValidity}}</td></tr><tr ng-if="!data.bonds.rows.length"><td colspan="6" style="text-align:center;color:#6C7A8E">No bonds found</td></tr></tbody></table></div><div class="svr2-mnote" style="font-size:11px;color:var(--muted);margin-top:8px">Schedule to Continuity Bond (Circular 5/2016): debited at provisional assessment, credited on finalisation. Security requirement is 100% of differential duty.</div></div>
+
+            <!-- SVB COVERAGE OF RELATED-PARTY LINES -->
+            <div class="svr2-pan svd-o7" style="display:flex;flex-direction:column"><h3>SVB Coverage of Related-Party Lines</h3><div style="flex:1;min-height:200px;display:flex;align-items:center;justify-content:center;user-select:none;pointer-events:none"><span style="font-size:20px;font-weight:800;letter-spacing:1px;line-height:1;text-transform:uppercase;color:rgba(29,107,198,0.14);white-space:nowrap">Work in progress</span></div></div>
+
+        </div>
+
+        <!-- ===================== VALUATION METHOD | TOP SUPPLIERS BY DUTY PAID (live) ===================== -->
+        <div class="svr2" style="grid-template-columns:1fr 2fr !important;margin-top:12px">
+
+            <!-- VALUATION METHOD -->
+            <div class="svr2-pan svd-o6">
+                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">
+                    <h3>Valuation Method</h3>
+                    <span ng-if="data.valuation.spellings" style="flex:0 0 auto;padding:2px 8px;border-radius:3px;background:#FDF3E2;color:#C77700;font-size:11px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;white-space:nowrap">{{data.valuation.spellings}} {{data.valuation.spellings === 1 ? 'spelling' : 'spellings'}} &mdash; {{data.valuation.rules}} {{data.valuation.rules === 1 ? 'rule' : 'rules'}}</span>
+                </div>
+                <div class="svr2-sub">Distinct bills of entry &middot; CVR 2007</div>
+                <div style="margin-top:10px;max-height:260px;overflow-y:auto;padding-right:4px">
+                    <div ng-repeat="r in data.valuation.rows" style="margin-bottom:10px" title="{{r.name}}: {{r.count}} {{r.count === 1 ? 'bill' : 'bills'}} of entry">
+                        <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#1B2A47"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{r.name}}</span><b>{{r.count}}</b></div>
+                        <div style="height:8px;margin-top:4px;background:#EEF1F6;border-radius:4px;overflow:hidden"><i style="display:block;height:100%;width:{{r.width}}%;background:#2F6FD0;border-radius:4px"></i></div>
+                    </div>
+                    <div class="svr2-sub" ng-if="!data.valuation.rows.length" style="padding:16px 0">No valuation method on the provisional invoices</div>
+                </div>
+            </div>
+
+            <!-- TOP SUPPLIERS BY DUTY PAID -->
+            <div class="svr2-pan svd-o8">
+                <h3>Top Suppliers by Duty Paid</h3>
+                <div class="svr2-sub">Top 10 of the open provisional transactions</div>
+                <div style="margin-top:10px;max-height:260px;overflow-y:auto;padding-right:4px">
+                    <div ng-repeat="r in data.topSuppliers.rows" style="margin-bottom:10px" title="{{r.name}}: {{r.amount}} duty">
+                        <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#1B2A47"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{r.name}}</span><b style="white-space:nowrap">{{r.amount}}</b></div>
+                        <div style="height:8px;margin-top:4px;background:#EEF1F6;border-radius:4px;overflow:hidden"><i style="display:block;height:100%;width:{{r.width}}%;background:#E38B2C;border-radius:4px"></i></div>
+                    </div>
+                    <div class="svr2-sub" ng-if="!data.topSuppliers.rows.length" style="padding:16px 0">No duty on the open provisional transactions</div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- ===================== COVERAGE BY IMPORTER | ORDER AGEING (as on the Overview tab) ===================== -->
+        <div class="svr2">
+
+            <!-- COVERAGE BY IMPORTER (live - open provisional cases per importer) -->
+            <div class="svr2-pan svd-o9">
+                <div class="svd-ph"><h3>Coverage by Importer</h3><span class="svd-note">open provisional cases &middot; assessable</span></div>
+                <div class="svd-body">
+                    <div class="svd-line" ng-repeat="r in data.coverage.rows">
+                        <span class="svd-label" title="{{r.importer}}">{{r.importer}}</span>
+                        <span class="svd-track"><span class="svd-part svd-fill-blue" style="display:block" ng-style="{ width: r.width + '%' }"></span></span>
+                        <span class="svd-val">{{r.cases}} {{r.cases === 1 ? 'case' : 'cases'}} &middot; &#8377; {{r.assessable}}</span>
+                    </div>
+                    <div class="svd-note" ng-if="!data.coverage.rows.length" style="padding:16px 0">No open provisional cases</div>
+                </div>
+                <div class="svd-foot">Same {{data.coverage.total}} open provisional {{data.coverage.total === 1 ? 'case' : 'cases'}} as the score card &middot; importer from the transaction</div>
+            </div>
+
+            <!-- BOND VALIDITY AGEING (live - x_satr_project_a_0_bond.bond_validity) -->
+            <div class="svr2-pan svd-o10">
+                <div class="svd-ph"><h3>Bond Validity Ageing</h3><span class="svd-note">bonds by time left to Bond Validity</span></div>
+                <div class="svd-body">
+                    <div class="svd-line" ng-repeat="a in data.ageing.buckets">
+                        <span class="svd-label svd-label-sm">{{a.label}}</span>
+                        <span class="svd-track"><span class="svd-part" style="display:block" ng-class="'svd-fill-' + a.tone" ng-style="{ width: a.pct + '%' }"></span></span>
+                        <span class="svd-val">{{a.count}} {{a.count === 1 ? 'bond' : 'bonds'}}</span>
+                    </div>
+                </div>
+                <div class="svd-foot">Time left from today to the Bond Validity date<span ng-if="data.ageing.noValidity"> &middot; <b>{{data.ageing.noValidity}}</b> {{data.ageing.noValidity === 1 ? 'bond has' : 'bonds have'}} no validity date</span>.</div>
+            </div>
+
+        </div>
+
+        </div>
+        <!-- ===================== end of cards grid ===================== -->
+
+        <!-- ===================== TODAY ===================== -->
+        <div class="svr3">
+            <div class="svr3-pan"><div class="svr3-ph"><div><h3>Today</h3><div class="svr3-sub"><b>{{data.todayRows.length}}</b> {{data.todayRows.length === 1 ? 'case' : 'cases'}} to chase &middot; open provisional cases, soonest finalisation limit first</div></div></div><div class="svr3-tw svr3-cap"><table class="svr3-tb"><tbody>
+                    <tr style="cursor:default" ng-repeat="t in data.todayRows"><td style="min-width:230px">{{t.importer}}<span class="svr3-s2">{{t.portCode}} &middot; {{t.basis}} &middot; {{t.bes}} {{t.bes === 1 ? 'BE' : 'BEs'}}</span></td><td>{{t.reference}}<span class="svr3-s2" ng-if="t.limit" ng-style="t.urgent ? { color: '#C0392B', fontWeight: 600 } : {}">limit {{t.limitText}} &middot; {{t.daysLeft < 0 ? 'passed' : t.daysLeft + ' d left'}}</span><span class="svr3-s2" ng-if="!t.limit">no assessment date</span></td><td><span class="svr3-pill svr3-p-wait">{{t.status}}</span></td><td class="svr3-num" style="white-space:nowrap"><button type="button" class="svr3-hbtn svr3-xs">Log chase</button> <button type="button" class="svr3-hbtn svr3-xs">Draft</button> <button type="button" class="svr3-hbtn svr3-xs" ng-click="c.openTrx(t.trxId)">Open</button></td></tr>
+                    <tr ng-if="!data.todayRows.length"><td colspan="4" style="text-align:center;color:#6C7A8E">No open provisional cases to chase</td></tr>
+                </tbody></table></div></div>
+        </div>
+
+        <!-- ===================== OPEN CASES ===================== -->
+        <!-- CASES view (default) - live: open provisional transactions grouped by importer + port + SVB reference -->
+        <div class="svr4" ng-if="c.detView !== 'be'">
+            <div class="svr4-pan svr4-det"><div class="svr4-ph"><div><h3>Open Cases</h3><div class="svr4-sub">{{c.pageInfo('cases').total}} {{c.pageInfo('cases').total === 1 ? 'case' : 'cases'}} &middot; one chase each with the assessing officer at that port &middot; click a column to sort</div></div><span class="svr4-seg2"><button type="button" class="svr4-on">Cases</button><button type="button" ng-click="c.detView = 'be'">All BEs</button></span><input type="search" placeholder="Search importer, port, BE, reference…" aria-label="Search" ng-model="c.tbl.cases.q" ng-change="c.tbl.cases.page = 0"></div><div class="svr4-tw"><table class="svr4-tb"><thead>
+                    <tr><th style="cursor:pointer" ng-click="c.sortBy('cases', 'importer')">Importer{{c.arrow('cases', 'importer')}}</th><th style="cursor:pointer" ng-click="c.sortBy('cases', 'portCode')">Port{{c.arrow('cases', 'portCode')}}</th><th style="cursor:pointer" ng-click="c.sortBy('cases', 'basis')">Basis{{c.arrow('cases', 'basis')}}</th><th style="cursor:pointer" ng-click="c.sortBy('cases', 'reference')">Reference{{c.arrow('cases', 'reference')}}</th><th class="svr4-num" style="cursor:pointer" ng-click="c.sortBy('cases', 'bes')">BEs{{c.arrow('cases', 'bes')}}</th><th class="svr4-num" style="cursor:pointer" ng-click="c.sortBy('cases', 'assessableNum')">Assessable{{c.arrow('cases', 'assessableNum')}}</th><th class="svr4-num" style="cursor:pointer" ng-click="c.sortBy('cases', 'atStakeNum')">At stake{{c.arrow('cases', 'atStakeNum')}}</th><th style="cursor:pointer" ng-click="c.sortBy('cases', 'waiting')">Waiting on{{c.arrow('cases', 'waiting')}}</th><th></th></tr></thead><tbody>
+                    <tr ng-repeat="r in c.pageRows('cases')" style="cursor:pointer" title="Open this transaction" ng-click="c.openTrx(r.trxId)"><td>{{r.importer}}</td><td style="white-space:nowrap">{{r.portCode}}<span class="svr4-s2">{{r.portName}}</span></td><td><span class="svr4-pill svr4-p-na" style="background:#2d5be322;color:#2d5be3">{{r.basis}}</span></td><td>{{r.reference}}</td><td class="svr4-num">{{r.bes}}</td><td class="svr4-num">{{r.assessable}}</td><td class="svr4-num">{{r.atStake}}</td><td><span class="svr4-pill svr4-p-wait">{{r.waiting}}</span></td><td class="svr4-num" style="white-space:nowrap" ng-click="$event.stopPropagation()"><button type="button" class="svr4-hbtn svr4-xs">Chase</button> <button type="button" class="svr4-hbtn svr4-xs">Draft</button></td></tr>
+                    <tr ng-if="!c.pageInfo('cases').total"><td colspan="9" style="text-align:center;color:#6C7A8E">No open provisional cases</td></tr>
+                </tbody></table></div>
+            <div class="svr4-pager"><span>Rows {{c.pageInfo('cases').from}}–{{c.pageInfo('cases').to}} of {{c.pageInfo('cases').total}}</span><button type="button" ng-disabled="c.pageInfo('cases').first" ng-click="c.tbl.cases.page = c.tbl.cases.page - 1">‹ Prev</button><button type="button" ng-disabled="c.pageInfo('cases').last" ng-click="c.tbl.cases.page = c.tbl.cases.page + 1">Next ›</button></div></div>
+        </div>
+
+        <!-- ALL BEs view (shown after clicking "All BEs") - live: one row per open provisional transaction -->
+        <div class="svr4" ng-if="c.detView === 'be'">
+            <div class="svr4-pan svr4-det"><div class="svr4-ph"><div><h3>Provisional Bills of Entry</h3><div class="svr4-sub">{{c.pageInfo('bes').total}} {{c.pageInfo('bes').total === 1 ? 'bill' : 'bills'}} of entry &middot; click a column to sort</div></div><span class="svr4-seg2"><button type="button" ng-click="c.detView = 'case'">Cases</button><button type="button" class="svr4-on">All BEs</button></span><input type="search" placeholder="Search importer, port, BE, reference…" aria-label="Search" ng-model="c.tbl.bes.q" ng-change="c.tbl.bes.page = 0"></div><div class="svr4-tw"><table class="svr4-tb"><thead>
+                    <tr><th style="cursor:pointer" ng-click="c.sortBy('bes', 'beNo')">BE no{{c.arrow('bes', 'beNo')}}</th><th style="cursor:pointer" ng-click="c.sortBy('bes', 'beDateSort')">BE date{{c.arrow('bes', 'beDateSort')}}</th><th style="cursor:pointer" ng-click="c.sortBy('bes', 'importer')">Importer{{c.arrow('bes', 'importer')}}</th><th style="cursor:pointer" ng-click="c.sortBy('bes', 'portCode')">Port{{c.arrow('bes', 'portCode')}}</th><th style="cursor:pointer" ng-click="c.sortBy('bes', 'basis')">Basis{{c.arrow('bes', 'basis')}}</th><th style="cursor:pointer" ng-click="c.sortBy('bes', 'reason')">Reason{{c.arrow('bes', 'reason')}}</th><th class="svr4-num" style="cursor:pointer" ng-click="c.sortBy('bes', 'assessableNum')">Assessable{{c.arrow('bes', 'assessableNum')}}</th><th style="cursor:pointer" ng-click="c.sortBy('bes', 'waiting')">Waiting on{{c.arrow('bes', 'waiting')}}</th><th></th></tr></thead><tbody>
+                    <tr ng-repeat="r in c.pageRows('bes')"><td style="white-space:nowrap">{{r.beNo}}<span class="svr4-s2" ng-if="r.assessed">assessed {{r.assessed}}</span></td><td style="white-space:nowrap">{{r.beDate}}</td><td>{{r.importer}}</td><td style="white-space:nowrap">{{r.portCode}}<span class="svr4-s2">{{r.portName}}</span></td><td><span class="svr4-pill svr4-p-na" style="background:#2d5be322;color:#2d5be3">{{r.basis}}</span></td><td>{{r.reason}}</td><td class="svr4-num">{{r.assessable}}</td><td><span class="svr4-pill svr4-p-wait">{{r.waiting}}</span></td><td class="svr4-num"><button type="button" class="svr4-hbtn svr4-xs" ng-click="c.openTrx(r.sysId)">Open</button></td></tr>
+                    <tr ng-if="!c.pageInfo('bes').total"><td colspan="9" style="text-align:center;color:#6C7A8E">No provisional bills of entry</td></tr>
+                </tbody></table></div>
+            <div class="svr4-pager"><span>Rows {{c.pageInfo('bes').from}}–{{c.pageInfo('bes').to}} of {{c.pageInfo('bes').total}}</span><button type="button" ng-disabled="c.pageInfo('bes').first" ng-click="c.tbl.bes.page = c.tbl.bes.page - 1">‹ Prev</button><button type="button" ng-disabled="c.pageInfo('bes').last" ng-click="c.tbl.bes.page = c.tbl.bes.page + 1">Next ›</button></div></div>
+        </div>
+
+        <!-- ===================== YOUR WORK + NOTES ===================== -->
+        <div class="svr5">
+
+            <!-- NOTES -->
+            <div class="svr5-foot"><b>Finalisation limit.</b> Section 18(1B) of the Customs Act (Finance Act 2025) and the Customs (Finalisation of Provisional Assessment) Regulations, 2025: two years from provisional assessment, extendable by one year on a Commissioner's order. Assessments pending on 29-03-2025 run from that date, which is why so many share one limit. Where information is sought from abroad, s.18(1C) restarts the clock on receipt.<br>
+                <b>Case.</b> One SVB order (or investigation, or query) at one port = one chase with the assessing officer at that port. The same order at two ports is two cases.<br>
+                <b>Security.</b> Circular 38/2016 as amended by 42/2020 requires 100% of the differential duty for FTA origin verification; the quantum for ADD cases is assumed to follow the same table and should be confirmed.<br>
+                <b>At stake.</b> Differential duty on FTA and ADD cases; SVB loading only where the master holds a Load Rate %. Blank rates show as <i>no rate</i> rather than an assumed figure.<br>
+                <b>Snapshot</b> {{c.snapshot | date:'dd-MM-yyyy'}}.</div>
+
+        </div>
+    </div>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

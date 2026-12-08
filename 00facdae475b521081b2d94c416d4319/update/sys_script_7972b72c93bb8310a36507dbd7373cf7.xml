@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>false</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_instruction</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>add item amount to balance amount</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /* null when async */) {
+
+    // =========================================================
+    // 1. GET OLD AND NEW ITEM LISTS
+    // =========================================================
+
+    var previousItems = previous.getValue('item') || '';
+    var currentItems = current.getValue('item') || '';
+
+    var previousItemIds = previousItems ? previousItems.split(',') : [];
+    var currentItemIds = currentItems ? currentItems.split(',') : [];
+
+
+    // =========================================================
+    // 2. FIND WHICH ITEMS WERE REMOVED
+    // =========================================================
+
+    var removedItems = [];
+
+    for (var i = 0; i < previousItemIds.length; i++) {
+
+        var oldItemId = previousItemIds[i].trim();
+
+        if (!oldItemId) {
+            continue;
+        }
+
+        var stillExists = false;
+
+        for (var j = 0; j < currentItemIds.length; j++) {
+
+            if (oldItemId == currentItemIds[j].trim()) {
+                stillExists = true;
+                break;
+            }
+        }
+
+        // Item existed before but is no longer selected
+        if (!stillExists) {
+            removedItems.push(oldItemId);
+        }
+    }
+
+
+    // =========================================================
+    // 3. IF NO ITEM WAS REMOVED, DO NOTHING
+    // =========================================================
+
+    if (removedItems.length == 0) {
+        return;
+    }
+
+
+    // =========================================================
+    // 4. CALCULATE DUTY OF REMOVED ITEMS
+    // =========================================================
+
+    var removedDuty = 0;
+
+    for (var k = 0; k < removedItems.length; k++) {
+
+        var item = new GlideRecord(
+            'x_satr_project_a_0_item_details'
+        );
+
+        if (item.get(removedItems[k])) {
+
+            var foregoneDuty =
+                parseFloat(item.getValue('foregone_duty')) || 0;
+
+            removedDuty += foregoneDuty;
+
+            gs.info(
+                'Removed Item: ' +
+                removedItems[k] +
+                ' | Foregone Duty: ' +
+                foregoneDuty
+            );
+
+        } else {
+
+            gs.addErrorMessage(
+                'Removed item could not be found: ' +
+                removedItems[k]
+            );
+
+            current.setAbortAction(true);
+            return;
+        }
+    }
+
+
+    // =========================================================
+    // 5. GET IMPORT ITEM RECORD
+    // =========================================================
+
+    var gr = new GlideRecord(
+        'x_satr_project_a_0_import_items'
+    );
+
+    if (!gr.get(current.getValue('licence_item_sl_no'))) {
+
+        gs.addErrorMessage(
+            'Import Item record could not be found.'
+        );
+
+        current.setAbortAction(true);
+        return;
+    }
+
+
+    // =========================================================
+    // 6. GET CURRENT DUTY VALUES
+    // =========================================================
+
+    var balanceDuty =
+        parseFloat(gr.getValue('balance_duty_inr')) || 0;
+
+    var utilizedDuty =
+        parseFloat(gr.getValue('utilized_duty_value_inr')) || 0;
+
+
+    // =========================================================
+    // 7. ADD REMOVED DUTY BACK TO BALANCE
+    // =========================================================
+
+    balanceDuty += removedDuty;
+    utilizedDuty -= removedDuty;
+
+
+    // =========================================================
+    // 8. UPDATE IMPORT ITEM
+    // =========================================================
+
+    gr.setValue(
+        'balance_duty_inr',
+        balanceDuty
+    );
+
+    gr.setValue(
+        'utilized_duty_value_inr',
+        utilizedDuty
+    );
+
+    gr.update();
+
+
+    // =========================================================
+    // 9. LOG
+    // =========================================================
+
+    gs.info(
+        'Removed Duty Reversed: ' +
+        removedDuty +
+        ' | New Balance Duty: ' +
+        balanceDuty +
+        ' | New Utilized Duty: ' +
+        utilizedDuty
+    );
+
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhuri@cargomen.com</sys_created_by>
+        <sys_created_on>2026-10-05 06:09:06</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>7972b72c93bb8310a36507dbd7373cf7</sys_id>
+        <sys_mod_count>6</sys_mod_count>
+        <sys_name>add item amount to balance amount</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_7972b72c93bb8310a36507dbd7373cf7</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-09 07:05:08</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=7972b72c93bb8310a36507dbd7373cf7"/>
+</record_update>

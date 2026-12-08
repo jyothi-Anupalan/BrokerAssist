@@ -1,0 +1,1213 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller($scope) {
+
+    var c = this;
+
+
+    // ============================================================
+    // CHARGE BUILD-UP - click a component (donut arc or legend row)
+    // to highlight it; click again to clear. Emits the selection so
+    // the page can show the shipments carrying it once connected.
+    // ============================================================
+
+    c.selectedCharge = '';
+
+    c.selectCharge = function(key) {
+
+        c.selectedCharge = (c.selectedCharge === key) ? '' : key;
+
+        $scope.$emit('landedCost.chargeSelected', c.selectedCharge);
+
+    };
+
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   LANDED COST - SCORE CARDS
+   Reference design sizes x0.78 (same scale as the Track widget,
+   because the portal renders widgets ~1.28x larger).
+   !important so the portal theme can't override them.
+   ========================================================= */
+
+.lcd-card-row {
+    display: grid !important;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+    margin: 10px 0 !important;
+    align-items: stretch !important;
+}
+
+.lcd-card-row,
+.lcd-card-row * {
+    box-sizing: border-box;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.lcd-card {
+    min-width: 0;
+    padding: 11px 12px 12px 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E3E7EE !important;
+    border-radius: 8px !important;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04) !important;
+}
+
+.lcd-label {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    line-height: 14px !important;
+    color: #1F2937 !important;
+}
+
+.lcd-dot {
+    flex: 0 0 auto;
+    width: 7px !important;
+    height: 7px !important;
+    border-radius: 2px !important;
+}
+
+.lcd-dot-blue {
+    background: #2F6FD0 !important;
+}
+
+.lcd-dot-teal {
+    background: #1F8A74 !important;
+}
+
+.lcd-value {
+    margin-top: 6px !important;
+    font-size: 22.5px !important;
+    font-weight: 700 !important;
+    line-height: 27px !important;
+    letter-spacing: -0.3px !important;
+    color: #111827 !important;
+    white-space: nowrap;
+}
+
+.lcd-tone-red {
+    color: #B42318 !important;
+}
+
+.lcd-tone-green {
+    color: #1F7A52 !important;
+}
+
+.lcd-tone-grey {
+    color: #6B7280 !important;
+}
+
+.lcd-tone-amber {
+    color: #C77A15 !important;
+}
+
+.lcd-unit {
+    margin-left: 3px !important;
+    font-size: 11.5px !important;
+    font-weight: 500 !important;
+    letter-spacing: 0 !important;
+    line-height: 1 !important;
+    color: #7A8699 !important;
+}
+
+.lcd-sub {
+    margin-top: 4px !important;
+    font-size: 10px !important;
+    line-height: 14.5px !important;
+    color: #7A8699 !important;
+}
+
+.lcd-trend {
+    margin-top: 5px !important;
+    font-size: 10px !important;
+    line-height: 14px !important;
+}
+
+.lcd-trend-val {
+    margin-right: 6px !important;
+    font-weight: 700 !important;
+}
+
+/* arrow colour is independent of direction: good = green, bad = red */
+.lcd-trend-bad {
+    color: #B42318 !important;
+}
+
+.lcd-trend-good {
+    color: #1F7A52 !important;
+}
+
+.lcd-trend-text {
+    color: #7A8699 !important;
+}
+
+.lcd-foot {
+    margin-top: 10px !important;
+    font-size: 10px !important;
+    line-height: 13px !important;
+    color: #7A8699 !important;
+}
+
+@media (max-width: 1200px) {
+    .lcd-card-row {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+}
+
+@media (max-width: 640px) {
+    .lcd-card-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+}
+
+
+/* =========================================================
+   LANDED COST COMPOSITION BY MONTH
+   Reference design sizes x0.78. !important so the theme can't win.
+   ========================================================= */
+
+.lcd-chart-row {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+    margin: 12px 0 !important;
+    align-items: stretch !important;
+}
+
+.lcd-chart-row,
+.lcd-chart-row * {
+    box-sizing: border-box;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.lcd-chart-card {
+    min-width: 0;
+    padding: 14px 14px 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E3E7EE !important;
+    border-radius: 8px !important;
+}
+
+.lcd-chart-titleline {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+}
+
+.lcd-chart-tag {
+    display: inline-flex;
+    align-items: center;
+    height: 19px !important;
+    padding: 0 6px !important;
+    border-radius: 4px !important;
+    background: #E6EEFB !important;
+    color: #2F6FD0 !important;
+    font-size: 10px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.6px !important;
+}
+
+.lcd-chart-title {
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    line-height: 16px !important;
+    color: #111827 !important;
+}
+
+.lcd-chart-intro {
+    margin: 5px 0 9px 0 !important;
+    font-size: 10px !important;
+    line-height: 14.5px !important;
+    color: #7A8699 !important;
+}
+
+/* LEGEND */
+
+.lcd-legend {
+    display: flex !important;
+    flex-wrap: wrap;
+    gap: 12px !important;
+    margin-bottom: 8px !important;
+}
+
+.lcd-legend-item {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    font-size: 11px !important;
+    color: #1F2937 !important;
+}
+
+.lcd-legend-swatch {
+    width: 8px !important;
+    height: 8px !important;
+    border-radius: 2px !important;
+}
+
+/* CHART FRAME */
+
+.lcd-chart {
+    display: flex !important;
+    gap: 6px !important;
+    height: 188px !important;
+    margin-top: 12px !important;
+}
+
+.lcd-chart-y {
+    position: relative;
+    flex: 0 0 34px;
+    height: calc(100% - 18px);
+}
+
+.lcd-chart-y span {
+    position: absolute;
+    right: 2px;
+    transform: translateY(50%);
+    white-space: nowrap;
+    font-size: 9px !important;
+    line-height: 10px !important;
+    color: #7A8699 !important;
+}
+
+.lcd-chart-plot {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex !important;
+    align-items: stretch;
+}
+
+.lcd-chart-gridwrap {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 18px;
+    pointer-events: none;
+}
+
+.lcd-chart-grid {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: #E8ECF1 !important;
+    transform: translateY(50%);
+}
+
+.lcd-chart-slot {
+    position: relative;
+    z-index: 1;
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex !important;
+    flex-direction: column;
+}
+
+.lcd-chart-bars {
+    flex: 1 1 auto;
+    display: flex !important;
+    align-items: flex-end !important;
+    justify-content: center !important;
+}
+
+.lcd-chart-x {
+    flex: 0 0 18px;
+    padding-top: 5px;
+    text-align: center;
+    white-space: nowrap;
+    font-size: 9px !important;
+    line-height: 10px !important;
+    color: #7A8699 !important;
+}
+
+/* STACKED COLUMN */
+
+.lcd-stack {
+    width: 44% !important;
+    max-width: 46px;
+    height: 100%;
+    display: flex !important;
+    flex-direction: column-reverse !important;
+}
+
+.lcd-stack-seg {
+    width: 100%;
+    flex: 0 0 auto;
+    border-top: 1px solid #FFFFFF;
+}
+
+.lcd-stack-seg:last-child {
+    border-radius: 1.5px 1.5px 0 0;
+}
+
+/* GROUPED COLUMNS */
+
+.lcd-group {
+    gap: 2px !important;
+}
+
+.lcd-group-bar {
+    width: 20px !important;
+    border-radius: 1.5px 1.5px 0 0 !important;
+}
+
+@media (max-width: 1100px) {
+    .lcd-chart-row {
+        grid-template-columns: 1fr !important;
+    }
+}
+
+
+.lcd-chart-row.lcd-chart-full {
+    grid-template-columns: 1fr !important;
+}
+
+.lcd-chart-full .lcd-chart {
+    height: 214px !important;
+}
+
+/* keep thin layers (e.g. logistics) visible under the white separator */
+.lcd-stack-seg {
+    min-height: 2px;
+}
+
+
+/* =========================================================
+   COST PER UNIT BY CTH | LANDED COST BY SUPPLIER (tables)
+   Template table styles (native sizes match the reference on
+   screen in the portal). !important so the theme can't win.
+   ========================================================= */
+
+.lcd-tbl-row {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+    margin: 12px 0 !important;
+    align-items: stretch !important;
+}
+
+.lcd-tbl-row,
+.lcd-tbl-row *,
+.lcd-build-card,
+.lcd-build-card * {
+    box-sizing: border-box;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.lcd-tbl-row .lcd-mono {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace !important;
+    font-variant-numeric: tabular-nums;
+}
+
+.lcd-tbl-card,
+.lcd-build-card {
+    min-width: 0;
+    padding: 13px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 2px rgba(15, 20, 25, 0.05), 0 1px 3px rgba(15, 20, 25, 0.04) !important;
+}
+
+.lcd-build-card {
+    margin: 12px 0 !important;
+}
+
+.lcd-tbl-title {
+    font-size: 12.5px !important;
+    font-weight: 650 !important;
+    color: #0F1419 !important;
+}
+
+.lcd-tbl-intro {
+    margin: 2px 0 11px !important;
+    font-size: 10.5px !important;
+    line-height: 1.5 !important;
+    color: #8A94A6 !important;
+}
+
+.lcd-tbl-wrap {
+    overflow-x: auto;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 8px !important;
+}
+
+.lcd-tbl {
+    width: 100%;
+    margin: 0 !important;
+    border-collapse: collapse !important;
+    font-size: 12px !important;
+}
+
+.lcd-tbl th {
+    padding: 8px 10px !important;
+    background: #F7F9FC !important;
+    border: 0 !important;
+    border-bottom: 1px solid #E1E6EE !important;
+    color: #5F6B7C !important;
+    font-size: 10.5px !important;
+    font-weight: 650 !important;
+    letter-spacing: 0.04em !important;
+    text-align: left !important;
+    text-transform: uppercase !important;
+    white-space: nowrap;
+}
+
+.lcd-tbl th.num,
+.lcd-tbl td.num {
+    text-align: right !important;
+    font-variant-numeric: tabular-nums;
+}
+
+.lcd-tbl td {
+    padding: 7px 10px !important;
+    border: 0 !important;
+    border-bottom: 1px solid #EDF1F6 !important;
+    color: #2B333D !important;
+    white-space: nowrap;
+    vertical-align: middle !important;
+}
+
+.lcd-tbl tbody tr:hover td {
+    background: #EDF1F6 !important;
+}
+
+.lcd-tbl tbody tr:last-child td {
+    border-bottom: 0 !important;
+}
+
+/* long supplier names end in "…" */
+.lcd-tbl td.lcd-name {
+    max-width: 210px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.lcd-faint {
+    color: #8A94A6 !important;
+}
+
+.lcd-lfl {
+    font-size: 10.5px !important;
+    font-weight: 650 !important;
+}
+
+.lcd-lfl-down { color: #166F4D !important; }
+.lcd-lfl-up   { color: #B7332B !important; }
+.lcd-lfl-flat,
+.lcd-lfl-na   { color: #8A94A6 !important; }
+
+.lcd-tbl-note {
+    margin-top: 8px !important;
+    font-size: 10.5px !important;
+    line-height: 1.5 !important;
+    color: #8A94A6 !important;
+}
+
+/* =========================================================
+   CHARGE BUILD-UP - donut + priced legend
+   ========================================================= */
+
+.lcd-build-body {
+    display: flex !important;
+    align-items: center !important;
+    gap: 26px !important;
+}
+
+.lcd-donut {
+    position: relative;
+    flex: 0 0 auto;
+    width: 96px !important;
+    height: 96px !important;
+}
+
+.lcd-donut svg {
+    display: block;
+}
+
+.lcd-donut-seg {
+    cursor: pointer;
+    transition: opacity 0.15s ease;
+}
+
+.lcd-build-body.has-selection .lcd-donut-seg {
+    opacity: 0.3;
+}
+
+.lcd-build-body.has-selection .lcd-donut-seg.on {
+    opacity: 1;
+}
+
+.lcd-donut-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.lcd-donut-total {
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    line-height: 15px !important;
+    color: #0F1419 !important;
+    white-space: nowrap;
+}
+
+.lcd-donut-unit {
+    font-size: 8.5px !important;
+    line-height: 10px !important;
+    color: #8A94A6 !important;
+}
+
+.lcd-build-legend {
+    flex: 0 1 420px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.lcd-build-row {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    padding: 2px 4px !important;
+    border-radius: 4px !important;
+    font-size: 11.5px !important;
+    line-height: 18px !important;
+    color: #2B333D !important;
+    cursor: pointer;
+    outline: none;
+}
+
+.lcd-build-row:hover,
+.lcd-build-row.on {
+    background: #EDF1F6 !important;
+}
+
+.lcd-build-body.has-selection .lcd-build-row:not(.on) {
+    opacity: 0.5;
+}
+
+.lcd-build-swatch {
+    flex: 0 0 auto;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+}
+
+.lcd-build-name {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.lcd-build-value {
+    flex: 0 0 auto;
+    font-weight: 700 !important;
+    color: #0F1419 !important;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1100px) {
+    .lcd-tbl-row {
+        grid-template-columns: 1fr !important;
+    }
+}
+
+
+/* =========================================================
+   MEASURE DEFINITIONS AND STATUTORY BASIS
+   Reference design sizes x0.78. !important so the theme can't win.
+   ========================================================= */
+
+.lcd-def-card {
+    margin: 12px 0 !important;
+    padding: 16px 16px 14px 16px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E3E7EE !important;
+    border-radius: 8px !important;
+    box-sizing: border-box;
+}
+
+.lcd-def-card * {
+    box-sizing: border-box;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Helvetica, Arial, sans-serif !important;
+}
+
+.lcd-def-title {
+    margin-bottom: 9px !important;
+    font-size: 10.5px !important;
+    font-weight: 700 !important;
+    letter-spacing: 1px !important;
+    color: #1F2937 !important;
+}
+
+.lcd-def-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px !important;
+}
+
+.lcd-def-row {
+    display: grid !important;
+    grid-template-columns: 148px minmax(0, 1fr) !important;
+    gap: 12px !important;
+}
+
+.lcd-def-term {
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    line-height: 18px !important;
+    color: #111827 !important;
+}
+
+.lcd-def-text {
+    font-size: 11.5px !important;
+    line-height: 18px !important;
+    color: #4B5565 !important;
+}
+
+.lcd-def-text strong {
+    font-weight: 700 !important;
+    color: #111827 !important;
+}
+
+.lcd-def-note {
+    margin-top: 12px !important;
+    padding: 9px 11px !important;
+    background: #FDF6E7 !important;
+    border: 1px solid #F0D9A8 !important;
+    border-radius: 6px !important;
+    font-size: 10.5px !important;
+    line-height: 17px !important;
+    color: #8F5A06 !important;
+}
+
+.lcd-def-note strong {
+    font-weight: 700 !important;
+    color: #7A4C05 !important;
+}
+
+@media (max-width: 700px) {
+    .lcd-def-row {
+        grid-template-columns: 1fr !important;
+        gap: 0 !important;
+    }
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id/>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Landed cost</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.agent,x_satr_project_a_0.special agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.admin,x_satr_project_a_0.KAM,x_satr_project_a_0.Customer Support,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+    // ============================================================
+    // LANDED COST - SCORE CARDS (sys_id 85c6e3e0937b8310a36507dbd7373c80)
+    // Embedded in the Import Export Tracker widget's Landed Cost tab.
+    //
+    // Values are design placeholders - they will be connected to
+    // the backend in the next step.
+    //
+    // dot   : blue | teal         (small square before the label)
+    // tone  : amber | green | grey | red (colour of the big value)
+    // trend : { direction: up | down (arrow),
+    //           tone: good (green) | bad (red), value, text }
+    // ============================================================
+
+    data.cards = [
+        {
+            key: 'totalLanded',
+            label: 'Total landed cost',
+            dot: 'blue',
+            value: '₹65.23 Cr',
+            sub: '142 Bills of Entry',
+            trend: { direction: 'down', tone: 'bad', value: '17%', text: 'vs prior 30 days' }
+        },
+        {
+            key: 'landedMultiple',
+            label: 'Landed cost ÷ assessable value',
+            value: '1.29×',
+            sub: 'Every ₹100 of goods costs ₹129 to land'
+        },
+        {
+            key: 'dutyIgst',
+            label: 'Duty and IGST',
+            value: '₹14.10 Cr',
+            sub: '21.6% of landed cost'
+        },
+        {
+            key: 'logistics',
+            label: 'Logistics and brokerage',
+            tone: 'amber',
+            value: '₹75.23 L',
+            sub: '1.2% of landed cost'
+        },
+        {
+            key: 'avgPerShipment',
+            label: 'Average per shipment',
+            value: '₹45.93 L',
+            sub: 'Across the filtered set'
+        }
+    ];
+
+    // ============================================================
+    // LANDED COST COMPOSITION BY MONTH (design placeholders -
+    // monthly totals from the template's demo data). Amounts in
+    // rupees; the server works out each bar's height as a % of
+    // the y-axis maximum.
+    // ============================================================
+
+    function lakh(v) {
+        return '\u20B9' + (v / 100000).toFixed(2) + ' L';
+    }
+
+    function crore(v) {
+        return '\u20B9' + (v / 10000000).toFixed(2) + ' Cr';
+    }
+
+    function buildChart(cfg) {
+        var months = [];
+        for (var i = 0; i < cfg.labels.length; i++) {
+            var values = [];
+            for (var s = 0; s < cfg.series.length; s++) {
+                var v = cfg.series[s].values[i] || 0;
+                values.push({
+                    raw: v,
+                    pct: Math.min(100, v / cfg.max * 100),
+                    display: cfg.fmt(v)
+                });
+            }
+            months.push({ label: cfg.labels[i], values: values });
+        }
+        var ticks = [];
+        for (var t = 0; t < cfg.ticks.length; t++) {
+            ticks.push({ pct: cfg.ticks[t] / cfg.max * 100, label: cfg.tickLabel(cfg.ticks[t]) });
+        }
+        return {
+            key: cfg.key,
+            tag: cfg.tag || '',
+            title: cfg.title,
+            intro: cfg.intro,
+            mode: cfg.mode,
+            series: cfg.series.map(function(x) { return { name: x.name, color: x.color }; }),
+            ticks: ticks,
+            months: months
+        };
+    }
+
+    data.compositionChart = buildChart({
+        key: 'landedComposition',
+        tag: 'IMPORT',
+        title: 'Landed cost composition by month',
+        intro: 'Assessable value + customs duty + IGST + logistics and brokerage charges. IGST is shown because it is a cash outflow at import even though it is creditable \u2014 the credit lands in a later period.',
+        mode: 'stack',
+        labels: ["Apr 26", "May 26", "Jun 26", "Jul 26", "Aug 26"],
+        series: [
+            { name: 'Assessable value',      color: '#2F6FD0', values: [69762824, 58377103, 106594107, 170325314, 98691939] },
+            { name: 'Customs duty',          color: '#C3413A', values: [4788591, 5134091, 7036355, 15034676, 7996618] },
+            { name: 'IGST (creditable)',     color: '#54687D', values: [13815356, 12170151, 20777639, 34268649, 19974002] },
+            { name: 'Logistics & brokerage', color: '#C77A15', values: [1249306, 959121, 1428283, 1741039, 2145057] }
+        ],
+        max: 300000000,
+        ticks: [0, 100000000, 200000000, 300000000],
+        tickLabel: function(v) { return v ? '\u20B9' + (v / 10000000).toFixed(1) + 'Cr' : '\u20B90L'; },
+        fmt: crore
+    });
+
+    // ============================================================
+    // COST PER UNIT BY CTH | LANDED COST BY SUPPLIER (design
+    // placeholders). lfl = like-for-like vs the preceding period:
+    // dir down (green) | up (red) | flat (grey) | na (no match)
+    // ============================================================
+
+    data.tables = [
+        {
+            key: 'costPerUnit',
+            title: 'Cost per unit by CTH',
+            intro: 'Landed cost \u00F7 quantity, against the preceding period. This is where a supplier price rise or a bad freight lane shows up first.',
+            cols: [
+                { key: 'cth',     title: 'CTH' },
+                { key: 'lines',   title: 'Lines',          num: true },
+                { key: 'landed',  title: 'Landed \u20B9', num: true },
+                { key: 'perUnit', title: 'Landed / unit',  num: true },
+                { key: 'lfl',     title: 'Like-for-like',  num: true }
+            ],
+            rows: [
+                { cth: '39269099', lines: 23, landed: '\u20B96.01 Cr', perUnit: '\u20B9158', uom: 'KGS', lfl: { dir: 'down', value: '2.1%' } },
+                { cth: '84821011', lines: 23, landed: '\u20B96.00 Cr', perUnit: '\u20B95,077', uom: 'NOS', lfl: { dir: 'flat', value: '0.2%' } },
+                { cth: '73079990', lines: 27, landed: '\u20B95.76 Cr', perUnit: '\u20B9642', uom: 'KGS', lfl: { dir: 'down', value: '6.9%' } },
+                { cth: '85299090', lines: 23, landed: '\u20B95.58 Cr', perUnit: '\u20B91,258', uom: 'NOS', lfl: { dir: 'up', value: '8.0%' } },
+                { cth: '85444299', lines: 20, landed: '\u20B94.64 Cr', perUnit: '\u20B94,457', uom: 'NOS', lfl: { dir: 'na', value: '' } },
+                { cth: '84139190', lines: 21, landed: '\u20B94.11 Cr', perUnit: '\u20B92,265', uom: 'NOS', lfl: { dir: 'down', value: '3.9%' } },
+                { cth: '87089900', lines: 21, landed: '\u20B94.07 Cr', perUnit: '\u20B9488', uom: 'NOS', lfl: { dir: 'flat', value: '0.9%' } },
+                { cth: '85369090', lines: 18, landed: '\u20B93.79 Cr', perUnit: '\u20B91,611', uom: 'NOS', lfl: { dir: 'flat', value: '0.5%' } },
+                { cth: '72269900', lines: 26, landed: '\u20B93.67 Cr', perUnit: '\u20B9252', uom: 'KGS', lfl: { dir: 'na', value: '' } },
+                { cth: '85423100', lines: 21, landed: '\u20B93.43 Cr', perUnit: '\u20B92,117', uom: 'NOS', lfl: { dir: 'up', value: '2.5%' } },
+                { cth: '84663000', lines: 22, landed: '\u20B93.40 Cr', perUnit: '\u20B94,764', uom: 'NOS', lfl: { dir: 'up', value: '3.7%' } },
+                { cth: '85340000', lines: 22, landed: '\u20B93.28 Cr', perUnit: '\u20B91,254', uom: 'NOS', lfl: { dir: 'down', value: '1.2%' } }
+            ],
+            note: 'Like-for-like compares the last 60 days against the preceding 60 within matched CTH\u2013supplier pairs, weighted by value. It does not move when your product mix moves.'
+        },
+        {
+            key: 'bySupplier',
+            title: 'Landed cost by supplier',
+            intro: 'Period on period. A rising landed cost on flat assessable value is a logistics problem, not a price problem.',
+            cols: [
+                { key: 'supplier',   title: 'Supplier' },
+                { key: 'assessable', title: 'Assessable',     num: true },
+                { key: 'logistics',  title: 'Logistics',      num: true },
+                { key: 'landed',     title: 'Landed \u20B9', num: true },
+                { key: 'lfl',        title: 'Like-for-like',  num: true }
+            ],
+            rows: [
+                { supplier: 'Ningbo Kaiyuan Components Ltd', assessable: '\u20B98.88 Cr', logistics: '\u20B97.04 L', landed: '\u20B911.60 Cr', lfl: { dir: 'up', value: '2.0%' } },
+                { supplier: 'Lindau Feinmechanik AG', assessable: '\u20B95.01 Cr', logistics: '\u20B92.10 L', landed: '\u20B96.63 Cr', lfl: { dir: 'flat', value: '0.7%' } },
+                { supplier: 'Suzhou Weiming Electronics Co.', assessable: '\u20B94.60 Cr', logistics: '\u20B95.41 L', landed: '\u20B96.09 Cr', lfl: { dir: 'up', value: '1.5%' } },
+                { supplier: 'Dongguan Sanhe Metal Works', assessable: '\u20B94.13 Cr', logistics: '\u20B95.83 L', landed: '\u20B95.51 Cr', lfl: { dir: 'na', value: '' } },
+                { supplier: 'Kobayashi Seiki KK', assessable: '\u20B92.99 Cr', logistics: '\u20B93.82 L', landed: '\u20B93.88 Cr', lfl: { dir: 'up', value: '1.9%' } },
+                { supplier: 'Daeyang Electronics Co.', assessable: '\u20B92.75 Cr', logistics: '\u20B94.11 L', landed: '\u20B93.42 Cr', lfl: { dir: 'up', value: '7.5%' } },
+                { supplier: 'Tokai Bearing KK', assessable: '\u20B92.33 Cr', logistics: '\u20B93.53 L', landed: '\u20B92.95 Cr', lfl: { dir: 'down', value: '3.9%' } },
+                { supplier: 'Fratelli Meccanica S.p.A.', assessable: '\u20B92.17 Cr', logistics: '\u20B92.67 L', landed: '\u20B92.83 Cr', lfl: { dir: 'down', value: '2.0%' } },
+                { supplier: 'Southern Cross Alloys Pty Ltd', assessable: '\u20B92.17 Cr', logistics: '\u20B94.42 L', landed: '\u20B92.75 Cr', lfl: { dir: 'up', value: '5.3%' } },
+                { supplier: 'Weissmann Komponenten GmbH', assessable: '\u20B91.83 Cr', logistics: '\u20B91.87 L', landed: '\u20B92.37 Cr', lfl: { dir: 'na', value: '' } },
+                { supplier: 'Verona Idraulica S.r.l.', assessable: '\u20B91.78 Cr', logistics: '\u20B91.71 L', landed: '\u20B92.30 Cr', lfl: { dir: 'na', value: '' } },
+                { supplier: 'Nishimura Industrial Co., Ltd', assessable: '\u20B91.57 Cr', logistics: '\u20B91.44 L', landed: '\u20B91.94 Cr', lfl: { dir: 'up', value: '2.5%' } }
+            ],
+            note: 'A supplier rising here on flat assessable value is a logistics problem. Rising on both is a price problem \u2014 take it to the next commercial review.'
+        }
+    ];
+
+
+    // ============================================================
+    // CHARGE BUILD-UP (design placeholders). amount = rupees; the
+    // server works out each donut arc (radius 40, small white gap).
+    // ============================================================
+
+    function chargeSegments(list) {
+        var total = 0;
+        for (var i = 0; i < list.length; i++) {
+            total += list[i].amount;
+        }
+        var circ = 2 * Math.PI * 40;
+        var gapLen = 1.2;
+        var start = 0;
+        return list.map(function(x) {
+            var len = total ? x.amount / total * circ : 0;
+            var dash = Math.max(0.6, len - gapLen);
+            var seg = {
+                key: x.key,
+                name: x.name,
+                color: x.color,
+                amount: x.amount,
+                display: x.display,
+                dash: dash.toFixed(2),
+                gap: (circ - dash).toFixed(2),
+                offset: (-start).toFixed(2)
+            };
+            start += len;
+            return seg;
+        });
+    }
+
+    data.buildUp = {
+        title: 'Charge build-up',
+        intro: 'Where every rupee of landed cost goes. Click a component to see it against the shipments carrying it.',
+        total: '\u20B965.23 Cr',
+        unit: 'landed',
+        segments: chargeSegments([
+            { key: 'av',        name: 'Assessable value (Section 14)', color: '#2F6FD0', amount: 503800000, display: '\u20B950.38 Cr' },
+            { key: 'duty',      name: 'Customs duty',                  color: '#C3413A', amount: 40000000,  display: '\u20B94.00 Cr' },
+            { key: 'igst',      name: 'IGST \u2014 creditable',       color: '#54687D', amount: 101000000, display: '\u20B910.10 Cr' },
+            { key: 'terminal',  name: 'Terminal handling',             color: '#C77A15', amount: 2135000,   display: '\u20B921.35 L' },
+            { key: 'inland',    name: 'Inland transport',              color: '#7256C8', amount: 3522000,   display: '\u20B935.22 L' },
+            { key: 'brokerage', name: 'Brokerage \u2014 Cargomen',    color: '#0B8F8A', amount: 1197000,   display: '\u20B911.97 L' },
+            { key: 'demurrage', name: 'Demurrage & detention',         color: '#B7332B', amount: 63500,     display: '\u20B963,500' },
+            { key: 'other',     name: 'Other charges',                 color: '#B93F70', amount: 604000,    display: '\u20B96.04 L' }
+        ])
+    };
+
+
+    // ============================================================
+    // MEASURE DEFINITIONS AND STATUTORY BASIS (text from the design)
+    // bold / textAfter: optional bold phrase inside a definition
+    // ============================================================
+
+    data.definitions = {
+        title: 'MEASURE DEFINITIONS AND STATUTORY BASIS',
+        items: [
+            { term: 'Assessable value', text: 'Transaction value under Section 14, Customs Act 1962, read with the Customs Valuation (Determination of Value of Imported Goods) Rules 2007. Freight and insurance added under Rule 10(2) where the term of delivery is FOB / FCA / EXW.', bold: '', textAfter: '' },
+            { term: 'Duty paid', text: 'BCD + Social Welfare Surcharge (Section 110, Finance Act 2018) + AIDC (Section 124, Finance Act 2021) + Anti-Dumping Duty. ', bold: 'IGST is excluded', textAfter: ' from duty spend \u2014 it is creditable under Section 16, CGST Act 2017. It is added back in the Landed Cost view because it is a cash outflow at the time of import.' },
+            { term: 'Landed cost', text: 'Assessable value + duty + IGST + terminal handling + inland transport + brokerage + demurrage. Cost per unit uses the declared quantity on the Bill of Entry line.', bold: '', textAfter: '' },
+            { term: 'Duty due date', text: 'Section 47(2) \u2014 the end of the day following the day of return of the Bill of Entry for payment. Deferred Payment of Import Duty Rules 2016 apply the fortnightly cycle for eligible importers.', bold: '', textAfter: '' },
+            { term: 'Turnaround', text: 'Import: documents received \u2192 Out of Charge (Section 47). Export: documents received \u2192 Let Export Order (Section 51). Median, excluding shipments still in the pipeline.', bold: '', textAfter: '' },
+            { term: 'Preferential duty forgone', text: 'MFN BCD grossed for SWS at 10% on FTA / CEPA-eligible lines cleared at MFN for want of a valid Certificate of Origin.', bold: '', textAfter: '' },
+            { term: 'Export incentives', text: 'All Industry Rate drawback under the Customs (N.T.) drawback schedule plus RoDTEP at the rate notified in Appendix 4R, FTP 2023. Tracked accrued \u2192 sanctioned \u2192 credited.', bold: '', textAfter: '' },
+            { term: 'Benchmark', text: 'Median turnaround across Cargomen\'s book at the same port and in the same direction, anonymised. Shown for context, not as a service commitment.', bold: '', textAfter: '' }
+        ],
+        noteLead: 'Demonstration dataset.',
+        note: 'Entity, supplier, buyer, container and shipment identifiers are fictional and generated for this prototype. Exemption and FTA notification references (50/2017-Cus, 69/2011-Cus, 152/2009-Cus, 46/2011-Cus, 22/2022-Cus, 62/2022-Cus, 45/2017-Cus) and the case and circular references above are genuine; anti-dumping rates, drawback rates, Product Specific Rules and brokerage charges shown are illustrative and must be re-validated against the live CBIC and DGFT corpus before any production use. Replace the DATA constant with a live ICEGATE / ERP extract to productionise \u2014 the column contract is documented in the accompanying design note.'
+    };
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-05 05:14:24</sys_created_on>
+        <sys_id>85c6e3e0937b8310a36507dbd7373c80</sys_id>
+        <sys_mod_count>5</sys_mod_count>
+        <sys_name>Landed cost</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_85c6e3e0937b8310a36507dbd7373c80</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-11 04:10:39</sys_updated_on>
+        <template><![CDATA[<!-- Reference design font (Inter) -->
+<link rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@500;600&amp;display=swap">
+
+<!-- =====================================================
+     LANDED COST - SCORE CARDS
+     Total landed cost | Landed cost ÷ assessable value | Duty and IGST |
+     Logistics and brokerage | Average per shipment
+     ===================================================== -->
+
+<div class="lcd-card-row">
+
+    <div class="lcd-card" ng-repeat="card in data.cards">
+
+        <div class="lcd-label">
+            <span class="lcd-dot lcd-dot-{{card.dot}}" ng-if="card.dot"></span>
+            {{card.label}}
+        </div>
+
+        <div class="lcd-value lcd-tone-{{card.tone}}">
+            {{card.value}}<span class="lcd-unit" ng-if="card.unit">{{card.unit}}</span>
+        </div>
+
+        <div class="lcd-sub">{{card.sub}}</div>
+
+        <div class="lcd-trend" ng-if="card.trend">
+            <span class="lcd-trend-val lcd-trend-{{card.trend.tone}}">
+                {{card.trend.direction === 'up' ? '&#9650;' : '&#9660;'}} {{card.trend.value}}
+            </span>
+            <span class="lcd-trend-text">{{card.trend.text}}</span>
+        </div>
+
+        <div class="lcd-foot" ng-if="card.foot">{{card.foot}}</div>
+
+    </div>
+
+</div>
+
+
+<!-- =====================================================
+     LANDED COST COMPOSITION BY MONTH (stacked, full width)
+     Pure HTML/CSS columns - no chart library needed.
+     ===================================================== -->
+
+<div class="lcd-chart-row lcd-chart-full" ng-if="data.compositionChart">
+
+    <section class="lcd-chart-card" ng-repeat="ch in [data.compositionChart]">
+
+        <div class="lcd-chart-titleline">
+            <span class="lcd-chart-tag" ng-if="ch.tag">{{ch.tag}}</span>
+            <span class="lcd-chart-title">{{ch.title}}</span>
+        </div>
+        <div class="lcd-chart-intro">{{ch.intro}}</div>
+
+        <div class="lcd-legend">
+            <span class="lcd-legend-item" ng-repeat="s in ch.series">
+                <span class="lcd-legend-swatch" ng-style="{ background: s.color }"></span>{{s.name}}
+            </span>
+        </div>
+
+        <div class="lcd-chart">
+            <div class="lcd-chart-y">
+                <span ng-repeat="t in ch.ticks" ng-style="{ bottom: t.pct + '%' }">{{t.label}}</span>
+            </div>
+
+            <div class="lcd-chart-plot">
+                <div class="lcd-chart-gridwrap">
+                    <div class="lcd-chart-grid" ng-repeat="t in ch.ticks" ng-style="{ bottom: t.pct + '%' }"></div>
+                </div>
+
+                <div class="lcd-chart-slot" ng-repeat="m in ch.months">
+
+                    <!-- stacked: one column, segments bottom-up -->
+                    <div class="lcd-chart-bars" ng-if="ch.mode === 'stack'">
+                        <div class="lcd-stack">
+                            <div class="lcd-stack-seg"
+                                 ng-repeat="v in m.values track by $index"
+                                 ng-if="v.pct > 0"
+                                 ng-style="{ height: v.pct + '%', background: ch.series[$index].color }"
+                                 title="{{m.label}} &middot; {{ch.series[$index].name}}: {{v.display}}"></div>
+                        </div>
+                    </div>
+
+                    <!-- grouped: one column per series, side by side -->
+                    <div class="lcd-chart-bars lcd-group" ng-if="ch.mode === 'group'">
+                        <div class="lcd-group-bar"
+                             ng-repeat="v in m.values track by $index"
+                             ng-style="{ height: v.pct + '%', background: ch.series[$index].color }"
+                             title="{{m.label}} &middot; {{ch.series[$index].name}}: {{v.display}}"></div>
+                    </div>
+
+                    <div class="lcd-chart-x">{{m.label}}</div>
+                </div>
+            </div>
+        </div>
+
+    </section>
+
+</div>
+
+
+<!-- =====================================================
+     COST PER UNIT BY CTH | LANDED COST BY SUPPLIER (tables)
+     Like-for-like: green down = cheaper, red up = dearer,
+     grey arrow = flat, n/a = no matched prior period.
+     ===================================================== -->
+
+<div class="lcd-tbl-row" ng-if="data.tables">
+
+    <section class="lcd-tbl-card" ng-repeat="t in data.tables">
+
+        <div class="lcd-tbl-title">{{t.title}}</div>
+        <div class="lcd-tbl-intro">{{t.intro}}</div>
+
+        <div class="lcd-tbl-wrap">
+            <table class="lcd-tbl">
+                <thead>
+                    <tr>
+                        <th ng-repeat="col in t.cols" ng-class="{ 'num': col.num }">{{col.title}}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr ng-repeat="r in t.rows">
+                        <td ng-repeat="col in t.cols" ng-class="{ 'num': col.num, 'lcd-name': col.key === 'supplier' }">
+
+                            <span ng-if="col.key === 'cth'" class="lcd-mono">{{r.cth}}</span>
+
+                            <span ng-if="col.key === 'supplier'" title="{{r.supplier}}">{{r.supplier}}</span>
+
+                            <span ng-if="col.key === 'perUnit'">{{r.perUnit}} <span class="lcd-faint">/ {{r.uom}}</span></span>
+
+                            <span ng-if="col.key === 'lfl'" class="lcd-lfl lcd-lfl-{{r.lfl.dir}}">
+                                <span ng-if="r.lfl.dir === 'na'">n/a</span>
+                                <span ng-if="r.lfl.dir !== 'na'">{{r.lfl.dir === 'up' ? '&#9650;' : (r.lfl.dir === 'down' ? '&#9660;' : '&rarr;')}} {{r.lfl.value}}</span>
+                            </span>
+
+                            <span ng-if="['cth','supplier','perUnit','lfl'].indexOf(col.key) === -1">{{r[col.key]}}</span>
+
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="lcd-tbl-note">{{t.note}}</div>
+
+    </section>
+
+</div>
+
+
+<!-- =====================================================
+     CHARGE BUILD-UP (donut + priced legend)
+     Click a component to highlight it (click again to clear).
+     ===================================================== -->
+
+<section class="lcd-build-card" ng-if="data.buildUp">
+
+    <div class="lcd-tbl-title">{{data.buildUp.title}}</div>
+    <div class="lcd-tbl-intro">{{data.buildUp.intro}}</div>
+
+    <div class="lcd-build-body" ng-class="{ 'has-selection': c.selectedCharge }">
+
+        <div class="lcd-donut">
+            <svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true">
+                <circle cx="50" cy="50" r="40" fill="none" stroke="#EEF1F5" stroke-width="17"></circle>
+                <circle ng-repeat="seg in data.buildUp.segments"
+                        class="lcd-donut-seg"
+                        ng-class="{ 'on': c.selectedCharge === seg.key }"
+                        cx="50" cy="50" r="40" fill="none" stroke-width="17"
+                        ng-attr-stroke="{{seg.color}}"
+                        ng-attr-stroke-dasharray="{{seg.dash}} {{seg.gap}}"
+                        ng-attr-stroke-dashoffset="{{seg.offset}}"
+                        transform="rotate(-90 50 50)"
+                        ng-click="c.selectCharge(seg.key)">
+                    <title>{{seg.name}}: {{seg.display}}</title>
+                </circle>
+            </svg>
+            <div class="lcd-donut-center">
+                <div class="lcd-donut-total">{{data.buildUp.total}}</div>
+                <div class="lcd-donut-unit">{{data.buildUp.unit}}</div>
+            </div>
+        </div>
+
+        <div class="lcd-build-legend">
+            <div class="lcd-build-row"
+                 ng-repeat="seg in data.buildUp.segments"
+                 ng-class="{ 'on': c.selectedCharge === seg.key }"
+                 ng-click="c.selectCharge(seg.key)"
+                 role="button"
+                 tabindex="0">
+                <span class="lcd-build-swatch" ng-style="{ background: seg.color }"></span>
+                <span class="lcd-build-name">{{seg.name}}</span>
+                <span class="lcd-build-value">{{seg.display}}</span>
+            </div>
+        </div>
+
+    </div>
+
+</section>
+
+
+<!-- =====================================================
+     MEASURE DEFINITIONS AND STATUTORY BASIS
+     ===================================================== -->
+
+<section class="lcd-def-card" ng-if="data.definitions">
+
+    <div class="lcd-def-title">{{data.definitions.title}}</div>
+
+    <div class="lcd-def-list">
+        <div class="lcd-def-row" ng-repeat="d in data.definitions.items">
+            <div class="lcd-def-term">{{d.term}}</div>
+            <div class="lcd-def-text">{{d.text}}<strong ng-if="d.bold">{{d.bold}}</strong>{{d.textAfter}}</div>
+        </div>
+    </div>
+
+    <div class="lcd-def-note" ng-if="data.definitions.note">
+        <strong>{{data.definitions.noteLead}}</strong> {{data.definitions.note}}
+    </div>
+
+</section>
+]]></template>
+    </sp_widget>
+</record_update>

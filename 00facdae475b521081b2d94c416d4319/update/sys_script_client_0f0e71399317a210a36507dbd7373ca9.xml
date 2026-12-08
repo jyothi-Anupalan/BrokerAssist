@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description>Calculate the freight amount when Currency is changed  according to the freight currency</description>
+        <field>freight_currency</field>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Freight amount on change of currency(ET)</name>
+        <order/>
+        <script><![CDATA[function onChange(control, oldValue, newValue, isLoading, isTemplate) {
+    if (isLoading || newValue === '') return;
+
+    // Skip if this currency was auto-set from invoice
+    if (g_form.getValue('freight_currency_auto_set') === 'true') {
+        g_form.setValue('freight_currency_auto_set', ''); // reset the flag
+        return; // skip calculation for auto-populated change
+    }
+
+    // Show Export Rate for freight currency
+    g_form.getReference('freight_currency', function(response) {
+        var exchange_rate = parseFloat(response.u_rate_export || 0);
+        g_form.showFieldMsg('freight_currency', 'Export Rate: ' + exchange_rate, 'info');
+        setTimeout(function() {
+            g_form.hideFieldMsg('freight_currency', true);
+        }, 10000);
+    });
+
+    var productValue = parseFloat(g_form.getValue('product_value') || 0);
+    var invoiceCurrency = g_form.getValue('invoice_currency');
+    var freightRate = parseFloat(g_form.getValue('freight_rate') || 0);
+
+    if (!freightRate || freightRate <= 0) {
+        return;
+    }
+
+    var freightCurrency = g_form.getValue('freight_currency');
+    var transaction = g_form.getValue('export_transaction');
+
+    var gaFreight = new GlideAjax('LoadDetails');
+    gaFreight.addParam('sysparm_name', 'calculateF_I_Export');
+    gaFreight.addParam('sysparm_invoice', productValue);
+    gaFreight.addParam('sysparm_invoiceCurrency', invoiceCurrency);
+    gaFreight.addParam('sysparm_currency', freightCurrency);
+    gaFreight.addParam('sysparm_rate', freightRate);
+    gaFreight.addParam('sysparm_transaction', transaction);
+
+    gaFreight.getXMLAnswer(function(response) {
+        if (response) {
+            g_form.setValue('freight_amount', response);
+        }
+    });
+}
+]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-12 05:55:47</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>0f0e71399317a210a36507dbd7373ca9</sys_id>
+        <sys_mod_count>15</sys_mod_count>
+        <sys_name>Freight amount on change of currency(ET)</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_0f0e71399317a210a36507dbd7373ca9</sys_update_name>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-09-18 10:21:46</sys_updated_on>
+        <table>x_satr_project_a_0_export_invoice</table>
+        <type>onChange</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

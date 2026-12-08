@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>false</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>sys_attachment</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>import transcation</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /* null when async */) {
+
+    // --------------------------------------------------
+    // STEP 1: Make sure the attachment belongs to Task
+    // --------------------------------------------------
+
+    var taskTable = 'x_satr_project_a_0_import_transaction_task';
+
+    if (current.getValue('table_name') != taskTable) {
+        return;
+    }
+
+
+    // --------------------------------------------------
+    // STEP 2: Get the Task record
+    // --------------------------------------------------
+
+    var taskSysId = current.getValue('table_sys_id');
+
+    if (!taskSysId) {
+        gs.error(
+            'Task Attachment BR | Task Sys ID is empty.'
+        );
+        return;
+    }
+
+
+    var taskGR = new GlideRecord(taskTable);
+
+    if (!taskGR.get(taskSysId)) {
+
+        gs.error(
+            'Task Attachment BR | Task not found. ' +
+            'Task Sys ID=' + taskSysId
+        );
+
+        return;
+    }
+
+
+    // --------------------------------------------------
+    // STEP 3: Get Transaction from Task
+    // --------------------------------------------------
+
+    var transactionSysId = taskGR.getValue('transaction');
+
+    if (!transactionSysId) {
+
+        gs.error(
+            'Task Attachment BR | Transaction is empty. ' +
+            'Task=' + taskGR.getDisplayValue('number')
+        );
+
+        return;
+    }
+
+
+    // --------------------------------------------------
+    // STEP 4: Get Transaction record
+    // --------------------------------------------------
+
+    var transactionGR = new GlideRecord(
+        'x_satr_project_a_0_transaction'
+    );
+
+    if (!transactionGR.get(transactionSysId)) {
+
+        gs.error(
+            'Task Attachment BR | Transaction not found. ' +
+            'Transaction Sys ID=' + transactionSysId
+        );
+
+        return;
+    }
+
+
+    // --------------------------------------------------
+    // STEP 5: Get attachment details
+    // --------------------------------------------------
+
+    var fileName = current.getValue('file_name');
+    var contentType = current.getValue('content_type');
+
+
+    // --------------------------------------------------
+    // STEP 6: Get the uploaded attachment content
+    // --------------------------------------------------
+
+    try {
+
+        var gsa = new GlideSysAttachment();
+
+        var contentStream = gsa.getContentStream(
+            current.getUniqueValue()
+        );
+
+
+        // --------------------------------------------------
+        // STEP 7: Write ONLY this attachment
+        // to the Transaction
+        // --------------------------------------------------
+
+        var newAttachmentSysId = gsa.writeContentStream(
+            transactionGR,
+            fileName,
+            contentType,
+            contentStream
+        );
+
+
+        // --------------------------------------------------
+        // STEP 8: Log success
+        // --------------------------------------------------
+
+        gs.info(
+            'Task Attachment BR | Attachment copied successfully. ' +
+            'File=' + fileName +
+            ' | Task=' + taskGR.getDisplayValue('number') +
+            ' | Transaction=' +
+            transactionGR.getDisplayValue('number') +
+            ' | New Attachment Sys ID=' +
+            newAttachmentSysId
+        );
+
+
+    } catch (ex) {
+
+        gs.error(
+            'Task Attachment BR | Attachment copy failed. ' +
+            'File=' + fileName +
+            ' | Task=' + taskGR.getDisplayValue('number') +
+            ' | Transaction=' +
+            transactionGR.getDisplayValue('number') +
+            ' | Error=' + ex
+        );
+    }
+
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-05 07:26:00</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>9f656d072bcf4f1035c0fedfce91bf66</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>import transcation</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_9f656d072bcf4f1035c0fedfce91bf66</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-05 07:26:00</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=9f656d072bcf4f1035c0fedfce91bf66"/>
+</record_update>

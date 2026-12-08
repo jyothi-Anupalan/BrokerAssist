@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sysevent_in_email_action">
+    <sysevent_in_email_action action="INSERT_OR_UPDATE">
+        <action>record_action</action>
+        <active>true</active>
+        <assignment_operator/>
+        <condition_script/>
+        <description/>
+        <event_name>email.read</event_name>
+        <filter_condition table="sys_email">subjectSTARTSWITHBill of entry pending for query reply^EQ<item endquery="false" field="subject" goto="false" newquery="false" operator="STARTSWITH" or="false" value="Bill of entry pending for query reply"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <from/>
+        <name>Inbound Action for BoE pending query </name>
+        <order>10</order>
+        <reply_email/>
+        <required_roles/>
+        <script><![CDATA[(function runAction(/*GlideRecord*/ current, /*GlideRecord*/ event, /*EmailWrapper*/ email, /*ScopedEmailLogger*/ logger, /*EmailClassifier*/ classifier) {
+
+	gs.info("[Inbound Email] Action triggered.");
+
+    var body = email.body_text || email.body_html || '';
+    var subject = email.subject || '';
+    var beNumber = null;
+
+    // Extract BE number from subject or body
+    var match = subject.match(/\b\d+\b/) || body.match(/\b\d+\b/);
+    if (match && match[0]) {
+        beNumber = match[0].toUpperCase();
+        gs.info("[Inbound Email] Found BE number: " + beNumber);
+    } else {
+        gs.info("[Inbound Email] No valid BE number found.");
+        return;
+    }
+
+    // Lookup target transaction record
+    var gr = new GlideRecord('x_satr_project_a_0_transaction');
+    gr.addQuery('be_number', beNumber);
+    gr.query();
+
+    if (gr.next()) {
+        // Update remarks and worknotes and agent_state
+        gr.remarks = "Email received:\n" + body;
+        // gr.worknotes = "Email received:\n" + body;
+		gr.agent_state = 13; // Set to "B/E Query"
+		// gr.customer_state = 8;
+
+		// // === START OF COMPLETED CUSTOMER STATE LOGIC ===
+        //         var defaultState = "18"; // "Draft Request"
+        //         var currentState = "8";  // The state we are setting above
+        //         var completedStates = [];
+                
+        //         if (gr.completed_customer_states) {
+        //             completedStates = gr.completed_customer_states.split(',');
+        //             // Trim spaces just like the BR
+        //             for (var i = 0; i < completedStates.length; i++) {
+        //                 completedStates[i] = completedStates[i].trim();
+        //             }
+        //         }
+                
+        //         // Ensure "Draft Request" is always included
+        //         if (completedStates.indexOf(defaultState) === -1) {
+        //             completedStates.push(defaultState);
+        //         }
+                
+        //         // Add the current state ("8") if not already present
+        //         if (completedStates.indexOf(currentState) === -1) {
+        //             completedStates.push(currentState);
+        //         }
+                
+        //         // Update the field with the new comma-separated list
+        //         gr.completed_customer_states = completedStates.join(',');
+        //         // === END OF COMPLETED CUSTOMER STATE LOGIC ===
+		// gr.setWorkflow(false);
+        gr.update();
+        gs.info("[Inbound Email] Updated transaction record: " + gr.getDisplayValue('number'));
+
+    } else {
+        gs.info("[Inbound Email] No transaction found for BE number: " + beNumber);
+    }
+
+
+})(current, event, email, logger, classifier);]]></script>
+        <stop_processing>true</stop_processing>
+        <sys_class_name>sysevent_in_email_action</sys_class_name>
+        <sys_created_by>harshita.galphade@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-01 05:54:25</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>aa98a55c2ba2e21035c0fedfce91bf05</sys_id>
+        <sys_mod_count>10</sys_mod_count>
+        <sys_name>Inbound Action for BoE pending query </sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sysevent_in_email_action_aa98a55c2ba2e21035c0fedfce91bf05</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-06-17 10:15:27</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <template/>
+        <type>new</type>
+    </sysevent_in_email_action>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>aa98a55c2ba2e21035c0fedfce91bf05</id>
+        <sys_created_by>harshita.galphade@lmteq.com</sys_created_by>
+        <sys_created_on>2025-07-01 05:54:25</sys_created_on>
+        <sys_id>fd5be5102be2e21035c0fedfce91bfa7</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>harshita.galphade@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-07-01 05:54:25</sys_updated_on>
+        <table>sysevent_in_email_action</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

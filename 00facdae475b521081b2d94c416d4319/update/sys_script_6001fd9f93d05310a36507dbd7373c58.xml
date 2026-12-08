@@ -1,0 +1,495 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_invoice_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_invoice_details">transaction_number.type_of_bill_of_entry!=X^EQ<item display_value="Ex-Bond" endquery="false" field="transaction_number.type_of_bill_of_entry" goto="false" newquery="false" operator="!=" or="false" value="X"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Freight and insurance - final check</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[
+(function executeRule(current, previous /*null when async*/) {
+
+    // ===============================================================
+    // CUSTOMS VALUATION RULES
+    // ===============================================================
+
+    var DEFAULT_FREIGHT_RATE = '20';
+
+    var invoiceNo = current.getValue('invoice_number');
+    var fixes = [];
+
+    var isNewRecord = current.operation() == 'insert';
+
+    // ---------------------------------------------------------------
+    // 1. Get Transaction and Incoterm Details
+    // ---------------------------------------------------------------
+
+    var terms = '';
+    var orgRate = '';
+
+    var transactionGR = current.getElement('transaction_number').getRefRecord();
+
+    if (transactionGR && transactionGR.isValidRecord()) {
+
+        terms = transactionGR.getValue('terms_of_invoice') || '';
+
+        var organizationGR =
+            transactionGR.getElement('organization_name').getRefRecord();
+
+        if (organizationGR && organizationGR.isValidRecord()) {
+            orgRate = organizationGR.getValue('insurance_rate') || '';
+        }
+    }
+
+    var known = (
+        terms == 'FOB' ||
+        terms == 'CI' ||
+        terms == 'CF' ||
+        terms == 'CIF'
+    );
+
+    var freightAllowed = !known || terms == 'FOB' || terms == 'CI';
+    var insuranceAllowed = !known || terms == 'FOB' || terms == 'CF';
+
+    // ---------------------------------------------------------------
+    // 2. Set Freight and Insurance Defaults
+    // Defaults only during INSERT
+    // ---------------------------------------------------------------
+
+    var organizationInsuranceRate =
+        parseFloat(orgRate) || 0;
+
+    if (isNewRecord) {
+
+        // FOB: Freight 20% + Organization Insurance Rate
+        if (terms == 'FOB') {
+
+            if (!current.getValue('freight_rate')) {
+                current.setValue('freight_rate', DEFAULT_FREIGHT_RATE);
+                fixes.push('FOB freight rate set to 20%');
+            }
+
+            if (
+                !current.getValue('insurance_rate') &&
+                organizationInsuranceRate > 0
+            ) {
+                current.setValue('insurance_rate', organizationInsuranceRate);
+
+                fixes.push(
+                    'FOB insurance rate set from organization: ' +
+                    organizationInsuranceRate + '%'
+                );
+            }
+        }
+
+        // CI: Freight 20%
+        else if (terms == 'CI') {
+
+            if (!current.getValue('freight_rate')) {
+                current.setValue('freight_rate', DEFAULT_FREIGHT_RATE);
+                fixes.push('CI freight rate set to 20%');
+            }
+        }
+
+        // CF: Organization Insurance Rate
+        else if (terms == 'CF') {
+
+            if (
+                !current.getValue('insurance_rate') &&
+                organizationInsuranceRate > 0
+            ) {
+                current.setValue('insurance_rate', organizationInsuranceRate);
+
+                fixes.push(
+                    'CF insurance rate set from organization: ' +
+                    organizationInsuranceRate + '%'
+                );
+            }
+        }
+
+        // CIF: No default rates
+    }
+
+    // ---------------------------------------------------------------
+    // 3. Detect Manually Cleared Fields
+    // ---------------------------------------------------------------
+
+    function wasManuallyCleared(field) {
+
+        if (isNewRecord || !previous) {
+            return false;
+        }
+
+        return (
+            previous.getValue(field) != '' &&
+            current.getValue(field) == ''
+        );
+    }
+
+    // ---------------------------------------------------------------
+    // 4. Set Currency for Rate-Based Charges
+    // Do not repopulate currency when its field is manually cleared.
+    // ---------------------------------------------------------------
+
+    var RATED = [
+        ['freight_rate', 'freight_currency'],
+        ['insurance_rate', 'insurance_currency'],
+        ['miscellaneous_charges', 'miscellaneous_charges_currenc0']
+    ];
+
+    for (var r = 0; r < RATED.length; r++) {
+
+        var rateValue = parseFloat(current.getValue(RATED[r][0])) || 0;
+        var currencyField = RATED[r][1];
+
+        if (
+            rateValue &&
+            !current.getValue(currencyField) &&
+            !wasManuallyCleared(currencyField)
+        ) {
+
+            current.setValue(
+                currencyField,
+                current.getValue('invoice_currency')
+            );
+
+            fixes.push(currencyField + ' = invoice currency');
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // 5. Invoice Value in INR
+    // ---------------------------------------------------------------
+
+    var exchangeRate =
+        parseFloat(current.getValue('exchange_rate')) || 0;
+
+    var invoiceINR =
+        (parseFloat(current.getValue('invoice_value')) || 0) *
+        exchangeRate;
+
+    // ---------------------------------------------------------------
+    // 6. Currency Conversion Function
+    // ---------------------------------------------------------------
+
+    function inrRate(currencyField) {
+
+        var cur = current.getValue(currencyField);
+
+        if (
+            !cur ||
+            cur == current.getValue('invoice_currency')
+        ) {
+            return exchangeRate;
+        }
+
+        var currencyElement = current.getElement(currencyField);
+
+        if (!currencyElement) {
+            return 0;
+        }
+
+        var currencyGR = currencyElement.getRefRecord();
+
+        if (
+            currencyGR &&
+            currencyGR.isValidRecord() &&
+            currencyGR.isValidField('u_rate_import')
+        ) {
+            return parseFloat(currencyGR.getValue('u_rate_import')) || 0;
+        }
+
+        return 0;
+    }
+
+    // ---------------------------------------------------------------
+    // 7. Set Amount Only When Required
+    // ---------------------------------------------------------------
+
+    function setAmount(amountField, value, label) {
+
+        if (wasManuallyCleared(amountField)) {
+            return;
+        }
+
+        var now = parseFloat(current.getValue(amountField));
+
+        if (
+            isNaN(now) ||
+            Math.abs(now - value) > 0.01
+        ) {
+
+            current.setValue(amountField, value.toFixed(2));
+
+            fixes.push(
+                label + ' ' +
+                (isNaN(now) ? '(empty)' : now) +
+                ' -> ' + value.toFixed(2)
+            );
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // 8. Miscellaneous Charges Calculation
+    // ---------------------------------------------------------------
+
+    var miscRate =
+        parseFloat(current.getValue('miscellaneous_charges')) || 0;
+
+    var miscCurrencyRate =
+        inrRate('miscellaneous_charges_currenc0');
+
+    if (
+        miscRate &&
+        miscCurrencyRate &&
+        !wasManuallyCleared('miscellaneous_charges_amount')
+    ) {
+
+        setAmount(
+            'miscellaneous_charges_amount',
+            invoiceINR * miscRate / 100 / miscCurrencyRate,
+            'misc'
+        );
+    }
+
+    // ---------------------------------------------------------------
+    // 9. Calculate Additional Charges in INR
+    // ---------------------------------------------------------------
+
+    var CHARGES = [
+
+        ['miscellaneous_charges', 'miscellaneous_charges_amount', 'miscellaneous_charges_currenc0'],
+
+        ['brokerage_and_commissions', 'brokerage_and_commissions_amount', 'brokerage_and_commissions_currency'],
+
+        ['cost_of_packing', 'cost_of_packing_amount', 'cost_of_packing_currency'],
+
+        ['cost_of_goods_and_services_rate', 'cost_of_goods_and_services_amount', 'cost_of_goods_and_services_currency'],
+
+        ['value_of_proceeds_which_accrue_rate_in', 'value_of_proceeds_which_accrue_amount', 'value_of_proceeds_which_accrue_currency'],
+
+        ['other_cost_or_payment_rate', 'other_cost_or_payment_amount', 'other_cost_or_payment_currency'],
+
+        ['other_charges_related_to_the_carriage_of_goods', 'other_charges_related_to_the_carriage_of_goods_amount', 'other_charges_related_to_the_carriage_of_goods_currency'],
+
+        ['cost_of_containers', 'cost_of_containers_amount', 'cost_of_containers_currency'],
+
+        ['handling_charges_rate_i', 'handling_charges_amount', 'handling_charges_currency'],
+
+        ['documentation', 'documentation_amount', 'documentation_currency'],
+
+        ['royalties_and_licence_fees_rate', 'royalties_and_licence_fees', 'royalties_and_licence_fees_currency'],
+
+        ['cost_of_warranty_services_rate', 'cost_of_warranty_services_amount', 'cost_of_warranty_services_currency'],
+
+        ['other_charges_rate', 'other_charges_amount', 'other_charges_and_payments_currency']
+    ];
+
+    var chargesINR = 0;
+
+    for (var i = 0; i < CHARGES.length; i++) {
+
+        var c = CHARGES[i];
+
+        if (
+            !current.isValidField(c[1]) ||
+            parseFloat(current.getValue(c[0]))
+        ) {
+            continue;
+        }
+
+        var amount = parseFloat(current.getValue(c[1])) || 0;
+
+        if (amount) {
+
+            var chargeRate = inrRate(c[2]);
+
+            if (chargeRate) {
+                chargesINR += amount * chargeRate;
+            } else {
+                gs.warn(
+                    'Freight/insurance check: invoice ' +
+                    invoiceNo +
+                    ' - no currency conversion rate for ' + c[2]
+                );
+            }
+        }
+    }
+
+    var baseINR = invoiceINR + chargesINR;
+
+    // ---------------------------------------------------------------
+    // 10. Freight / Insurance Rate Calculation
+    // ---------------------------------------------------------------
+
+    function fromRate(rateField, amountField, currencyField, label) {
+
+        if (wasManuallyCleared(amountField)) {
+            return;
+        }
+
+        var rate = parseFloat(current.getValue(rateField)) || 0;
+
+        if (!rate) {
+            return;
+        }
+
+        var curRate = inrRate(currencyField);
+
+        if (!curRate) {
+
+            gs.warn(
+                'Freight/insurance check: invoice ' +
+                invoiceNo +
+                ' - no rate for ' +
+                currencyField +
+                ', ' + label + ' not calculated'
+            );
+
+            return;
+        }
+
+        var calculatedAmount =
+            baseINR * rate / 100 / curRate;
+
+        setAmount(
+            amountField,
+            calculatedAmount,
+            label
+        );
+    }
+
+    if (freightAllowed) {
+
+        fromRate(
+            'freight_rate',
+            'freight_amoun0',
+            'freight_currency',
+            'freight'
+        );
+    }
+
+    if (insuranceAllowed) {
+
+        fromRate(
+            'insurance_rate',
+            'insurance_amoun0',
+            'insurance_currency',
+            'insurance'
+        );
+    }
+
+    // ---------------------------------------------------------------
+    // 11. Calculate Final INR Amounts
+    // ---------------------------------------------------------------
+
+    var INR = [
+
+        ['freight_amoun0', 'freight_currency', 'freight_amount_inr'],
+
+        ['insurance_amoun0', 'insurance_currency', 'insurance_amount_inr'],
+
+        ['miscellaneous_charges_amount', 'miscellaneous_charges_currenc0', 'misc_charges_amount_inr']
+    ];
+
+    for (var n = 0; n < INR.length; n++) {
+
+        var inrField = INR[n][2];
+
+        if (!current.isValidField(inrField)) {
+            continue;
+        }
+
+        // Do not repopulate a manually cleared INR amount.
+        if (wasManuallyCleared(inrField)) {
+            continue;
+        }
+
+        var amt =
+            parseFloat(current.getValue(INR[n][0])) || 0;
+
+        var rate = inrRate(INR[n][1]);
+
+        if (amt && !rate) {
+
+            gs.warn(
+                'Freight/insurance check: invoice ' +
+                invoiceNo +
+                ' - missing conversion rate for ' + INR[n][1]
+            );
+
+            continue;
+        }
+
+        var inr = amt && rate
+            ? (amt * rate).toFixed(2)
+            : '0';
+
+        if (
+            parseFloat(current.getValue(inrField) || 0) !=
+            parseFloat(inr)
+        ) {
+            current.setValue(inrField, inr);
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // 12. Logging
+    // ---------------------------------------------------------------
+
+    if (fixes.length) {
+
+        gs.info(
+            'Freight/insurance check: invoice ' +
+            invoiceNo +
+            ' | ' + terms +
+            ' | corrected: ' +
+            fixes.join('; ')
+        );
+    }
+
+})(current, previous);
+]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-07 06:16:38</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>6001fd9f93d05310a36507dbd7373c58</sys_id>
+        <sys_mod_count>5</sys_mod_count>
+        <sys_name>Freight and insurance - final check</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_6001fd9f93d05310a36507dbd7373c58</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-20 09:53:39</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=6001fd9f93d05310a36507dbd7373c58"/>
+</record_update>

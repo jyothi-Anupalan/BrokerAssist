@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ui_page">
+    <sys_ui_page action="INSERT_OR_UPDATE">
+        <category>general</category>
+        <client_script><![CDATA[var selectedSysIds = [];
+
+function handleCheckboxClick(checkbox, sysId) {
+    // alert("Clicked sysId:", sysId);
+    //alert("Current selectedSysIds:", selectedSysIds);
+
+    if (checkbox.checked) {
+        if (selectedSysIds.indexOf(sysId) === -1) {
+            selectedSysIds.push(sysId);
+            // alert("Added sysId:", sysId);
+        }
+    } else {
+        var index = selectedSysIds.indexOf(sysId);
+        //  alert("Index to remove:", index);
+        if (index > -1) {
+            selectedSysIds.splice(index, 1);
+            //  alert("Removed sysId:", sysId);
+        } else {
+            // alert("sysId not found to remove:", sysId);
+        }
+    }
+    var irn_IDs = selectedSysIds.join(", ");
+    alert("Selected Sys IDs: " + irn_IDs);
+
+
+	var ga = new GlideAjax('LoadDetails');
+	ga.addParam('sysparm_name','getTransactionID');
+	ga.addParam('sysparm_irn', irn_IDs);
+	ga.getXMLAnswer(function(response){
+		// g_form.addInfoMessage('response');
+		// g_form.addInfoMessage(response);
+	
+
+    var ga = new GlideAjax('Template_BE'); // Name of Script Include
+    ga.addParam('sysparm_name', 'formatTextbeAmend');
+    ga.addParam('sysparm_transaction', response);
+    // ga.addParam('sysparm_annexure', annexure);
+    ga.addParam('sysparm_reason', 'DELETE SUPPORTING DOCS');
+    ga.addParam('sysparm_amendment_code', 'D_DOCS');
+    ga.addParam('sysparm_amendment_reason', 'DELETE SUPPORTING DOCS');
+    ga.addParam('sysparm_irn', irn_IDs);
+    ga.getXMLAnswer(function(response) {
+		// g_form.addInfoMessage('response');
+        setTimeout(function() {
+            location.reload();
+        }, 1000);
+        //  alert('Response from Script Include: ' + response);
+    });
+    GlideDialogWindow.get().destroy();
+	});
+
+}]]></client_script>
+        <description/>
+        <direct>false</direct>
+        <endpoint>x_satr_project_a_0_d_docs_be.do</endpoint>
+        <html><![CDATA[<j:jelly xmlns:j="jelly:core" xmlns:g="glide">
+    <html>
+
+    <head>
+        <title>D_DOCS Table</title>
+        <style>
+            table {
+                border-collapse: collapse;
+                width: 100%;
+                margin-top: 15px;
+            }
+
+            th,
+            td {
+                border: 1px solid #ccc;
+                padding: 8px;
+                text-align: left;
+            }
+
+            th {
+                background: #f4f4f4;
+            }
+
+            #trans-id {
+                margin-top: 20px;
+                font-weight: bold;
+                color: #0072c6;
+            }
+        </style>
+    </head>
+
+    <body>
+
+        <j:set var="jvar_my_value" value="${sysparm_transaction}" />
+        <!--<h3>Transaction ID: ${jvar_my_value}</h3>-->
+
+        <!-- Table -->
+        <table>
+            <thead>
+                <tr>
+                    <th><input type="checkbox" id="selectAll" /></th>
+                    <th>IRN</th>
+                    <th>DRN</th>
+                    <th>ICEGATE ID</th>
+                    <th>sysyID</th>
+                </tr>
+            </thead>
+            <tbody>
+                <g:evaluate var="jvar_gr" object="true">
+
+                    var gr = new GlideRecord('x_satr_project_a_0_d_docs');
+                    var transId = '${jvar_my_value}';
+                    if (transId){
+                    gr.addQuery('transaction', transId);
+                    }
+                    gr.query();
+                    gr;
+                </g:evaluate>
+
+                <j:while test="${jvar_gr.next()}">
+
+                    <tr id="row_${jvar_gr.getValue('sys_id')}">
+                        <td><input type="checkbox" name="select_record" value="${jvar_gr.getValue('sys_id')}" onclick="handleCheckboxClick(this, '${jvar_gr.getValue('sys_id')}')" /></td>
+
+                        <td>${jvar_gr.getValue('irn')}</td>
+                        <td>${jvar_gr.getValue('drn')}</td>
+                        <td>${jvar_gr.getValue('icegate_id')}</td>
+                        <td>${jvar_gr.getValue('sys_id')}</td>
+
+                    </tr>
+                </j:while>
+            </tbody>
+
+
+
+        </table>
+
+
+    </body>
+
+    </html>
+</j:jelly>]]></html>
+        <name>d_docs_be</name>
+        <processing_script/>
+        <sys_class_name>sys_ui_page</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-11 04:33:23</sys_created_on>
+        <sys_id>f7df9c2193936210a36507dbd7373cc0</sys_id>
+        <sys_mod_count>84</sys_mod_count>
+        <sys_name>d_docs_be</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_page_f7df9c2193936210a36507dbd7373cc0</sys_update_name>
+        <sys_updated_by>nithin.s@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-08-13 04:36:49</sys_updated_on>
+    </sys_ui_page>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>f7df9c2193936210a36507dbd7373cc0</id>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-11 04:33:22</sys_created_on>
+        <sys_id>1ef1a0a193936210a36507dbd7373ca7</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>nithin.s@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-08-11 04:33:22</sys_updated_on>
+        <table>sys_ui_page</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

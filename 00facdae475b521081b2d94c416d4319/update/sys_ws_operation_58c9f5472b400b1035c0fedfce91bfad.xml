@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_ws_operation">
+    <sys_ws_operation action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <consumes>application/json,application/xml,text/xml</consumes>
+        <consumes_customized>false</consumes_customized>
+        <default_operation_uri/>
+        <enforce_acl/>
+        <http_method>GET</http_method>
+        <name>GetIcegateData</name>
+        <operation_script><![CDATA[(function process(/*RESTAPIRequest*/ request, /*RESTAPIResponse*/ response) {
+    try {
+
+        var chaSysId = request.queryParams.cha_sys_id || request.body.data.cha_sys_id;
+
+        if (!chaSysId) {
+            response.setStatus(400);
+            response.setBody({
+                status: "error",
+                message: "cha_sys_id is required"
+            });
+            return;
+        }
+
+        var gr = new GlideRecord('u_customs_house_agent');
+        gr.addQuery('sys_id', chaSysId);
+        gr.query();
+        var results = [];
+        while (gr.next()) {
+
+            var record = {
+                icegate_username: gr.getValue('u_icegate_username'),
+                icegate_password: gr.getElement('u_icegate_password').getDecryptedValue(),
+                mail_host: gr.getValue('u_mail_host'),
+                mail_port: gr.getValue('u_mail_port'),
+                mail_username: gr.getValue('u_mail_username'),
+                mail_password: gr.getElement('u_mail_password').getDecryptedValue(),
+                dsc_token_pin: gr.getElement('u_dsc_token_pin').getDecryptedValue()
+            };
+
+            results.push(record);
+        }
+
+        response.setStatus(200);
+        response.setBody({
+            status: "success",
+            count: results.length,
+            data: results
+        });
+
+    } catch (ex) {
+
+        gs.error("CHA API Error: " + ex.message);
+
+        response.setStatus(500);
+        response.setBody({
+            status: "error",
+            message: ex.message
+        });
+    }
+
+})(request, response);]]></operation_script>
+        <operation_uri>/api/x_satr_project_a_0/icegate_info</operation_uri>
+        <produces>application/json,application/xml,text/xml</produces>
+        <produces_customized>false</produces_customized>
+        <relative_path>/</relative_path>
+        <request_example/>
+        <requires_acl_authorization>true</requires_acl_authorization>
+        <requires_authentication>true</requires_authentication>
+        <requires_snc_internal_role>true</requires_snc_internal_role>
+        <short_description/>
+        <support_trailing_slash>false</support_trailing_slash>
+        <sys_class_name>sys_ws_operation</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-04-09 05:47:32</sys_created_on>
+        <sys_id>58c9f5472b400b1035c0fedfce91bfad</sys_id>
+        <sys_mod_count>3</sys_mod_count>
+        <sys_name>GetIcegateData</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ws_operation_58c9f5472b400b1035c0fedfce91bfad</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-04-09 06:18:45</sys_updated_on>
+        <web_service_definition display_value="ICEGATE_Info">ea79bd072b400b1035c0fedfce91bf40</web_service_definition>
+        <web_service_version/>
+    </sys_ws_operation>
+</record_update>

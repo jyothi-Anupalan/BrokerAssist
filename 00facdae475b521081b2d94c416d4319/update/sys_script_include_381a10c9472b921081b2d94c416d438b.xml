@@ -1,0 +1,671 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>public</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.ProjectAutomationUtils</api_name>
+        <caller_access/>
+        <client_callable>true</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>ProjectAutomationUtils</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[	var ProjectAutomationUtils = Class.create();
+	ProjectAutomationUtils.prototype = Object.extendsObject(global.AbstractAjaxProcessor, {
+
+	    generateBE: function() {
+
+	        gs.info('TRIAL SI CALLED');
+	        var sys_id = this.getParameter('sysparm_id');
+
+	        var transaction_number = this.getParameter('sysparm_transaction_number');
+	        gs.info('TRIAL__TRANSACTION NUMBER:' + transaction_number);
+	        var gr_transaction = new GlideRecord('x_satr_project_a_0_transaction');
+	        gr_transaction.addQuery('number', transaction_number);
+	        gr_transaction.query();
+	        if (gr_transaction.next()) {
+	            var sender_id = gr_transaction.x_satr_project_a_0_ice_gate_id;
+	            //gs.info('TRIAL SENDER ID: '+sender_id);
+	        }
+
+
+	        var chaName;
+	        var typeOfImporter;
+	        var addressOfCHA;
+	        var address;
+	        var authorizedDealerCodeOfBank;
+	        var paymentMethodCode;
+
+	        var invoice_date = new GlideDate();
+	        var invoice_date_formatted = new GlideDate();
+	        invoice_date_formatted.setDisplayValue('invoice_date');
+	        var formatted_invoice_date = invoice_date_formatted.getByFormat('yyyyMMdd');
+	        var receiver_id = 'INBOM4';
+	        //var sender_id = 'CMLHYD02';
+	        var chaLicenceNumber = this.getParameter('sysparm_chaLicenceNumber');
+	        var t_p = 'P';
+
+	        var number = '39714';
+	        var message_id = 'CACHI01';
+
+
+	        var importer_exporter_code = this.getParameter('sysparm_importer_exporter_code');
+	        var branch_Serial_Number = this.getParameter('sysparm_branch_Serial_Number');
+	        var importer_name = this.getParameter('sysparm_importer_name');
+	        var importer_address = this.getParameter('sysparm_importer_address');
+	        var invoice_serial_number = this.getParameter('sysparm_invoice_serial_number');
+	        var actual_invoice_number = this.getParameter('sysparm_actual_invoice_number');
+	        var number_MAWB_MBL = this.getParameter('sysparm_number_MAWB_MBL');
+	        var number_HAWB_HBL = this.getParameter('sysparm_number_HAWB_HBL');
+	        var svb_reference = this.getParameter('sysparm_svb_reference_no');
+	        var svb_date = this.getParameter('sysparm_svb_reference_date');
+
+	        var svb_date_formatted = new GlideDate();
+	        svb_date_formatted.setDisplayValue(svb_date);
+
+	        var formatted_svb_date = svb_date_formatted.getByFormat('yyyyMMdd');
+
+	        var gross_weight = this.getParameter('sysparm_gross_weight');
+	        var unit_of_weight = this.getParameter('sysparm_unit_of_weight');
+	        var type_of_package = this.getParameter('sysparm_type_of_package');
+	        var number_of_package = this.getParameter('sysparm_number_of_package');
+
+	        var single_window_measure = this.getParameter('sysparm_single_window_measure');
+	        var single_window_unit = this.getParameter('sysparm_single_window_unit');
+
+	        var item_RITC = this.getParameter('sysparm_item_RITC');
+
+	        var date_MAWB_MBL = this.getParameter('sysparm_date_MAWB_MBL');
+	        var date_HAWB_HBL = this.getParameter('sysparm_date_HAWB_HBL');
+
+	        var mawb_mbl_date_formatted = new GlideDate();
+	        var hawb_hbl_date_formatted = new GlideDate();
+
+	        mawb_mbl_date_formatted.setDisplayValue(date_MAWB_MBL);
+	        hawb_hbl_date_formatted.setDisplayValue(date_HAWB_HBL);
+
+	        var formatted_mawb_mbl_date = mawb_mbl_date_formatted.getByFormat('yyyyMMdd');
+	        var formatted_hawb_hbl_date = hawb_hbl_date_formatted.getByFormat('yyyyMMdd');
+
+
+	        // gs.info('TRIAL_IMPORTER/EXPORTER CODE: '+importer_exporter_code);
+	        // gs.info('TRIAL_BRANCH S.NO: '+branch_Serial_Number);
+	        // gs.info('TRIAL_IMPORTER NAME: '+importer_name);
+	        // gs.info('TRIAL_IMPORTER ADDRESS: '+importer_address);
+	        // gs.info('TRIAL_INVOICE SERIAL NUMBER: '+invoice_serial_number);
+	        // gs.info('TRIAL_MAWB NUMBER: '+number_MAWB_MBL);
+	        // gs.info('TRIAL_HAWB NUMBER: '+number_HAWB_HBL);
+	        // gs.info('TRIAL_MAWB DATE: '+formatted_mawb_mbl_date);
+	        // gs.info('TRIAL_HAWB DATE: '+formatted_hawb_hbl_date);
+	        // gs.info('TRIAL_GROSS WEIGHT: '+gross_weight);
+	        // gs.info('TRIAL_UNIT OF WEIGHT:'+unit_of_weight);
+	        // gs.info('TRIAL_TYPE OF PACKAGE: '+type_of_package);
+	        // gs.info('TRIAL_SINGLE WINDOW MEASURE: '+single_window_measure);
+	        // gs.info('TRIAL_SINGLE WINDOW UNIT:'+single_window_unit);
+
+
+	        var header = "HREC⇔ZZ⇔" + sender_id + "⇔ZZ⇔" + receiver_id + "⇔ICES1_5⇔" + t_p + "⇔⇔" + message_id + "⇔" + number + "⇔";
+	        //gs.info('TRIAL__HEADER'+header);
+
+	        var table_BE = "F⇔" + receiver_id + "⇔" + number + "⇔" + formatted_mawb_mbl_date + "⇔⇔⇔H⇔" + importer_exporter_code + "⇔" + branch_Serial_Number + "⇔" + importer_name + "⇔" + importer_address;
+	        //gs.info('TRIAL_BE: '+table_BE);
+
+	        // var table_Exchange
+
+	        var table_Invoice = "F⇔" + receiver_id + "⇔" + number + "⇔" + formatted_mawb_mbl_date + "⇔⇔⇔" + invoice_serial_number + "⇔" + formatted_invoice_date + "⇔⇔⇔⇔⇔⇔⇔" + svb_reference + "⇔" + formatted_svb_date;
+	        //gs.info('TRIAL_INVOICE: '+table_Invoice);
+
+	        var gr_items = new GlideRecord('x_satr_project_a_0_item_details');
+	        gr_items.addQuery('annexure_item_details', sys_id);
+	        gr_items.query();
+	        var table_Items = '';
+	        while (gr_items.next()) {
+	            //gs.info('TRIAL ITEM DETAILS  :'+)
+	            table_Items += "F⇔" + receiver_id + "⇔" + number + "⇔" + formatted_mawb_mbl_date + "⇔⇔⇔" + invoice_serial_number + "⇔" + gr_items.number + "⇔" + gr_items.quantity + "⇔" +
+	                gr_items.uom.getDisplayValue() + "⇔" + item_RITC + "⇔" + gr_items.item_description + "\n";
+	        }
+	        gs.info('TRIAL_ITEMS: ' + table_Items);
+
+	        // var table_SBE_DUTY = "F⇔"+receiver_id+"⇔"+number+"⇔"+formatted_mawb_mbl_date+"⇔⇔⇔"+invoice_serial_number+"⇔"+gr_items.number+"⇔"
+
+	        var table_IGMS = "F⇔" + receiver_id + "⇔" + number + "⇔" + formatted_mawb_mbl_date + "⇔⇔⇔⇔⇔⇔⇔⇔⇔" + number_MAWB_MBL + "⇔" + formatted_mawb_mbl_date + "⇔" + number_HAWB_HBL + "⇔" + formatted_hawb_hbl_date + "⇔" + number_of_package + "⇔" + gross_weight + unit_of_weight + "⇔" + type_of_package;
+	        //gs.info('TRIAL_IGMS: '+table_IGMS);
+
+	        // var table_CTX = "F⇔" + receiver_id + "⇔" + number + "⇔" + formatted_mawb_mbl_date +"⇔⇔⇔27⇔G⇔"+importer_exporter_GSTIN;
+
+	        // var gr_single_window_requirements('');
+	        // gr_single_window_requirements.addQuery('sys_id',sys_id);
+	        // gr_single_window_requirements.query();
+	        // while(gr_single_window_requirements.next()){
+
+	        var table_BE_ITEM_SW_INFO_TYPE = "F⇔" + receiver_id + "⇔" + number + "⇔" + formatted_mawb_mbl_date + "⇔⇔⇔" + invoice_serial_number + "⇔CHR⇔SQC" + "⇔" + single_window_measure + "⇔" + single_window_unit;
+
+	        //  gs.info('TRIAL_BE_ITEMS_SW: '+table_BE_ITEM_SW_INFO_TYPE);
+
+	        // }
+
+	        // var gr_supporting_docs = new GlideRecord('');
+	        // gr_supporting_docs.addQuery('sys_id',sys_id);
+	        // gr_supporting_docs.query();
+	        // while(gr_supporting_docs.next()){
+	        // 	var table_SupportingDocs = "F⇔"+receiver_id+"⇔"+number+"⇔"+formatted_mawb_mbl_date+"⇔⇔⇔"+"E⇔0⇔0⇔"+chaLicenceNumber+"⇔"+importer_exporter_code+"⇔"+sender_id+"⇔"+"\n";
+	        // }
+
+
+	        var footer = "TREC⇔ZZ⇔" + receiver_id;
+	        //gs.info('TRIAL_FOOTER: '+footer);
+
+	        var text = header + '\n<TABLE>BE\n' + table_BE + '\n<TABLE>INVOICE\n' + table_Invoice + '\n<TABLE>ITEMS\n' + table_Items + '<TABLE>IGMS\n' + table_IGMS + '\n<TABLE>BE_ITEM_SW_INFO_TYPE\n' + table_BE_ITEM_SW_INFO_TYPE + '\n' + footer;
+	        //gs.info('TRIAL_TEXT: '+text);
+
+
+	        // var attachRec = attachment.write('x_satr_project_a_0_annexure',sys_id,'BE_for_'+invoice_serial_number+".be","application",text);
+
+
+	        var rec = new GlideRecord('x_satr_project_a_0_annexure');
+	        rec.get(sys_id);
+	        // var fileName = "BE for";
+	        // var contentType = "text/plain";
+	        // var content = text;
+	        // gs.info('TRIAL_content:'+content);
+	        gs.info('TRIAL__SYS_ID: ' + sys_id);
+
+	        var attachment = new GlideSysAttachment();
+	        gs.info('TRIAL_ATTACHMENT API');
+	        //var fileData = new GlideStringUtil().base64Encode(text);
+	        //gs.info('TRIAL_FILEDATA');
+	        //var attachRec = attachment.writeBase64('x_satr_project_a_0_annexure', sys_id, 'BE for', 'text/plain', text);
+
+	        var attachRec = attachment.write(rec, 'BE for ' + transaction_number + '.be', "text/plain", text);
+	        gs.info('TRIAL_attachment: ' + attachRec);
+
+
+	        // gs.info('TRIAL___'+contentStream);
+
+	        return attachRec;
+	    },
+
+	    preventFutureIssuedDate: function() {
+	        gs.info('TRIAL_DATE_SI');
+	        var now = new GlideDate();
+	        gs.info('TRIAL NOW: ' + now);
+	        var issued_date = this.getParameter('sysparm_issued_date');
+	        var date_issued = new GlideDate();
+	        date_issued.setDisplayValue(issued_date);
+	        gs.info('TRIAL_ID: ' + date_issued);
+	        gs.info('TRIAL_RESULT' + date_issued.after(now));
+	        return now.after(date_issued);
+	    },
+	    preventPastValidityDate: function() {
+	        //gs.addInfoMessage('TRIAL_DATE_SI');
+	        var now = new GlideDate();
+	        //gs.addInfoMessage('TRIAL NOW: '+now);
+	        var validity_date = this.getParameter('sysparm_validity_date');
+	        //gs.addInfoMessage("we are")
+	        var date_validity = new GlideDate();
+	        //gs.addInfoMessage("who are you")
+	        date_validity.setDisplayValue(validity_date);
+	        //gs.info('TRIAL_ID: '+date_validity);
+	        //gs.info('TRIAL_RESULT'+date_validity.before(now));
+	        return now.before(date_validity);
+	    },
+
+	    dataBasedOnChaName: function() {
+
+	        var obj = {};
+	        var sys_id = this.getParameter('sysparm_sysId');
+	        var gr = new GlideRecord("u_custom_broker_branches");
+	        gr.query('sys_id', sys_id);
+	        gr.query();
+	        while (gr.next()) {
+	            /* obj.licenseNumber = gr.u_cb_license.getValue();
+	             obj.address = gr.u_address.getValue();
+	             obj.iceGateId = gr.u_cb_icegate_user_id.getValue();
+	             obj.iceGateLocation = gr.u_cb_icegate_location.getDisplayValue();
+	             obj.chaCode = gr.u_ie_code.getValue();
+	             obj.dscSerialNo = gr.u_dsc_serial_number.getValue();
+	             obj.certAuthority = gr.u_certificate_authority.getDisplayValue();*/
+
+	            obj.licenseNumber = gr.u_cb_license.getValue();
+	            obj.address = gr.u_address.getValue();
+
+
+
+	        }
+	        return JSON.stringify(obj);
+	    },
+
+	    dataBasedOnBankADCode: function() {
+
+	        var list = {};
+	        var b_sys_id = this.getParameter('sysparm_sysId');
+	        var b_gr = new GlideRecord('x_satr_project_a_0_bank_master');
+	        b_gr.addQuery('sys_id', b_sys_id);
+	        b_gr.query();
+	        while (b_gr.next()) {
+	            list.name = b_gr.bank_dealer_name.getDisplayValue();
+	            list.entityname = b_gr.bank_dealer_entity_name.getDisplayValue();
+	            list.address = b_gr.bank_dealer_address.getDisplayValue();
+	            list.a_c = b_gr.bank_dealer_a_c_no.getDisplayValue();
+	            list.ad = b_gr.bank_dealer_ad_code.getValue();
+	        }
+
+
+	        return JSON.stringify(list);
+
+
+	        //gs.info("the data" + JSON.stringify(list));
+
+
+	    },
+
+
+	    geTImporterParticulars: function() {
+	        var car = this.getParameter('sysparm_sys');
+	        //gs.info('Received sys_id: ' + car);
+
+	        var tran = new GlideRecord('x_satr_project_a_0_branches');
+	        tran.addQuery('sys_id', car);
+	        tran.query();
+
+	        if (tran.next()) {
+	            var json = {};
+	            // json["branch"] = tran.getValue('branch_serial_code');
+	            json["addresip"] = tran.getValue('branch_address');
+	            // json["importer"] = tran.getValue('entity_type');
+	            // json["bank"] = tran.getDisplayValue('ad_code');
+	            json["gstin"] = tran.getValue('gstin_details');
+	            // json["organization_name"] = tran.getValue('organization_name');
+	            json['city'] = tran.getValue('city');
+	            json["state"] = tran.getValue('state');
+
+
+	            var orgSysId = tran.getValue('organization_name');
+	            var orgGR = new GlideRecord('x_satr_project_a_0_organization_directory'); // Replace 'organization_table_name' with the actual table name
+	            if (orgGR.get(orgSysId)) {
+	                var iec = orgGR.getValue('iec_number');
+	            }
+	            //gs.addInfoMessage("Tes "+iec)
+
+	            json["iec_number"] = iec;
+
+
+
+
+
+
+	            var gr = new GlideRecord('x_satr_project_a_0_aeo');
+	            gr.addQuery('organization_name=' + tran.getUniqueValue());
+	            gr.query();
+	            if (gr.next()) {
+	                var aaee = gr.getValue('aeo_code');
+	            }
+	            json["aeo"] = aaee;
+
+	            var jsonString = JSON.stringify(json);
+	            //gs.info('Returning JSON: ' + jsonString);
+	            return jsonString;
+	        }
+
+	        return JSON.stringify({
+	            error: "No matching record found"
+	        });
+	    },
+
+
+	    orgcompany: function(com) {
+	        //gs.info('LALALALALALAL'+com);
+	        var rr = new GlideRecord('x_satr_project_a_0_organization_directory');
+	        rr.addQuery('organization_name', com);
+	        rr.query();
+	        if (rr.next()) {
+	            var aa = rr.getUniqueValue();
+	            //gs.info("u_organization_name="+aa);
+	            return "u_organization_name=" + aa;
+	        }
+	    },
+
+
+	    importerType: function() {
+	        var org = this.getParameter('sysparm_ORG');
+	        var gr = new GlideRecord('x_satr_project_a_0_organization_directory');
+	        gr.addQuery('organization_name', org);
+	        gr.query();
+	        if (gr.next()) {
+	            gs.addInfoMessage("Importer type -------" + gr.importer_type);
+	            return gr.importer_type;
+	        }
+	    },
+
+	    warehouseDetails: function() {
+	        var warehouse = this.getParameter('sysparm_warehouse');
+	        gs.info('TRIAL__SI CALLED');
+	        var obj = {};
+	        var gr_warehouse = new GlideRecord('u_warehouse');
+	        gr_warehouse.addQuery('sys_id', warehouse);
+	        gr_warehouse.query();
+	        if (gr_warehouse.next()) {
+	            gs.info('TRIAL__INSIDE LOOP');
+
+	            obj.code = gr_warehouse.getValue('u_warehouse_code');
+	            obj.address = gr_warehouse.getValue('u_address');
+	            // details.push(obj);
+	        }
+	        gs.info('TRIAL__DETAILS:' + obj);
+	        return JSON.stringify(obj);
+	    },
+
+	    declaration_details: function() {
+	        var dec_obj = {};
+	        var declaration_table = new GlideRecord('u_declaration');
+	        declaration_table.addEncodedQuery('sys_id=' + this.getParameter('sysparm_declaration'));
+	        declaration_table.query();
+	        // gs.info("declartion row count " + declaration_table.getRowCount());
+	        if (declaration_table.next()) {
+	            gs.info("Declaration table entered....");
+	            dec_obj.code = declaration_table.getValue('u_declaration_code');
+	            dec_obj.desc = declaration_table.getValue('u_declaration_details');
+	            dec_obj.inv_sr = declaration_table.getValue('u_invoice_sr_no');
+	            dec_obj.remark = declaration_table.getValue('u_remarks');
+	            dec_obj.item_sr = declaration_table.getValue('u_item_sr_no');
+	        }
+	        // gs.info("Declaration data fetched " + JSON.stringify(dec_obj));
+	        return JSON.stringify(dec_obj);
+	    },
+
+
+
+	    custom_broker_branch: function() {
+
+	        var obj = {};
+	        var sys_id = this.getParameter('sysparm_sysId');
+	        var gr = new GlideRecord("u_customs_house_agent");
+	        gr.query('sys_id', sys_id);
+	        gr.query();
+	        while (gr.next()) {
+	            obj.name = gr.u_name.getValue();
+	            obj.country = gr.u_country.getValue();
+	            obj.iecode = gr.u_ie_code.getValue();
+	            obj.pan_registration = gr.u_pan_registration.getValue();
+	            // obj.pan_based_cb_licence_number=gr.u_pan_based_cb_licence_number.getValue();
+	            obj.pan_card_copy_upload = gr.u_pan_card_copy_upload.getValue();
+	            obj.gstin_registration = gr.u_gstin_registration.getValue();
+	            obj.gst_certificate_copy = gr.u_gst_certificate_copy_upload.getValue();
+	            obj.customs_port_name = gr.u_customs_port_name.getValue();
+	            obj.cb_icegate_location = gr.u_cb_icegate_location.getValue();
+	            obj.cb_issue_date = gr.u_cb_issue_date.getDisplayValue();
+	            obj.cb_license = gr.u_cb_license.getValue();
+	            obj.aeo_validity = gr.u_aeo_validity.getDisplayValue();
+	            obj.cb_license_copy_upload = gr.u_cb_license_copy_upload.getValue();
+	            obj.cb_icegate_user_id = gr.u_cb_icegate_user_id.getValue();
+	            obj.cb_issuing_authority = gr.u_cb_issuing_authority.getValue();
+	            obj.cb_validity = gr.u_cb_validity.getDisplayValue();
+	            obj.cb_license_renewal_date = gr.u_cb_license_renewal_date.getDisplayValue();
+	            //obj.dsc_serial_number= gr.u_dsc_serial_number.getValue();
+	            obj.aeo_no = gr.u_aeo_no.getValue();
+	            obj.aeo_role = gr.u_aeo_role.getValue();
+	            obj.aeo_issue_date = gr.u_aeo_issue_date.getDisplayValue();
+	            obj.aeo_details_copy_upload = gr.u_aeo_details_copy_upload.getValue();
+	            //obj.certificate_authority=gr.u_certificate_authority.getValue();
+	            obj.aeo_issuing_authority = gr.u_aeo_issuing_authority.getValue();
+	            obj.aeo_renewal_date = gr.u_aeo_renewal_date.getDisplayValue();
+	            obj.aeo_country = gr.u_aeo_country.getValue();
+	            obj.primary_cha_user = gr.u_primary_cha_user.getValue();
+	            obj.state = gr.u_state.getValue();
+
+
+	        }
+	        return JSON.stringify(obj);
+	    },
+
+	    getSchemeNumber: function() {
+
+	        gs.info('SYSID: ' + sysid);
+	        var sysid = this.getParameter('sysparm_import_scheme');
+	        var gr = new GlideRecord('u_exim_scheme_for_imports');
+	        gr.addQuery('sys_id', sysid);
+	        gr.query();
+	        if (gr.next()) {
+	            var scheme = {};
+	            scheme.serial_number = gr.getValue('u_notification_serial_number');
+	            gs.info('SERIAL: ' + scheme.serial_number);
+	            scheme.notification_number = gr.getValue('u_notification_number');
+	            gs.info('NOTIFCAITON: ' + scheme.notification_number);
+	        }
+	        gs.info('NOTIFICATION: ' + JSON.stringify(scheme));
+	        return JSON.stringify(scheme);
+	    },
+
+	     populateNotification: function() {
+	         gs.info('INSIDE SI CALLED');
+	         var scheme = this.getParameter('sysparm_scheme');
+	         var gr = new GlideRecord('u_exim_scheme');
+	         gr.addEncodedQuery('sys_idIN' + scheme);
+	         gr.query();
+	         while (gr.next()) {
+	             gs.info('INSIDE LOOP');
+	             var ntfn = gr.getValue('u_notification_number');
+	             gs.info('INSIDE LOOP NTFN: ' + ntfn);
+	         }
+	         return ntfn;
+	     }, 
+
+	    populateCBfromPort: function() {
+	        var obj = {};
+	        var port = this.getParameter('sysparm_port');
+	        gs.info('FIRE PORT: ' + port);
+	        var gr_branch = new GlideRecord('u_custom_broker_branches');
+	        gr_branch.addEncodedQuery('u_customs_port_nameLIKE' + port);
+	        gr_branch.query();
+	        if (gr_branch.hasNext()) {
+				//gs.addInfoMessage('port has branch');
+				while(gr_branch.next()){
+	            gs.info('FIRE BRANCH INSIDE LOOP');
+	            obj.address = gr_branch.getValue('u_address');
+	            obj.branch_name = gr_branch.getValue('sys_id');
+	            obj.cha_code = gr_branch.getValue('u_ie_code');
+	            obj.cha_licence = gr_branch.getValue('u_pan_based_cb_licence_number');
+	            obj.icegate_id = gr_branch.getValue('u_cb_icegate_user_id');
+				//gs.addInfoMessage(obj.branch_name);
+				}
+	        }
+			else{
+				gs.info('FIRE NO BRANCH');
+				//gs.addInfoMessage('Port does not have branch');
+				var gr_main = new GlideRecord('u_customs_house_agent');
+	        gr_main.addQuery('u_active',true);
+	        gr_main.query();
+	        while (gr_main.next()) {
+	            gs.info('FIRE MAIN INSIDE LOOP');
+	            obj.address = gr_main.getValue('u_address');
+	            obj.branch_name = '';
+	            obj.cha_code = gr_main.getValue('u_ie_code');
+	            obj.cha_licence = gr_main.getValue('u_pan_based_cb_licence_number');
+	            obj.icegate_id = gr_main.getValue('u_cb_icegate_user_id');
+				//gs.addInfoMessage(obj.branch_name);
+			}
+			}
+			var warhouseBond= new GlideRecord('x_satr_project_a_0_bond');
+			warhouseBond.addQuery('registered_port',port);
+			warhouseBond.addQuery('type','2b589c8c2b9c621035c0fedfce91bf7c');
+			warhouseBond.query();
+			if(warhouseBond.next()){
+				obj.warehouse_bond= warhouseBond.getUniqueValue();
+			}
+	        return JSON.stringify(obj);
+	    },
+
+	    populateNotificationInTransaction: function() {
+	        var licence = this.getParameter('sysparm_licence');
+	        gs.info('LICENSE NEW 1: ' + licence);
+	        var gr = new GlideRecord('x_satr_project_a_0_license');
+	        gr.addQuery('sys_id', licence);
+	        gr.query();
+	        if (gr.next()) {
+	            gs.info('INSIDE LOOP NEW 1');
+	            gs.info('NOTIFICATION NEW 1' + gr.notification_number);
+	            return gr.notification_number;
+	        }
+
+	    },
+
+	    getNotificationSerialNumber: function() {
+
+	        var one_two = ['021/2023', '022/2023', '023/2023', '024/2023', '097/2009', '089/2005', '096/2004', '045/2002', '034/97', '029/97', '111/95', '040/2006', '037/2023', '030/2022', '024/2015', '019/2021', 'NT016/11'];
+	        var one_three = ['024/2015'];
+	        var one_two_three = ['002/2007'];
+	        var i_1_i_2 = ['022/2022', '062/2022', '025/2021'];
+	        var eou = ['052/2003'];
+	        var result = [];
+
+	        var notification = this.getParameter('sysparm_notification');
+	        gs.info('NTFN: ' + notification);
+
+	        if (one_two.indexOf(notification) !== -1) {
+	            gs.info('INSIDE ONE_TWO');
+	            resultArray = ['1', '2']; // Replace with actual values for this category
+	        } else if (one_three.indexOf(notification) !== -1) {
+	            resultArray = ['1', '3'];
+	        } else if (one_two_three.indexOf(notification) !== -1) {
+	            resultArray = ['1', '2', '3'];
+	        } else if (i_1_i_2.indexOf(notification) !== -1) {
+	            resultArray = ['III1', 'III2'];
+	        } else if (eou.indexOf(notification) !== -1) {
+	            resultArray = [
+	                "CI-1", "CI-2", "CI-3", "CI-4", "CI-5", "CI-6", "CI-7", "CI-8", "CI-9", "CI-10",
+	                "CI-11", "CI-12", "CI-13", "CI-14", "CI-14(i)", "CI-14(ii)", "CI-15", "CI-15A", "CI-15B",
+	                "CI-16", "CI-17", "CI-18", "CI-19", "CI-20", "CI-21", "CI-22", "CI-23", "CI-24", "CI-25",
+	                "CI-26", "CI-27", "CI-28", "CI-29", "CI-30", "I-1", "I-2", "I-3", "I-4", "I-5", "I-6", "I-7", "I-8", "I-9", "I-10", "I-11", "I-12", "I-13", "I-14", "I-14(i)", "I-14(ii)", "I-15", "I-15A", "I-15B", "I-16", "I-17", "I-18", "I-19", "I-20", "I-21", "I-22", "I-23", "I-24", "I-25", "I-26", "I-27", "I-28", "I-29", "I-30", "V-1", "V-2", "V-3", "V-4", "V-5", "V-6", "V-7", "V-8", "V-9", "V-10", "V-11", "V-12", "V-13", "V-14", "V-15", "V-16", "V-17", "V-18", "V-19", "V-20", "V-21", "V-22", "V-23", "V-24", "V-25", "V-26", "V-27", "V-28", "V-29", "V-30", "V-31", "CV-1", "CV-2", "CV-3", "CV-4", "CV-5", "CV-6", "CV-7", "CV-8", "CV-9", "CV-10", "CV-11", "CV-12", "CV-13", "CV-14", "CV-15", "CV-16", "CV-17", "CV-18", "CV-19", "CV-20", "CV-21", "CV-22", "CV-23", "CV-24", "CV-25", "CV-26", "CV-27", "CV-28", "CV-29", "CV-30", "CV-31", "VII-1", "VII-2", "VII-3", "VII-4", "VII-5", "VII-6", "VII-7", "VII-8", "VII-9", "VII-10", "VII-11", "VII-12", "VII-13", "VII-14", "VII-15", "VII-16", "VII-17", "VII-18", "VII-19", "VII-20", "VII-21", "VII-22", "VII-23", "VII-24", "CVII-1", "CVII-2", "CVII-3", "CVII-4", "CVII-5", "CVII-6", "CVII-7", "CVII-8", "CVII-9", "CVII-10", "CVII-11", "CVII-12", "CVII-13", "CVII-14", "CVII-15", "CVII-16", "CVII-17", "CVII-18", "CVII-19", "CVII-20", "CVII-21", "CVII-22", "CVII-23", "CVII-24", "IV-1", "IV-2", "IV-3", "IV-4", "IV-5", "IV-6", "IV-7", "IV-8", "IV-9", "IV-10", "IV-11", "IV-12", "IV-13", "CIV-1", "CIV-2", "CIV-3", "CIV-4", "CIV-5", "CIV-6", "CIV-7", "CIV-8", "CIV-9", "CIV-10",
+	                "CIV-11", "CIV-12", "CIV-13", "VI-1", "VI-2", "VI-3", "VI-4", "VI-5", "VI-6", "VI-7", "VI-8", "VI-9", "VI-10", "VI-11", "VI-12", "CVI-1", "CVI-2", "CVI-3", "CVI-4", "CVI-5", "CVI-6", "CVI-7", "CVI-8", "CVI-9", "CVI-10", "CVI-11", "CVI-12", "CII-1", "CII-2", "CII-3", "CII-4", "CII-5", "CII-6", "CII-7", "CII-8", "CII-9", "CII-10", "CII-11", "CII-12", "CII-13", "CII-14", "CII-15", "CII-16", "CII-17", "CII-18", "CII-19", "CII-20", "II-1", "II-2", "II-3", "II-4", "II-5", "II-6", "II-7", "II-8", "II-9", "II-10", "II-11", "II-12", "II-13", "II-14", "II-15", "II-16", "II-17", "II-18", "II-19", "II-20", "III-1", "III-2", "III-3", "III-4", "III-5", "III-6", "III-7", "CIII-1", "CIII-2", "CIII-3", "CIII-4", "CIII-5", "CIII-6", "CIII-7"
+	            ];
+	        } else {
+	            resultArray = ['1'];
+	        }
+	        return JSON.stringify(resultArray);
+	    },
+
+	    schemeType: function() {
+	        gs.info('SCHEME LOG: ' + this.getParameter('sysparm_scheme'));
+	        var gr = new GlideRecord('u_exim_scheme');
+	        // gr.addQuery('sys_id',this.getParameter('sysparm_scheme'));
+	        gr.addEncodedQuery('u_typeLIKEimport^sys_id=' + this.getParameter('sysparm_scheme'));
+	        gr.query();
+	        if (gr.next()) {
+	            gs.info('INSIDE LOOP IMPORT');
+	            return 'true';
+	        } else {
+	            return 'false';
+	        }
+
+
+	    },
+
+	    bondType: function() {
+	        var data = {};
+	        var type = this.getParameter('sysparm_type');
+	        var gr = new GlideRecord('u_bond');
+	        gr.addQuery('sys_id', type);
+	        gr.query();
+	        if (gr.next()) {
+	            var name = gr.u_code_id + '-' + gr.u_bond_code_description;
+
+	        }
+	        return data;
+	    },
+
+	    flowNotificationtoItem: function() {
+	        var obj = {};
+	        var transaction = this.getParameter('sysparm_transaction');
+	        var gr = new GlideRecord('x_satr_project_a_0_transaction');
+	        gr.addQuery('sys_id', transaction);
+	        gr.query();
+	        if (gr.next()) {
+	            obj.notification = gr.getValue('x_satr_project_a_0_scheme_notfn');
+	            obj.serial_no = gr.getValue('x_satr_project_a_0_notification_sl_no');
+	        }
+	        return JSON.stringify(obj);
+
+	    },
+
+	    getConsignor: function() {
+	        var obj = {};
+	        var invoice = this.getParameter('sysparm_invoice');
+	        var gr = new GlideRecord('x_satr_project_a_0_invoice_details');
+	        gr.addQuery('sys_id', invoice);
+	        gr.query();
+	        if (gr.next()) {
+	            obj.consignor_name = gr.getDisplayValue('consignor_name');
+	            obj.consignor_country = gr.getValue('consignor_country');
+	            obj.consignor_address = gr.getValue('consignor_address');
+	        }
+	        return JSON.stringify(obj);
+	    },
+
+
+	    hasEOUInstruction: function() {
+	        var exportTransactionId = this.getParameter('sysparm_export_transaction_id');
+
+	        var gr = new GlideRecord('x_satr_project_a_0_export_controls');
+	        gr.addQuery('transaction', exportTransactionId);
+	        gr.addQuery('scheme_type', '812128ec93a0e210a36507dbd7373c39'); // scheme type "EOU - Export Oriented Unit"
+	        gr.query();
+
+	        return gr.hasNext();
+
+	    },
+
+
+	    hasNFEISchemeCode: function() {
+	        var item_details_sys_id = this.getParameter('sysparm_item_details');
+
+	        var gr = new GlideRecord('x_satr_project_a_0_export_controls');
+	        gr.addQuery('item', item_details_sys_id);
+	        gr.addQuery('scheme_code', '94ab8c142b28ae1035c0fedfce91bfe4'); // scheme code "99 - NFEI"
+	        gr.query();
+
+	        return gr.hasNext();
+
+	    },
+
+
+	    getExpoterNameByExportTransaction: function() {
+	        var exportTransactionId = this.getParameter('sysparm_export_transaction_id');
+	        var result = '';
+
+	        var expGR = new GlideRecord('x_satr_project_a_0_export_annexure');
+	        if (expGR.get(exportTransactionId)) {
+	            result = expGR.getValue('exporter_name');
+	        }
+	        return result;
+	    },
+
+
+
+
+
+	    type: 'ProjectAutomationUtils'
+	});]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-02-04 05:13:34</sys_created_on>
+        <sys_id>381a10c9472b921081b2d94c416d438b</sys_id>
+        <sys_mod_count>377</sys_mod_count>
+        <sys_name>ProjectAutomationUtils</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_381a10c9472b921081b2d94c416d438b</sys_update_name>
+        <sys_updated_by>nishitha.kannan@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-08-01 05:35:16</sys_updated_on>
+    </sys_script_include>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>381a10c9472b921081b2d94c416d438b</id>
+        <sys_created_by>nithin.s@lmteq.com</sys_created_by>
+        <sys_created_on>2025-02-04 05:13:34</sys_created_on>
+        <sys_id>9e40ac49472b921081b2d94c416d43d6</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>nithin.s@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-02-04 05:13:34</sys_updated_on>
+        <table>sys_script_include</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

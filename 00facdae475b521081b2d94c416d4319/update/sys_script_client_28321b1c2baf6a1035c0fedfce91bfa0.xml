@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>false</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field/>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Rodtep Amount Based On Rate</name>
+        <order/>
+        <script><![CDATA[function onLoad() {
+   
+   var capValue = parseFloat(g_form.getValue('cap_value')) || 0;
+    var rate = parseFloat(g_form.getValue('rate')) || 0;
+
+    // If capValue is given, calculate directly
+    if (capValue) {
+        var rodtepAmount = capValue * (rate /100); 
+        g_form.setValue('rodtep_amount_inr', rodtepAmount.toFixed(4));
+        return;
+    }
+
+    // Otherwise calculate from invoice details
+    var invoiceSysId = g_form.getValue('invoice_no');
+    if (invoiceSysId) {
+        g_form.getReference('invoice_no', function(invoice) {
+            var itemValue = parseFloat(g_form.getValue('item_value')) || 0;
+            var currency = invoice.invoice_currency;
+            var exportRate = new GlideAjax('LoadDetails');
+            exportRate.addParam('sysparm_name', 'getExportRate');
+            exportRate.addParam('sysparm_rate', currency);
+            exportRate.getXMLAnswer(function(response) {
+                var exportRate1 = parseFloat(response) || 0;
+                var freight = parseFloat(invoice.freight_amount) || 0;
+                var insurance = parseFloat(invoice.insurance_amount) || 0;
+                var fob = (itemValue * exportRate1) - freight - insurance;
+                var rodtepAmount = fob * (rate / 100);
+                g_form.setValue('rodtep_amount_inr', rodtepAmount.toFixed(4));
+            });
+        });
+    } else {
+        g_form.setValue('rodtep_amount_inr', 0);
+    }
+   
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>govindaraj.bandigani@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-20 06:34:52</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>28321b1c2baf6a1035c0fedfce91bfa0</sys_id>
+        <sys_mod_count>2</sys_mod_count>
+        <sys_name>Rodtep Amount Based On Rate</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_28321b1c2baf6a1035c0fedfce91bfa0</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-08-25 09:49:56</sys_updated_on>
+        <table>x_satr_project_a_0_export_item_details</table>
+        <type>onLoad</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

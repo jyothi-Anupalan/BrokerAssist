@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_invoice_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_invoice_details">transaction_number.x_satr_project_a_0_high_sea_sale_details=true^EQ<item endquery="false" field="transaction_number.x_satr_project_a_0_high_sea_sale_details" goto="false" newquery="false" operator="=" or="false" value="true"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Hss amount check</name>
+        <order>80</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+    // Check whether this is a new record
+    var isNewRecord = current.isNewRecord();
+
+    // For a new record, previous is not available.
+    // For an existing record, retain the original change-checking functionality.
+    var shouldProcess = false;
+
+    if (isNewRecord) {
+        shouldProcess = true;
+    } else if (previous) {
+
+        if (
+            previous.transaction_number.hss != current.transaction_number.hss ||
+            previous.invoice_value != current.invoice_value ||
+            previous.hss_amount_inr != current.hss_amount_inr ||
+            previous.hss_invoice_value != current.hss_invoice_value
+        ) {
+            shouldProcess = true;
+        }
+    }
+
+    if (shouldProcess) {
+
+        var inv_value = parseFloat(current.invoice_value) * current.exchange_rate;
+        var minHSS_inv_value = (1.02 * inv_value).toFixed(4);
+        var minHSS_amount = (minHSS_inv_value - inv_value).toFixed(4);
+
+        if (current.hss_amount_inr) {
+
+            if (current.hss_amount_inr >= minHSS_amount) {
+
+                //gs.addInfoMessage('amount greater than- '+minHSS_amount);
+
+                current.hss_invoice_value =
+                    current.hss_amount_inr + inv_value;
+
+            } else {
+
+                //gs.addInfoMessage('amount lesser than -'+minHSS_amount);
+
+                current.hss_amount_inr = minHSS_amount;
+                current.hss_invoice_value = minHSS_inv_value;
+            }
+
+        } else if (current.hss_invoice_value) {
+
+            if (current.hss_invoice_value >= minHSS_inv_value) {
+
+                //gs.addInfoMessage('HSS invoice greater than -'+minHSS_inv_value);
+
+                current.hss_amount_inr =
+                    current.hss_invoice_value - inv_value;
+
+            } else {
+
+                //gs.addInfoMessage('HSS invoice less than -'+minHSS_inv_value);
+
+                current.hss_amount_inr = minHSS_amount;
+
+                //current.hss_invoice_value = minHSS_inv_value;
+            }
+
+        } else {
+
+            //gs.addInfoMessage('Default threshold value set');
+
+            current.hss_amount_inr = minHSS_amount;
+            current.hss_invoice_value = minHSS_inv_value;
+        }
+
+        current.miscellaneous_charges = '';
+
+        current.miscellaneous_charges_amount =
+            (
+                current.hss_invoice_value /
+                current.miscellaneous_charges_currenc0.u_rate_import
+            ).toFixed(4);
+
+    } else {
+
+        // Keep your existing functionality:
+        // Abort only when this is an existing record
+        // and none of the monitored values have changed.
+        current.setAbortAction(true);
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-24 13:51:16</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>cb14df029396ea10a36507dbd7373cda</sys_id>
+        <sys_mod_count>18</sys_mod_count>
+        <sys_name>Hss amount check</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_cb14df029396ea10a36507dbd7373cda</sys_update_name>
+        <sys_updated_by>madhuri@cargomen.com</sys_updated_by>
+        <sys_updated_on>2026-10-13 05:44:40</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=cb14df029396ea10a36507dbd7373cda"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>cb14df029396ea10a36507dbd7373cda</id>
+        <sys_created_by>nishitha.kannan@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-24 13:51:16</sys_created_on>
+        <sys_id>6a551b429396ea10a36507dbd7373cab</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>nishitha.kannan@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-24 13:51:16</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

@@ -1,0 +1,450 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($scope, $rootScope, $timeout) {
+  var c = this;
+
+  // Initialize variables
+  c.showFilters = false;
+  c.data.selectedTable = c.data.selectedTable || 'x_satr_project_a_0_export_item_details';
+
+  // Load dynamic choices from server response
+  c.data.sb_type_options = c.data.sb_type_choices || [];
+  c.data.modeoftransport1 = c.data.mode_of_transport_choices || [];
+	c.data.inco_terms_options = c.data.inco_terms_choices || [];
+
+  // Toggle filter visibility
+  c.toggleFilters = function() {
+    c.showFilters = !c.showFilters;
+  };
+
+  // Handle table change
+  c.onTableChange = function() {
+    c.server.update({ table: 'x_satr_project_a_0_export_item_details' }).then(function(response) {
+      c.data.sb_type_options = response.data.sb_type_choices || [];
+      c.data.modeoftransport1 = response.data.mode_of_transport_choices || [];
+			c.data.inco_terms_options = response.data.inco_terms_choices || [];
+      c.applyFilters();
+    });
+  };
+
+  // Apply filters (debounced)
+  c.applyFilters = function() {
+  if (c.applyFiltersTimeout)
+    $timeout.cancel(c.applyFiltersTimeout);
+
+  c.applyFiltersTimeout = $timeout(function() {
+    c.server.update({
+      table: c.data.selectedTable,
+      organization_name: c.data.organization_name,
+      branchcode: c.data.branchcode,
+			jobnumber: c.data.jobnumber,
+			sb_type: c.data.sb_type,
+      modeoftransport: c.data.modeoftransport,
+			hsn_code: c.data.hsn_code,
+			inco_terms: c.data.inco_terms,
+			enduse: c.data.enduse
+			
+    }).then(function() {
+      $rootScope.$broadcast(
+        'data_table.setFilter',
+        c.data.dataTableWidget.filter
+      );
+    });
+  }, 400);
+};
+
+
+  // Clear all filters
+ c.clearFilters = function() {
+  c.data.organization_name = '';
+  c.data.branchcode = '';
+	c.data.jobnumber = '';
+	c.data.sb_type = '';
+  c.data.modeoftransport = '';
+	c.data.hsn_code = '';
+	c.data.inco_terms = '';
+	c.data.enduse = '';
+	 
+  c.applyFilters();
+};
+
+};
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.filters-container {
+  padding: 9px;
+  background: #f8f9fa;
+  border-radius: 6px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+  margin-bottom: 12px;
+  transition: all 0.3s ease;
+}
+
+.filters-container.expanded {
+  background: #f1f5f9;
+}
+
+.filter-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 4px;
+  color: #4a90e2;
+  font-weight: 500;
+  margin-bottom: 6px;
+  width: fit-content;
+  font-size: 14px;
+}
+
+.filter-toggle:hover {
+  background-color: #e1e8ed;
+}
+
+.filter-toggle svg {
+  transition: transform 0.3s ease;
+}
+
+.filters-container.expanded .filter-toggle svg {
+  transform: rotate(180deg);
+}
+
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.filter-select, .filter-date {
+  flex: 1 1 120px;
+  min-width: 110px;
+  max-width: 150px;
+  padding: 6px 10px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  height: 34px;
+  font-size: 13px;
+  background-color: white;
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+}
+
+.filter-select:focus, .filter-date:focus {
+  border-color: #4a90e2;
+  box-shadow: 0 0 0 2px rgba(74,144,226,0.2);
+  outline: none;
+}
+
+.date-range-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 120px;
+  max-width: 280px;
+}
+
+.calendar-container {
+  flex: 1 1 120px;
+}
+
+.filter-btn {
+  flex: 0 0 auto;
+  background-color: #4a90e2;
+  color: white;
+  border: none;
+  padding: 6px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  height: 34px;
+  transition: all 0.2s ease;
+}
+
+.filter-btn:hover {
+  background-color: #3a7bc8;
+}
+
+.btn-clear {
+  flex: 0 0 auto;
+  background: none;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #6c757d;
+  transition: all 0.2s ease;
+  padding: 0;
+}
+
+.btn-clear:hover {
+  background-color: #f1f1f1;
+  color: #dc3545;
+  border-color: #dc3545;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.7;
+  padding: 2px;
+  border-radius: 2px;
+  background-color: #f1f1f1;
+}
+
+@media (max-width: 768px) {
+  .filters {
+    gap: 6px;
+  }
+  
+  .filter-select, .filter-date, .date-range-picker {
+    min-width: 100%;
+    max-width: 100%;
+  }
+  
+  .filter-btn {
+    flex: 1 1 auto;
+  }
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>Itemised_Report_Export</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Copy of Copy of Itemised Report Export</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.Customer Support,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.agent,x_satr_project_a_0.special agent</roles>
+        <script><![CDATA[(function () {
+  data = data || {};
+  input = input || {};
+  options = options || {};
+
+  var tableName = 'x_satr_project_a_0_export_item_details';
+
+  /* ================= DATA TABLE CONFIG ================= */
+
+  data.dataTableWidget = {
+    table: tableName,
+    filter: buildFilter(),
+    view: options.view || '',
+    show_new: (options.show_new !== undefined) ? options.show_new : true,
+    show_breadcrumbs: true,
+    show_keywords: true,
+    enable_filter: true
+  };
+
+  /* ================= CHOICE LISTS ================= */
+
+  data.sb_type_choices = getChoices('x_satr_project_a_0_export_annexure','sb_type');
+  data.mode_of_transport_choices = getChoices(
+    'x_satr_project_a_0_export_annexure',
+    'mode_of_transport'
+  );
+	  data.inco_terms_choices = getChoices(
+			'x_satr_project_a_0_export_annexure','inco_terms');
+
+  /* ================= FILTER BUILDER ================= */
+
+  function buildFilter() {
+    var filter = '';
+
+    if (input.organization_name) {
+      if (filter) filter += '^';
+      filter += 'export_transaction.exporter_nameLIKE' + input.organization_name;
+    }
+
+    if (input.branchcode) {
+      if (filter) filter += '^';
+      filter += 'export_transaction.branch_serial_numberLIKE' + input.branchcode;
+    }
+		
+		if (input.jobnumber) {
+      if (filter) filter += '^';
+      filter += 'export_transactionLIKE' + input.jobnumber;
+    }
+
+    if (input.sb_type) {
+      if (filter) filter += '^';
+      filter += 'export_transaction.sb_typeLIKE' + input.sb_type;
+    }
+
+    if (input.modeoftransport) {
+      if (filter) filter += '^';
+      filter += 'export_transaction.mode_of_transportLIKE' + input.modeoftransport;
+    }
+		
+		if (input.country) {
+      if (filter) filter += '^';
+      filter += 'transaction.countryLIKE' + input.country;
+    }
+		
+		if (input.hsn_code) {
+      if (filter) filter += '^';
+      filter += 'ritc_hsn_codeLIKE' + input.hsn_code;
+    }
+		
+		if (input.inco_terms) {
+      if (filter) filter += '^';
+      filter += 'export_transaction.inco_terms=' + input.inco_terms;
+    }
+		
+		if (input.enduse) {
+      if (filter) filter += '^';
+      filter += 'end_use_of_the_itemLIKE' + input.enduse;
+    }
+
+    /* ========= DATE FILTER ========= */
+
+    if (input.dateRange && input.dateRange !== 'custom') {
+      var rangeFilter = getDateRangeFilter(input.dateRange);
+      if (rangeFilter) {
+        if (filter) filter += '^';
+        filter += rangeFilter;
+      }
+    } else if (input.dateDue) {
+      if (filter) filter += '^';
+      var dateOnly = input.dateDue.split('T')[0];
+      filter +=
+        'sys_created_onBETWEENjavascript:gs.dateGenerate("' +
+        dateOnly + '","00:00:00")@javascript:gs.dateGenerate("' +
+        dateOnly + '","23:59:59")';
+    }
+
+    return filter || options.filter || '';
+  }
+
+  /* ================= CHOICE FETCH ================= */
+
+  function getChoices(table, element) {
+    var choices = [];
+    var gr = new GlideRecord('sys_choice');
+    gr.addQuery('name', table);
+    gr.addQuery('element', element);
+    gr.orderBy('sequence');
+    gr.query();
+
+    while (gr.next()) {
+      choices.push({
+        label: gr.getValue('label'),
+        value: gr.getValue('value')
+      });
+    }
+    return choices;
+  }
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2025-12-24 13:06:32</sys_created_on>
+        <sys_id>73062501938eb250a36507dbd7373ca6</sys_id>
+        <sys_mod_count>13</sys_mod_count>
+        <sys_name>Copy of Copy of Itemised Report Export</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_73062501938eb250a36507dbd7373ca6</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-06 06:43:40</sys_updated_on>
+        <template><![CDATA[<div>
+    <!-- Filter Section -->
+  <div class="filters-container" ng-class="{'expanded': c.showFilters}">
+    <div class="filter-toggle" ng-click="c.toggleFilters()">
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+        <path d="M6 10.5a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 0 1h-3a.5.5 0 0 1-.5-.5zm-2-3a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7a.5.5 0 0 1-.5-.5zm-2-3a.5.5 0 0 1 .5-.5h11a.5.5 0 0 1 0 1h-11a.5.5 0 0 1-.5-.5z"/>
+      </svg>
+      <span>Filters</span>
+    </div>
+    
+    <div class="filters flex gap-2 items-center" ng-show="c.showFilters">
+          
+			<!-- Organization Name-->
+      <input type="text" ng-model="c.data.organization_name" 
+             ng-change="c.applyFilters()"
+             placeholder="Organization Name"
+             class="form-control filter-select">
+      
+      <!-- Branch Code-->
+      <input type="text" ng-model="c.data.branchcode" 
+             ng-change="c.applyFilters()"
+             placeholder="Branch Code"
+             class="form-control filter-select">
+
+      <!-- Job No. -->
+      <input type="text" ng-model="c.data.jobnumber"
+             ng-change="c.applyFilters()"
+             placeholder="Trx No"
+             class="form-control filter-select">
+
+      <!-- SB Type -->
+      <select ng-model="c.data.sb_type"
+              ng-change="c.applyFilters()"
+              class="form-control filter-select">
+        <option value="" disabled hidden>SB Type</option>
+        <option ng-repeat="be in c.data.sb_type_options" value="{{be.value}}">
+          {{be.label}}
+        </option>
+      </select>
+
+      <!-- Mode of Transport -->
+      <select ng-model="c.data.modeoftransport"
+              ng-change="c.applyFilters()"
+              class="form-control filter-select">
+        <option value="" disabled hidden>MODE</option>
+        <option ng-repeat="mode in c.data.modeoftransport1" value="{{mode.value}}">
+          {{mode.label}}
+        </option>
+      </select>
+      
+      <!-- HSN Code -->
+      <input type="text" ng-model="c.data.hsn_code"
+             ng-change="c.applyFilters()"
+             placeholder="HSN Code"
+             class="form-control filter-select">
+      
+      <!-- INCO Terms -->
+      <select ng-model="c.data.inco_terms"
+              ng-change="c.applyFilters()"
+              class="form-control filter-select">
+        <option value="" disabled hidden>INCO Term</option>
+        <option ng-repeat="be in c.data.inco_terms_options" value="{{be.value}}">
+          {{be.label}}
+        </option>
+      </select>
+      
+      <!-- End Use of the item -->
+      <input type="text" ng-model="c.data.enduse"
+             ng-change="c.applyFilters()"
+             placeholder="End Use"
+             class="form-control filter-select">
+
+      <button class="btn btn-primary1 filter-btn" ng-click="c.applyFilters()">Apply</button>
+      <button class="btn btn-clear" ng-click="c.clearFilters()" title="Clear all">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+          <path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z"/>
+          <path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708z"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <sp-widget widget="c.dataTableWidget"></sp-widget>
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

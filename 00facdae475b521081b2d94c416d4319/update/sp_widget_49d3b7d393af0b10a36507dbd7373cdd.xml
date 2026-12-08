@@ -1,0 +1,7813 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function($scope, $rootScope) {
+
+    var c = this;
+
+
+    // ============================================================
+    // CURRENT FILTERS
+    //
+    // Same shape as the Distribution & SLA dashboard, driven by
+    // the shared Cycle Time Filter Widget.
+    // ============================================================
+
+    c.currentFilters = {
+
+        importer: '',
+        branch: '',
+        mode: '',
+        port: '',
+        beNo: '',
+
+        trxDateRange: 'this_month',
+        trxDateFrom: '',
+        trxDateTo: ''
+
+    };
+
+
+    // ============================================================
+    // CONTROLLABILITY INFERENCE CARD SELECTION
+    //
+    // Local to this widget only - NOT broadcast to the other
+    // dashboards. Combined with c.currentFilters (above) on every
+    // request so the table always reflects "card category + all
+    // existing dashboard filters" together.
+    // ============================================================
+
+    c.selectedControlCategory = '';
+
+
+    // ============================================================
+    // NORMALIZE FILTERS
+    // ============================================================
+
+    function normalizeFilters(payload) {
+
+        payload = payload || {};
+
+
+        return {
+
+            importer:
+                payload.importer || '',
+
+            branch:
+                payload.branch || '',
+
+            mode:
+                payload.mode || '',
+
+            port:
+                payload.port || '',
+
+            beNo:
+                payload.beNo || '',
+
+            trxDateRange:
+                typeof payload.trxDateRange !== 'undefined'
+                    ? payload.trxDateRange
+                    : '',
+
+            trxDateFrom:
+                payload.trxDateFrom || '',
+
+            trxDateTo:
+                payload.trxDateTo || ''
+
+        };
+
+    }
+
+
+    // ============================================================
+    // DETECT "CLEAR FILTER" (FILTER WIDGET)
+    //
+    // The Filter Widget's Clear Filter button sends the SAME
+    // cycleTimeFilters.changed event as any other filter change,
+    // just with every field emptied (importer/branch/mode/port/
+    // beNo all '' AND trxDateRange === '' - the Filter Widget's own
+    // code treats trxDateRange === '' as "show ALL transaction
+    // data", which only happens on initial load default
+    // 'this_month' being cleared, i.e. Clear Filter). Detecting
+    // that exact all-empty shape is how this widget tells "Clear
+    // Filter was pressed" apart from "the user picked one filter",
+    // without the Filter Widget needing to change at all.
+    // ============================================================
+
+    function isFilterBarCleared(filters) {
+
+        return (
+            !filters.importer &&
+            !filters.branch &&
+            !filters.mode &&
+            !filters.port &&
+            !filters.beNo &&
+            filters.trxDateRange === ''
+        );
+
+    }
+
+
+    // ============================================================
+    // LOAD LIVE CONTROLLABILITY DATA
+    // ============================================================
+
+    function loadControllabilityData(pageNumber) {
+
+        c.server.get({
+
+            transactionPage:
+                pageNumber || 1,
+
+            importer:
+                c.currentFilters.importer,
+
+            branch:
+                c.currentFilters.branch,
+
+            mode:
+                c.currentFilters.mode,
+
+            port:
+                c.currentFilters.port,
+
+            beNo:
+                c.currentFilters.beNo,
+
+            trxDateRange:
+                c.currentFilters.trxDateRange,
+
+            trxDateFrom:
+                c.currentFilters.trxDateFrom,
+
+            trxDateTo:
+                c.currentFilters.trxDateTo,
+
+            controllabilityCategory:
+                c.selectedControlCategory || ''
+
+        }).then(function(response) {
+
+            if (
+                response &&
+                response.data
+            ) {
+
+                angular.extend(
+                    c.data,
+                    response.data
+                );
+
+            }
+
+        });
+
+    }
+
+
+    // ============================================================
+    // FILTER WIDGET EVENT
+    //
+    // Existing Cycle Time Filter Widget emits:
+    //
+    // cycleTimeFilters.changed
+    //
+    // This Controllability dashboard listens to the same event,
+    // exactly like the Distribution & SLA dashboard.
+    // ============================================================
+
+    var filterEvent =
+        $rootScope.$on(
+
+            'cycleTimeFilters.changed',
+
+            function(event, payload) {
+
+                c.currentFilters =
+                    normalizeFilters(
+                        payload
+                    );
+
+
+                // Clear Filter (Filter Widget) also clears any
+                // Controllability Inference card selection, so the
+                // Transactions table resets to full data exactly
+                // like every other card/panel on this dashboard.
+                if (isFilterBarCleared(c.currentFilters)) {
+
+                    c.selectedControlCategory = '';
+
+                }
+
+
+                // Normal filter change resets the table to page 1,
+                // same as the Cycle Time dashboard table.
+                loadControllabilityData(1);
+
+            }
+
+        );
+
+
+    // ============================================================
+    // TRANSACTIONS TABLE PAGINATION
+    //
+    // Same pattern as the Cycle Time dashboard table.
+    // ============================================================
+
+    c.pagesPerGroup = 10;
+
+
+    c.goToTransactionPage = function(pageNum) {
+
+        pageNum = parseInt(pageNum, 10);
+
+        var totalPages =
+            parseInt(
+                c.data.transactionTotalPages,
+                10
+            ) || 1;
+
+        if (isNaN(pageNum)) {
+            return;
+        }
+
+        if (pageNum < 1) {
+            pageNum = 1;
+        }
+
+        if (pageNum > totalPages) {
+            pageNum = totalPages;
+        }
+
+        loadControllabilityData(pageNum);
+
+    };
+
+
+    c.getVisibleTransactionPages = function() {
+
+        var totalPages =
+            parseInt(
+                c.data.transactionTotalPages,
+                10
+            ) || 1;
+
+        var currentPage =
+            parseInt(
+                c.data.transactionCurrentPage,
+                10
+            ) || 1;
+
+        var groupSize = c.pagesPerGroup || 10;
+
+        var groupStart =
+            Math.floor(
+                (currentPage - 1) / groupSize
+            ) *
+            groupSize +
+            1;
+
+        var groupEnd =
+            Math.min(
+                groupStart + groupSize - 1,
+                totalPages
+            );
+
+        var pages = [];
+
+        for (var i = groupStart; i <= groupEnd; i++) {
+            pages.push(i);
+        }
+
+        return pages;
+
+    };
+
+
+    c.firstTransactionPage = function() {
+
+        var currentPage =
+            parseInt(
+                c.data.transactionCurrentPage,
+                10
+            ) || 1;
+
+        if (currentPage <= 1) {
+            return;
+        }
+
+        c.goToTransactionPage(1);
+
+    };
+
+
+    c.prevTransactionPage = function() {
+
+        var currentPage =
+            parseInt(
+                c.data.transactionCurrentPage,
+                10
+            ) || 1;
+
+        if (currentPage <= 1) {
+            return;
+        }
+
+        c.goToTransactionPage(currentPage - 1);
+
+    };
+
+
+    c.nextTransactionPage = function() {
+
+        var currentPage =
+            parseInt(
+                c.data.transactionCurrentPage,
+                10
+            ) || 1;
+
+        var totalPages =
+            parseInt(
+                c.data.transactionTotalPages,
+                10
+            ) || 1;
+
+        if (currentPage >= totalPages) {
+            return;
+        }
+
+        c.goToTransactionPage(currentPage + 1);
+
+    };
+
+
+    c.lastTransactionPage = function() {
+
+        var currentPage =
+            parseInt(
+                c.data.transactionCurrentPage,
+                10
+            ) || 1;
+
+        var totalPages =
+            parseInt(
+                c.data.transactionTotalPages,
+                10
+            ) || 1;
+
+        if (currentPage >= totalPages) {
+            return;
+        }
+
+        c.goToTransactionPage(totalPages);
+
+    };
+
+
+    c.isTransactionPageActive = function(pageNum) {
+
+        return (
+            parseInt(c.data.transactionCurrentPage, 10) ===
+            parseInt(pageNum, 10)
+        );
+
+    };
+
+
+    // ============================================================
+    // CONTROLLABILITY INFERENCE CARD CLICK
+    //
+    // Clicking a card filters the existing Transactions table to
+    // that category, combined with whatever dashboard filters
+    // (importer/branch/mode/port/beNo/date) are already active.
+    // Clicking the SAME card again clears the category filter back
+    // to showing all matching transactions. Clicking a DIFFERENT
+    // card switches the table to that category. No other section
+    // of the dashboard (the 4 cards themselves, DND/LFF panels,
+    // reason-code master, charge value panel) is affected - only
+    // this table's rows.
+    // ============================================================
+
+    c.selectControlCategory = function(category) {
+
+        if (!category) {
+            return;
+        }
+
+        if (c.selectedControlCategory === category) {
+
+            // Same card clicked again - clear the filter.
+            c.selectedControlCategory = '';
+
+        } else {
+
+            c.selectedControlCategory = category;
+
+        }
+
+        loadControllabilityData(1);
+
+    };
+
+
+    c.isControlCategorySelected = function(category) {
+
+        return c.selectedControlCategory === category;
+
+    };
+
+
+    c.clearControlCategoryFilter = function() {
+
+        if (!c.selectedControlCategory) {
+            return;
+        }
+
+        c.selectedControlCategory = '';
+
+        loadControllabilityData(1);
+
+    };
+
+
+    c.controlCategoryLabels = {
+
+        controllable: 'Controllable',
+        shared: 'Shared / partially controllable',
+        notControllable: 'Not controllable',
+        notRecorded: 'Cause not recorded'
+
+    };
+
+
+    c.getControlCategoryLabel = function(category) {
+
+        return c.controlCategoryLabels[category] || '';
+
+    };
+
+
+    // ============================================================
+    // CLEANUP EVENT LISTENER
+    // ============================================================
+
+    $scope.$on(
+
+        '$destroy',
+
+        function() {
+
+            if (filterEvent) {
+
+                filterEvent();
+
+            }
+
+        }
+
+    );
+
+
+    // ============================================================
+    // FORMAT BOE DATE ONLY
+    //
+    // IMPORTANT:
+    //
+    // If BoE date has a value:
+    //
+    // 2026-09-23 14:35:21
+    //        ↓
+    // 23/09/2026
+    //
+    // If BoE date is empty/null:
+    //
+    //        ↓
+    // BLANK
+    //
+    // No dash is displayed. Same behavior as the Cycle Time
+    // dashboard table's own BoE Dt column.
+    // ============================================================
+
+    c.formatBoEDateOnly = function(value) {
+
+        if (
+            value === null ||
+            value === undefined ||
+            value === ''
+        ) {
+
+            return '';
+
+        }
+
+
+        var dateValue =
+            value.toString();
+
+
+        // Remove time portion.
+        //
+        // Handles:
+        //
+        // 2026-09-23 14:35:21
+        //
+        // and:
+        //
+        // 2026-09-23T14:35:21
+
+        var datePart =
+            dateValue.split(/[ T]/)[0];
+
+
+        // Convert:
+        //
+        // YYYY-MM-DD
+        //
+        // to:
+        //
+        // DD/MM/YYYY
+
+        var parts =
+            datePart.split('-');
+
+
+        if (
+            parts.length === 3 &&
+            parts[0].length === 4
+        ) {
+
+            return (
+                parts[2] +
+                '/' +
+                parts[1] +
+                '/' +
+                parts[0]
+            );
+
+        }
+
+
+        // Fallback if the value is already in another date format.
+
+        return datePart;
+
+    };
+
+
+    // ============================================================
+    // FORMAT CURRENCY
+    // ============================================================
+
+    c.formatCurrency = function(value) {
+
+        value = parseFloat(value) || 0;
+
+        return '₹' + value.toLocaleString('en-IN', {
+
+            minimumFractionDigits: 2,
+
+            maximumFractionDigits: 2
+
+        });
+
+    };
+
+
+    // ============================================================
+    // FORMAT PERCENTAGE
+    // ============================================================
+
+    c.formatPercent = function(value) {
+
+        value = parseFloat(value) || 0;
+
+        return value.toFixed(1) + '%';
+
+    };
+
+
+    // ============================================================
+    // FORMAT INTEGER
+    // ============================================================
+
+    c.formatNumber = function(value) {
+
+        value =
+            parseInt(
+                value,
+                10
+            ) || 0;
+
+        return value.toLocaleString('en-IN');
+
+    };
+
+
+    // ============================================================
+    // DND DATA HELPERS
+    // ============================================================
+
+    c.getDNDImporters = function() {
+
+        if (
+            !c.data ||
+            !c.data.dndByImporter
+        ) {
+
+            return [];
+
+        }
+
+        return c.data.dndByImporter;
+
+    };
+
+
+    // ============================================================
+    // TRANSACTIONS TABLE (end of dashboard)
+    // ============================================================
+
+    c.getTransactionRows = function() {
+
+        if (
+            !c.data ||
+            !c.data.controllabilityTransactions
+        ) {
+
+            return [];
+
+        }
+
+        return c.data.controllabilityTransactions;
+
+    };
+
+
+    c.getDNDTotalAmount = function() {
+
+        if (!c.data) {
+            return 0;
+        }
+
+        return c.data.dndTotalAmount || 0;
+
+    };
+
+
+    c.getDNDTotalTransactions = function() {
+
+        if (!c.data) {
+            return 0;
+        }
+
+        return c.data.dndTotalTransactions || 0;
+
+    };
+
+
+    c.getDNDAvgPerBE = function() {
+
+        if (!c.data) {
+            return 0;
+        }
+
+        return c.data.dndAvgPerBE || 0;
+
+    };
+
+
+    // ============================================================
+    // LFF DATA HELPERS
+    // ============================================================
+
+    c.getLFFImporters = function() {
+
+        if (
+            !c.data ||
+            !c.data.lffByImporter
+        ) {
+
+            return [];
+
+        }
+
+        return c.data.lffByImporter;
+
+    };
+
+
+    c.getLFFTotalAmount = function() {
+
+        if (!c.data) {
+            return 0;
+        }
+
+        return c.data.lffTotalAmount || 0;
+
+    };
+
+
+    c.getLFFTotalTransactions = function() {
+
+        if (!c.data) {
+            return 0;
+        }
+
+        return c.data.lffTotalTransactions || 0;
+
+    };
+
+
+    c.getLFFAvgPerBE = function() {
+
+        if (!c.data) {
+            return 0;
+        }
+
+        return c.data.lffAvgPerBE || 0;
+
+    };
+
+
+    // ============================================================
+    // SAFE ROW VALUES
+    // ============================================================
+
+    c.getImporterName = function(row) {
+
+        if (!row) {
+            return '';
+        }
+
+        return row.importer || '';
+
+    };
+
+
+    c.getBECount = function(row) {
+
+        if (!row) {
+            return 0;
+        }
+
+        return row.bes || 0;
+
+    };
+
+
+    c.getAmount = function(row) {
+
+        if (!row) {
+            return 0;
+        }
+
+        return row.amount || 0;
+
+    };
+
+
+    c.getShare = function(row) {
+
+        if (!row) {
+            return 0;
+        }
+
+        return row.share || 0;
+
+    };
+
+
+    c.getAvgPerBE = function(row) {
+
+        if (!row) {
+            return 0;
+        }
+
+        return row.avgPerBE || 0;
+
+    };
+
+
+    // ============================================================
+    // IMPORTER CONTROLLABILITY HELPERS
+    // ============================================================
+
+    c.getControllability = function(row) {
+
+        if (!row) {
+            return 'Cause not recorded';
+        }
+
+        return row.controllability ||
+            'Cause not recorded';
+
+    };
+
+
+    c.getControllabilityPercentage = function(row) {
+
+        if (!row) {
+            return 0;
+        }
+
+        return parseFloat(
+            row.controllabilityPercentage
+        ) || 0;
+
+    };
+
+
+    c.getControllabilityClass = function(row) {
+
+        if (!row) {
+            return 'not-recorded';
+        }
+
+        return row.controllabilityClass ||
+            'notRecorded';
+
+    };
+
+}
+
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   CHARGE ANALYSIS REPORT DASHBOARD
+   ========================================================= */
+
+.charge-analysis {
+    width: 100% !important;
+    max-width: 100% !important;
+
+    margin: 0 !important;
+    padding-top: 10px !important;
+    padding-bottom: 5px !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+
+    box-sizing: border-box !important;
+
+    font-family: "Lato", "Roboto", Arial, sans-serif;
+    color: #26374a;
+    background: #ffffff;
+    font-size: 14px;
+}
+
+
+/* =========================================================
+   GLOBAL BOX SIZING
+   ========================================================= */
+
+.charge-analysis *,
+.charge-analysis *::before,
+.charge-analysis *::after {
+    box-sizing: border-box !important;
+}
+
+
+/* =========================================================
+   TOP ROW
+   ========================================================= */
+
+.top-grid {
+    width: 100% !important;
+    max-width: 100% !important;
+
+    display: grid !important;
+
+    grid-template-columns:
+        minmax(0, 1fr)
+        minmax(0, 1fr) !important;
+
+    gap: 12px !important;
+
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+
+    padding: 0 !important;
+
+    align-items: stretch !important;
+
+    grid-auto-rows: 292px !important;
+}
+
+
+/* =========================================================
+   ALL PANELS
+   ========================================================= */
+
+.panel {
+    position: relative !important;
+
+    width: 100% !important;
+    min-width: 0 !important;
+
+    background: #ffffff !important;
+
+    border: 1px solid #cfd8e2 !important;
+
+    border-radius: 4px !important;
+
+    box-shadow:
+        0 0 0 1px rgba(207, 216, 226, 0.35),
+        0 1px 2px rgba(38, 55, 74, 0.05) !important;
+
+    overflow: hidden !important;
+}
+
+
+/* =========================================================
+   DND PANEL
+   ========================================================= */
+
+.top-grid .dnd-panel {
+    width: 100% !important;
+    min-width: 0 !important;
+
+    height: 292px !important;
+    min-height: 292px !important;
+    max-height: 292px !important;
+
+    border: 1px solid #cfd8e2 !important;
+    border-top: 3px solid #d21d67 !important;
+
+    border-radius: 5px !important;
+
+    box-shadow:
+        0 0 0 1px rgba(207, 216, 226, 0.35),
+        0 1px 3px rgba(38, 55, 74, 0.07) !important;
+
+    overflow: hidden !important;
+
+    display: flex !important;
+    flex-direction: column !important;
+}
+
+
+/* =========================================================
+   LFF PANEL
+   ========================================================= */
+
+.top-grid .lff-panel {
+    width: 100% !important;
+    min-width: 0 !important;
+
+    height: 292px !important;
+    min-height: 292px !important;
+    max-height: 292px !important;
+
+    border: 1px solid #cfd8e2 !important;
+    border-top: 3px solid #ef6c1a !important;
+
+    border-radius: 5px !important;
+
+    box-shadow:
+        0 0 0 1px rgba(207, 216, 226, 0.35),
+        0 1px 3px rgba(38, 55, 74, 0.07) !important;
+
+    overflow: hidden !important;
+
+    display: flex !important;
+    flex-direction: column !important;
+}
+
+
+/* =========================================================
+   PANEL HEADER
+   ========================================================= */
+
+.panel-header {
+    width: 100% !important;
+
+    height: 67px !important;
+    min-height: 67px !important;
+    max-height: 67px !important;
+
+    padding: 12px 14px 9px 14px !important;
+
+    display: flex !important;
+
+    justify-content: space-between;
+    align-items: flex-start;
+
+    background: #ffffff !important;
+
+    flex: 0 0 67px !important;
+}
+
+
+.panel-title {
+    font-size: 16px;
+    line-height: 20px;
+
+    font-weight: 600;
+
+    color: #263b50;
+}
+
+
+.panel-subtitle {
+    margin-top: 3px;
+
+    color: #8795a6;
+
+    font-size: 13px;
+    line-height: 17px;
+}
+
+
+.panel-total {
+    color: #d21d67;
+
+    font-size: 17px;
+    font-weight: 700;
+
+    white-space: nowrap;
+}
+
+
+/* =========================================================
+   TOP TABLE WRAPPER
+   ========================================================= */
+
+.top-grid .dnd-panel .table-wrap,
+.top-grid .lff-panel .table-wrap {
+    width: 100% !important;
+    max-width: 100% !important;
+
+    height: 214px !important;
+    min-height: 214px !important;
+    max-height: 214px !important;
+
+    margin: 0 !important;
+
+    padding: 0 12px 10px 12px !important;
+
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+
+    flex: 0 0 214px !important;
+
+    scrollbar-width: thin;
+    scrollbar-color: #b8c2cc #f4f7fa;
+}
+
+
+/* =========================================================
+   SCROLLBAR
+   ========================================================= */
+
+.top-grid .dnd-panel .table-wrap::-webkit-scrollbar,
+.top-grid .lff-panel .table-wrap::-webkit-scrollbar {
+    width: 7px !important;
+}
+
+
+.top-grid .dnd-panel .table-wrap::-webkit-scrollbar-track,
+.top-grid .lff-panel .table-wrap::-webkit-scrollbar-track {
+    background: #f4f7fa !important;
+    border-radius: 8px !important;
+}
+
+
+.top-grid .dnd-panel .table-wrap::-webkit-scrollbar-thumb,
+.top-grid .lff-panel .table-wrap::-webkit-scrollbar-thumb {
+    background: #b8c2cc !important;
+    border-radius: 8px !important;
+    border: 1px solid #f4f7fa !important;
+}
+
+
+.top-grid .dnd-panel .table-wrap::-webkit-scrollbar-thumb:hover,
+.top-grid .lff-panel .table-wrap::-webkit-scrollbar-thumb:hover {
+    background: #9da9b5 !important;
+}
+
+
+/* =========================================================
+   SUMMARY TABLE
+   ========================================================= */
+
+.top-grid .dnd-panel .summary-table,
+.top-grid .lff-panel .summary-table {
+    width: 100% !important;
+    max-width: 100% !important;
+
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+
+    min-width: 0 !important;
+
+    margin: 0 !important;
+
+    border-collapse: collapse !important;
+
+    border-left: 1px solid #d6dee7 !important;
+    border-right: 1px solid #d6dee7 !important;
+    border-top: 1px solid #d6dee7 !important;
+    border-bottom: 1px solid #d6dee7 !important;
+
+    border-radius: 0 !important;
+
+    table-layout: fixed !important;
+}
+
+
+/* =========================================================
+   TABLE HEADER
+   ========================================================= */
+
+.top-grid .dnd-panel .summary-table thead tr,
+.top-grid .lff-panel .summary-table thead tr {
+    height: 40px !important;
+}
+
+
+.top-grid .dnd-panel .summary-table thead th,
+.top-grid .lff-panel .summary-table thead th {
+    height: 40px !important;
+
+    background: #f4f7fa !important;
+
+    border-top: 1px solid #d6dee7 !important;
+    border-bottom: 1px solid #d6dee7 !important;
+
+    border-left: 0 !important;
+    border-right: 0 !important;
+
+    padding: 7px 7px !important;
+
+    text-align: left;
+
+    white-space: nowrap;
+
+    font-size: 11px !important;
+
+    line-height: 14px !important;
+
+    font-weight: 600;
+
+    color: #25394e;
+
+    overflow: visible;
+    text-overflow: clip;
+
+    vertical-align: middle !important;
+}
+
+
+.top-grid .dnd-panel .summary-table thead th:first-child,
+.top-grid .lff-panel .summary-table thead th:first-child {
+    border-left: 1px solid #d6dee7 !important;
+}
+
+
+.top-grid .dnd-panel .summary-table thead th:last-child,
+.top-grid .lff-panel .summary-table thead th:last-child {
+    border-right: 1px solid #d6dee7 !important;
+}
+
+
+/* =========================================================
+   TABLE BODY
+   ========================================================= */
+
+.top-grid .dnd-panel .summary-table tbody tr,
+.top-grid .lff-panel .summary-table tbody tr {
+    min-height: 40px !important;
+    height: auto !important;
+}
+
+
+.top-grid .dnd-panel .summary-table tbody td,
+.top-grid .lff-panel .summary-table tbody td {
+    min-height: 40px !important;
+    height: auto !important;
+
+    border-bottom: 1px solid #dfe5eb !important;
+
+    padding: 5px 7px !important;
+
+    font-size: 11.5px !important;
+
+    line-height: 14px !important;
+
+    white-space: nowrap;
+
+    color: #34495e;
+
+    overflow: hidden;
+
+    text-overflow: ellipsis;
+
+    vertical-align: middle !important;
+}
+
+
+.top-grid .dnd-panel .summary-table tbody tr:last-child td,
+.top-grid .lff-panel .summary-table tbody tr:last-child td {
+    border-bottom: 1px solid #d6dee7 !important;
+}
+
+
+/* =========================================================
+   TABLE FOOTER
+   ========================================================= */
+
+.top-grid .dnd-panel .summary-table tfoot tr,
+.top-grid .lff-panel .summary-table tfoot tr {
+    height: 40px !important;
+    max-height: 40px !important;
+}
+
+
+.top-grid .dnd-panel .summary-table tfoot td,
+.top-grid .lff-panel .summary-table tfoot td {
+    height: 40px !important;
+    max-height: 40px !important;
+
+    background: #f9fafb !important;
+
+    border-bottom: 1px solid #d6dee7 !important;
+
+    padding: 5px 7px !important;
+
+    font-size: 11px !important;
+
+    line-height: 14px !important;
+
+    vertical-align: middle !important;
+
+    white-space: nowrap;
+
+    overflow: hidden;
+
+    text-overflow: ellipsis;
+}
+
+
+/* ---------------------------------------------------------
+   FOOTER AMOUNT / SHARE / AVG - FULL VALUE, NOT TRUNCATED
+   --------------------------------------------------------- */
+
+.top-grid .dnd-panel .summary-table tfoot td:nth-child(3),
+.top-grid .lff-panel .summary-table tfoot td:nth-child(3),
+.top-grid .dnd-panel .summary-table tfoot td:nth-child(4),
+.top-grid .lff-panel .summary-table tfoot td:nth-child(4),
+.top-grid .dnd-panel .summary-table tfoot td:nth-child(5),
+.top-grid .lff-panel .summary-table tfoot td:nth-child(5) {
+    overflow: visible !important;
+
+    text-overflow: clip !important;
+
+    white-space: nowrap !important;
+}
+
+
+/* =========================================================
+   TABLE OUTER EDGES
+   ========================================================= */
+
+.top-grid .dnd-panel .summary-table tbody td:first-child,
+.top-grid .dnd-panel .summary-table tfoot td:first-child,
+.top-grid .lff-panel .summary-table tbody td:first-child,
+.top-grid .lff-panel .summary-table tfoot td:first-child {
+    border-left: 1px solid #d6dee7 !important;
+}
+
+
+.top-grid .dnd-panel .summary-table tbody td:last-child,
+.top-grid .dnd-panel .summary-table tfoot td:last-child,
+.top-grid .lff-panel .summary-table tbody td:last-child,
+.top-grid .lff-panel .summary-table tfoot td:last-child {
+    border-right: 1px solid #d6dee7 !important;
+}
+
+
+/* =========================================================
+   COLUMN WIDTHS
+   ========================================================= */
+
+.dnd-panel .summary-table th:nth-child(1),
+.dnd-panel .summary-table td:nth-child(1),
+.lff-panel .summary-table th:nth-child(1),
+.lff-panel .summary-table td:nth-child(1) {
+    width: 22% !important;
+}
+
+
+.dnd-panel .summary-table th:nth-child(2),
+.dnd-panel .summary-table td:nth-child(2),
+.lff-panel .summary-table th:nth-child(2),
+.lff-panel .summary-table td:nth-child(2) {
+    width: 9% !important;
+    text-align: center !important;
+}
+
+
+.dnd-panel .summary-table th:nth-child(3),
+.dnd-panel .summary-table td:nth-child(3),
+.lff-panel .summary-table th:nth-child(3),
+.lff-panel .summary-table td:nth-child(3) {
+    width: 20% !important;
+}
+
+
+.dnd-panel .summary-table th:nth-child(4),
+.dnd-panel .summary-table td:nth-child(4),
+.lff-panel .summary-table th:nth-child(4),
+.lff-panel .summary-table td:nth-child(4) {
+    width: 11% !important;
+}
+
+
+.dnd-panel .summary-table th:nth-child(5),
+.dnd-panel .summary-table td:nth-child(5),
+.lff-panel .summary-table th:nth-child(5),
+.lff-panel .summary-table td:nth-child(5) {
+    width: 16% !important;
+}
+
+
+.dnd-panel .summary-table th:nth-child(6),
+.dnd-panel .summary-table td:nth-child(6),
+.lff-panel .summary-table th:nth-child(6),
+.lff-panel .summary-table td:nth-child(6) {
+    width: 22% !important;
+}
+
+
+/* =========================================================
+   TAGS
+   ========================================================= */
+
+.tag {
+    display: inline-flex;
+
+    align-items: center;
+
+    min-height: 18px;
+    height: 24px;
+
+    padding: 2px 7px;
+
+    border-radius: 12px;
+
+    font-size: 12px;
+
+    font-weight: 600;
+
+    max-width: 100%;
+
+    line-height: 20px;
+
+    white-space: nowrap;
+
+    overflow: hidden;
+
+    text-overflow: ellipsis;
+
+    vertical-align: middle;
+}
+
+
+/* DND + LFF BOTH PINK */
+
+.tag.pink {
+    background: #fdecef;
+    color: #df5365;
+}
+
+
+.tag.gray {
+    background: #edf1f4;
+    color: #69798a;
+}
+
+
+/* =========================================================
+   CONTROLLABILITY CELL
+   ========================================================= */
+
+.top-grid .dnd-panel .control-cell,
+.top-grid .lff-panel .control-cell {
+    display: flex !important;
+
+    align-items: center !important;
+
+    justify-content: flex-start !important;
+
+    flex-wrap: nowrap !important;
+
+    gap: 6px !important;
+
+    width: 100% !important;
+
+    min-width: 0 !important;
+
+    height: 28px !important;
+
+    min-height: 28px !important;
+
+    max-height: 28px !important;
+
+    overflow: hidden !important;
+}
+
+
+/* =========================================================
+   MINI BAR
+   ========================================================= */
+
+.mini-bar {
+    width: 47px !important;
+
+    height: 9px !important;
+
+    min-width: 47px !important;
+
+    max-width: 47px !important;
+
+    border-radius: 8px;
+
+    background: #edf1f4;
+
+    overflow: hidden !important;
+
+    flex: 0 0 47px !important;
+
+    flex-shrink: 0 !important;
+
+    display: block;
+}
+
+
+.mini-bar span {
+    display: block;
+
+    height: 100%;
+
+    border-radius: inherit;
+
+    background: #c2185b;
+}
+
+
+.dnd-panel .mini-bar span {
+    background: #c2185b !important;
+}
+
+
+.lff-panel .mini-bar span {
+    background: #ef6c1a !important;
+}
+
+
+/* =========================================================
+   CAUSE TAG
+   ========================================================= */
+
+.cause-tag {
+    display: inline-flex !important;
+
+    align-items: center !important;
+
+    width: auto !important;
+
+    max-width: 100% !important;
+
+    min-width: 0 !important;
+
+    height: 28px !important;
+
+    min-height: 28px !important;
+
+    padding: 4px 7px !important;
+
+    border-radius: 10px !important;
+
+    background: #eef1f4 !important;
+
+    color: #7c8996 !important;
+
+    font-size: 12px !important;
+
+    line-height: 20px !important;
+
+    font-weight: 500 !important;
+
+    white-space: nowrap !important;
+
+    overflow: hidden !important;
+
+    text-overflow: ellipsis !important;
+
+    flex: 1 1 auto !important;
+
+    flex-shrink: 1 !important;
+}
+
+
+/* =========================================================
+   CONTROLLABILITY LAST COLUMN
+   ========================================================= */
+
+.top-grid .dnd-panel .summary-table tbody td:nth-child(6),
+.top-grid .lff-panel .summary-table tbody td:nth-child(6) {
+    width: 22% !important;
+
+    max-width: 22% !important;
+
+    overflow: hidden !important;
+
+    white-space: nowrap !important;
+
+    text-overflow: clip !important;
+
+    position: relative !important;
+}
+
+
+/* =========================================================
+   CONTROL HEADING
+   ========================================================= */
+
+.control-heading {
+    width: 100% !important;
+
+    display: flex;
+
+    align-items: baseline;
+
+    gap: 9px;
+
+    margin-top: 12px !important;
+    margin-bottom: 5px !important;
+
+    padding: 0 !important;
+
+    color: #263b50;
+}
+
+
+.control-heading-title {
+    font-size: 16px;
+    font-weight: 600;
+}
+
+
+.control-heading-subtitle {
+    color: #8391a1;
+    font-size: 13px;
+}
+
+
+/* =========================================================
+   CONTROL GRID
+   ========================================================= */
+
+.control-grid {
+    width: 100% !important;
+    max-width: 100% !important;
+
+    display: grid !important;
+
+    grid-template-columns:
+        repeat(4, minmax(0, 1fr)) !important;
+
+    gap: 10px !important;
+
+    margin: 0 !important;
+
+    padding: 0 !important;
+}
+
+
+/* =========================================================
+   CONTROL CARDS
+   ========================================================= */
+
+.control-card {
+    position: relative !important;
+
+    width: 100% !important;
+
+    min-width: 0;
+
+    min-height: 94px;
+
+    padding: 10px 11px 8px !important;
+
+    background: #ffffff !important;
+
+    border: 1px solid #cfd8e2 !important;
+
+    border-top-width: 4px !important;
+
+    border-top-style: solid !important;
+
+    border-radius: 4px !important;
+
+    box-shadow:
+        0 0 0 1px rgba(207, 216, 226, 0.30),
+        0 1px 2px rgba(38, 55, 74, 0.05) !important;
+
+    overflow: hidden !important;
+
+    cursor: pointer !important;
+
+    transition:
+        box-shadow 0.15s ease,
+        border-color 0.15s ease !important;
+}
+
+
+.control-card:hover {
+    box-shadow:
+        0 0 0 1px rgba(207, 216, 226, 0.5),
+        0 2px 6px rgba(38, 55, 74, 0.12) !important;
+}
+
+
+.control-card-selected {
+    border-color: #1769c2 !important;
+
+    box-shadow:
+        0 0 0 2px rgba(23, 105, 194, 0.35),
+        0 2px 6px rgba(38, 55, 74, 0.12) !important;
+}
+
+
+.control-card.controllable {
+    border-top-color: #c62828 !important;
+}
+
+
+.control-card.shared {
+    border-top-color: #b87800 !important;
+}
+
+
+.control-card.not-control {
+    border-top-color: #21864a !important;
+}
+
+
+.control-card.not-recorded {
+    border-top-color: #7b8795 !important;
+}
+
+
+.control-card-title {
+    font-size: 14px;
+
+    font-weight: 600;
+
+    color: #30465a;
+
+    margin-bottom: 7px;
+}
+
+
+.control-value {
+    font-size: 27px;
+
+    line-height: 29px;
+
+    color: #293f54;
+
+    font-weight: 500;
+}
+
+
+.control-percent {
+    margin-top: 3px;
+
+    font-size: 12px;
+
+    color: #8997a7;
+
+    display: flex !important;
+
+    align-items: baseline !important;
+
+    justify-content: flex-start !important;
+
+    gap: 8px !important;
+
+    width: 100% !important;
+}
+
+
+/* ---------------------------------------------------------
+   PERCENTAGE / BE COUNT, SIDE BY SIDE
+   Same font-size/color as .control-percent above - the count
+   sits right beside the percentage (not pushed to the far
+   right edge of the card).
+   --------------------------------------------------------- */
+
+.control-percent-value,
+.control-percent-count {
+    font-size: inherit;
+
+    color: inherit;
+
+    font-weight: inherit;
+
+    line-height: inherit;
+
+    white-space: nowrap;
+}
+
+
+.control-percent-value {
+    text-align: left;
+}
+
+
+.control-percent-count {
+    text-align: left;
+}
+
+
+/* =========================================================
+   BOTTOM GRID
+   ========================================================= */
+
+.bottom-grid {
+    width: 100% !important;
+    max-width: 100% !important;
+
+    display: grid !important;
+
+    grid-template-columns:
+        minmax(0, 1fr)
+        minmax(0, 1fr) !important;
+
+    gap: 12px !important;
+
+    margin-top: 12px !important;
+
+    padding: 0 !important;
+
+    align-items: stretch !important;
+}
+
+
+/* =========================================================
+   REASON PANEL
+   ========================================================= */
+
+.bottom-grid &gt; .reason-panel {
+    position: relative !important;
+
+    display: block !important;
+
+    width: 100% !important;
+    min-width: 0 !important;
+
+    min-height: 340px !important;
+
+    padding: 14px 15px 12px !important;
+
+    margin: 0 !important;
+
+    background: #ffffff !important;
+
+    border: 1px solid #cfd8e2 !important;
+
+    border-top: 3px solid #d21d67 !important;
+
+    border-radius: 5px !important;
+
+    box-shadow:
+        0 0 0 1px rgba(207, 216, 226, 0.35),
+        0 1px 3px rgba(38, 55, 74, 0.07) !important;
+
+    overflow: hidden !important;
+
+    background-clip: padding-box !important;
+}
+
+
+/* =========================================================
+   CHARGE PANEL
+   ========================================================= */
+
+.bottom-grid &gt; .charge-panel {
+    position: relative !important;
+
+    display: block !important;
+
+    width: 100% !important;
+    min-width: 0 !important;
+
+    min-height: 340px !important;
+
+    padding: 14px 15px 12px !important;
+
+    margin: 0 !important;
+
+    background: #ffffff !important;
+
+    border: 1px solid #cfd8e2 !important;
+
+    border-top: 3px solid #ef6c1a !important;
+
+    border-radius: 5px !important;
+
+    box-shadow:
+        0 0 0 1px rgba(207, 216, 226, 0.35),
+        0 1px 3px rgba(38, 55, 74, 0.07) !important;
+
+    overflow: hidden !important;
+
+    background-clip: padding-box !important;
+}
+
+
+/* =========================================================
+   REASON TABLE
+   ========================================================= */
+
+.reason-table-wrap {
+    width: 100%;
+
+    margin-top: 10px;
+
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+
+
+.reason-table {
+    width: 100%;
+
+    min-width: 0;
+
+    border-collapse: collapse;
+
+    border-left: 1px solid #d6dee7;
+    border-right: 1px solid #d6dee7;
+
+    border-radius: 0;
+}
+
+
+.reason-table th {
+    background: #f4f7fa;
+
+    border: 1px solid #d6dee7;
+
+    padding: 9px 12px;
+
+    text-align: left;
+
+    font-size: 13px;
+
+    font-weight: 600;
+
+    white-space: nowrap;
+}
+
+
+.reason-table td {
+    border-bottom: 1px solid #dfe5eb;
+
+    padding: 9px 12px;
+
+    color: #385068;
+
+    white-space: nowrap;
+}
+
+
+.reason-table tbody td:first-child {
+    border-left: 1px solid #d6dee7;
+}
+
+
+.reason-table tbody td:last-child {
+    border-right: 1px solid #d6dee7;
+}
+
+
+/* =========================================================
+   REASON STACK
+   ========================================================= */
+
+.reason-stack {
+    width: 140px;
+
+    height: 10px;
+
+    border-radius: 8px;
+
+    overflow: hidden;
+
+    display: flex;
+
+    background: #edf0f3;
+}
+
+
+.reason-stack span {
+    display: block;
+
+    height: 100%;
+}
+
+
+.reason-stack-controllable {
+    background: #c5222a;
+}
+
+
+.reason-stack-shared {
+    background: #aa6b00;
+}
+
+
+.reason-stack-not-controllable {
+    background: #20864b;
+}
+
+
+/* =========================================================
+   CHARGE VALUE CONTENT
+   ========================================================= */
+
+.charge-value-content {
+    width: 100% !important;
+
+    padding-top: 9px;
+}
+
+
+.charge-total-label {
+    color: #556575;
+
+    font-size: 13px;
+
+    line-height: 18px;
+}
+
+
+.charge-total-value {
+    margin-top: 3px;
+
+    color: #293f54;
+
+    font-size: 25px;
+
+    line-height: 30px;
+
+    font-weight: 600;
+
+    white-space: nowrap;
+}
+
+
+/* =========================================================
+   CHARGE PROGRESS
+   ========================================================= */
+
+.charge-progress {
+    width: 100%;
+
+    height: 12px;
+
+    margin-top: 12px;
+
+    border-radius: 8px;
+
+    overflow: hidden;
+
+    display: flex;
+
+    background: #edf1f4;
+}
+
+
+.charge-progress span {
+    display: block;
+
+    height: 100%;
+}
+
+
+.charge-progress-controllable {
+    background: #c5222a;
+}
+
+
+.charge-progress-shared {
+    background: #aa6b00;
+}
+
+
+.charge-progress-not-controllable {
+    background: #20864b;
+}
+
+
+.charge-progress-not-recorded {
+    background: #7b8795;
+}
+
+
+/* =========================================================
+   CHARGE VALUE LABELS
+   ========================================================= */
+
+.charge-value-labels {
+    width: 100%;
+
+    display: grid;
+
+    grid-template-columns:
+        repeat(2, minmax(0, 1fr));
+
+    gap: 8px 18px;
+
+    margin-top: 13px;
+}
+
+
+.charge-value-item {
+    min-width: 0;
+}
+
+
+.charge-value-item-title {
+    display: flex;
+
+    align-items: center;
+
+    gap: 6px;
+
+    color: #566575;
+
+    font-size: 12px;
+
+    line-height: 16px;
+
+    white-space: nowrap;
+}
+
+
+/* =========================================================
+   REASON-CODE DEFINITIONS
+   ========================================================= */
+
+.reason-definitions {
+    margin: 0;
+
+    padding-top: 0;
+    padding-bottom: 0;
+    padding-left: 4px;
+
+    color: #6b7785;
+
+    font-size: 11.5px;
+
+    line-height: 1.5;
+}
+
+
+.reason-definitions b {
+    color: #354554;
+}
+
+
+.legend-dot {
+    width: 8px;
+
+    height: 8px;
+
+    min-width: 8px;
+
+    border-radius: 50%;
+
+    display: inline-block;
+}
+
+
+.controllable-dot {
+    background: #c5222a;
+}
+
+
+.shared-dot {
+    background: #aa6b00;
+}
+
+
+.not-control-dot {
+    background: #20864b;
+}
+
+
+.not-recorded-dot {
+    background: #7b8795;
+}
+
+
+.charge-value-item-value {
+    margin-top: 3px;
+
+    color: #33485b;
+
+    font-size: 13px;
+
+    line-height: 18px;
+
+    font-weight: 600;
+
+    white-space: nowrap;
+}
+
+
+.charge-value-item-value span {
+    color: #8996a4;
+
+    font-weight: 400;
+}
+
+
+/* =========================================================
+   ACTION BOX
+   ========================================================= */
+
+.action-box {
+    width: 100% !important;
+
+    margin-top: 13px;
+
+    padding: 11px 13px;
+
+    background: #ffffff !important;
+
+    border: 1px solid #cfd8e2 !important;
+
+    border-left: 4px solid #ef6c1a !important;
+
+    border-radius: 4px !important;
+
+    box-shadow:
+        0 0 0 1px rgba(207, 216, 226, 0.25),
+        0 1px 2px rgba(38, 55, 74, 0.04) !important;
+}
+
+
+.action-title {
+    color: #354554;
+
+    font-size: 15px;
+
+    line-height: 19px;
+
+    font-weight: 700;
+
+    margin-bottom: 3px;
+}
+
+
+.action-text {
+    color: #526273;
+
+    font-size: 13px;
+
+    line-height: 18px;
+}
+
+
+/* =========================================================
+   EMPTY ROW
+   ========================================================= */
+
+.empty-row td {
+    text-align: center !important;
+
+    color: #8996a4 !important;
+
+    font-size: 12px !important;
+
+    font-weight: 400 !important;
+
+    background: #ffffff !important;
+}
+
+
+/* =========================================================
+   PANEL / CARD BORDERS
+   ========================================================= */
+
+.top-grid .panel,
+.control-card,
+.reason-panel,
+.charge-panel,
+.action-box {
+    transition:
+        box-shadow 0.15s ease,
+        border-color 0.15s ease;
+}
+
+
+/* =========================================================
+   TABLET
+   ========================================================= */
+
+@media (max-width: 1100px) {
+
+    .top-grid {
+        grid-template-columns: 1fr !important;
+
+        grid-auto-rows: 292px !important;
+
+        gap: 10px !important;
+    }
+
+
+    .bottom-grid {
+        grid-template-columns: 1fr !important;
+
+        gap: 10px !important;
+    }
+
+
+    .control-grid {
+        grid-template-columns:
+            repeat(2, minmax(0, 1fr)) !important;
+    }
+
+
+    .top-grid .dnd-panel,
+    .top-grid .lff-panel {
+        width: 100% !important;
+
+        height: 292px !important;
+
+        min-height: 292px !important;
+
+        max-height: 292px !important;
+    }
+
+
+    .top-grid .dnd-panel .table-wrap,
+    .top-grid .lff-panel .table-wrap {
+        height: 214px !important;
+
+        min-height: 214px !important;
+
+        max-height: 214px !important;
+
+        flex: 0 0 214px !important;
+
+        overflow-x: hidden !important;
+
+        overflow-y: auto !important;
+    }
+
+
+    .top-grid .dnd-panel .summary-table,
+    .top-grid .lff-panel .summary-table {
+        height: auto !important;
+
+        min-height: 0 !important;
+
+        max-height: none !important;
+
+        table-layout: fixed !important;
+    }
+}
+
+
+/* =========================================================
+   DESKTOP FIXED HEIGHT
+   ========================================================= */
+
+@media (min-width: 701px) {
+
+    .top-grid {
+        grid-template-columns:
+            minmax(0, 1fr)
+            minmax(0, 1fr) !important;
+
+        grid-auto-rows: 292px !important;
+
+        align-items: stretch !important;
+    }
+
+
+    .top-grid .dnd-panel,
+    .top-grid .lff-panel {
+        height: 292px !important;
+
+        min-height: 292px !important;
+
+        max-height: 292px !important;
+    }
+
+
+    .top-grid .dnd-panel .panel-header,
+    .top-grid .lff-panel .panel-header {
+        height: 67px !important;
+
+        min-height: 67px !important;
+
+        max-height: 67px !important;
+
+        flex: 0 0 67px !important;
+    }
+
+
+    .top-grid .dnd-panel .table-wrap,
+    .top-grid .lff-panel .table-wrap {
+        height: 214px !important;
+
+        min-height: 214px !important;
+
+        max-height: 214px !important;
+
+        flex: 0 0 214px !important;
+
+        overflow-x: hidden !important;
+
+        overflow-y: auto !important;
+    }
+
+
+    .top-grid .dnd-panel .summary-table,
+    .top-grid .lff-panel .summary-table {
+        height: auto !important;
+
+        min-height: 0 !important;
+
+        max-height: none !important;
+    }
+
+
+    .top-grid .dnd-panel .summary-table thead tr,
+    .top-grid .lff-panel .summary-table thead tr,
+    .top-grid .dnd-panel .summary-table tfoot tr,
+    .top-grid .lff-panel .summary-table tfoot tr {
+        height: 40px !important;
+    }
+
+
+    .top-grid .dnd-panel .summary-table tbody tr,
+    .top-grid .lff-panel .summary-table tbody tr {
+        min-height: 40px !important;
+        height: auto !important;
+    }
+
+
+    .top-grid .dnd-panel .summary-table thead th,
+    .top-grid .lff-panel .summary-table thead th {
+        height: 40px !important;
+
+        max-height: 40px !important;
+
+        padding-top: 7px !important;
+
+        padding-bottom: 7px !important;
+    }
+
+
+    .top-grid .dnd-panel .summary-table tbody td,
+    .top-grid .lff-panel .summary-table tbody td {
+        min-height: 40px !important;
+        height: auto !important;
+
+        padding-top: 5px !important;
+
+        padding-bottom: 5px !important;
+    }
+
+
+    .top-grid .dnd-panel .summary-table tfoot td,
+    .top-grid .lff-panel .summary-table tfoot td {
+        height: 40px !important;
+
+        max-height: 40px !important;
+
+        padding-top: 5px !important;
+
+        padding-bottom: 5px !important;
+    }
+}
+
+
+/* =========================================================
+   FINAL VALUE DISPLAY
+   IMPORTANT:
+   IMPORTER WRAPS TO SHOW THE FULL NAME
+   BE / AMOUNT / SHARE / AVG-BE SHOW FULL VALUE
+   ========================================================= */
+
+
+/* ---------------------------------------------------------
+   DEFAULT BODY VALUES
+   --------------------------------------------------------- */
+
+.top-grid .dnd-panel .summary-table tbody td,
+.top-grid .lff-panel .summary-table tbody td {
+    white-space: nowrap !important;
+}
+
+
+/* ---------------------------------------------------------
+   IMPORTER
+   FULL NAME, WRAPS INSTEAD OF TRUNCATING
+   --------------------------------------------------------- */
+
+.top-grid .dnd-panel .summary-table tbody td:first-child,
+.top-grid .lff-panel .summary-table tbody td:first-child {
+    width: 22% !important;
+
+    max-width: 22% !important;
+
+    overflow: visible !important;
+
+    text-overflow: clip !important;
+
+    white-space: normal !important;
+
+    overflow-wrap: break-word !important;
+
+    vertical-align: middle !important;
+}
+
+
+/* ---------------------------------------------------------
+   BE COUNT
+   FULL VALUE
+   --------------------------------------------------------- */
+
+.top-grid .dnd-panel .summary-table tbody td:nth-child(2),
+.top-grid .lff-panel .summary-table tbody td:nth-child(2) {
+    width: 9% !important;
+
+    overflow: visible !important;
+
+    text-overflow: clip !important;
+
+    white-space: nowrap !important;
+
+    text-align: center !important;
+}
+
+
+/* ---------------------------------------------------------
+   AMOUNT
+   FULL VALUE - NOT TRUNCATED
+   --------------------------------------------------------- */
+
+.top-grid .dnd-panel .summary-table tbody td:nth-child(3),
+.top-grid .lff-panel .summary-table tbody td:nth-child(3) {
+    width: 20% !important;
+    max-width: 20% !important;
+
+    overflow: visible !important;
+
+    text-overflow: clip !important;
+
+    white-space: nowrap !important;
+}
+
+
+/* ---------------------------------------------------------
+   SHARE
+   FULL VALUE
+   --------------------------------------------------------- */
+
+.top-grid .dnd-panel .summary-table tbody td:nth-child(4),
+.top-grid .lff-panel .summary-table tbody td:nth-child(4) {
+    width: 11% !important;
+
+    overflow: visible !important;
+
+    text-overflow: clip !important;
+
+    white-space: nowrap !important;
+}
+
+
+/* ---------------------------------------------------------
+   AVG / BE
+   FULL VALUE
+   --------------------------------------------------------- */
+
+.top-grid .dnd-panel .summary-table tbody td:nth-child(5),
+.top-grid .lff-panel .summary-table tbody td:nth-child(5) {
+    width: 16% !important;
+
+    overflow: visible !important;
+
+    text-overflow: clip !important;
+
+    white-space: nowrap !important;
+}
+
+
+/* ---------------------------------------------------------
+   CONTROLLABILITY
+   KEEP INSIDE 22% COLUMN
+   --------------------------------------------------------- */
+
+.top-grid .dnd-panel .summary-table tbody td:nth-child(6),
+.top-grid .lff-panel .summary-table tbody td:nth-child(6) {
+    width: 22% !important;
+
+    max-width: 22% !important;
+
+    overflow: hidden !important;
+
+    text-overflow: clip !important;
+
+    white-space: nowrap !important;
+
+    position: relative !important;
+}
+
+
+/* ---------------------------------------------------------
+   CONTROLLABILITY CONTENT
+   --------------------------------------------------------- */
+
+.top-grid .dnd-panel .control-cell,
+.top-grid .lff-panel .control-cell {
+    width: 100% !important;
+
+    min-width: 0 !important;
+
+    max-width: 100% !important;
+
+    display: flex !important;
+
+    align-items: center !important;
+
+    justify-content: flex-start !important;
+
+    flex-wrap: nowrap !important;
+
+    gap: 6px !important;
+
+    overflow: hidden !important;
+}
+
+
+/* ---------------------------------------------------------
+   FIXED MINI BAR
+   --------------------------------------------------------- */
+
+.top-grid .dnd-panel .mini-bar,
+.top-grid .lff-panel .mini-bar {
+    flex: 0 0 47px !important;
+
+    width: 47px !important;
+
+    min-width: 47px !important;
+
+    max-width: 47px !important;
+}
+
+
+/* ---------------------------------------------------------
+   CAUSE TAG
+   --------------------------------------------------------- */
+
+.top-grid .dnd-panel .cause-tag,
+.top-grid .lff-panel .cause-tag {
+    min-width: 0 !important;
+
+    max-width: calc(100% - 53px) !important;
+
+    flex: 1 1 auto !important;
+
+    overflow: hidden !important;
+
+    text-overflow: ellipsis !important;
+
+    white-space: nowrap !important;
+}
+
+
+/* =========================================================
+   FOOTER
+   ========================================================= */
+
+.top-grid .dnd-panel .summary-table tfoot td,
+.top-grid .lff-panel .summary-table tfoot td {
+    white-space: nowrap !important;
+
+    overflow: hidden !important;
+
+    text-overflow: ellipsis !important;
+}
+
+
+/* =========================================================
+   MOBILE
+   ========================================================= */
+
+@media (max-width: 700px) {
+
+    .charge-analysis {
+        width: 100% !important;
+
+        max-width: 100% !important;
+
+        margin: 0 !important;
+
+        padding: 0 !important;
+    }
+
+
+    .top-grid {
+        width: 100% !important;
+
+        max-width: 100% !important;
+
+        grid-template-columns: 1fr !important;
+
+        grid-auto-rows: auto !important;
+
+        gap: 12px !important;
+    }
+
+
+    .top-grid .dnd-panel,
+    .top-grid .lff-panel {
+        width: 100% !important;
+
+        height: auto !important;
+
+        min-height: 0 !important;
+
+        max-height: none !important;
+    }
+
+
+    .control-grid {
+        grid-template-columns: 1fr !important;
+    }
+
+
+    .bottom-grid {
+        grid-template-columns: 1fr !important;
+    }
+
+
+    .control-heading {
+        display: block;
+
+        margin-top: 10px !important;
+    }
+
+
+    .control-heading-subtitle {
+        display: block;
+
+        margin-top: 2px;
+    }
+
+
+    /* =====================================================
+       MOBILE PANEL HEADER
+       ===================================================== */
+
+    .panel-header {
+        display: block;
+
+        height: auto !important;
+
+        min-height: 67px !important;
+
+        max-height: none !important;
+
+        padding: 12px 10px 9px !important;
+
+        flex: 0 0 auto !important;
+    }
+
+
+    .panel-total {
+        margin-top: 5px;
+    }
+
+
+    /* =====================================================
+       MOBILE TABLE
+       ===================================================== */
+
+    .top-grid .dnd-panel .table-wrap,
+    .top-grid .lff-panel .table-wrap {
+        width: 100% !important;
+
+        height: auto !important;
+
+        min-height: 0 !important;
+
+        max-height: 214px !important;
+
+        padding-left: 8px !important;
+
+        padding-right: 8px !important;
+
+        padding-bottom: 10px !important;
+
+        flex: 1 1 auto !important;
+
+        overflow-x: hidden !important;
+
+        overflow-y: auto !important;
+    }
+
+
+    .top-grid .dnd-panel .summary-table,
+    .top-grid .lff-panel .summary-table {
+        width: 100% !important;
+
+        max-width: 100% !important;
+
+        min-width: 0 !important;
+
+        height: auto !important;
+
+        min-height: 0 !important;
+
+        max-height: none !important;
+
+        table-layout: fixed !important;
+    }
+
+
+    .top-grid .dnd-panel .summary-table thead tr,
+    .top-grid .lff-panel .summary-table thead tr {
+        height: 36px !important;
+    }
+
+
+    .top-grid .dnd-panel .summary-table thead th,
+    .top-grid .lff-panel .summary-table thead th {
+        height: 36px !important;
+
+        padding-left: 5px !important;
+
+        padding-right: 5px !important;
+
+        font-size: 11px !important;
+
+        line-height: 14px !important;
+    }
+
+
+    .top-grid .dnd-panel .summary-table tbody tr,
+    .top-grid .lff-panel .summary-table tbody tr {
+        min-height: 36px !important;
+
+        height: auto !important;
+    }
+
+
+    .top-grid .dnd-panel .summary-table tbody td,
+    .top-grid .lff-panel .summary-table tbody td {
+        min-height: 36px !important;
+
+        height: auto !important;
+
+        padding-left: 5px !important;
+
+        padding-right: 5px !important;
+
+        font-size: 11px !important;
+
+        line-height: 14px !important;
+    }
+
+
+    .top-grid .dnd-panel .summary-table tfoot tr,
+    .top-grid .lff-panel .summary-table tfoot tr {
+        height: 36px !important;
+    }
+
+
+    .top-grid .dnd-panel .summary-table tfoot td,
+    .top-grid .lff-panel .summary-table tfoot td {
+        height: 36px !important;
+
+        max-height: 36px !important;
+
+        padding-left: 5px !important;
+
+        padding-right: 5px !important;
+
+        font-size: 11px !important;
+
+        line-height: 14px !important;
+    }
+
+
+    /* =====================================================
+       MOBILE TAG
+       ===================================================== */
+
+    .tag {
+        padding-left: 5px;
+
+        padding-right: 5px;
+
+        font-size: 10px;
+
+        height: 22px;
+
+        min-height: 22px;
+
+        line-height: 18px;
+
+        max-width: 100% !important;
+    }
+
+
+    /* =====================================================
+       MOBILE IMPORTER
+       FULL NAME, WRAPS INSTEAD OF TRUNCATING
+       ===================================================== */
+
+    .top-grid .dnd-panel .summary-table tbody td:first-child,
+    .top-grid .lff-panel .summary-table tbody td:first-child {
+        width: 22% !important;
+
+        max-width: 22% !important;
+
+        overflow: visible !important;
+
+        text-overflow: clip !important;
+
+        white-space: normal !important;
+
+        overflow-wrap: break-word !important;
+    }
+
+
+    /* =====================================================
+       MOBILE BE COUNT
+       ===================================================== */
+
+    .top-grid .dnd-panel .summary-table tbody td:nth-child(2),
+    .top-grid .lff-panel .summary-table tbody td:nth-child(2) {
+        overflow: visible !important;
+
+        text-overflow: clip !important;
+
+        white-space: nowrap !important;
+
+        text-align: center !important;
+    }
+
+
+    /* =====================================================
+       MOBILE AMOUNT
+       ===================================================== */
+
+    .top-grid .dnd-panel .summary-table tbody td:nth-child(3),
+    .top-grid .lff-panel .summary-table tbody td:nth-child(3) {
+        max-width: 20% !important;
+
+        overflow: visible !important;
+
+        text-overflow: clip !important;
+
+        white-space: nowrap !important;
+    }
+
+
+    /* =====================================================
+       MOBILE SHARE
+       ===================================================== */
+
+    .top-grid .dnd-panel .summary-table tbody td:nth-child(4),
+    .top-grid .lff-panel .summary-table tbody td:nth-child(4) {
+        overflow: visible !important;
+
+        text-overflow: clip !important;
+
+        white-space: nowrap !important;
+    }
+
+
+    /* =====================================================
+       MOBILE AVG / BE
+       ===================================================== */
+
+    .top-grid .dnd-panel .summary-table tbody td:nth-child(5),
+    .top-grid .lff-panel .summary-table tbody td:nth-child(5) {
+        overflow: visible !important;
+
+        text-overflow: clip !important;
+
+        white-space: nowrap !important;
+    }
+
+
+    /* =====================================================
+       MOBILE CONTROLLABILITY
+       ===================================================== */
+
+    .top-grid .dnd-panel .summary-table tbody td:nth-child(6),
+    .top-grid .lff-panel .summary-table tbody td:nth-child(6) {
+        width: 22% !important;
+
+        max-width: 22% !important;
+
+        overflow: hidden !important;
+
+        text-overflow: clip !important;
+
+        white-space: nowrap !important;
+    }
+
+
+    .top-grid .dnd-panel .control-cell,
+    .top-grid .lff-panel .control-cell {
+        display: flex !important;
+
+        align-items: center !important;
+
+        justify-content: flex-start !important;
+
+        flex-wrap: nowrap !important;
+
+        gap: 5px !important;
+
+        width: 100% !important;
+
+        min-width: 0 !important;
+
+        height: 24px !important;
+
+        min-height: 24px !important;
+
+        max-height: 24px !important;
+
+        overflow: hidden !important;
+    }
+
+
+    .top-grid .dnd-panel .mini-bar,
+    .top-grid .lff-panel .mini-bar {
+        width: 35px !important;
+
+        min-width: 35px !important;
+
+        max-width: 35px !important;
+
+        height: 8px !important;
+
+        flex: 0 0 35px !important;
+    }
+
+
+    .top-grid .dnd-panel .cause-tag,
+    .top-grid .lff-panel .cause-tag {
+        width: auto !important;
+
+        max-width: calc(100% - 40px) !important;
+
+        min-width: 0 !important;
+
+        height: 24px !important;
+
+        min-height: 24px !important;
+
+        padding: 3px 5px !important;
+
+        font-size: 10px !important;
+
+        line-height: 18px !important;
+
+        white-space: nowrap !important;
+
+        overflow: hidden !important;
+
+        text-overflow: ellipsis !important;
+
+        flex: 1 1 auto !important;
+
+        flex-shrink: 1 !important;
+    }
+
+
+    /* =====================================================
+       MOBILE BOTTOM CARDS
+       ===================================================== */
+
+    .bottom-grid &gt; .reason-panel,
+    .bottom-grid &gt; .charge-panel {
+        min-height: auto !important;
+
+        padding: 12px !important;
+
+        background: #ffffff !important;
+
+        border: 1px solid #cfd8e2 !important;
+
+        border-radius: 5px !important;
+
+        box-shadow:
+            0 0 0 1px rgba(207, 216, 226, 0.35),
+            0 1px 3px rgba(38, 55, 74, 0.07) !important;
+
+        overflow: hidden !important;
+    }
+
+
+    .bottom-grid &gt; .reason-panel {
+        border-top: 3px solid #d21d67 !important;
+    }
+
+
+    .bottom-grid &gt; .charge-panel {
+        border-top: 3px solid #ef6c1a !important;
+    }
+
+
+    /* =====================================================
+       MOBILE REASON TABLE
+       ===================================================== */
+
+    .reason-table-wrap {
+        overflow-x: auto;
+    }
+
+
+    .reason-table {
+        min-width: 650px;
+    }
+
+
+    /* =====================================================
+       MOBILE CHARGE LABELS
+       ===================================================== */
+
+    .charge-value-labels {
+        grid-template-columns: 1fr !important;
+
+        gap: 7px !important;
+    }
+
+
+    .charge-total-value {
+        font-size: 22px;
+    }
+
+
+    .action-box {
+        border: 1px solid #cfd8e2 !important;
+
+        border-left: 4px solid #ef6c1a !important;
+
+        border-radius: 4px !important;
+    }
+}
+
+
+/* =========================================================
+   FINAL OUTER BORDER CONSISTENCY
+   ========================================================= */
+
+.top-grid .dnd-panel,
+.top-grid .lff-panel,
+.bottom-grid &gt; .reason-panel,
+.bottom-grid &gt; .charge-panel {
+    background-clip: padding-box !important;
+}
+
+
+/* =========================================================
+   FINAL IMPORTER RULE
+   SHOW THE FULL IMPORTER NAME - WRAP, DO NOT TRUNCATE
+   ========================================================= */
+
+.top-grid .dnd-panel .summary-table tbody td:first-child,
+.top-grid .lff-panel .summary-table tbody td:first-child,
+.top-grid .dnd-panel .summary-table tbody td.importer-cell,
+.top-grid .lff-panel .summary-table tbody td.importer-cell {
+    overflow: visible !important;
+
+    text-overflow: clip !important;
+
+    white-space: normal !important;
+
+    overflow-wrap: break-word !important;
+}
+
+
+/* =========================================================
+   FINAL FULL VALUE RULES
+   ONLY NUMERIC / PERCENTAGE COLUMNS
+   ========================================================= */
+
+.top-grid .dnd-panel .summary-table tbody td:nth-child(2),
+.top-grid .lff-panel .summary-table tbody td:nth-child(2) {
+    overflow: visible !important;
+
+    text-overflow: clip !important;
+
+    white-space: nowrap !important;
+}
+
+/* Amount / Share / Avg - single line, full value. The columns
+   are sized wide enough (see FINAL AMOUNT DISPLAY / COLUMN
+   WIDTHS) so nothing needs to wrap or overflow. */
+.top-grid .dnd-panel .summary-table tbody td:nth-child(3),
+.top-grid .lff-panel .summary-table tbody td:nth-child(3),
+.top-grid .dnd-panel .summary-table tbody td:nth-child(4),
+.top-grid .lff-panel .summary-table tbody td:nth-child(4),
+.top-grid .dnd-panel .summary-table tbody td:nth-child(5),
+.top-grid .lff-panel .summary-table tbody td:nth-child(5) {
+    overflow: visible !important;
+
+    text-overflow: clip !important;
+
+    white-space: nowrap !important;
+}
+
+
+/* =========================================================
+   FINAL CONTROLLABILITY PROTECTION
+   ========================================================= */
+
+.top-grid .dnd-panel .summary-table tbody td:nth-child(6),
+.top-grid .lff-panel .summary-table tbody td:nth-child(6) {
+    overflow: hidden !important;
+
+    text-overflow: clip !important;
+
+    white-space: nowrap !important;
+}
+
+
+.top-grid .dnd-panel .summary-table tbody td:nth-child(6) .cause-tag,
+.top-grid .lff-panel .summary-table tbody td:nth-child(6) .cause-tag {
+    overflow: hidden !important;
+
+    text-overflow: ellipsis !important;
+
+    white-space: nowrap !important;
+}
+
+
+/* =========================================================
+   FINAL CARD BOX + 3PX TOP COLOR LINE
+   ========================================================= */
+
+/* Top row cards (DND / LFF) — unchanged floating card style */
+.top-grid .dnd-panel,
+.top-grid .lff-panel {
+    position: relative !important;
+    box-sizing: border-box !important;
+
+    border-left: 1px solid #c4cfdb !important;
+    border-right: 1px solid #c4cfdb !important;
+    border-bottom: 1px solid #c4cfdb !important;
+
+    border-radius: 5px !important;
+    background: #ffffff !important;
+    background-clip: padding-box !important;
+
+    box-shadow:
+        0 1px 3px rgba(38, 55, 74, 0.08) !important;
+
+    overflow: hidden !important;
+}
+
+.top-grid .dnd-panel {
+    border-top: 3px solid #d21d67 !important;
+}
+
+.top-grid .lff-panel {
+    border-top: 3px solid #ef6c1a !important;
+}
+
+.top-grid .dnd-panel::before,
+.top-grid .lff-panel::before {
+    display: none !important;
+    content: none !important;
+}
+
+
+/* Bottom row cards (Reason-code master / Charge value) — same
+   rounded, shadowed card style as the DND / LFF cards, each
+   with its own full border and a gap between the two. */
+.bottom-grid &gt; .reason-panel,
+.bottom-grid &gt; .charge-panel {
+    position: relative !important;
+    box-sizing: border-box !important;
+
+    border-left: 1px solid #c4cfdb !important;
+    border-right: 1px solid #c4cfdb !important;
+    border-bottom: 1px solid #c4cfdb !important;
+
+    border-radius: 5px !important;
+    background: #ffffff !important;
+    background-clip: padding-box !important;
+
+    box-shadow:
+        0 1px 3px rgba(38, 55, 74, 0.08) !important;
+
+    overflow: hidden !important;
+}
+
+.bottom-grid &gt; .reason-panel {
+    border-top: 3px solid #d21d67 !important;
+}
+
+.bottom-grid &gt; .charge-panel {
+    border-top: 3px solid #ef6c1a !important;
+}
+
+.bottom-grid &gt; .reason-panel::before,
+.bottom-grid &gt; .charge-panel::before {
+    display: none !important;
+    content: none !important;
+}
+
+
+/* =========================================================
+   FINAL AMOUNT DISPLAY
+   Show the complete Amount value - no truncation.
+   ========================================================= */
+
+.top-grid .dnd-panel .summary-table tbody td:nth-child(3),
+.top-grid .lff-panel .summary-table tbody td:nth-child(3) {
+    width: 20% !important;
+    max-width: 20% !important;
+    min-width: 0 !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    white-space: nowrap !important;
+    position: relative !important;
+}
+
+/* =========================================================
+   FINAL BOTTOM CARD LAYOUT
+   Equal reduced height + charge content vertical scroller
+   ========================================================= */
+
+/* Both bottom cards use the same fixed reduced height */
+.bottom-grid &gt; .reason-panel,
+.bottom-grid &gt; .charge-panel {
+    height: 360px !important;
+    min-height: 360px !important;
+    max-height: 360px !important;
+
+    /* Remove extra parent padding so headings align with the card */
+    padding: 0 !important;
+
+    box-sizing: border-box !important;
+}
+
+
+/* ---------------------------------------------------------
+   REASON-CODE MASTER CARD
+   --------------------------------------------------------- */
+
+.bottom-grid &gt; .reason-panel {
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+}
+
+
+/* ---------------------------------------------------------
+   CHARGE VALUE BY CONTROLLABILITY CARD
+   --------------------------------------------------------- */
+
+.bottom-grid &gt; .charge-panel {
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+}
+
+
+/* Keep the heading flush with the card's own content area.
+   This removes the extra white spacing beside the heading. */
+.bottom-grid &gt; .reason-panel &gt; .panel-header,
+.bottom-grid &gt; .charge-panel &gt; .panel-header {
+    width: 100% !important;
+    flex: 0 0 67px !important;
+    height: 67px !important;
+    min-height: 67px !important;
+    max-height: 67px !important;
+
+    padding: 12px 14px 9px 14px !important;
+    margin: 0 !important;
+}
+
+
+/* ---------------------------------------------------------
+   REASON TABLE AREA
+   --------------------------------------------------------- */
+
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    width: 100% !important;
+
+    margin-top: 0 !important;
+    padding: 0 14px 12px 14px !important;
+
+    overflow-x: auto !important;
+    overflow-y: auto !important;
+}
+
+
+/* ---------------------------------------------------------
+   CHARGE CONTENT AREA
+   Vertical scrollbar appears BELOW the heading.
+   --------------------------------------------------------- */
+
+.bottom-grid &gt; .charge-panel &gt; .charge-value-content {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    width: 100% !important;
+
+    padding: 5px 14px 12px 14px !important;
+    margin: 0 !important;
+
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+
+    scrollbar-width: thin !important;
+    scrollbar-color: #b8c2cc #f4f7fa !important;
+}
+
+
+/* Chrome / Edge scrollbar for Charge Value content */
+.bottom-grid &gt; .charge-panel &gt; .charge-value-content::-webkit-scrollbar {
+    width: 7px !important;
+}
+
+.bottom-grid &gt; .charge-panel &gt; .charge-value-content::-webkit-scrollbar-track {
+    background: #f4f7fa !important;
+    border-radius: 6px !important;
+}
+
+.bottom-grid &gt; .charge-panel &gt; .charge-value-content::-webkit-scrollbar-thumb {
+    background: #b8c2cc !important;
+    border-radius: 6px !important;
+}
+
+.bottom-grid &gt; .charge-panel &gt; .charge-value-content::-webkit-scrollbar-thumb:hover {
+    background: #98a5b2 !important;
+}
+
+
+/* ---------------------------------------------------------
+   KEEP CHARGE CONTENT COMPACT INSIDE THE REDUCED CARD
+   --------------------------------------------------------- */
+
+.bottom-grid &gt; .charge-panel .charge-value-content .charge-progress {
+    margin-top: 9px !important;
+}
+
+.bottom-grid &gt; .charge-panel .charge-value-content .charge-value-labels {
+    margin-top: 10px !important;
+    gap: 6px 18px !important;
+}
+
+.bottom-grid &gt; .charge-panel .charge-value-content .action-box {
+    margin-top: 10px !important;
+}
+
+
+/* ---------------------------------------------------------
+   REMOVE ANY EXTRA LEFT INDENT FROM BOTTOM CARD HEADINGS
+   --------------------------------------------------------- */
+
+.bottom-grid &gt; .reason-panel .panel-title,
+.bottom-grid &gt; .reason-panel .panel-subtitle,
+.bottom-grid &gt; .charge-panel .panel-title,
+.bottom-grid &gt; .charge-panel .panel-subtitle {
+    margin-left: 0 !important;
+}
+
+
+/* =========================================================
+   FINAL BOTTOM CARD BORDERS
+   Preserve 1px side/bottom borders + 3px top accent.
+   ========================================================= */
+
+.bottom-grid &gt; .reason-panel {
+    border-left: 1px solid #c4cfdb !important;
+    border-right: 1px solid #c4cfdb !important;
+    border-bottom: 1px solid #c4cfdb !important;
+    border-top: 3px solid #d21d67 !important;
+}
+
+.bottom-grid &gt; .charge-panel {
+    border-left: 1px solid #c4cfdb !important;
+    border-right: 1px solid #c4cfdb !important;
+    border-bottom: 1px solid #c4cfdb !important;
+    border-top: 3px solid #ef6c1a !important;
+}
+
+
+/* =========================================================
+   RESPONSIVE OVERRIDE
+   On mobile the cards can grow naturally again.
+   ========================================================= */
+
+@media (max-width: 700px) {
+
+    .bottom-grid &gt; .reason-panel,
+    .bottom-grid &gt; .charge-panel {
+        height: 360px !important;
+        min-height: 360px !important;
+        max-height: 360px !important;
+        padding: 0 !important;
+    }
+
+    .bottom-grid &gt; .charge-panel &gt; .charge-value-content {
+        padding-left: 12px !important;
+        padding-right: 12px !important;
+    }
+
+    .bottom-grid &gt; .reason-panel &gt; .reason-table-wrap {
+        padding-left: 12px !important;
+        padding-right: 12px !important;
+    }
+}
+
+/* =========================================================
+   FINAL REASON-CODE TABLE ADJUSTMENT
+   - Remove horizontal/vertical scrollbar from Reason-code card
+   - Fit the complete table inside the card
+   - Keep a small, clean left/right content gap
+   ========================================================= */
+
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap {
+    width: auto !important;
+    margin: 0 10px 12px 10px !important;
+    padding: 0 !important;
+
+    /* No scrollbar for Reason-code master */
+    overflow: hidden !important;
+    overflow-x: hidden !important;
+    overflow-y: hidden !important;
+
+    box-sizing: border-box !important;
+
+    /* Size to the table's own content instead of stretching to
+       fill the card - the definitions text follows directly
+       after it, and any leftover space falls below the text,
+       not between the table and the text. */
+    flex: 0 0 auto !important;
+    min-height: 0 !important;
+}
+
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+
+    table-layout: fixed !important;
+    box-sizing: border-box !important;
+}
+
+/* Compact table sizing so all columns remain inside the card */
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table th,
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table td {
+    padding: 8px 8px !important;
+    font-size: 12.5px !important;
+    box-sizing: border-box !important;
+}
+
+/* Balanced column widths - total = 100% */
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table th:nth-child(1),
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table td:nth-child(1) {
+    width: 18% !important;
+}
+
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table th:nth-child(2),
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table td:nth-child(2) {
+    width: 16% !important;
+    text-align: center !important;
+}
+
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table th:nth-child(3),
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table td:nth-child(3) {
+    width: 12% !important;
+    text-align: center !important;
+}
+
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table th:nth-child(4),
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table td:nth-child(4) {
+    width: 20% !important;
+    text-align: center !important;
+}
+
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table th:nth-child(5),
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table td:nth-child(5) {
+    width: 15% !important;
+    text-align: center !important;
+}
+
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table th:nth-child(6),
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table td:nth-child(6) {
+    width: 19% !important;
+    text-align: center !important;
+}
+
+/* Prevent long text from forcing the table wider */
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table th,
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table td {
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+}
+
+/* Keep the distribution bar visually centered and compact */
+.bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-stack {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+}
+
+/* Small left spacing for the actual card content */
+.bottom-grid &gt; .reason-panel &gt; .panel-header {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+}
+
+/* Keep the charge card aligned with the same small content spacing */
+.bottom-grid &gt; .charge-panel &gt; .panel-header {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+}
+
+.bottom-grid &gt; .charge-panel &gt; .charge-value-content {
+    padding-left: 10px !important;
+    padding-right: 10px !important;
+}
+
+/* =========================================================
+   MOBILE OVERRIDE
+   Still no Reason-code scrollbar; table stays inside card.
+   ========================================================= */
+
+@media (max-width: 700px) {
+    .bottom-grid &gt; .reason-panel &gt; .reason-table-wrap {
+        margin-left: 8px !important;
+        margin-right: 8px !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+    }
+
+    .bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table {
+        width: 100% !important;
+        min-width: 0 !important;
+        table-layout: fixed !important;
+    }
+
+    .bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table th,
+    .bottom-grid &gt; .reason-panel &gt; .reason-table-wrap .reason-table td {
+        padding: 7px 5px !important;
+        font-size: 11px !important;
+    }
+}
+
+
+
+
+/* =========================================================
+   TRANSACTIONS TABLE (end of dashboard)
+   Same visual structure as the Cycle Time Analysis Dashboard's
+   table (sticky header, bordered cells, scroll container) -
+   under its own class names so it cannot collide with that
+   widget's .table-section / .data-table / .table-wrapper rules
+   when both widgets sit on the same portal page.
+   ========================================================= */
+
+.transactions-section {
+    width: 100% !important;
+    max-width: 100% !important;
+
+    margin-top: 12px !important;
+
+    padding: 0 !important;
+}
+
+
+.transactions-heading {
+    width: 100%;
+
+    display: flex;
+
+    align-items: baseline;
+
+    gap: 8px;
+
+    margin-bottom: 8px;
+
+    color: #263b50;
+}
+
+
+.transactions-title {
+    font-size: 16px;
+
+    font-weight: 600;
+
+    line-height: 20px;
+
+    color: #263b50;
+}
+
+
+.transactions-count {
+    color: #8795a6;
+
+    font-size: 13px;
+
+    line-height: 18px;
+}
+
+
+.transactions-table-wrap {
+    width: 100% !important;
+    max-width: 100% !important;
+
+    height: 360px;
+
+    margin: 0;
+    padding: 0;
+
+    overflow-x: auto !important;
+    overflow-y: auto !important;
+
+    border: 1px solid #d8e0e6;
+
+    border-radius: 4px;
+
+    background: #ffffff;
+
+    scrollbar-width: thin;
+
+    scrollbar-color: #b8c2cc #f4f7fa;
+}
+
+
+.transactions-table-wrap::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+
+.transactions-table-wrap::-webkit-scrollbar-track {
+    background: #f4f7fa;
+}
+
+
+.transactions-table-wrap::-webkit-scrollbar-thumb {
+    background: #b8c2cc;
+
+    border-radius: 6px;
+
+    border: 2px solid #f4f7fa;
+}
+
+
+.transactions-table-wrap::-webkit-scrollbar-thumb:hover {
+    background: #9da9b5;
+}
+
+
+.transactions-table {
+    width: max-content;
+    min-width: 100%;
+
+    border-collapse: separate;
+    border-spacing: 0;
+
+    font-size: 13px;
+
+    color: #667085;
+}
+
+
+.transactions-table th,
+.transactions-table td {
+    height: 33px;
+
+    padding: 6px 9px;
+
+    border-right: 1px solid #edf0f3;
+
+    border-bottom: 1px solid #e7ebef;
+
+    white-space: nowrap;
+
+    text-align: left;
+}
+
+
+.transactions-table th:last-child,
+.transactions-table td:last-child {
+    border-right: 0;
+}
+
+
+.transactions-table thead {
+    position: sticky;
+
+    top: 0;
+
+    z-index: 5;
+}
+
+
+.transactions-table thead th {
+    background: #f4f7fa;
+
+    color: #25394e;
+
+    font-size: 11px;
+
+    font-weight: 600;
+
+    border-bottom: 1px solid #d6dee7;
+}
+
+
+.transactions-table tbody td {
+    font-size: 11.5px;
+
+    color: #34495e;
+}
+
+
+.transactions-table tbody tr:last-child td {
+    border-bottom: 1px solid #d6dee7;
+}
+
+
+/* =========================================================
+   TRANSACTIONS TABLE PAGINATION
+   Same look as the Cycle Time dashboard table, under its own
+   .transactions-page-* class names so it cannot collide with
+   Cycle Time's .transaction-page-* classes if both widgets
+   ever sit on the same portal page.
+   ========================================================= */
+
+.transactions-pagination {
+    display: flex;
+
+    align-items: center;
+
+    justify-content: flex-start;
+
+    flex-wrap: wrap;
+
+    gap: 18px;
+
+    width: 100%;
+
+    margin: 0;
+
+    padding: 12px 0 0 0;
+
+    border-top: 1px solid #edf0f4;
+
+    box-sizing: border-box;
+}
+
+
+.transactions-page-numbers {
+    display: flex;
+
+    align-items: center;
+
+    flex-wrap: wrap;
+
+    gap: 4px;
+}
+
+
+.transactions-page-arrow,
+.transactions-page-num {
+    height: 28px;
+
+    min-width: 28px;
+
+    padding: 0 8px;
+
+    border: 1px solid #dfe5ec;
+
+    border-radius: 5px;
+
+    background: #ffffff;
+
+    color: #43536e;
+
+    font-size: 12.5px;
+
+    font-weight: 600;
+
+    cursor: pointer;
+
+    box-sizing: border-box;
+
+    transition: background 0.15s ease;
+}
+
+
+.transactions-page-arrow:hover:not(:disabled),
+.transactions-page-num:hover:not(.active) {
+    background: #f5f9ff;
+}
+
+
+.transactions-page-arrow:disabled {
+    color: #b3bcc9;
+
+    border-color: #edf0f4;
+
+    cursor: not-allowed;
+}
+
+
+.transactions-page-num.active {
+    background: #eaf2fc;
+
+    border-color: #1d6bc6;
+
+    color: #1d6bc6;
+}
+
+
+.transactions-page-info {
+    color: #6c7a8e;
+
+    font-size: 12.5px;
+
+    font-weight: 600;
+}
+
+
+/* =========================================================
+   ACTIVE CARD-CATEGORY FILTER CHIP
+   Shown in the Transactions table heading when a
+   Controllability Inference card is selected.
+   ========================================================= */
+
+.transactions-category-chip {
+    display: inline-flex;
+
+    align-items: center;
+
+    gap: 6px;
+
+    padding: 2px 6px 2px 10px;
+
+    border-radius: 12px;
+
+    background: #eaf2fc;
+
+    color: #1769c2;
+
+    font-size: 12px;
+
+    font-weight: 600;
+
+    line-height: 18px;
+
+    white-space: nowrap;
+}
+
+
+.transactions-category-chip-clear {
+    display: inline-flex;
+
+    align-items: center;
+
+    justify-content: center;
+
+    width: 16px;
+
+    height: 16px;
+
+    padding: 0;
+
+    border: none;
+
+    border-radius: 50%;
+
+    background: transparent;
+
+    color: #1769c2;
+
+    font-size: 14px;
+
+    line-height: 1;
+
+    cursor: pointer;
+}
+
+
+.transactions-category-chip-clear:hover {
+    background: rgba(23, 105, 194, 0.15);
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>controllability</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Controllability</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.special agent,x_satr_project_a_0.admin,x_satr_project_a_0.KAM,x_satr_project_a_0.Customer Support,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+    input = input || {};
+
+
+    // ============================================================
+    // TRANSACTIONS TABLE - REQUESTED PAGE
+    //
+    // Same pattern as the Cycle Time dashboard table.
+    // ============================================================
+
+    var transactionPage =
+        (input && input.transactionPage) ?
+        parseInt(input.transactionPage, 10) :
+        1;
+
+    if (!transactionPage || transactionPage < 1) {
+
+        transactionPage = 1;
+
+    }
+
+
+    // ============================================================
+    // INITIAL DATA
+    // ============================================================
+
+    data.dndByImporter = [];
+    data.lffByImporter = [];
+
+    // ------------------------------------------------------------
+    // TRANSACTIONS TABLE (end of dashboard)
+    // ------------------------------------------------------------
+
+    data.controllabilityTransactions = [];
+
+    data.dndTotalAmount = 0;
+    data.lffTotalAmount = 0;
+
+    data.dndTotalTransactions = 0;
+    data.lffTotalTransactions = 0;
+
+    // ------------------------------------------------------------
+    // FOOTER COUNTS
+    // ------------------------------------------------------------
+
+    data.dndVisibleBeCount = 0;
+    data.lffVisibleBeCount = 0;
+
+    data.dndAvgPerBE = 0;
+    data.lffAvgPerBE = 0;
+
+
+    // ============================================================
+    // CONTROLLABILITY - OVERALL
+    // ============================================================
+
+    data.controlControllableAmount = 0;
+    data.controlSharedAmount = 0;
+    data.controlNotControllableAmount = 0;
+    data.controlNotRecordedAmount = 0;
+
+    data.controlTotalAmount = 0;
+
+    data.controlControllablePercent = 0;
+    data.controlSharedPercent = 0;
+    data.controlNotControllablePercent = 0;
+    data.controlNotRecordedPercent = 0;
+
+    // ------------------------------------------------------------
+    // TRANSACTION / BE COUNT PER CATEGORY
+    //
+    // A transaction counts toward a category once if ANY of its
+    // three charges (demurrage, detention, LFF) was classified
+    // into that category with a nonzero amount - see where these
+    // are incremented in the transaction loop below for why a
+    // transaction can count toward more than one category but
+    // never twice toward the same one.
+    // ------------------------------------------------------------
+
+    data.controlControllableCount = 0;
+    data.controlSharedCount = 0;
+    data.controlNotControllableCount = 0;
+    data.controlNotRecordedCount = 0;
+
+
+    // ============================================================
+    // REASON CODE MASTER
+    // ============================================================
+
+    data.reasonCodeByControllability = [];
+
+
+    // ============================================================
+    // CHARGE VALUE BY CONTROLLABILITY (PER TRACK)
+    // ============================================================
+
+    data.chargeValueByControllability = [];
+
+    data.chargeInsight = null;
+
+
+    // ============================================================
+    // TABLE / FIELD CONSTANTS
+    // ============================================================
+
+    var TRANSACTION_TABLE =
+        'x_satr_project_a_0_transaction';
+
+    var IMPORTER_FIELD =
+        'x_satr_project_a_0_importer_name';
+
+    var ORGANIZATION_FIELD =
+        'organization_name';
+
+    var USER_ORGANIZATION_FIELD =
+        'u_organization';
+
+    var ORGANIZATION_TABLE =
+        'x_satr_project_a_0_organization_directory';
+
+    var MODE_FIELD =
+        'x_satr_project_a_0_mode_of_transport_air_sea';
+
+    var PORT_FIELD =
+        'x_satr_project_a_0_ice_gate_location';
+
+    var BE_NUMBER_FIELD =
+        'be_number';
+
+    var BE_DATE_FIELD =
+        'be_date';
+
+    var TRX_NUMBER_FIELD =
+        'number';
+
+    var REMARK_TABLE =
+        'u_dnd_lff_remarks';
+
+    var DEMURRAGE_FIELD =
+        'demurrage';
+
+    var DETENTION_FIELD =
+        'detention';
+
+    var LFF_FIELD =
+        'late_filing_fee';
+
+    var DEMURRAGE_REMARK_FIELD =
+        'demmurage_remark';
+
+    var DETENTION_REMARK_FIELD =
+        'detention_remark';
+
+    var LFF_REMARK_FIELD =
+        'late_filing_remark';
+
+    var CONTROLLABILITY_FIELD =
+        'u_controllability';
+
+
+    // ============================================================
+    // LOGGED-IN USER
+    // ============================================================
+
+    var currentUser =
+        new GlideRecord('sys_user');
+
+    if (!currentUser.get(gs.getUserID())) {
+        return;
+    }
+
+
+    // ============================================================
+    // LOGGED-IN USER BRANCH SECURITY
+    // ============================================================
+
+    var userBranches =
+        currentUser.getValue('u_branches') || '';
+
+
+    // ============================================================
+    // LOGGED-IN USER ORGANIZATION SECURITY
+    // ============================================================
+
+    var userOrganizationIds =
+        currentUser.getValue(
+            USER_ORGANIZATION_FIELD
+        ) || '';
+
+    var activeOrganizationIds = [];
+
+
+    if (userOrganizationIds) {
+
+        var organizationGR =
+            new GlideRecord(
+                ORGANIZATION_TABLE
+            );
+
+        organizationGR.addQuery(
+            'sys_id',
+            'IN',
+            userOrganizationIds
+        );
+
+        organizationGR.addQuery(
+            'active',
+            true
+        );
+
+        organizationGR.query();
+
+        while (organizationGR.next()) {
+
+            activeOrganizationIds.push(
+                organizationGR.getUniqueValue()
+            );
+
+        }
+
+    }
+
+
+    // ============================================================
+    // NO AUTHORIZED BRANCHES / ORGANIZATIONS
+    // ============================================================
+
+    if (
+        !userBranches ||
+        activeOrganizationIds.length === 0
+    ) {
+
+        data.reasonCodeByControllability = [];
+
+        data.chargeValueByControllability = [];
+
+        data.chargeInsight = null;
+
+        data.dndByImporter = [];
+        data.lffByImporter = [];
+
+        data.dndVisibleBeCount = 0;
+        data.lffVisibleBeCount = 0;
+
+        data.transactionTotalCount = 0;
+        data.transactionCurrentPage = 1;
+        data.transactionTotalPages = 1;
+        data.transactionStartRow = 0;
+        data.transactionEndRow = 0;
+        data.transactionPageNumbers = [];
+        data.selectedControlCategory = '';
+
+        return;
+
+    }
+
+
+    // ============================================================
+    // ACTIVE ORGANIZATION LIST
+    // ============================================================
+
+    var activeOrganizationList =
+        activeOrganizationIds.join(',');
+
+
+    // ============================================================
+    // HELPER - NUMERIC VALUE
+    // ============================================================
+
+    function getAmount(
+        gr,
+        fieldName
+    ) {
+
+        var value =
+            parseFloat(
+                gr.getValue(fieldName)
+            );
+
+        if (isNaN(value)) {
+            return 0;
+        }
+
+        return value;
+
+    }
+
+
+    // ============================================================
+    // HELPER - REMARK CONTROLLABILITY
+    // ============================================================
+
+    function getRemarkControllability(
+        transactionGR,
+        remarkField
+    ) {
+
+        var remarkId =
+            transactionGR.getValue(
+                remarkField
+            ) || '';
+
+
+        if (!remarkId) {
+            return 'empty';
+        }
+
+
+        var remarkGR =
+            new GlideRecord(
+                REMARK_TABLE
+            );
+
+
+        if (!remarkGR.get(remarkId)) {
+            return 'unknown';
+        }
+
+
+        var value =
+            (
+                remarkGR.getValue(
+                    CONTROLLABILITY_FIELD
+                ) || ''
+            ).toLowerCase();
+
+
+        // --------------------------------------------------------
+        // CONTROLLABLE
+        // --------------------------------------------------------
+
+        if (
+            value === 'controllable'
+        ) {
+
+            return 'controllable';
+
+        }
+
+
+        // --------------------------------------------------------
+        // SHARED
+        // --------------------------------------------------------
+
+        if (
+            value ===
+                'shared_partially_controllable' ||
+
+            value ===
+                'shared' ||
+
+            value ===
+                'partially_controllable' ||
+
+            value ===
+                'shared / partially controllable'
+        ) {
+
+            return 'shared';
+
+        }
+
+
+        // --------------------------------------------------------
+        // NOT CONTROLLABLE
+        // --------------------------------------------------------
+
+        if (
+            value ===
+                'not_controllable' ||
+
+            value ===
+                'not controllable'
+        ) {
+
+            return 'notControllable';
+
+        }
+
+
+        return 'unknown';
+
+    }
+
+
+    // ============================================================
+    // HELPER - ADD TO OVERALL CONTROLLABILITY
+    // ============================================================
+
+    function addControllabilityAmount(
+        classification,
+        amount
+    ) {
+
+        amount =
+            parseFloat(amount) || 0;
+
+
+        if (amount === 0) {
+            return;
+        }
+
+
+        if (
+            classification ===
+            'controllable'
+        ) {
+
+            data.controlControllableAmount +=
+                amount;
+
+        }
+
+        else if (
+            classification ===
+            'shared'
+        ) {
+
+            data.controlSharedAmount +=
+                amount;
+
+        }
+
+        else if (
+            classification ===
+            'notControllable'
+        ) {
+
+            data.controlNotControllableAmount +=
+                amount;
+
+        }
+
+        else {
+
+            data.controlNotRecordedAmount +=
+                amount;
+
+        }
+
+    }
+
+
+    // ============================================================
+    // HELPER - CLASSIFICATION BUCKET
+    // ============================================================
+
+    function createControlBucket() {
+
+        return {
+
+            controllable: 0,
+
+            shared: 0,
+
+            notControllable: 0,
+
+            notRecorded: 0
+
+        };
+
+    }
+
+
+    // ============================================================
+    // HELPER - ADD AMOUNT TO CLASSIFICATION BUCKET
+    // ============================================================
+
+    function addToControlBucket(
+        bucket,
+        classification,
+        amount
+    ) {
+
+        amount =
+            parseFloat(amount) || 0;
+
+
+        if (amount === 0) {
+            return;
+        }
+
+
+        if (
+            classification ===
+            'controllable'
+        ) {
+
+            bucket.controllable +=
+                amount;
+
+        }
+
+        else if (
+            classification ===
+            'shared'
+        ) {
+
+            bucket.shared +=
+                amount;
+
+        }
+
+        else if (
+            classification ===
+            'notControllable'
+        ) {
+
+            bucket.notControllable +=
+                amount;
+
+        }
+
+        else {
+
+            bucket.notRecorded +=
+                amount;
+
+        }
+
+    }
+
+
+    // ============================================================
+    // HELPER - GET DOMINANT CONTROLLABILITY
+    // ============================================================
+
+    function getDominantControllability(
+        bucket,
+        totalAmount
+    ) {
+
+        var result = {
+
+            label: 'Cause not recorded',
+
+            classification: 'notRecorded',
+
+            amount: 0,
+
+            percentage: 0
+
+        };
+
+
+        if (
+            !totalAmount ||
+            totalAmount <= 0
+        ) {
+
+            return result;
+
+        }
+
+
+        var maxAmount =
+            bucket.notRecorded;
+
+        var maxClassification =
+            'notRecorded';
+
+
+        if (
+            bucket.controllable >
+            maxAmount
+        ) {
+
+            maxAmount =
+                bucket.controllable;
+
+            maxClassification =
+                'controllable';
+
+        }
+
+
+        if (
+            bucket.shared >
+            maxAmount
+        ) {
+
+            maxAmount =
+                bucket.shared;
+
+            maxClassification =
+                'shared';
+
+        }
+
+
+        if (
+            bucket.notControllable >
+            maxAmount
+        ) {
+
+            maxAmount =
+                bucket.notControllable;
+
+            maxClassification =
+                'notControllable';
+
+        }
+
+
+        if (
+            maxClassification ===
+            'controllable'
+        ) {
+
+            result.label =
+                'Controllable';
+
+        }
+
+        else if (
+            maxClassification ===
+            'shared'
+        ) {
+
+            result.label =
+                'Shared';
+
+        }
+
+        else if (
+            maxClassification ===
+            'notControllable'
+        ) {
+
+            result.label =
+                'Not controllable';
+
+        }
+
+        else {
+
+            result.label =
+                'Cause not recorded';
+
+        }
+
+
+        result.classification =
+            maxClassification;
+
+        result.amount =
+            maxAmount;
+
+        result.percentage =
+            (
+                maxAmount /
+                totalAmount
+            ) * 100;
+
+
+        return result;
+
+    }
+
+
+    // ============================================================
+    // IMPORTER MAPS
+    // ============================================================
+
+    var dndImporterMap = {};
+    var lffImporterMap = {};
+
+
+    // ============================================================
+    // REASON CODE MAPS
+    // ============================================================
+
+    var dndReasonMap = {};
+    var lffReasonMap = {};
+
+
+    // ============================================================
+    // CHARGE VALUE BY CONTROLLABILITY - PER TRACK
+    //
+    // "Charge value by controllability" card shows one row per
+    // charge track (DND, LFF), each with its own stacked split
+    // across Controllable / Shared / Not controllable / Cause not
+    // recorded - matching the reference Decision Board's
+    // "Charge value by controllability" panel.
+    // ============================================================
+
+    var dndControlBucket =
+        createControlBucket();
+
+    var lffControlBucket =
+        createControlBucket();
+
+
+    // ============================================================
+    // DOMINANT-REASON TRACKING (for the dynamic insight note)
+    //
+    // Tallies amount by remark label, scoped to the specific
+    // classification the insight talks about: DND amounts with
+    // no recorded cause, and LFF amounts that are controllable.
+    // ============================================================
+
+    var dndNotRecordedReasonAmounts = {};
+    var lffControllableReasonAmounts = {};
+
+
+    function addReasonAmount(
+        amountsMap,
+        label,
+        amount
+    ) {
+
+        amount =
+            parseFloat(amount) || 0;
+
+        if (amount === 0) {
+            return;
+        }
+
+        label =
+            label ||
+            'No reason code recorded';
+
+        amountsMap[label] =
+            (amountsMap[label] || 0) +
+            amount;
+
+    }
+
+
+    function getDominantReasonLabel(
+        amountsMap
+    ) {
+
+        var dominantLabel = '';
+        var dominantAmount = 0;
+
+        for (var label in amountsMap) {
+
+            if (
+                !amountsMap.hasOwnProperty(
+                    label
+                )
+            ) {
+                continue;
+            }
+
+            if (
+                amountsMap[label] >
+                dominantAmount
+            ) {
+
+                dominantAmount =
+                    amountsMap[label];
+
+                dominantLabel =
+                    label;
+
+            }
+
+        }
+
+        return dominantLabel;
+
+    }
+
+
+    // ============================================================
+    // DATE RANGE FILTER
+    //
+    // Same preset ranges as the Cycle Time Filter Widget /
+    // Distribution & SLA dashboard, so this widget responds to
+    // the same shared filter bar.
+    // ============================================================
+
+    function getDateRangeFilter(range) {
+
+        switch (range) {
+
+            case 'today':
+
+                return 'sys_created_onONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()';
+
+
+            case 'yesterday':
+
+                return 'sys_created_onONYesterday@javascript:gs.beginningOfYesterday()@javascript:gs.endOfYesterday()';
+
+
+            case 'this_week':
+
+                return 'sys_created_onONThis week@javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()';
+
+
+            case 'last_week':
+
+                return 'sys_created_onONLast week@javascript:gs.beginningOfLastWeek()@javascript:gs.endOfLastWeek()';
+
+
+            case 'this_month':
+
+                return 'sys_created_onONThis month@javascript:gs.beginningOfThisMonth()@javascript:gs.endOfThisMonth()';
+
+
+            case 'last_month':
+
+                return 'sys_created_onONLast month@javascript:gs.beginningOfLastMonth()@javascript:gs.endOfLastMonth()';
+
+
+            case 'last_3_months':
+
+                return 'sys_created_onONLast 3 months@javascript:gs.beginningOfLast3Months()@javascript:gs.endOfLast3Months()';
+
+
+            default:
+
+                return '';
+
+        }
+
+    }
+
+
+    // ============================================================
+    // TRANSACTION QUERY
+    //
+    // SECURITY:
+    //
+    // Branch IN logged-in user's u_branches
+    // AND
+    // Organization IN logged-in user's active organizations
+    // AND
+    // active=true
+	  // AND
+	  // Payment Method = T (Transaction)
+    // ============================================================
+
+    var tx =
+        new GlideRecord(
+            TRANSACTION_TABLE
+        );
+
+
+    tx.addEncodedQuery(
+        IMPORTER_FIELD +
+        'IN' +
+        userBranches +
+        '^active=true'
+        // Payment method filter removed - T (Transaction) and
+        // D (Deferred) transactions are both included.
+        //
+        // Organization IN activeOrganizationList was removed from
+        // here. It is NOT part of the Shipment Count query on the
+        // Cycle Time Filter Widget (which only applies Branch IN
+        // userBranches + active=true), so keeping it here silently
+        // dropped transactions with a blank/inactive/unlisted
+        // organization_name from this dashboard while the header's
+        // Shipments KPI still counted them - that mismatch (e.g.
+        // Shipments 1326 vs Transactions 1309) is exactly what this
+        // fix removes. Security is unchanged: Branch IN userBranches
+        // is still mandatory and identical to the Filter widget.
+    );
+
+
+    // ------------------------------------------------------------
+    // SHARED FILTER BAR
+    //
+    // Same filters as the Distribution & SLA dashboard, driven by
+    // the same Cycle Time Filter Widget broadcast.
+    // ------------------------------------------------------------
+
+    if (input.importer) {
+
+        tx.addQuery(
+            ORGANIZATION_FIELD,
+            input.importer
+        );
+
+    }
+
+
+    if (
+        input.branch &&
+        input.branch !== 'all'
+    ) {
+
+        // Matches the Cycle Time Filter Widget's own branch filter
+        // exactly: equality on IMPORTER_FIELD's sys_id (the value
+        // the filter bar broadcasts), not a dot-walked LIKE on
+        // .branch_name, which almost never matches that sys_id and
+        // was silently excluding/under-counting rows here whenever
+        // Location was filtered.
+        tx.addQuery(
+            IMPORTER_FIELD,
+            '=',
+            input.branch
+        );
+
+    }
+
+
+    if (input.mode) {
+
+        tx.addQuery(
+            MODE_FIELD,
+            input.mode
+        );
+
+    }
+
+
+    if (
+        input.port &&
+        input.port !== 'all'
+    ) {
+
+        tx.addQuery(
+            PORT_FIELD,
+            input.port
+        );
+
+    }
+
+
+    if (input.beNo) {
+
+        tx.addQuery(
+            BE_NUMBER_FIELD,
+            'LIKE',
+            input.beNo
+        );
+
+    }
+
+
+    if (
+        input.trxDateRange &&
+        input.trxDateRange !== 'custom'
+    ) {
+
+        var rangeFilter =
+            getDateRangeFilter(
+                input.trxDateRange
+            );
+
+
+        if (rangeFilter) {
+
+            tx.addEncodedQuery(
+                rangeFilter
+            );
+
+        }
+
+    }
+    else if (
+        input.trxDateFrom &&
+        input.trxDateTo
+    ) {
+
+        var fromDate =
+            input.trxDateFrom
+                .toString()
+                .split('T')[0];
+
+
+        var toDate =
+            input.trxDateTo
+                .toString()
+                .split('T')[0];
+
+
+        tx.addEncodedQuery(
+            'sys_created_onBETWEENjavascript:gs.dateGenerate("' +
+            fromDate +
+            '","00:00:00")@javascript:gs.dateGenerate("' +
+            toDate +
+            '","23:59:59")'
+        );
+
+    }
+
+
+    tx.query();
+
+
+    // ============================================================
+    // TRANSACTION LOOP
+    // ============================================================
+
+    while (
+        tx.next()
+    ) {
+
+
+        // --------------------------------------------------------
+        // IMPORTER / ORGANIZATION
+        // --------------------------------------------------------
+
+        var importerName =
+            tx.getDisplayValue(
+                ORGANIZATION_FIELD
+            ) || 'Unknown';
+
+
+        // --------------------------------------------------------
+        // AMOUNTS
+        // --------------------------------------------------------
+
+        var demurrageAmount =
+            getAmount(
+                tx,
+                DEMURRAGE_FIELD
+            );
+
+        var detentionAmount =
+            getAmount(
+                tx,
+                DETENTION_FIELD
+            );
+
+        var lffAmount =
+            getAmount(
+                tx,
+                LFF_FIELD
+            );
+
+
+        // --------------------------------------------------------
+        // DND
+        // --------------------------------------------------------
+
+        var dndAmount =
+            demurrageAmount +
+            detentionAmount;
+
+
+        // --------------------------------------------------------
+        // LFF
+        // --------------------------------------------------------
+
+        var lffTransactionAmount =
+            lffAmount;
+
+
+        // --------------------------------------------------------
+        // TOTAL TRANSACTION CHARGE
+        //
+        // Used for existing overall controllability cards.
+        // --------------------------------------------------------
+
+        var totalTransactionCharge =
+            demurrageAmount +
+            detentionAmount +
+            lffAmount;
+
+
+        // ========================================================
+        // CREATE DND IMPORTER RECORD
+        //
+        // IMPORTANT:
+        // One transaction = one BE record for that organization.
+        //
+        // Example:
+        // Total visible transactions = 20
+        // Honeywell transactions = 5
+        // Honeywell BE count = 5
+        // ========================================================
+
+        if (
+            !dndImporterMap[
+                importerName
+            ]
+        ) {
+
+            dndImporterMap[
+                importerName
+            ] = {
+
+                importer:
+                    importerName,
+
+                beCount:
+                    0,
+
+                amount:
+                    0,
+
+                controllability:
+                    createControlBucket()
+
+            };
+
+        }
+
+
+        var dndImporter =
+            dndImporterMap[
+                importerName
+            ];
+
+
+        // --------------------------------------------------------
+        // ORGANIZATION-SPECIFIC BE COUNT
+        //
+        // Only count records that actually carry a DND
+        // (demurrage + detention) amount.
+        // --------------------------------------------------------
+
+        if (dndAmount > 0) {
+
+            dndImporter.beCount++;
+
+        }
+
+
+        dndImporter.amount +=
+            dndAmount;
+
+
+        // ========================================================
+        // DND CONTROLLABILITY
+        // ========================================================
+
+        var demurrageClassification =
+            getRemarkControllability(
+                tx,
+                DEMURRAGE_REMARK_FIELD
+            );
+
+
+        var detentionClassification =
+            getRemarkControllability(
+                tx,
+                DETENTION_REMARK_FIELD
+            );
+
+
+        addToControlBucket(
+            dndImporter.controllability,
+            demurrageClassification,
+            demurrageAmount
+        );
+
+
+        addToControlBucket(
+            dndImporter.controllability,
+            detentionClassification,
+            detentionAmount
+        );
+
+
+        // ========================================================
+        // CREATE LFF IMPORTER RECORD
+        //
+        // Same organization-specific BE count logic.
+        // ========================================================
+
+        if (
+            !lffImporterMap[
+                importerName
+            ]
+        ) {
+
+            lffImporterMap[
+                importerName
+            ] = {
+
+                importer:
+                    importerName,
+
+                beCount:
+                    0,
+
+                amount:
+                    0,
+
+                controllability:
+                    createControlBucket()
+
+            };
+
+        }
+
+
+        var lffImporter =
+            lffImporterMap[
+                importerName
+            ];
+
+
+        // --------------------------------------------------------
+        // ORGANIZATION-SPECIFIC BE COUNT
+        //
+        // Only count records that actually carry a late filing
+        // fee amount.
+        // --------------------------------------------------------
+
+        if (lffTransactionAmount > 0) {
+
+            lffImporter.beCount++;
+
+        }
+
+
+        lffImporter.amount +=
+            lffTransactionAmount;
+
+
+        // ========================================================
+        // LFF CONTROLLABILITY
+        // ========================================================
+
+        var lffClassification =
+            getRemarkControllability(
+                tx,
+                LFF_REMARK_FIELD
+            );
+
+
+        addToControlBucket(
+            lffImporter.controllability,
+            lffClassification,
+            lffTransactionAmount
+        );
+
+
+        // ========================================================
+        // TOTAL DND / LFF
+        // ========================================================
+
+        data.dndTotalAmount +=
+            dndAmount;
+
+        data.lffTotalAmount +=
+            lffTransactionAmount;
+
+
+        // ========================================================
+        // OVERALL CONTROLLABILITY - CHARGE BY CHARGE
+        //
+        // Each of the three charges is classified independently by
+        // its OWN remark and added to its OWN bucket - demurrage via
+        // demmurage_remark, detention via detention_remark, late
+        // filing fee via late_filing_remark. The three charges on a
+        // single transaction are NOT required to agree; a mixed
+        // transaction (e.g. demurrage controllable, detention
+        // shared, LFF not controllable) splits its amount across
+        // the matching cards instead of collapsing to one bucket.
+        //
+        // demurrageClassification / detentionClassification /
+        // lffClassification were already resolved above for the
+        // per-importer DND / LFF tables - reused here so each
+        // remark is only looked up once per transaction.
+        // ========================================================
+
+        addControllabilityAmount(
+            demurrageClassification,
+            demurrageAmount
+        );
+
+        addControllabilityAmount(
+            detentionClassification,
+            detentionAmount
+        );
+
+        addControllabilityAmount(
+            lffClassification,
+            lffTransactionAmount
+        );
+
+
+        // ========================================================
+        // OVERALL CONTROLLABILITY - TRANSACTION/BE COUNT
+        //
+        // Reuses the same createControlBucket()/addToControlBucket()
+        // helpers already used above, just with a fresh bucket
+        // scoped to THIS transaction, so we can tell which of the 4
+        // categories it actually touched (nonzero amount) without
+        // re-deriving the classification logic already resolved
+        // above. A transaction increments a category's count at
+        // most once, even if more than one of its three charges
+        // lands in that same category.
+        // ========================================================
+
+        var transactionControlBucket =
+            createControlBucket();
+
+        addToControlBucket(
+            transactionControlBucket,
+            demurrageClassification,
+            demurrageAmount
+        );
+
+        addToControlBucket(
+            transactionControlBucket,
+            detentionClassification,
+            detentionAmount
+        );
+
+        addToControlBucket(
+            transactionControlBucket,
+            lffClassification,
+            lffTransactionAmount
+        );
+
+
+        var transactionIsControllable =
+            transactionControlBucket.controllable > 0;
+
+        var transactionIsShared =
+            transactionControlBucket.shared > 0;
+
+        var transactionIsNotControllable =
+            transactionControlBucket.notControllable > 0;
+
+        var transactionIsNotRecorded =
+            transactionControlBucket.notRecorded > 0;
+
+
+        if (transactionIsControllable) {
+
+            data.controlControllableCount++;
+
+        }
+
+        if (transactionIsShared) {
+
+            data.controlSharedCount++;
+
+        }
+
+        if (transactionIsNotControllable) {
+
+            data.controlNotControllableCount++;
+
+        }
+
+        if (transactionIsNotRecorded) {
+
+            data.controlNotRecordedCount++;
+
+        }
+
+
+        // --------------------------------------------------------
+        // TRANSACTIONS TABLE ROW
+        //
+        // Same transaction, same iteration of the SAME filtered
+        // query above (branch/organization security + the shared
+        // importer/branch/mode/port/beNo/date filter bar) - no
+        // separate query and no extra filtering is introduced for
+        // this table. "categories" reuses the per-transaction
+        // classification already resolved above (no new logic) so
+        // the Controllability Inference cards can filter this same
+        // table by category on click. A transaction can carry more
+        // than one category at once (its demurrage/detention/LFF
+        // charges are each classified independently), matching how
+        // the 4 cards themselves can double-count a transaction.
+        // --------------------------------------------------------
+
+        var transactionCategories = [];
+
+        if (transactionIsControllable) {
+            transactionCategories.push('controllable');
+        }
+
+        if (transactionIsShared) {
+            transactionCategories.push('shared');
+        }
+
+        if (transactionIsNotControllable) {
+            transactionCategories.push('notControllable');
+        }
+
+        if (transactionIsNotRecorded) {
+            transactionCategories.push('notRecorded');
+        }
+
+
+        data.controllabilityTransactions.push({
+
+            trxNo:
+                tx.getDisplayValue(
+                    TRX_NUMBER_FIELD
+                ) || '',
+
+            trxDt:
+                tx.getDisplayValue(
+                    'sys_created_on'
+                ) || '',
+
+            importerName:
+                tx.getDisplayValue(
+                    ORGANIZATION_FIELD
+                ) ||
+                tx.getDisplayValue(
+                    IMPORTER_FIELD
+                ) ||
+                'Unknown',
+
+            boeNo:
+                tx.getDisplayValue(
+                    BE_NUMBER_FIELD
+                ) || '',
+
+            boeDt:
+                tx.getDisplayValue(
+                    BE_DATE_FIELD
+                ) || '',
+
+            customHouse:
+                tx.getDisplayValue(
+                    PORT_FIELD
+                ) || '',
+
+            demurrage:
+                demurrageAmount,
+
+            detention:
+                detentionAmount,
+
+            lff:
+                lffAmount,
+
+            categories:
+                transactionCategories
+
+        });
+
+
+        data.controlTotalAmount +=
+            totalTransactionCharge;
+
+
+        // ========================================================
+        // CHARGE VALUE BY CONTROLLABILITY - PER TRACK
+        // ========================================================
+
+        addToControlBucket(
+            dndControlBucket,
+            demurrageClassification,
+            demurrageAmount
+        );
+
+        addToControlBucket(
+            dndControlBucket,
+            detentionClassification,
+            detentionAmount
+        );
+
+        addToControlBucket(
+            lffControlBucket,
+            lffClassification,
+            lffTransactionAmount
+        );
+
+
+        // ========================================================
+        // DOMINANT-REASON TRACKING (for the dynamic insight note)
+        // ========================================================
+
+        if (
+            demurrageClassification === 'empty' ||
+            demurrageClassification === 'unknown'
+        ) {
+
+            addReasonAmount(
+                dndNotRecordedReasonAmounts,
+                tx.getDisplayValue(
+                    DEMURRAGE_REMARK_FIELD
+                ),
+                demurrageAmount
+            );
+
+        }
+
+        if (
+            detentionClassification === 'empty' ||
+            detentionClassification === 'unknown'
+        ) {
+
+            addReasonAmount(
+                dndNotRecordedReasonAmounts,
+                tx.getDisplayValue(
+                    DETENTION_REMARK_FIELD
+                ),
+                detentionAmount
+            );
+
+        }
+
+        if (
+            lffClassification === 'controllable'
+        ) {
+
+            addReasonAmount(
+                lffControllableReasonAmounts,
+                tx.getDisplayValue(
+                    LFF_REMARK_FIELD
+                ),
+                lffTransactionAmount
+            );
+
+        }
+
+
+        // ========================================================
+        // DND REASON CODE MASTER
+        // ========================================================
+
+        var demurrageRemarkId =
+            tx.getValue(
+                DEMURRAGE_REMARK_FIELD
+            ) || '';
+
+
+        if (
+            demurrageRemarkId
+        ) {
+
+            dndReasonMap[
+                demurrageRemarkId
+            ] = true;
+
+        }
+
+
+        var detentionRemarkId =
+            tx.getValue(
+                DETENTION_REMARK_FIELD
+            ) || '';
+
+
+        if (
+            detentionRemarkId
+        ) {
+
+            dndReasonMap[
+                detentionRemarkId
+            ] = true;
+
+        }
+
+
+        // ========================================================
+        // LFF REASON CODE MASTER
+        // ========================================================
+
+        var lffRemarkId =
+            tx.getValue(
+                LFF_REMARK_FIELD
+            ) || '';
+
+
+        if (
+            lffRemarkId
+        ) {
+
+            lffReasonMap[
+                lffRemarkId
+            ] = true;
+
+        }
+
+    }
+
+
+    // ============================================================
+    // CONTROLLABILITY INFERENCE CARD CLICK FILTER
+    //
+    // Filters ONLY the Transactions table rows already built above
+    // by the SAME classification each row already carries
+    // (row.categories, resolved earlier from the same remark-based
+    // logic the 4 cards themselves use - no new classification
+    // logic). This runs AFTER every other dashboard section (cards,
+    // DND/LFF panels, reason-code master, charge value panel) has
+    // already been computed from the FULL unfiltered population, so
+    // clicking a card never changes any amount/count/percentage
+    // anywhere else on the dashboard - only which rows this table
+    // shows.
+    // ============================================================
+
+    var controllabilityCategoryFilter =
+        input.controllabilityCategory || '';
+
+    var VALID_CONTROL_CATEGORIES = [
+        'controllable',
+        'shared',
+        'notControllable',
+        'notRecorded'
+    ];
+
+    data.selectedControlCategory = '';
+
+    if (
+        controllabilityCategoryFilter &&
+        VALID_CONTROL_CATEGORIES.indexOf(
+            controllabilityCategoryFilter
+        ) !== -1
+    ) {
+
+        data.selectedControlCategory =
+            controllabilityCategoryFilter;
+
+        data.controllabilityTransactions =
+            data.controllabilityTransactions.filter(
+                function(row) {
+
+                    return (
+                        row.categories &&
+                        row.categories.indexOf(
+                            controllabilityCategoryFilter
+                        ) !== -1
+                    );
+
+                }
+            );
+
+    }
+
+
+    // ============================================================
+    // TRANSACTIONS TABLE PAGINATION
+    //
+    // Same pattern as the Cycle Time dashboard table: paginate
+    // AFTER the full filtered population has been built above, so
+    // the row counts (Shipments / this table) stay based on the
+    // complete filtered set, only the returned PAGE is sliced.
+    // ============================================================
+
+    var transactionPageSize = 20;
+
+    data.transactionTotalCount =
+        data.controllabilityTransactions.length;
+
+    var transactionTotalPages =
+        Math.max(
+            1,
+            Math.ceil(
+                data.transactionTotalCount /
+                transactionPageSize
+            )
+        );
+
+    if (
+        transactionPage >
+        transactionTotalPages
+    ) {
+
+        transactionPage =
+            transactionTotalPages;
+
+    }
+
+    data.transactionCurrentPage =
+        transactionPage;
+
+    data.transactionTotalPages =
+        transactionTotalPages;
+
+    var transactionWindowStart =
+        (
+            transactionPage - 1
+        ) *
+        transactionPageSize;
+
+    var transactionWindowEnd =
+        transactionWindowStart +
+        transactionPageSize;
+
+    data.transactionStartRow =
+        data.transactionTotalCount > 0 ?
+        transactionWindowStart + 1 :
+        0;
+
+    data.transactionEndRow =
+        Math.min(
+            transactionWindowEnd,
+            data.transactionTotalCount
+        );
+
+    var transactionPageWindowSize = 10;
+
+    var transactionPageWindowStart =
+        Math.max(
+            1,
+            transactionPage -
+            Math.floor(
+                transactionPageWindowSize / 2
+            )
+        );
+
+    var transactionPageWindowEnd =
+        Math.min(
+            transactionTotalPages,
+            transactionPageWindowStart +
+            transactionPageWindowSize -
+            1
+        );
+
+    transactionPageWindowStart =
+        Math.max(
+            1,
+            transactionPageWindowEnd -
+            transactionPageWindowSize +
+            1
+        );
+
+    data.transactionPageNumbers = [];
+
+    for (
+        var transactionPageNumberIndex =
+            transactionPageWindowStart;
+
+        transactionPageNumberIndex <=
+            transactionPageWindowEnd;
+
+        transactionPageNumberIndex++
+    ) {
+
+        data.transactionPageNumbers.push(
+            transactionPageNumberIndex
+        );
+
+    }
+
+    // ------------------------------------------------------------
+    // RETURN ONLY THE CURRENT PAGE
+    // ------------------------------------------------------------
+
+    data.controllabilityTransactions =
+        data.controllabilityTransactions.slice(
+            transactionWindowStart,
+            transactionWindowEnd
+        );
+
+
+    // ============================================================
+    // BUILD DND IMPORTER ARRAY
+    // ============================================================
+
+    for (
+        var dndImporterName in dndImporterMap
+    ) {
+
+        if (
+            !dndImporterMap.hasOwnProperty(
+                dndImporterName
+            )
+        ) {
+
+            continue;
+
+        }
+
+
+        var dndRow =
+            dndImporterMap[
+                dndImporterName
+            ];
+
+
+        var dndDominant =
+            getDominantControllability(
+                dndRow.controllability,
+                dndRow.amount
+            );
+
+
+        data.dndByImporter.push({
+
+            importer:
+                dndRow.importer,
+
+            // ----------------------------------------------------
+            // ORGANIZATION-SPECIFIC BE COUNT
+            // ----------------------------------------------------
+
+            beCount:
+                dndRow.beCount,
+
+            // Keep old property for compatibility
+            bes:
+                dndRow.beCount,
+
+            amount:
+                dndRow.amount,
+
+            share:
+                data.dndTotalAmount > 0
+                    ?
+                    (
+                        dndRow.amount /
+                        data.dndTotalAmount
+                    ) * 100
+                    :
+                    0,
+
+            avgPerBE:
+                dndRow.beCount > 0
+                    ?
+                    (
+                        dndRow.amount /
+                        dndRow.beCount
+                    )
+                    :
+                    0,
+
+
+            // ----------------------------------------------------
+            // DND CONTROLLABILITY DATA
+            // ----------------------------------------------------
+
+            controllability:
+                dndDominant.label,
+
+            controllabilityClass:
+                dndDominant.classification,
+
+            controllabilityAmount:
+                dndDominant.amount,
+
+            controllabilityPercentage:
+                dndDominant.percentage,
+
+            controllableAmount:
+                dndRow.controllability.controllable,
+
+            sharedAmount:
+                dndRow.controllability.shared,
+
+            notControllableAmount:
+                dndRow.controllability.notControllable,
+
+            notRecordedAmount:
+                dndRow.controllability.notRecorded
+
+        });
+
+    }
+
+
+    // ============================================================
+    // BUILD LFF IMPORTER ARRAY
+    // ============================================================
+
+    for (
+        var lffImporterName in lffImporterMap
+    ) {
+
+        if (
+            !lffImporterMap.hasOwnProperty(
+                lffImporterName
+            )
+        ) {
+
+            continue;
+
+        }
+
+
+        var lffRow =
+            lffImporterMap[
+                lffImporterName
+            ];
+
+
+        var lffDominant =
+            getDominantControllability(
+                lffRow.controllability,
+                lffRow.amount
+            );
+
+
+        data.lffByImporter.push({
+
+            importer:
+                lffRow.importer,
+
+            // ----------------------------------------------------
+            // ORGANIZATION-SPECIFIC BE COUNT
+            // ----------------------------------------------------
+
+            beCount:
+                lffRow.beCount,
+
+            // Keep old property for compatibility
+            bes:
+                lffRow.beCount,
+
+            amount:
+                lffRow.amount,
+
+            share:
+                data.lffTotalAmount > 0
+                    ?
+                    (
+                        lffRow.amount /
+                        data.lffTotalAmount
+                    ) * 100
+                    :
+                    0,
+
+            avgPerBE:
+                lffRow.beCount > 0
+                    ?
+                    (
+                        lffRow.amount /
+                        lffRow.beCount
+                    )
+                    :
+                    0,
+
+
+            // ----------------------------------------------------
+            // LFF CONTROLLABILITY DATA
+            // ----------------------------------------------------
+
+            controllability:
+                lffDominant.label,
+
+            controllabilityClass:
+                lffDominant.classification,
+
+            controllabilityAmount:
+                lffDominant.amount,
+
+            controllabilityPercentage:
+                lffDominant.percentage,
+
+            controllableAmount:
+                lffRow.controllability.controllable,
+
+            sharedAmount:
+                lffRow.controllability.shared,
+
+            notControllableAmount:
+                lffRow.controllability.notControllable,
+
+            notRecordedAmount:
+                lffRow.controllability.notRecorded
+
+        });
+
+    }
+
+
+    // ============================================================
+    // TRANSACTION COUNTS
+    //
+    // The footer total BE count is the sum of the same
+    // charge-specific per-importer counts shown in each row -
+    // records carrying a DND amount for the DND card, and
+    // records carrying an LFF amount for the LFF card.
+    // ============================================================
+
+    var dndVisibleBeCountTotal = 0;
+    var lffVisibleBeCountTotal = 0;
+
+
+    for (
+        var dndCountImporterName in dndImporterMap
+    ) {
+
+        if (
+            !dndImporterMap.hasOwnProperty(
+                dndCountImporterName
+            )
+        ) {
+
+            continue;
+
+        }
+
+        dndVisibleBeCountTotal +=
+            dndImporterMap[
+                dndCountImporterName
+            ].beCount;
+
+    }
+
+
+    for (
+        var lffCountImporterName in lffImporterMap
+    ) {
+
+        if (
+            !lffImporterMap.hasOwnProperty(
+                lffCountImporterName
+            )
+        ) {
+
+            continue;
+
+        }
+
+        lffVisibleBeCountTotal +=
+            lffImporterMap[
+                lffCountImporterName
+            ].beCount;
+
+    }
+
+
+    // ------------------------------------------------------------
+    // OVERALL TOTAL
+    // ------------------------------------------------------------
+
+    data.dndTotalTransactions =
+        dndVisibleBeCountTotal;
+
+    data.lffTotalTransactions =
+        lffVisibleBeCountTotal;
+
+
+    // ------------------------------------------------------------
+    // FOOTER COUNTS
+    // ------------------------------------------------------------
+
+    data.dndVisibleBeCount =
+        dndVisibleBeCountTotal;
+
+    data.lffVisibleBeCount =
+        lffVisibleBeCountTotal;
+
+
+    // ============================================================
+    // AVERAGES
+    // ============================================================
+
+    if (
+        data.dndTotalTransactions > 0
+    ) {
+
+        data.dndAvgPerBE =
+            parseFloat(data.dndTotalAmount || 0) /
+            data.dndTotalTransactions;
+
+    }
+
+
+    if (
+        data.lffTotalTransactions > 0
+    ) {
+
+        data.lffAvgPerBE =
+            parseFloat(data.lffTotalAmount || 0) /
+            data.lffTotalTransactions;
+
+    }
+
+
+    // ============================================================
+    // OVERALL CONTROLLABILITY PERCENTAGES
+    // ============================================================
+
+    if (
+        data.controlTotalAmount > 0
+    ) {
+
+        data.controlControllablePercent =
+            (
+                data.controlControllableAmount /
+                data.controlTotalAmount
+            ) * 100;
+
+
+        data.controlSharedPercent =
+            (
+                data.controlSharedAmount /
+                data.controlTotalAmount
+            ) * 100;
+
+
+        data.controlNotControllablePercent =
+            (
+                data.controlNotControllableAmount /
+                data.controlTotalAmount
+            ) * 100;
+
+
+        data.controlNotRecordedPercent =
+            (
+                data.controlNotRecordedAmount /
+                data.controlTotalAmount
+            ) * 100;
+
+    }
+
+
+    // ============================================================
+    // CHARGE VALUE BY CONTROLLABILITY - BUILD PER-TRACK ROWS
+    //
+    // One row per charge track (DND, LFF), matching the reference
+    // Decision Board's "Charge value by controllability" panel,
+    // which shows each track's own split rather than one combined
+    // bar for both charge types together.
+    // ============================================================
+
+    function buildChargeValueRow(
+        label,
+        bucket
+    ) {
+
+        var rowTotal =
+            bucket.controllable +
+            bucket.shared +
+            bucket.notControllable +
+            bucket.notRecorded;
+
+        return {
+
+            label:
+                label,
+
+            total:
+                rowTotal,
+
+            controllable:
+                bucket.controllable,
+
+            shared:
+                bucket.shared,
+
+            notControllable:
+                bucket.notControllable,
+
+            notRecorded:
+                bucket.notRecorded,
+
+            controllablePercent:
+                rowTotal > 0
+                    ?
+                    (
+                        bucket.controllable /
+                        rowTotal
+                    ) * 100
+                    :
+                    0,
+
+            sharedPercent:
+                rowTotal > 0
+                    ?
+                    (
+                        bucket.shared /
+                        rowTotal
+                    ) * 100
+                    :
+                    0,
+
+            notControllablePercent:
+                rowTotal > 0
+                    ?
+                    (
+                        bucket.notControllable /
+                        rowTotal
+                    ) * 100
+                    :
+                    0,
+
+            notRecordedPercent:
+                rowTotal > 0
+                    ?
+                    (
+                        bucket.notRecorded /
+                        rowTotal
+                    ) * 100
+                    :
+                    0
+
+        };
+
+    }
+
+
+    data.chargeValueByControllability = [
+
+        buildChargeValueRow(
+            'DND — demurrage & detention',
+            dndControlBucket
+        ),
+
+        buildChargeValueRow(
+            'Late filing fee — s.46(3)',
+            lffControlBucket
+        )
+
+    ];
+
+
+    // ============================================================
+    // DYNAMIC INSIGHT - "READ THIS BEFORE ACTING ON THE SPLIT"
+    //
+    // Data-driven summary of the two most actionable facts behind
+    // the charge-value split: how much DND value has no recorded
+    // cause, and how much LFF value is already proven controllable
+    // - each with the single reason code driving that amount, when
+    // one dominates.
+    // ============================================================
+
+    var dndInsightRow =
+        data.chargeValueByControllability[0];
+
+    var lffInsightRow =
+        data.chargeValueByControllability[1];
+
+    var insightHasData =
+        (dndInsightRow && dndInsightRow.total > 0) ||
+        (lffInsightRow && lffInsightRow.total > 0);
+
+    data.chargeInsight =
+        insightHasData
+            ? {
+
+                show: true,
+
+                dndNotRecordedAmount:
+                    dndInsightRow.notRecorded,
+
+                dndNotRecordedPercent:
+                    dndInsightRow.notRecordedPercent,
+
+                dndDominantReasonLabel:
+                    getDominantReasonLabel(
+                        dndNotRecordedReasonAmounts
+                    ),
+
+                lffControllableAmount:
+                    lffInsightRow.controllable,
+
+                lffControllablePercent:
+                    lffInsightRow.controllablePercent,
+
+                lffDominantReasonLabel:
+                    getDominantReasonLabel(
+                        lffControllableReasonAmounts
+                    )
+
+            }
+            : null;
+
+
+    // ============================================================
+    // REASON CODE HELPER
+    // ============================================================
+
+    function getReasonClassification(
+        reasonId
+    ) {
+
+        var result = {
+
+            controllable: false,
+
+            shared: false,
+
+            notControllable: false
+
+        };
+
+
+        if (!reasonId) {
+            return result;
+        }
+
+
+        var reasonGR =
+            new GlideRecord(
+                REMARK_TABLE
+            );
+
+
+        if (
+            !reasonGR.get(
+                reasonId
+            )
+        ) {
+
+            return result;
+
+        }
+
+
+        var value =
+            (
+                reasonGR.getValue(
+                    CONTROLLABILITY_FIELD
+                ) || ''
+            ).toLowerCase();
+
+
+        if (
+            value ===
+            'controllable'
+        ) {
+
+            result.controllable =
+                true;
+
+        }
+
+        else if (
+            value === 'shared' ||
+            value ===
+                'shared_partially_controllable' ||
+            value ===
+                'partially_controllable' ||
+            value ===
+                'shared / partially controllable'
+        ) {
+
+            result.shared =
+                true;
+
+        }
+
+        else if (
+            value ===
+                'not_controllable' ||
+            value ===
+                'not controllable'
+        ) {
+
+            result.notControllable =
+                true;
+
+        }
+
+
+        return result;
+
+    }
+
+
+    // ============================================================
+    // DND REASON CODE COUNTS
+    // ============================================================
+
+    var dndControllableCount = 0;
+    var dndSharedCount = 0;
+    var dndNotControllableCount = 0;
+
+
+    for (
+        var dndReasonId in dndReasonMap
+    ) {
+
+        if (
+            !dndReasonMap.hasOwnProperty(
+                dndReasonId
+            )
+        ) {
+
+            continue;
+
+        }
+
+
+        var dndClassification =
+            getReasonClassification(
+                dndReasonId
+            );
+
+
+        if (
+            dndClassification.controllable
+        ) {
+
+            dndControllableCount++;
+
+        }
+
+        else if (
+            dndClassification.shared
+        ) {
+
+            dndSharedCount++;
+
+        }
+
+        else if (
+            dndClassification.notControllable
+        ) {
+
+            dndNotControllableCount++;
+
+        }
+
+    }
+
+
+    // ============================================================
+    // LFF REASON CODE COUNTS
+    // ============================================================
+
+    var lffControllableCount = 0;
+    var lffSharedCount = 0;
+    var lffNotControllableCount = 0;
+
+
+    for (
+        var lffReasonId in lffReasonMap
+    ) {
+
+        if (
+            !lffReasonMap.hasOwnProperty(
+                lffReasonId
+            )
+        ) {
+
+            continue;
+
+        }
+
+
+        var lffClassification =
+            getReasonClassification(
+                lffReasonId
+            );
+
+
+        if (
+            lffClassification.controllable
+        ) {
+
+            lffControllableCount++;
+
+        }
+
+        else if (
+            lffClassification.shared
+        ) {
+
+            lffSharedCount++;
+
+        }
+
+        else if (
+            lffClassification.notControllable
+        ) {
+
+            lffNotControllableCount++;
+
+        }
+
+    }
+
+
+    // ============================================================
+    // TOTAL REASON CODES
+    // ============================================================
+
+    var dndTotalCodes =
+        dndControllableCount +
+        dndSharedCount +
+        dndNotControllableCount;
+
+
+    var lffTotalCodes =
+        lffControllableCount +
+        lffSharedCount +
+        lffNotControllableCount;
+
+
+    // ============================================================
+    // REASON CODE DATA
+    // ============================================================
+
+    data.reasonCodeByControllability = [
+
+        {
+
+            chargeTrack:
+                'DND',
+
+            controllable:
+                dndControllableCount,
+
+            shared:
+                dndSharedCount,
+
+            notControllable:
+                dndNotControllableCount,
+
+            totalCodes:
+                dndTotalCodes,
+
+            controllablePercent:
+                dndTotalCodes > 0
+                    ?
+                    (
+                        dndControllableCount /
+                        dndTotalCodes
+                    ) * 100
+                    :
+                    0,
+
+            sharedPercent:
+                dndTotalCodes > 0
+                    ?
+                    (
+                        dndSharedCount /
+                        dndTotalCodes
+                    ) * 100
+                    :
+                    0,
+
+            notControllablePercent:
+                dndTotalCodes > 0
+                    ?
+                    (
+                        dndNotControllableCount /
+                        dndTotalCodes
+                    ) * 100
+                    :
+                    0
+
+        },
+
+
+        {
+
+            chargeTrack:
+                'LFF',
+
+            controllable:
+                lffControllableCount,
+
+            shared:
+                lffSharedCount,
+
+            notControllable:
+                lffNotControllableCount,
+
+            totalCodes:
+                lffTotalCodes,
+
+            controllablePercent:
+                lffTotalCodes > 0
+                    ?
+                    (
+                        lffControllableCount /
+                        lffTotalCodes
+                    ) * 100
+                    :
+                    0,
+
+            sharedPercent:
+                lffTotalCodes > 0
+                    ?
+                    (
+                        lffSharedCount /
+                        lffTotalCodes
+                    ) * 100
+                    :
+                    0,
+
+            notControllablePercent:
+                lffTotalCodes > 0
+                    ?
+                    (
+                        lffNotControllableCount /
+                        lffTotalCodes
+                    ) * 100
+                    :
+                    0
+
+        }
+
+    ];
+
+
+})();
+
+
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>harshitha@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-01 08:58:01</sys_created_on>
+        <sys_id>49d3b7d393af0b10a36507dbd7373cdd</sys_id>
+        <sys_mod_count>80</sys_mod_count>
+        <sys_name>Controllability</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_49d3b7d393af0b10a36507dbd7373cdd</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-30 05:21:17</sys_updated_on>
+        <template><![CDATA[<div class="charge-analysis">
+
+    <!-- =========================================================
+         TOP ROW
+         ========================================================= -->
+
+    <div class="top-grid">
+
+        <!-- =====================================================
+             DND SUMMARY
+             ===================================================== -->
+
+        <div class="panel dnd-panel">
+
+            <div class="panel-header">
+
+                <div>
+
+                    <div class="panel-title">
+                        DND summarised by Importer
+                    </div>
+
+                    <div class="panel-subtitle">
+                        Detention, demurrage and related exposure
+                    </div>
+
+                </div>
+
+                <div class="panel-total">
+                    {{c.formatCurrency(c.data.dndTotalAmount)}}
+                </div>
+
+            </div>
+
+
+            <div class="table-wrap">
+
+                <table class="summary-table">
+
+                    <colgroup>
+                        <col style="width:22%">
+                        <col style="width:9%">
+                        <col style="width:20%">
+                        <col style="width:11%">
+                        <col style="width:16%">
+                        <col style="width:22%">
+                    </colgroup>
+
+                    <thead>
+
+                        <tr>
+
+                            <th>
+                                Importer
+                            </th>
+
+                            <th>
+                                BE's
+                            </th>
+
+                            <th>
+                                Amount
+                            </th>
+
+                            <th>
+                                Share
+                            </th>
+
+                            <th>
+                                Avg 
+                            </th>
+
+                            <th>
+                                Controllability
+                            </th>
+
+                        </tr>
+
+                    </thead>
+
+
+                    <tbody>
+
+                        <tr
+                            ng-repeat="row in c.data.dndByImporter">
+
+                            <td class="importer-cell">
+                                {{row.importer}}
+                            </td>
+
+
+                            <!-- ORGANIZATION-SPECIFIC BE COUNT -->
+
+                            <td>
+                                {{row.beCount}}
+                            </td>
+
+
+                            <td>
+                                {{c.formatCurrency(row.amount)}}
+                            </td>
+
+
+                            <td>
+                                {{c.formatPercent(row.share)}}
+                            </td>
+
+
+                            <td>
+                                {{c.formatCurrency(row.avgPerBE)}}
+                            </td>
+
+
+                            <td>
+
+                                <div class="control-cell">
+
+                                    <div class="mini-bar">
+
+                                        <span
+                                            ng-style="{
+                                                'width':
+                                                c.getControllabilityPercentage(row) + '%'
+                                            }">
+                                        </span>
+
+                                    </div>
+
+
+                                    <span class="cause-tag">
+                                        {{c.getControllability(row)}}
+                                    </span>
+
+                                </div>
+
+                            </td>
+
+                        </tr>
+
+
+                        <tr
+                            class="empty-row"
+                            ng-if="!c.data.dndByImporter ||
+                                   !c.data.dndByImporter.length">
+
+                            <td colspan="6">
+                                No DND data available
+                            </td>
+
+                        </tr>
+
+                    </tbody>
+
+
+                    <tfoot>
+
+                        <tr>
+
+                            <td>
+                                Total
+                            </td>
+
+                            <td>
+                                {{c.data.dndVisibleBeCount}}
+                            </td>
+
+                            <td>
+                                {{c.formatCurrency(c.data.dndTotalAmount)}}
+                            </td>
+
+                            <td>
+                                100.0%
+                            </td>
+
+                            <td>
+                                {{c.formatCurrency(c.data.dndAvgPerBe)}}
+                            </td>
+
+                            <td>
+                                Logged-in user's active organization data
+                            </td>
+
+                        </tr>
+
+                    </tfoot>
+
+                </table>
+
+            </div>
+
+        </div>
+
+
+
+        <!-- =====================================================
+             LFF SUMMARY
+             ===================================================== -->
+
+        <div class="panel lff-panel">
+
+            <div class="panel-header">
+
+                <div>
+
+                    <div class="panel-title">
+                        LFF summarised by Importer
+                    </div>
+
+                    <div class="panel-subtitle">
+                        Late filing fee exposure
+                    </div>
+
+                </div>
+
+                <div class="panel-total">
+                    {{c.formatCurrency(c.data.lffTotalAmount)}}
+                </div>
+
+            </div>
+
+
+            <div class="table-wrap">
+
+                <table class="summary-table">
+
+                    <colgroup>
+                        <col style="width:22%">
+                        <col style="width:9%">
+                        <col style="width:20%">
+                        <col style="width:11%">
+                        <col style="width:16%">
+                        <col style="width:22%">
+                    </colgroup>
+
+
+                    <thead>
+
+                        <tr>
+
+                            <th>
+                                Importer
+                            </th>
+
+                            <th>
+                                BE's
+                            </th>
+
+                            <th>
+                                Amount
+                            </th>
+
+                            <th>
+                                Share
+                            </th>
+
+                            <th>
+                                Avg
+                            </th>
+
+                            <th>
+                                Controllability
+                            </th>
+
+                        </tr>
+
+                    </thead>
+
+
+                    <tbody>
+
+                        <tr
+                            ng-repeat="row in c.data.lffByImporter">
+
+                            <td class="importer-cell">
+                                {{row.importer}}
+                            </td>
+
+
+                            <!-- ORGANIZATION-SPECIFIC BE COUNT -->
+
+                            <td>
+                                {{row.beCount}}
+                            </td>
+
+
+                            <td>
+                                {{c.formatCurrency(row.amount)}}
+                            </td>
+
+
+                            <td>
+                                {{c.formatPercent(row.share)}}
+                            </td>
+
+
+                            <td>
+                                {{c.formatCurrency(row.avgPerBE)}}
+                            </td>
+
+
+                            <td>
+
+                                <div class="control-cell">
+
+                                    <div class="mini-bar">
+
+                                        <span
+                                            ng-style="{
+                                                'width':
+                                                c.getControllabilityPercentage(row) + '%'
+                                            }">
+                                        </span>
+
+                                    </div>
+
+
+                                    <span class="cause-tag">
+                                        {{c.getControllability(row)}}
+                                    </span>
+
+                                </div>
+
+                            </td>
+
+                        </tr>
+
+
+                        <tr
+                            class="empty-row"
+                            ng-if="!c.data.lffByImporter ||
+                                   !c.data.lffByImporter.length">
+
+                            <td colspan="6">
+                                No LFF data available
+                            </td>
+
+                        </tr>
+
+                    </tbody>
+
+
+                    <tfoot>
+
+                        <tr>
+
+                            <td>
+                                Total
+                            </td>
+
+                            <td>
+                                {{c.data.lffVisibleBeCount}}
+                            </td>
+
+                            <td>
+                                {{c.formatCurrency(c.data.lffTotalAmount)}}
+                            </td>
+
+                            <td>
+                                100.0%
+                            </td>
+
+                            <td>
+                                {{c.formatCurrency(c.data.lffAvgPerBe)}}
+                            </td>
+
+                            <td>
+                                Logged-in user's active organization data
+                            </td>
+
+                        </tr>
+
+                    </tfoot>
+
+                </table>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+
+    <!-- =========================================================
+         CONTROLLABILITY INFERENCE
+         ========================================================= -->
+
+    <div class="control-heading">
+
+        <div class="control-heading-title">
+            Controllability inference
+        </div>
+
+        <div class="control-heading-subtitle">
+            is the cause inside Cargomen's operational span of control,
+            shared, or outside it?
+        </div>
+
+    </div>
+
+
+    <div class="control-grid">
+
+
+        <!-- CONTROLLABLE -->
+
+        <div
+            class="control-card controllable"
+            ng-class="{
+                'control-card-selected':
+                    c.isControlCategorySelected('controllable')
+            }"
+            ng-click="
+                c.selectControlCategory('controllable')
+            ">
+
+            <div class="control-card-title">
+                Controllable
+            </div>
+
+            <div class="control-value">
+                {{c.formatCurrency(
+                    c.data.controlControllableAmount
+                )}}
+            </div>
+
+            <div class="control-percent">
+                <span class="control-percent-value">
+                    {{c.formatPercent(
+                        c.data.controlControllablePercent
+                    )}}
+                </span>
+                <span class="control-percent-count">
+                    {{c.formatNumber(
+                        c.data.controlControllableCount
+                    )}} BoE's
+                </span>
+            </div>
+
+        </div>
+
+
+
+        <!-- SHARED -->
+
+        <div
+            class="control-card shared"
+            ng-class="{
+                'control-card-selected':
+                    c.isControlCategorySelected('shared')
+            }"
+            ng-click="
+                c.selectControlCategory('shared')
+            ">
+
+            <div class="control-card-title">
+                Shared / partially controllable
+            </div>
+
+            <div class="control-value">
+                {{c.formatCurrency(
+                    c.data.controlSharedAmount
+                )}}
+            </div>
+
+            <div class="control-percent">
+                <span class="control-percent-value">
+                    {{c.formatPercent(
+                        c.data.controlSharedPercent
+                    )}}
+                </span>
+                <span class="control-percent-count">
+                    {{c.formatNumber(
+                        c.data.controlSharedCount
+                    )}} BoE's
+                </span>
+            </div>
+
+        </div>
+
+
+
+        <!-- NOT CONTROLLABLE -->
+
+        <div
+            class="control-card not-control"
+            ng-class="{
+                'control-card-selected':
+                    c.isControlCategorySelected('notControllable')
+            }"
+            ng-click="
+                c.selectControlCategory('notControllable')
+            ">
+
+            <div class="control-card-title">
+                Not controllable
+            </div>
+
+            <div class="control-value">
+                {{c.formatCurrency(
+                    c.data.controlNotControllableAmount
+                )}}
+            </div>
+
+            <div class="control-percent">
+                <span class="control-percent-value">
+                    {{c.formatPercent(
+                        c.data.controlNotControllablePercent
+                    )}}
+                </span>
+                <span class="control-percent-count">
+                    {{c.formatNumber(
+                        c.data.controlNotControllableCount
+                    )}} BoE's
+                </span>
+            </div>
+
+        </div>
+
+
+
+        <!-- CAUSE NOT RECORDED -->
+
+        <div
+            class="control-card not-recorded"
+            ng-class="{
+                'control-card-selected':
+                    c.isControlCategorySelected('notRecorded')
+            }"
+            ng-click="
+                c.selectControlCategory('notRecorded')
+            ">
+
+            <div class="control-card-title">
+                Cause not recorded
+            </div>
+
+            <div class="control-value">
+                {{c.formatCurrency(
+                    c.data.controlNotRecordedAmount
+                )}}
+            </div>
+
+            <div class="control-percent">
+                <span class="control-percent-value">
+                    {{c.formatPercent(
+                        c.data.controlNotRecordedPercent
+                    )}}
+                </span>
+                <span class="control-percent-count">
+                    {{c.formatNumber(
+                        c.data.controlNotRecordedCount
+                    )}} BoE's
+                </span>
+            </div>
+
+        </div>
+
+    </div>
+
+
+
+    <!-- =========================================================
+         BOTTOM ROW
+         ========================================================= -->
+
+    <div class="bottom-grid">
+
+
+        <!-- =====================================================
+             REASON CODE MASTER
+             ===================================================== -->
+
+        <div class="panel reason-panel">
+
+            <div class="panel-header">
+
+                <div>
+
+                    <div class="panel-title">
+                        Reason-code master
+                    </div>
+
+                    <div class="panel-subtitle">
+                        Charge track by controllability
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <div class="reason-table-wrap">
+
+                <table class="reason-table">
+
+                    <thead>
+
+                        <tr>
+
+                            <th>
+                                Charge track
+                            </th>
+
+                            <th>
+                                Controllable
+                            </th>
+
+                            <th>
+                                Shared
+                            </th>
+
+                            <th>
+                                Not controllable
+                            </th>
+
+                            <th>
+                                Total codes
+                            </th>
+
+                            <th>
+                                Distribution
+                            </th>
+
+                        </tr>
+
+                    </thead>
+
+
+                    <tbody>
+
+                        <tr
+                            ng-repeat="row in c.data.reasonCodeByControllability">
+
+                            <td>
+                                {{row.chargeTrack}}
+                            </td>
+
+                            <td>
+                                {{row.controllable}}
+                            </td>
+
+                            <td>
+                                {{row.shared}}
+                            </td>
+
+                            <td>
+                                {{row.notControllable}}
+                            </td>
+
+                            <td>
+                                {{row.totalCodes}}
+                            </td>
+
+                            <td>
+
+                                <div class="reason-stack">
+
+                                    <span
+                                        class="reason-stack-controllable"
+                                        ng-style="{
+                                            'width':
+                                            row.controllablePercent + '%'
+                                        }">
+                                    </span>
+
+
+                                    <span
+                                        class="reason-stack-shared"
+                                        ng-style="{
+                                            'width':
+                                            row.sharedPercent + '%'
+                                        }">
+                                    </span>
+
+
+                                    <span
+                                        class="reason-stack-not-controllable"
+                                        ng-style="{
+                                            'width':
+                                            row.notControllablePercent + '%'
+                                        }">
+                                    </span>
+
+                                </div>
+
+                            </td>
+
+                        </tr>
+
+
+                        <tr
+                            class="empty-row"
+                            ng-if="!c.data.reasonCodeByControllability ||
+                                   !c.data.reasonCodeByControllability.length">
+
+                            <td colspan="6">
+                                No reason-code data available
+                            </td>
+
+                        </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+
+            <!-- CONTROLLABILITY DEFINITIONS -->
+
+            <div class="reason-definitions">
+
+                <b>Controllable</b> — execution sits with the broker's
+                own team: pre-alert discipline, checklist and
+                confirmation turnaround, duty and DO payment timing,
+                EPR/location handling, OOC follow-through.
+                <br>
+
+                <b>Shared</b> — broker selects, schedules or escalates
+                but does not execute: transporter and forklift
+                availability, empty return, weekend free-time planning,
+                importer checklist chase.
+                <br>
+
+                <b>Not controllable</b> — client documentation and
+                approvals, carrier manifest and DO, terminal tariff,
+                customs and PGA holds. Influenceable through SOP and
+                SLA, not directly controllable.
+
+            </div>
+
+        </div>
+
+
+
+        <!-- =====================================================
+             CHARGE VALUE BY CONTROLLABILITY
+             ===================================================== -->
+
+        <div class="panel charge-panel">
+
+            <div class="panel-header">
+
+                <div>
+
+                    <div class="panel-title">
+                        Charge value by controllability
+                    </div>
+
+                    <div class="panel-subtitle">
+                        Total visible charges by cause classification
+                    </div>
+
+                </div>
+
+                <div class="panel-total">
+                    {{c.formatCurrency(
+                        c.data.controlTotalAmount
+                    )}}
+                </div>
+
+            </div>
+
+
+            <div class="charge-value-content">
+
+                <!-- ONE ROW PER CHARGE TRACK (DND, LFF) -->
+
+                <div ng-repeat="row in c.data.chargeValueByControllability">
+
+                    <div class="charge-total-label">
+                        {{row.label}}
+                    </div>
+
+
+                    <div class="charge-total-value">
+                        {{c.formatCurrency(row.total)}}
+                    </div>
+
+
+                    <div class="charge-progress">
+
+                        <span
+                            class="charge-progress-controllable"
+                            ng-style="{
+                                'width':
+                                row.controllablePercent + '%'
+                            }">
+                        </span>
+
+
+                        <span
+                            class="charge-progress-shared"
+                            ng-style="{
+                                'width':
+                                row.sharedPercent + '%'
+                            }">
+                        </span>
+
+
+                        <span
+                            class="charge-progress-not-controllable"
+                            ng-style="{
+                                'width':
+                                row.notControllablePercent + '%'
+                            }">
+                        </span>
+
+
+                        <span
+                            class="charge-progress-not-recorded"
+                            ng-style="{
+                                'width':
+                                row.notRecordedPercent + '%'
+                            }">
+                        </span>
+
+                    </div>
+
+
+                    <div class="charge-value-labels">
+
+
+                        <!-- CONTROLLABLE -->
+
+                        <div class="charge-value-item">
+
+                            <div class="charge-value-item-title">
+
+                                <span
+                                    class="legend-dot controllable-dot">
+                                </span>
+
+                                <span>
+                                    Controllable
+                                </span>
+
+                            </div>
+
+
+                            <div class="charge-value-item-value">
+
+                                {{c.formatCurrency(row.controllable)}}
+
+                                <span>
+                                    ({{c.formatPercent(
+                                        row.controllablePercent
+                                    )}})
+                                </span>
+
+                            </div>
+
+                        </div>
+
+
+
+                        <!-- SHARED -->
+
+                        <div class="charge-value-item">
+
+                            <div class="charge-value-item-title">
+
+                                <span
+                                    class="legend-dot shared-dot">
+                                </span>
+
+                                <span>
+                                    Shared
+                                </span>
+
+                            </div>
+
+
+                            <div class="charge-value-item-value">
+
+                                {{c.formatCurrency(row.shared)}}
+
+                                <span>
+                                    ({{c.formatPercent(
+                                        row.sharedPercent
+                                    )}})
+                                </span>
+
+                            </div>
+
+                        </div>
+
+
+
+                        <!-- NOT CONTROLLABLE -->
+
+                        <div class="charge-value-item">
+
+                            <div class="charge-value-item-title">
+
+                                <span
+                                    class="legend-dot not-control-dot">
+                                </span>
+
+                                <span>
+                                    Not controllable
+                                </span>
+
+                            </div>
+
+
+                            <div class="charge-value-item-value">
+
+                                {{c.formatCurrency(row.notControllable)}}
+
+                                <span>
+                                    ({{c.formatPercent(
+                                        row.notControllablePercent
+                                    )}})
+                                </span>
+
+                            </div>
+
+                        </div>
+
+
+
+                        <!-- CAUSE NOT RECORDED -->
+
+                        <div class="charge-value-item">
+
+                            <div class="charge-value-item-title">
+
+                                <span
+                                    class="legend-dot not-recorded-dot">
+                                </span>
+
+                                <span>
+                                    Cause not recorded
+                                </span>
+
+                            </div>
+
+
+                            <div class="charge-value-item-value">
+
+                                {{c.formatCurrency(row.notRecorded)}}
+
+                                <span>
+                                    ({{c.formatPercent(
+                                        row.notRecordedPercent
+                                    )}})
+                                </span>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                <!-- ACTION BOX / DYNAMIC INSIGHT -->
+
+                <div
+                    class="action-box"
+                    ng-if="c.data.chargeInsight &&
+                           c.data.chargeInsight.show">
+
+                    <div class="action-title">
+                        Read this before acting on the split
+                    </div>
+
+                    <div class="action-text">
+
+                        <span
+                            ng-if="c.data.chargeInsight.dndNotRecordedPercent > 0">
+
+                            {{c.formatPercent(
+                                c.data.chargeInsight.dndNotRecordedPercent
+                            )}} of visible DND charges
+                            ({{c.formatCurrency(
+                                c.data.chargeInsight.dndNotRecordedAmount
+                            )}}) carry no recorded cause<span
+                                ng-if="c.data.chargeInsight.dndDominantReasonLabel">,
+                                most commonly tagged
+                                "{{c.data.chargeInsight.dndDominantReasonLabel}}"</span>
+                            — until the reason field is captured, this
+                            portion cannot be split into controllable and
+                            non-controllable.
+
+                        </span>
+
+                        <span
+                            ng-if="c.data.chargeInsight.lffControllablePercent > 0">
+
+                            Late filing fees are better captured:
+                            {{c.formatPercent(
+                                c.data.chargeInsight.lffControllablePercent
+                            )}} of visible LFF value
+                            ({{c.formatCurrency(
+                                c.data.chargeInsight.lffControllableAmount
+                            )}}) traces to controllable causes<span
+                                ng-if="c.data.chargeInsight.lffDominantReasonLabel">,
+                                led by
+                                "{{c.data.chargeInsight.lffDominantReasonLabel}}"</span>.
+
+                        </span>
+
+                    </div>
+
+                </div>
+
+
+                <div
+                    class="action-box"
+                    ng-if="!c.data.chargeInsight ||
+                           !c.data.chargeInsight.show">
+
+                    <div class="action-title">
+                        Action focus
+                    </div>
+
+                    <div class="action-text">
+                        Prioritise controllable and shared causes for
+                        operational review, while improving cause capture
+                        for records currently classified as not recorded.
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- =========================================================
+         TRANSACTIONS TABLE
+         Same filtered transaction set as the rest of this
+         dashboard - driven by the same Cycle Time Filter Widget,
+         no separate query or extra filtering.
+         ========================================================= -->
+
+    <section class="transactions-section">
+
+        <div class="transactions-heading">
+
+            <div class="transactions-title">
+                Transactions
+            </div>
+
+            <div class="transactions-count">
+                ({{c.data.transactionTotalCount || c.getTransactionRows().length}})
+            </div>
+
+
+            <!-- ACTIVE CARD-CATEGORY FILTER (from clicking a
+                 Controllability Inference card above) -->
+
+            <div
+                class="transactions-category-chip"
+                ng-if="c.selectedControlCategory">
+
+                <span>
+                    {{c.getControlCategoryLabel(c.selectedControlCategory)}}
+                </span>
+
+                <button
+                    type="button"
+                    class="transactions-category-chip-clear"
+                    ng-click="c.clearControlCategoryFilter()">
+                    &times;
+                </button>
+
+            </div>
+
+        </div>
+
+        <div class="transactions-table-wrap">
+
+            <table class="transactions-table">
+
+                <thead>
+
+                    <tr>
+
+                        <th>Trx No</th>
+
+                        <th>Trx Dt</th>
+
+                        <th>Importer Name</th>
+
+                        <th>BoE No</th>
+
+                        <th>BoE Dt</th>
+
+                        <th>Custom House</th>
+
+                        <th>Demurrage</th>
+
+                        <th>Detention</th>
+
+                        <th>LFF</th>
+
+                    </tr>
+
+                </thead>
+
+                <tbody>
+
+                    <tr ng-repeat="row in c.getTransactionRows()">
+
+                        <td>{{row.trxNo}}</td>
+
+                        <td>{{row.trxDt}}</td>
+
+                        <td>{{row.importerName}}</td>
+
+                        <td>{{row.boeNo}}</td>
+
+                        <td>{{c.formatBoEDateOnly(row.boeDt)}}</td>
+
+                        <td>{{row.customHouse}}</td>
+
+                        <td>{{c.formatCurrency(row.demurrage)}}</td>
+
+                        <td>{{c.formatCurrency(row.detention)}}</td>
+
+                        <td>{{c.formatCurrency(row.lff)}}</td>
+
+                    </tr>
+
+                    <tr
+                        class="empty-row"
+                        ng-if="!c.getTransactionRows().length">
+
+                        <td colspan="9">
+                            No transactions match the selected filters.
+                        </td>
+
+                    </tr>
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+
+        <!-- =================================================
+             PAGINATION
+             Same pattern as the Cycle Time dashboard table.
+             ================================================= -->
+
+        <div
+            class="transactions-pagination"
+            ng-if="c.data.transactionTotalPages > 0">
+
+            <div class="transactions-page-numbers">
+
+                <!-- FIRST PAGE -->
+
+                <button
+                    type="button"
+                    class="transactions-page-arrow"
+                    ng-disabled="
+                        c.data.transactionCurrentPage <= 1
+                    "
+                    ng-click="
+                        c.firstTransactionPage()
+                    ">
+
+                    &laquo;
+
+                </button>
+
+
+                <!-- PREVIOUS PAGE -->
+
+                <button
+                    type="button"
+                    class="transactions-page-arrow"
+                    ng-disabled="
+                        c.data.transactionCurrentPage <= 1
+                    "
+                    ng-click="
+                        c.prevTransactionPage()
+                    ">
+
+                    &lsaquo;
+
+                </button>
+
+
+                <!-- PAGE NUMBERS -->
+
+                <button
+                    type="button"
+                    class="transactions-page-num"
+                    ng-repeat="
+                        pageNum in c.getVisibleTransactionPages()
+                        track by pageNum
+                    "
+                    ng-class="{
+                        'active':
+                            c.isTransactionPageActive(pageNum)
+                    }"
+                    ng-click="
+                        c.goToTransactionPage(pageNum)
+                    ">
+
+                    {{pageNum}}
+
+                </button>
+
+
+                <!-- NEXT PAGE -->
+
+                <button
+                    type="button"
+                    class="transactions-page-arrow"
+                    ng-disabled="
+                        c.data.transactionCurrentPage >=
+                        c.data.transactionTotalPages
+                    "
+                    ng-click="
+                        c.nextTransactionPage()
+                    ">
+
+                    &rsaquo;
+
+                </button>
+
+
+                <!-- LAST PAGE -->
+
+                <button
+                    type="button"
+                    class="transactions-page-arrow"
+                    ng-disabled="
+                        c.data.transactionCurrentPage >=
+                        c.data.transactionTotalPages
+                    "
+                    ng-click="
+                        c.lastTransactionPage()
+                    ">
+
+                    &raquo;
+
+                </button>
+
+            </div>
+
+
+            <!-- ROW COUNT -->
+
+            <span class="transactions-page-info">
+
+                Rows
+                {{c.data.transactionStartRow}}
+                -
+                {{c.data.transactionEndRow}}
+
+                of
+
+                {{c.data.transactionTotalCount}}
+
+            </span>
+
+        </div>
+
+    </section>
+
+</div>
+
+
+]]></template>
+    </sp_widget>
+</record_update>

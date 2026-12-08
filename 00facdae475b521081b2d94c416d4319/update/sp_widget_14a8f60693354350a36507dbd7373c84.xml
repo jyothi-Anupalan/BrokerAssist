@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller=function(){};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.status-card {
+  background: transparent; /* Lets the dashboard card background show */
+  border: none;            /* Removes the inner gray border */
+  border-radius: 0;        /* Removes the conflicting 12px radius */
+  padding: 18px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.status-header {
+  background-color: #2d3e5f;
+  color: #ffffff;
+  padding: 10px 15px;
+  margin: -18px -18px 28px -18px;
+  /* perfectly matches the 8px radius of your .report-card dashboard wrapper */
+  border-top-left-radius: 8px; 
+  border-top-right-radius: 8px;
+}
+
+.status-row{
+    margin-bottom:22px;
+}
+
+.status-row:last-child{
+    margin-bottom:0;
+}
+
+.row-header{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    font-size:16px;
+    margin-bottom:8px;
+    color:#1f2937;
+}
+
+.progress{
+    width:100%;
+    height:10px;
+    background:#eef2f7;
+    border-radius:20px;
+    overflow:hidden;
+}
+
+.fill{
+    height:100%;
+    border-radius:20px;
+    transition:width .4s ease;
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>pm_status_breakdown</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Product Master Status Breakdown</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal</roles>
+        <script><![CDATA[(function() {
+	
+	var userGR = new GlideRecord('sys_user');
+    var userBranches = "";
+
+    if (userGR.get(gs.getUserID())) {
+        userBranches = userGR.getValue('u_branches');
+    }
+
+    function applyBranchFilter(gr) {
+        if (userBranches) {
+            gr.addEncodedQuery('branch_serial_numberIN' + userBranches+"^ORbranch_serial_numberISEMPTY");
+        } else {
+            gr.addQuery('sys_id', '-1');
+        }
+    }
+	
+		var totalGa = new GlideAggregate("x_satr_project_a_0_product_master");
+    applyBranchFilter(totalGa);
+    totalGa.addAggregate("COUNT");
+    totalGa.query();
+    
+    var total = 0;
+    if (totalGa.next()) {
+        total = parseInt(totalGa.getAggregate("COUNT"), 10);
+    }
+		data.total = total;
+  	//var total = parseInt(data.totalpmcount,10);
+
+		data.statuses=[];
+
+		var statusConfig = [
+				{ label: "Total", value: "all", color: "#2d3e5f" },
+				{ label: "Approved", value: "approved", color: "#2d3e5f" },
+				{ label: "Requested", value: "requested", color: "#2d3e5f" },
+				{ label: "Rejected", value: "rejected", color: "#2d3e5f" }
+		];
+
+		statusConfig.forEach(function(item){
+				var ga = new GlideAggregate("x_satr_project_a_0_product_master");
+				applyBranchFilter(ga);
+
+				// Only apply the status query if the value is not "all"
+				if (item.value !== "all") {
+						ga.addQuery("status", item.value);
+				}
+
+				ga.addAggregate("COUNT");
+				// ... rest of your loop remains exactly the same
+
+				ga.addAggregate("COUNT");
+
+				ga.query();
+
+				var count=0;
+
+				if(ga.next())
+						count=parseInt(ga.getAggregate("COUNT"),10);
+
+				data.statuses.push({
+						label:item.label,
+						count:count,
+						percent:total?((count/total)*100).toFixed(1):0,
+						color:item.color
+				});
+
+		});
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-02 07:37:23</sys_created_on>
+        <sys_id>14a8f60693354350a36507dbd7373c84</sys_id>
+        <sys_mod_count>15</sys_mod_count>
+        <sys_name>Product Master Status Breakdown</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_14a8f60693354350a36507dbd7373c84</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-07 06:00:16</sys_updated_on>
+        <template><![CDATA[<div class="status-card">
+
+    <div class="status-header">
+      <h2 class="panel-title">
+        <i class="fa fa-line-chart m-r-sm"></i> Status Breakdown
+      </h2>
+    </div>
+
+    <div class="status-row" ng-repeat="s in c.data.statuses">
+
+        <div class="row-header">
+
+            <span>{{s.label}}</span>
+
+            <span>{{s.count}} ({{s.percent}}%)</span>
+
+        </div>
+
+        <div class="progress">
+
+            <div class="fill"
+                 ng-style="{
+                    width:s.percent+'%',
+                    background:s.color
+                 }">
+            </div>
+
+        </div>
+
+    </div>
+
+</div>]]></template>
+    </sp_widget>
+</record_update>

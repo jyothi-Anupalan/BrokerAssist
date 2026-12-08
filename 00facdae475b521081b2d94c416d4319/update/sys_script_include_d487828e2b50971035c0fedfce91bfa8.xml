@@ -1,0 +1,285 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>false</active>
+        <api_name>x_satr_project_a_0.EPCGLicenseApiCaller</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>EPCGLicenseApiCaller</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[var EPCGLicenseApiCaller = Class.create();
+
+EPCGLicenseApiCaller.prototype = {
+
+    initialize: function() {
+    },
+
+    // --------------------------------------------------
+    // Called by the "EPCGLicenseApiCall" Business Rule whenever a
+    // license DOCUMENT (not the JSON result we write back ourselves)
+    // is attached to a x_satr_project_a_0_license record.
+    //
+    // 1. Posts the attached file to the EPCG extraction REST API.
+    // 2. Saves the API's JSON response as a NEW attachment on the
+    //    SAME License record.
+    //
+    // Writing that new attachment is deliberate: it is what makes
+    // the existing "EPCGLicenseExtraction" Business Rule fire and
+    // run the already-working extraction pipeline - this script does
+    // NOT duplicate any of that field-mapping logic.
+    // --------------------------------------------------
+
+    callExtractionApi: function(attachmentSysId) {
+		gs.info("Hello 1");
+
+        if (!attachmentSysId) {
+            return {
+                success: false,
+                message: 'Attachment Sys ID is empty'
+            };
+        }
+
+        attachmentSysId = String(attachmentSysId);
+		gs.info("Hello 2");
+
+
+        // --------------------------------------------------
+        // 1. Get Attachment
+        // --------------------------------------------------
+
+        var attachmentGR = new GlideRecord('sys_attachment');
+
+        if (!attachmentGR.get(attachmentSysId)) {
+            return {
+                success: false,
+                message: 'Attachment not found: ' + attachmentSysId
+            };
+        }
+		gs.info("Hello 3");
+
+
+        var tableName = attachmentGR.getValue('table_name');
+        var tableSysId = (attachmentGR.getValue('table_sys_id') || '').toString().trim();
+        var fileName = attachmentGR.getValue('file_name') || '';
+        var contentType = attachmentGR.getValue('content_type') || '';
+
+        if (tableName != 'x_satr_project_a_0_license') {
+            return {
+                success: false,
+                message: 'Attachment is not attached to License table. Table: ' + tableName
+            };
+        }
+		gs.info("Hello 4");
+
+        // --------------------------------------------------
+        // 2. Skip our OWN result attachment.
+        //
+        // Without this guard, saving the API's JSON response as a
+        // new attachment (step 5 below) would itself match the
+        // Business Rule's condition and call this API again forever.
+        // --------------------------------------------------
+
+        if (fileName.toLowerCase().indexOf('.json') !== -1 ||
+            contentType.toLowerCase().indexOf('json') !== -1) {
+
+            gs.info(
+                'EPCGLicenseApiCaller: skipping JSON attachment ' +
+                '(this is the extraction RESULT, not a source document): ' +
+                fileName
+            );
+
+            return {
+                success: true,
+                message: 'Skipped - JSON result attachment, not a source document'
+            };
+        }
+		gs.info("Hello 5");
+
+        if (!tableSysId) {
+            return {
+                success: false,
+                message: 'table_sys_id is empty in attachment'
+            };
+        }
+
+        // --------------------------------------------------
+        // 2b. Get License record.
+        //
+        // This Business Rule runs async_always, which executes via a
+        // queued background job - NOT inside the same transaction as
+        // the attachment insert. If this PDF was uploaded moments
+        // after the License record itself was created (e.g. a brand
+        // new record with a document attached right away), the async
+        // job can start running before that transaction has fully
+        // committed, so GlideRecord.get() briefly can't see a License
+        // record that genuinely exists (a manual background-script
+        // check moments later would already see it, since the
+        // transaction has committed by then). A short bounded retry
+        // costs nothing here - this rule already runs off the user's
+        // request, so a brief pause has zero UI impact - and resolves
+        // that race without changing anything else.
+        // --------------------------------------------------
+
+        var licenseGR = new GlideRecord('x_satr_project_a_0_license');
+
+        var licenseFound = licenseGR.get(tableSysId);
+
+        var retryAttempts = 0;
+
+        while (!licenseFound && retryAttempts < 3) {
+
+           // gs.sleep(500);
+
+            licenseGR = new GlideRecord('x_satr_project_a_0_license');
+
+            licenseFound = licenseGR.get(tableSysId);
+
+            retryAttempts++;
+        }
+
+        if (!licenseFound) {
+            return {
+                success: false,
+                message: 'License record not found: ' + tableSysId
+            };
+        }
+		gs.info("Hello 6");
+
+        // --------------------------------------------------
+        // 3. Call the EPCG Extraction REST API, forwarding the
+        //    uploaded file as the request body.
+        //
+        //    NOTE: the REST Message's "EPCG POST" method has its
+        //    <content> (static body template) left EMPTY on purpose.
+        //    setRequestBodyFromAttachment() below sets the actual
+        //    multipart file body for this specific request instead
+        //    of a fixed template - this is the normal pattern for a
+        //    file-upload REST method in ServiceNow.
+        // --------------------------------------------------
+
+        var response;
+
+        try {
+
+            var request = new sn_ws.RESTMessageV2(
+                'EPCG-License Extraction API Integration ',
+                'EPCG POST'
+            );
+			request.setHttpTimeout(120000);
+            request.setRequestBodyFromAttachment(attachmentSysId);
+
+            response = request.execute();
+
+        } catch (e) {
+
+            gs.error(
+                'EPCGLicenseApiCaller: REST call failed - ' +
+                e.message
+            );
+
+            return {
+                success: false,
+                message: 'REST call failed: ' + e.message
+            };
+        }
+
+        var httpStatus = response.getStatusCode();
+        var responseBody = response.getBody();
+	gs.info("Hello 7"+httpStatus+""+responseBody);
+	gs.info('EPCGLicenseApiCaller: errorCode=' + response.getErrorCode() + ', errorMessage=' + response.getErrorMessage());
+
+        gs.info(
+            'EPCGLicenseApiCaller: /api/extract returned HTTP ' +
+            httpStatus
+        );
+
+        if (httpStatus != 200 && httpStatus != 201) {
+
+            gs.error(
+                'EPCGLicenseApiCaller: extraction API error ' +
+                httpStatus + ' - ' + responseBody
+            );
+
+            return {
+                success: false,
+                message: 'Extraction API returned HTTP ' + httpStatus
+            };
+        }
+
+        if (!responseBody) {
+
+            return {
+                success: false,
+                message: 'Extraction API returned an empty response'
+            };
+        }
+
+        // --------------------------------------------------
+        // 4. Validate it is actually JSON before saving it, so a
+        //    malformed/HTML error page from the API never gets
+        //    written as an attachment.
+        // --------------------------------------------------
+
+        try {
+            JSON.parse(responseBody);
+        } catch (e) {
+
+            gs.error(
+                'EPCGLicenseApiCaller: extraction API did not return ' +
+                'valid JSON - ' + e.message
+            );
+
+            return {
+                success: false,
+                message: 'Extraction API did not return valid JSON: ' + e.message
+            };
+        }
+
+        // --------------------------------------------------
+        // 5. Save the response as a NEW attachment on the License
+        //    record. This triggers the existing
+        //    "EPCGLicenseExtraction" Business Rule, which parses it
+        //    and populates the License fields.
+        // --------------------------------------------------
+
+        var gsa = new GlideSysAttachment();
+
+        var newAttachmentSysId = gsa.write(
+            licenseGR,
+            'extraction_result.json',
+            'application/json',
+            responseBody
+        );
+
+        gs.info(
+            'EPCGLicenseApiCaller: saved extraction result as ' +
+            'attachment ' + newAttachmentSysId +
+            ' on License ' + tableSysId
+        );
+
+        return {
+            success: true,
+            message: 'Extraction API call succeeded',
+            result_attachment_sys_id: String(newAttachmentSysId)
+        };
+    },
+
+    type: 'EPCGLicenseApiCaller'
+};
+]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>harshitha@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-03 10:40:48</sys_created_on>
+        <sys_id>d487828e2b50971035c0fedfce91bfa8</sys_id>
+        <sys_mod_count>6</sys_mod_count>
+        <sys_name>EPCGLicenseApiCaller</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_d487828e2b50971035c0fedfce91bfa8</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-09 10:27:50</sys_updated_on>
+    </sys_script_include>
+</record_update>

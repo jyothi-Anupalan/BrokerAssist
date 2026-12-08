@@ -1,0 +1,280 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_invoice_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_invoice_details">transaction_number.x_satr_project_a_0_high_sea_sale_details=true^ORinvoice_valueVALCHANGES^ORload_onVALCHANGES^ORmiscellaneous_charges_amountVALCHANGES^ORtransaction_number.annexure.item_details.item_valueVALCHANGES^ORload_on_rateVALCHANGES^ORload_onVALCHANGES^ORhss_invoice_valueVALCHANGES^ORhss_amount_inrVALCHANGES^ORfreight_amoun0VALCHANGES^ORinsurance_amoun0VALCHANGES^ORexchange_rateVALCHANGES^ORinvoice_currencyVALCHANGES^EQ<item endquery="false" field="transaction_number.x_satr_project_a_0_high_sea_sale_details" goto="false" newquery="false" operator="=" or="false" value="true"/>
+            <item endquery="false" field="invoice_value" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="load_on" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="miscellaneous_charges_amount" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="transaction_number.annexure.item_details.item_value" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="load_on_rate" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="load_on" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="hss_invoice_value" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="hss_amount_inr" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="freight_amoun0" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="insurance_amoun0" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="exchange_rate" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="false" field="invoice_currency" goto="false" newquery="false" operator="VALCHANGES" or="true" value=""/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>hssAmountCalc</name>
+        <order>180</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /* null when async */ ) {
+
+    // Run only for interactive sessions (UI updates)
+    // if (!gs.isInteractive()) {
+    //     return;
+    // }
+    //gs.addErrorMessage("I am inside");
+    /* -----------------------------
+     * Parse & calculate base values
+     * ----------------------------- */
+
+var assessable_value = 0;
+
+var invoiceValue = parseFloat(current.invoice_value || 0);
+var exchangeRate = parseFloat(current.exchange_rate || 1);
+
+var total_invoice = invoiceValue * exchangeRate;
+
+// Freight
+var freight_amount = parseFloat(current.freight_amoun0 || 0);
+var freight_rate = parseFloat(current.freight_currency.u_rate_import || 1);
+var freight = freight_amount * freight_rate;
+//gs.addErrorMessage(freight)
+
+// Insurance
+var insurance_amount = parseFloat(current.insurance_amoun0 || 0);
+var insurance_rate = parseFloat(current.insurance_currency.u_rate_import || 1);
+var insurance = insurance_amount * insurance_rate;
+
+// Miscellaneous
+var miss_charges_amount = parseFloat(current.miscellaneous_charges_amount || 0);
+var miss_rate = parseFloat(current.miscellaneous_charges_currenc0.u_rate_import || 1);
+var miss_charges = miss_charges_amount * miss_rate;
+
+// Other fields
+var examined = current.whether_relationship_examined_earlier;
+var load = parseFloat(current.load_on_rate || 0);
+var load_on = current.load_on;
+
+// ---------------------------------------------------
+// Freight Validation — 20% cap applies whether Freight
+// is rate-mode or a flat amount
+// ---------------------------------------------------
+// Invoice + Misc (both in INR)
+var total = total_invoice + miss_charges;
+//gs.addErrorMessage(total)
+// Maximum allowed freight = 20%
+if(current.freight_rate){
+var freight_20 = total * 0.20;
+
+
+if (freight > freight_20) {
+
+    // gs.addErrorMessage(
+    //     "Freight amount exceeds the maximum allowable limit of 20%.\n" +
+    //     "Invoice Value (INR): ₹" + total_invoice.toFixed(2) +
+    //     "\nMisc Charges (INR): ₹" + miss_charges.toFixed(2) +
+    //     "\nEntered Freight (INR): ₹" + freight.toFixed(2) +
+    //     "\nMaximum Allowed Freight: ₹" + freight_20.toFixed(2)
+    // );
+
+    freight = freight_20;
+
+} 
+}else {
+
+    var total_f = total_invoice * 0.20;
+//	gs.addErrorMessage("The Value"+total_f);
+
+    if (freight > total_f) {
+
+        freight = total_f;
+
+        // gs.addErrorMessage(
+        //     "Freight amount exceeds 20% of the Invoice Value.\n" +
+        //     "Invoice Value (INR): ₹" + total_invoice.toFixed(2) +
+        //     "\nEntered Freight (INR): ₹" + freight.toFixed(2) +
+        //     "\nMaximum Allowed Freight: ₹" + total_f.toFixed(2)
+        // );
+    }
+}
+
+
+    if (examined) {
+        if (load_on == "A" || load_on == "B") {
+            assessable_value = total_invoice + freight + insurance + miss_charges + ((load / 100) * (total_invoice + miss_charges));
+			//gs.addErrorMessage("Load Rate"+assessable_value+"freight"+freight+"insurance"+insurance+"miss"+miss_charges);
+			//gs.addErrorMessage(assessable_value);
+        } else {
+            assessable_value = total_invoice + freight + miss_charges + insurance;
+			//gs.addErrorMessage("Load Rate"+assessable_value+"freight"+freight+"insurance"+insurance+"miss"+miss_charges);
+        }
+    } else {
+        assessable_value = total_invoice + freight + miss_charges + insurance;
+		//gs.addErrorMessage("Load Rate"+assessable_value+"freight"+freight+"insurance"+insurance+"miss"+miss_charges);
+    }
+
+    //gs.addInfoMessage(assessable_value);
+    //var invoiceValueINR = invoiceValue * exchangeRate;
+	if (current.transaction_number.x_satr_project_a_0_high_sea_sale_details &&
+        (!previous || current.hss_invoice_value != previous.hss_invoice_value)) {
+		current.hss_amount_inr="";
+		current.hss_rate='';
+
+    var invoiceValueINR = parseFloat(assessable_value.toFixed(2));
+
+    var hssAmount = parseFloat(current.hss_amount_inr || 0);
+    var hssRate = parseFloat(current.hss_rate || 0);
+    var hssInvoiceValue = parseFloat(current.hss_invoice_value || 0);
+
+    // Minimum HSS = 2% of Invoice Value (INR)
+    var minHSS = invoiceValueINR * 0.02;
+
+    // Difference between HSS amount and Invoice Value
+    var hssDifference = hssInvoiceValue - invoiceValueINR;
+
+    /* -----------------------------
+     * Info messages (visibility)
+     * ----------------------------- */
+    //gs.addInfoMessage("Invoice Value (INR): ₹" + invoiceValueINR.toFixed(2));
+    //gs.addInfoMessage("Entered  Invoice Value(INR): ₹" + hssInvoiceValue.toFixed(2));
+    //gs.addInfoMessage("Minimum Required HSS (2%): ₹" + minHSS.toFixed(2));
+ 	//gs.addInfoMessage("HSS Difference (HSS - Invoice): ₹" + hssDifference.toFixed(2));
+
+    /* ------------------------------------------------
+     * Validation when HSS Rate is not provided (0 / blank)
+     * ------------------------------------------------ */
+
+    if (!hssRate || hssRate === 0) {
+
+        // If HSS amount is missing OR less than minimum required
+        if (parseFloat(hssDifference.toFixed(2)) <= minHSS.toFixed(2)) {
+
+            // Auto-correct HSS amount
+			current.hss_rate="2";
+            current.hss_amount_inr = minHSS;
+            assessable_value += parseFloat(minHSS);
+
+            /*gs.addErrorMessage(
+                "Invalid HSS Amount. " +
+                "HSS must be at least 2% of the Invoice Value. " +
+                "Minimum required HSS is ₹" + minHSS.toFixed(2) +
+                ". The value has been auto-adjusted."
+            );  */
+
+        } else {
+
+            // If HSS invoice value exists and is valid
+            if (hssInvoiceValue && parseFloat(hssDifference.toFixed(2)) > minHSS) {
+				var difference=parseFloat(hssDifference.toFixed(2));
+
+                current.hss_amount_inr =difference;
+
+                assessable_value += difference;
+                /* gs.addInfoMessage(
+                    "HSS amount validated successfully. " +
+                    "Final HSS Amount set to ₹" + hssDifference.toFixed(2)
+                ); */
+            }
+        }
+    }
+	}
+    var item = new GlideRecord("x_satr_project_a_0_item_details");
+    item.addQuery("transaction",current.transaction_number);
+	item.addQuery("invoice_item", current.sys_id);
+    item.query();
+    // while(item.next()) {
+	// 	var item_value=parseFloat(item.item_value);
+	// 	var Value=assessable_value.toFixed(2);
+	// 	var item_ass=(Value/invoiceValue)*item_value;
+	// 	//gs.addInfoMessage("Item_Value"+item_value+"invoice Value"+invoiceValue+"assessable Value"+assessable_value+"Item Ass"+item_ass);
+	// 	var item_AS=item_ass.toFixed(2);
+    //     item.assessable_value_inr = item_AS;
+	// 	//gs.addInfoMessage("The Final Itemwise Assessable Value"+item_ass.toFixed(2));
+    //     item.update();
+    // }
+	while (item.next()) {
+
+    var item_value =
+    parseFloat(item.item_value || 0);
+
+    var item_ass = 0;
+
+    if (invoiceValue && invoiceValue !== 0) {
+
+        item_ass =
+        (assessable_value / invoiceValue) *
+        item_value;
+		gs.addErrorMessage(item_ass);
+
+    }
+	var item_value=Math.round(item_ass * 100) / 100;
+   item.assessable_value_inr =item_value;
+
+// gs.addErrorMessage(
+// "Final Item AV: " +
+// parseFloat(item_value)
+// );
+//item.setWorkflow(false);
+    item.update();
+
+}
+
+
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-12 10:48:30</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>c2a6701293c66610a36507dbd7373c62</sys_id>
+        <sys_mod_count>181</sys_mod_count>
+        <sys_name>hssAmountCalc</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_c2a6701293c66610a36507dbd7373c62</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-05 05:23:47</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=c2a6701293c66610a36507dbd7373c62"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>c2a6701293c66610a36507dbd7373c62</id>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-12 10:48:30</sys_created_on>
+        <sys_id>9478b45293c66610a36507dbd7373c39</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-12 10:48:30</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

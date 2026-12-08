@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_invoice_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition table="x_satr_project_a_0_invoice_details">applicable_for_the_invoices=true^EQ<item endquery="false" field="applicable_for_the_invoices" goto="false" newquery="false" operator="=" or="false" value="true"/>
+            <item endquery="true" field="" goto="false" newquery="false" operator="=" or="false" value=""/>
+        </filter_condition>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>ImportExchangeRate</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/ ) {
+
+    var currencyFields = [
+        'invoice_currency',
+        'freight_currency',
+        'insurance_currency',
+        'loading_currency',
+        'miscellaneous_charges_currency',
+        'brokerage_and_commissions_currency',
+        'cost_of_packing_currency',
+        'cost_of_goods_and_services_currency',
+        'value_of_proceeds_which_accrue_currency',
+        'other_cost_or_payment_currency',
+        'other_charges_related_to_the_carriage_of_goods_currency',
+        'cost_of_containers_currency',
+        'handling_charges_currency',
+        'documentation_currency',
+        'royalties_and_licence_fees_currency',
+        'cost_of_warranty_services_currency',
+        'other_charges_and_payments_currency'
+    ];
+
+    for (var i = 0; i < currencyFields.length; i++) {
+
+        var currencySysId = current.getValue(currencyFields[i]);
+        if (!currencySysId)
+            continue;
+
+        // Get currency record
+        var currencyGR = new GlideRecord('fx_currency');
+        if (!currencyGR.get(currencySysId))
+            continue;
+
+        var exchangeRate = parseFloat(currencyGR.u_rate_import) || 0;
+        if (exchangeRate <= 0)
+            continue;
+
+        var isStandard = (currencyGR.u_type == 'Standard');
+
+        // Check if exchange rate record already exists
+        var exRateGR = new GlideRecord('x_satr_project_a_0_import_exchange_rate');
+        exRateGR.addQuery('currency', currencySysId);
+        exRateGR.addQuery('transaction', current.transaction_number);
+        exRateGR.query();
+
+        if (exRateGR.next()) {
+
+            var updateReq = false;
+
+            if (exRateGR.exchange_rate != exchangeRate) {
+                exRateGR.exchange_rate = exchangeRate;
+                updateReq = true;
+            }
+
+            if (!exRateGR.invoice || exRateGR.invoice != current.sys_id) {
+                exRateGR.invoice = current.sys_id;
+                updateReq = true;
+            }
+
+            if (updateReq) {
+                exRateGR.update();
+            }
+
+        } else {
+
+            exRateGR.initialize();
+            exRateGR.currency = currencySysId;
+            exRateGR.transaction = current.transaction_number;
+            exRateGR.invoice = current.sys_id;
+            exRateGR.exchange_rate = exchangeRate;
+            exRateGR.standard = isStandard;
+            exRateGR.insert();
+        }
+    }
+
+    // Ensure INR is always present with exchange rate = 1
+    var inrGR = new GlideRecord('fx_currency');
+    inrGR.addQuery('u_boe_currency_code', 'INR');
+    inrGR.setLimit(1);
+    inrGR.query();
+
+    if (inrGR.next()) {
+
+        var inrExRateGR = new GlideRecord('x_satr_project_a_0_import_exchange_rate');
+        inrExRateGR.addQuery('currency', inrGR.getUniqueValue());
+        inrExRateGR.addQuery('transaction', current.transaction_number);
+        inrExRateGR.query();
+
+        if (inrExRateGR.next()) {
+
+            if (inrExRateGR.exchange_rate != 1) {
+                inrExRateGR.exchange_rate = 1;
+                inrExRateGR.update();
+            }
+
+        } else {
+			if(current.transaction_number.type_of_bill_of_entry!="X"){
+
+            inrExRateGR.initialize();
+            inrExRateGR.currency = inrGR.getUniqueValue();
+            inrExRateGR.transaction = current.transaction_number;
+            inrExRateGR.invoice = current.sys_id;
+            inrExRateGR.exchange_rate = 1;
+            inrExRateGR.standard = true;
+            inrExRateGR.insert();
+			}
+        }
+    }
+
+
+})(current, previous);
+
+// (function executeRule(current, previous /*null when async*/ ) {
+
+//     // Helper function to create or update an exchange rate record
+//     function createOrUpdateExchangeRate(currencySysId, invoiceSysId, transactionNumber, exchangeRate, isStandard) {
+//         var exRateGR = new GlideRecord('x_satr_project_a_0_import_exchange_rate');
+//         exRateGR.addQuery('currency', currencySysId);
+//         exRateGR.addQuery('transaction', transactionNumber);
+//         exRateGR.query();
+
+//         if (!exRateGR.next()) {
+//             var newExRate = new GlideRecord('x_satr_project_a_0_import_exchange_rate');
+//             newExRate.initialize();
+//             newExRate.currency = currencySysId;
+//             newExRate.transaction = transactionNumber;
+//             newExRate.invoice = invoiceSysId;
+//             newExRate.exchange_rate = exchangeRate;
+//             newExRate.standard = isStandard;
+//             newExRate.insert();
+//             //gs.info('Created new exchange rate record for currency: ' + currencySysId);
+//         } else {
+//             // Check if the invoice field needs to be updated
+//             if (!exRateGR.invoice || exRateGR.invoice != invoiceSysId) {
+//                 exRateGR.invoice = invoiceSysId;
+//                 exRateGR.update();
+//                 //gs.info('Updated existing exchange rate record for currency: ' + currencySysId + ' with new invoice mapping.');
+//             }
+//         }
+//     }
+
+//     // Process all currency fields from the invoice
+//     var currencyFields = [
+//         'invoice_currency', 'freight_currency', 'insurance_currency', 'loading_currency',
+//         'miscellaneous_charges_currency', 'brokerage_and_commissions_currency',
+//         'cost_of_packing_currency', 'cost_of_goods_and_services_currency',
+//         'value_of_proceeds_which_accrue_currency', 'other_cost_or_payment_currency',
+//         'other_charges_related_to_the_carriage_of_goods_currency', 'cost_of_containers_currency',
+//         'handling_charges_currency', 'documentation_currency', 'royalties_and_licence_fees_currency',
+//         'cost_of_warranty_services_currency', 'other_charges_and_payments_currency'
+//     ];
+
+//     for (var i = 0; i < currencyFields.length; i++) {
+//         var currencyField = currencyFields[i];
+//         var currencyValue = current[currencyField];
+
+//         if (currencyValue) {
+//             var currencyGR = new GlideRecord('fx_currency');
+//             if (currencyGR.get(currencyValue)) {
+//                 var isStandard = (currencyGR.u_type == 'Standard');
+//                 var exchangeRate = current.getValue('exchange_rate');
+//                 createOrUpdateExchangeRate(currencyValue, current.sys_id, current.transaction_number, exchangeRate, isStandard);
+//             }
+//         }
+//     }
+
+//     // Always create a record for INR and set its exchange rate to 1
+//     var inrGR = new GlideRecord('fx_currency');
+//     if (inrGR.get('u_boe_currency_code', 'INR')) {
+//         createOrUpdateExchangeRate(inrGR.getUniqueValue(), current.sys_id, current.transaction_number, 1, true);
+//     }
+
+// })(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-20 10:09:10</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>f711c4242b63aa1035c0fedfce91bf57</sys_id>
+        <sys_mod_count>38</sys_mod_count>
+        <sys_name>ImportExchangeRate</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_f711c4242b63aa1035c0fedfce91bf57</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-12-08 07:29:22</sys_updated_on>
+        <template/>
+        <when>async_always</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=f711c4242b63aa1035c0fedfce91bf57"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>f711c4242b63aa1035c0fedfce91bf57</id>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-08-20 10:09:10</sys_created_on>
+        <sys_id>742500e42b63aa1035c0fedfce91bfb8</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-08-20 10:09:10</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

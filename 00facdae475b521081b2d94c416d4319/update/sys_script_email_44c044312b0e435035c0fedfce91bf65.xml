@@ -1,0 +1,449 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_email">
+    <sys_script_email action="INSERT_OR_UPDATE">
+        <name>show_duplicate_invoices</name>
+        <new_lines_to_html>false</new_lines_to_html>
+        <script><![CDATA[(function runMailScript(
+    current,
+    template,
+    email,
+    email_action,
+    event
+) {
+
+
+    // =========================================================
+    // FUNCTION: ESCAPE HTML
+    // =========================================================
+
+    function escapeHtml(value) {
+
+        if (value === null || value === undefined) {
+            return "";
+        }
+
+        return String(value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+    }
+
+
+    // =========================================================
+    // GET EVENT PARAMETER
+    // =========================================================
+
+    var rawData = "";
+
+    if (event && event.parm1) {
+        rawData = event.parm1.toString();
+    }
+
+
+    // =========================================================
+    // EMPTY DATA
+    // =========================================================
+
+    if (!rawData) {
+
+        template.print(
+            "<table style='width:100%;border-collapse:collapse;" +
+            "font-family:Arial,sans-serif;border:1px solid #dddddd;'>" +
+
+            "<tr>" +
+
+            "<td colspan='5' style='" +
+            "padding:12px;" +
+            "border:1px solid #dddddd;" +
+            "text-align:center;" +
+            "font-size:12px;" +
+            "color:#777777;" +
+            "'>" +
+
+            "No duplicate invoice data available." +
+
+            "</td>" +
+
+            "</tr>" +
+
+            "</table>"
+        );
+
+        return;
+    }
+
+
+    // =========================================================
+    // OBJECT TO STRING CHECK
+    // =========================================================
+
+    if (rawData.indexOf("[object") === 0) {
+
+        gs.error(
+            "show_duplicate_invoices: event.parm1 was passed " +
+            "as a native object instead of a JSON string."
+        );
+
+        template.print(
+            "<table style='width:100%;border-collapse:collapse;" +
+            "font-family:Arial,sans-serif;border:1px solid #dddddd;'>" +
+
+            "<tr>" +
+
+            "<td colspan='5' style='" +
+            "padding:12px;" +
+            "border:1px solid #dddddd;" +
+            "text-align:center;" +
+            "font-size:12px;" +
+            "color:#c62828;" +
+            "'>" +
+
+            "Unable to display duplicate invoice details." +
+
+            "</td>" +
+
+            "</tr>" +
+
+            "</table>"
+        );
+
+        return;
+    }
+
+
+    // =========================================================
+    // PARSE JSON
+    // =========================================================
+
+    var duplicates;
+
+    try {
+
+        duplicates = JSON.parse(rawData);
+
+    } catch (e) {
+
+        gs.error(
+            "show_duplicate_invoices: Failed to parse JSON. " +
+            "Error: " +
+            e.message +
+            " | Data: " +
+            rawData
+        );
+
+        template.print(
+            "<table style='width:100%;border-collapse:collapse;" +
+            "font-family:Arial,sans-serif;border:1px solid #dddddd;'>" +
+
+            "<tr>" +
+
+            "<td colspan='5' style='" +
+            "padding:12px;" +
+            "border:1px solid #dddddd;" +
+            "text-align:center;" +
+            "font-size:12px;" +
+            "color:#c62828;" +
+            "'>" +
+
+            "Unable to display duplicate invoice details." +
+
+            "</td>" +
+
+            "</tr>" +
+
+            "</table>"
+        );
+
+        return;
+    }
+
+
+    // =========================================================
+    // VALIDATE ARRAY
+    // =========================================================
+
+    if (!Array.isArray(duplicates) ||
+        duplicates.length === 0) {
+
+        template.print(
+            "<table style='width:100%;border-collapse:collapse;" +
+            "font-family:Arial,sans-serif;border:1px solid #dddddd;'>" +
+
+            "<tr>" +
+
+            "<td colspan='5' style='" +
+            "padding:12px;" +
+            "border:1px solid #dddddd;" +
+            "text-align:center;" +
+            "font-size:12px;" +
+            "color:#777777;" +
+            "'>" +
+
+            "No duplicate records found." +
+
+            "</td>" +
+
+            "</tr>" +
+
+            "</table>"
+        );
+
+        return;
+    }
+
+
+    // =========================================================
+    // START TABLE
+    // =========================================================
+
+    var html = "";
+
+    html +=
+        "<table style='" +
+        "width:100%;" +
+        "border-collapse:collapse;" +
+        "font-family:Arial,sans-serif;" +
+        "border:1px solid #dddddd;" +
+        "'>";
+
+
+    // =========================================================
+    // TABLE HEADER
+    // =========================================================
+
+    html += "<thead>";
+
+    html += "<tr style='background-color:#f7f8fa;'>";
+
+
+    html +=
+        "<th style='" +
+        "padding:11px 8px;" +
+        "border:1px solid #dddddd;" +
+        "border-bottom:2px solid #e53935;" +
+        "text-align:left;" +
+        "font-size:11px;" +
+        "color:#555555;" +
+        "font-weight:bold;" +
+        "'>Invoice #</th>";
+
+
+    html +=
+        "<th style='" +
+        "padding:11px 8px;" +
+        "border:1px solid #dddddd;" +
+        "border-bottom:2px solid #e53935;" +
+        "text-align:left;" +
+        "font-size:11px;" +
+        "color:#555555;" +
+        "font-weight:bold;" +
+        "'>Transaction #</th>";
+
+
+    html +=
+        "<th style='" +
+        "padding:11px 8px;" +
+        "border:1px solid #dddddd;" +
+        "border-bottom:2px solid #e53935;" +
+        "text-align:left;" +
+        "font-size:11px;" +
+        "color:#555555;" +
+        "font-weight:bold;" +
+        "'>Consignor</th>";
+
+
+    html +=
+        "<th style='" +
+        "padding:11px 8px;" +
+        "border:1px solid #dddddd;" +
+        "border-bottom:2px solid #e53935;" +
+        "text-align:left;" +
+        "font-size:11px;" +
+        "color:#555555;" +
+        "font-weight:bold;" +
+        "'>Invoice Date</th>";
+
+
+    html +=
+        "<th style='" +
+        "padding:11px 8px;" +
+        "border:1px solid #dddddd;" +
+        "border-bottom:2px solid #e53935;" +
+        "text-align:left;" +
+        "font-size:11px;" +
+        "color:#555555;" +
+        "font-weight:bold;" +
+        "'>Invoice Value</th>";
+
+
+    html += "</tr>";
+
+    html += "</thead>";
+
+
+    // =========================================================
+    // TABLE BODY
+    // =========================================================
+
+    html += "<tbody>";
+
+
+    for (var i = 0; i < duplicates.length; i++) {
+
+        var item = duplicates[i] || {};
+
+
+        // =====================================================
+        // GET VALUES
+        // =====================================================
+
+        var invoiceNumber =
+            item.Invoice_Number ||
+            item.invoice_number ||
+            "";
+
+
+        var transactionNumber =
+            item.Transcation_Number ||
+            item.Transaction_Number ||
+            item.transaction_number ||
+            "";
+
+
+        var consignorName =
+            item.Consignor_Name ||
+            item.consignor_name ||
+            "";
+
+
+        var invoiceDate =
+            item.invoice_date ||
+            item.Invoice_Date ||
+            "";
+
+
+        var invoiceValue =
+            item.invoice_value ||
+            item.Invoice_Value ||
+            "";
+
+
+        // =====================================================
+        // ROW
+        // =====================================================
+
+        html += "<tr>";
+
+
+        // Invoice Number
+
+        html +=
+            "<td style='" +
+            "padding:10px 8px;" +
+            "border:1px solid #dddddd;" +
+            "font-size:12px;" +
+            "color:#333333;" +
+            "'>" +
+
+            escapeHtml(invoiceNumber) +
+
+            "</td>";
+
+
+        // Transaction Number
+
+        html +=
+            "<td style='" +
+            "padding:10px 8px;" +
+            "border:1px solid #dddddd;" +
+            "font-size:12px;" +
+            "color:#333333;" +
+            "'>" +
+
+            escapeHtml(transactionNumber) +
+
+            "</td>";
+
+
+        // Consignor
+
+        html +=
+            "<td style='" +
+            "padding:10px 8px;" +
+            "border:1px solid #dddddd;" +
+            "font-size:12px;" +
+            "color:#333333;" +
+            "'>" +
+
+            escapeHtml(consignorName) +
+
+            "</td>";
+
+
+        // Invoice Date
+
+        html +=
+            "<td style='" +
+            "padding:10px 8px;" +
+            "border:1px solid #dddddd;" +
+            "font-size:12px;" +
+            "color:#333333;" +
+            "'>" +
+
+            escapeHtml(invoiceDate) +
+
+            "</td>";
+
+
+        // Invoice Value
+
+        html +=
+            "<td style='" +
+            "padding:10px 8px;" +
+            "border:1px solid #dddddd;" +
+            "font-size:12px;" +
+            "color:#333333;" +
+            "white-space:nowrap;" +
+            "'>" +
+
+            escapeHtml(invoiceValue) +
+
+            "</td>";
+
+
+        html += "</tr>";
+    }
+
+
+    // =========================================================
+    // CLOSE TABLE
+    // =========================================================
+
+    html += "</tbody>";
+
+    html += "</table>";
+
+
+    // =========================================================
+    // PRINT
+    // =========================================================
+
+    template.print(html);
+
+
+})(current, template, email, email_action, event);]]></script>
+        <sys_class_name>sys_script_email</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-07-13 09:50:49</sys_created_on>
+        <sys_id>44c044312b0e435035c0fedfce91bf65</sys_id>
+        <sys_mod_count>5</sys_mod_count>
+        <sys_name>show_duplicate_invoices</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_email_44c044312b0e435035c0fedfce91bf65</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-17 06:58:44</sys_updated_on>
+    </sys_script_email>
+</record_update>

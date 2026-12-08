@@ -1,0 +1,1474 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[
+function($scope) {
+    var c = this;
+
+    c.filters = {
+        search: '',
+        type: '',
+        trace: '',
+        stage: '',
+        dateGroup: '',
+        sort: 'nextDate'
+    };
+
+    c.selectedBond = null;
+
+    c.filteredBonds = function() {
+        var result = ($scope.data.bonds || []).filter(function(bond) {
+            var f = c.filters;
+            var search = (f.search || '').toLowerCase().trim();
+
+            if (search) {
+                var searchable = [
+                    bond.ref,
+                    bond.code,
+                    bond.type,
+                    bond.licence,
+                    bond.trace,
+                    bond.traceDetail
+                ].join(' ').toLowerCase();
+
+                if (searchable.indexOf(search) === -1)
+                    return false;
+            }
+
+            if (f.type && bond.code !== f.type)
+                return false;
+
+            if (f.trace && bond.trace !== f.trace)
+                return false;
+
+            if (f.stage && bond.stage !== f.stage)
+                return false;
+
+            if (f.dateGroup && bond.dateGroup !== f.dateGroup)
+                return false;
+
+            return true;
+        });
+
+        result.sort(function(a, b) {
+            switch (c.filters.sort) {
+                case 'nextDateDesc':
+                    return dateSortValue(b) - dateSortValue(a);
+
+                case 'valueDesc':
+                    return b.valueAmount - a.valueAmount;
+
+                case 'utilDesc':
+                    return b.utilPct - a.utilPct;
+
+                case 'ref':
+                    return a.ref.localeCompare(b.ref);
+
+                default:
+                    return dateSortValue(a) - dateSortValue(b);
+            }
+        });
+
+        return result;
+    };
+
+    function dateSortValue(bond) {
+        return bond.daysRemaining === null ?
+            Number.MAX_SAFE_INTEGER :
+            bond.daysRemaining;
+    }
+
+    c.activeFilterText = function() {
+        var f = c.filters;
+        var active = !!(
+            f.search || f.type || f.trace ||
+            f.stage || f.dateGroup
+        );
+
+        return active ? 'Filters applied' : 'No filters applied';
+    };
+
+    c.clearFilters = function() {
+        c.filters = {
+            search: '',
+            type: '',
+            trace: '',
+            stage: '',
+            dateGroup: '',
+            sort: 'nextDate'
+        };
+
+        c.selectedBond = null;
+    };
+
+    c.selectBond = function(bond) {
+        c.selectedBond =
+            c.selectedBond && c.selectedBond.ref === bond.ref ?
+            null : bond;
+    };
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>
+/* =========================================================
+   LICENCE / BOND / CERTIFICATE - BONDS TAB
+   Reference screenshot styling
+   ========================================================= */
+
+.lbc-dash,
+.lbc-dash * {
+  box-sizing: border-box;
+}
+
+.lbc-dash {
+  --lbc-bg: #f0f2f5;
+  --lbc-card: #ffffff;
+  --lbc-ink: #101d2c;
+  --lbc-muted: #50647a;
+  --lbc-line: #dce3eb;
+  --lbc-soft: #f5f7f9;
+  --lbc-blue: #386bd7;
+  --lbc-blue-dark: #24569a;
+  --lbc-blue-bg: #e2edf9;
+  --lbc-teal: #2b91a5;
+  --lbc-green: #197956;
+  --lbc-green-bg: #dff1e9;
+  --lbc-amber: #946900;
+  --lbc-amber-bg: #fff1c9;
+  --lbc-orange: #c14b16;
+  --lbc-orange-bg: #ffeadb;
+  --lbc-red: #b9302a;
+  --lbc-red-bg: #fbe7e5;
+  --lbc-purple: #8750d7;
+
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 13px 18px;
+  background: var(--lbc-bg);
+  color: var(--lbc-ink);
+  font-family: "Public Sans", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.lbc-dash button,
+.lbc-dash input,
+.lbc-dash select {
+  font: inherit;
+}
+
+/* Main cards */
+
+.lbc-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 15px;
+  margin-bottom: 22px;
+  align-items: stretch;
+}
+
+.lbc-card {
+  min-width: 0;
+  background: var(--lbc-card);
+  border: 1px solid var(--lbc-line);
+  border-radius: 7px;
+  box-shadow: none;
+}
+
+.lbc-summary-card {
+  min-height: 340px;
+  padding: 13px 18px 15px;
+}
+
+.lbc-card-title {
+  margin: 0 0 13px;
+  color: var(--lbc-ink);
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+/* Where bonds stand: doughnut */
+
+.lbc-donut-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 0 16px;
+}
+
+.lbc-donut {
+  width: 186px;
+  height: 186px;
+  max-width: 100%;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.lbc-donut-hole {
+  width: 64%;
+  height: 64%;
+  border-radius: 50%;
+  background: var(--lbc-card);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.lbc-donut-hole strong {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 29px;
+  font-weight: 600;
+  color: var(--lbc-ink);
+}
+
+.lbc-legend {
+  margin-top: 4px;
+}
+
+.lbc-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 5px 0;
+  font-size: 14px;
+}
+
+.lbc-legend-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lbc-legend-row strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lbc-dot {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  border-radius: 2px;
+}
+
+.lbc-dot-blue {
+  background: var(--lbc-blue);
+}
+
+.lbc-dot-teal {
+  background: var(--lbc-teal);
+}
+
+/* Progress bars */
+
+.lbc-progress {
+  position: relative;
+  width: 100%;
+  min-width: 50px;
+  height: 9px;
+  border-radius: 6px;
+  background: #cdd5de;
+  overflow: hidden;
+}
+
+.lbc-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  transition: width 0.2s ease;
+}
+
+.lbc-fill-green {
+  background: var(--lbc-green);
+}
+
+/* Usage by bond type */
+
+.lbc-usage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lbc-usage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(70px, 120px) 38px;
+  align-items: center;
+  gap: 10px;
+}
+
+.lbc-usage-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  white-space: normal;
+}
+
+.lbc-usage-percent {
+  text-align: right;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Validity and BG ageing */
+
+.lbc-age-list {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.lbc-age-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(65px, 120px) 16px;
+  gap: 10px;
+  align-items: center;
+}
+
+.lbc-age-name {
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.lbc-age-count {
+  text-align: right;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lbc-age-green {
+  background: var(--lbc-green);
+}
+
+.lbc-age-amber {
+  background: var(--lbc-amber);
+}
+
+.lbc-age-blue {
+  background: var(--lbc-blue-dark);
+}
+
+.lbc-age-red {
+  background: var(--lbc-red);
+}
+
+.lbc-age-grey {
+  background: #cdd5de;
+}
+
+/* Duty exposure */
+
+.lbc-exposure-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.lbc-exposure-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--lbc-line);
+  font-size: 14px;
+}
+
+.lbc-exposure-row strong {
+  flex-shrink: 0;
+  text-align: right;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.lbc-exposure-row:last-child {
+  font-weight: 600;
+}
+
+.lbc-exposure-row:last-child strong {
+  font-weight: 600;
+}
+
+.lbc-exposure-note {
+  margin: 8px 0 0;
+  color: var(--lbc-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Filters */
+
+.lbc-filter-card {
+  padding: 16px 18px 13px;
+  margin-bottom: 22px;
+}
+
+.lbc-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.65fr)
+                         repeat(5, minmax(125px, 1fr));
+  gap: 10px;
+  align-items: center;
+}
+
+.lbc-control {
+  display: block;
+  width: 100%;
+  height: 45px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--lbc-line);
+  border-radius: 6px;
+  outline: none;
+  background-color: #fff;
+  color: var(--lbc-ink);
+  font-size: 14px;
+}
+
+.lbc-control:focus {
+  border-color: #8aaddf;
+  box-shadow: 0 0 0 2px rgba(56, 107, 215, 0.10);
+}
+
+.lbc-search {
+  font-size: 14px;
+}
+
+.lbc-search::placeholder {
+  color: #7c8998;
+  opacity: 1;
+}
+
+.lbc-filter-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 25px;
+  color: var(--lbc-muted);
+  font-size: 13px;
+}
+
+.lbc-clear-btn {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--lbc-blue-dark);
+  cursor: pointer;
+}
+
+.lbc-clear-btn:hover {
+  text-decoration: underline;
+}
+
+/* Bond register */
+
+.lbc-register-card {
+  margin-bottom: 22px;
+  overflow: hidden;
+}
+
+.lbc-register-header {
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--lbc-line);
+}
+
+.lbc-register-title {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.lbc-register-subtitle {
+  margin-left: auto;
+  color: var(--lbc-muted);
+  text-align: right;
+  font-size: 13px;
+}
+
+.lbc-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 14px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.lbc-badge-illustrative {
+  color: var(--lbc-amber);
+  background: var(--lbc-amber-bg);
+}
+
+.lbc-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: #bdc7d2 #f2f4f6;
+}
+
+.lbc-table-wrap::-webkit-scrollbar {
+  height: 6px;
+}
+
+.lbc-table-wrap::-webkit-scrollbar-track {
+  background: #f2f4f6;
+}
+
+.lbc-table-wrap::-webkit-scrollbar-thumb {
+  background: #bdc7d2;
+  border-radius: 6px;
+}
+
+.lbc-register-table {
+  width: 100%;
+  min-width: 1160px;
+  border-collapse: collapse;
+  table-layout: auto;
+  font-size: 14px;
+}
+
+.lbc-register-table thead th {
+  padding: 10px 12px;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--lbc-muted);
+  background: var(--lbc-soft);
+  border-bottom: 1px solid var(--lbc-line);
+  font-weight: 500;
+}
+
+.lbc-register-table tbody td {
+  padding: 11px 12px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--lbc-line);
+  color: var(--lbc-ink);
+}
+
+.lbc-register-table tbody tr:nth-child(odd) {
+  background: #f5f7f9;
+}
+
+.lbc-register-table tbody tr:nth-child(even) {
+  background: #fff;
+}
+
+.lbc-register-table tbody tr:hover {
+  background: #edf3fa;
+  cursor: pointer;
+}
+
+.lbc-register-table tbody tr.lbc-selected-row {
+  background: #eaf1fb;
+}
+
+.lbc-align-right {
+  text-align: right !important;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.lbc-bond-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.lbc-bond-main strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.lbc-type-tag {
+  display: inline-block;
+  min-width: 31px;
+  padding: 3px 6px;
+  text-align: center;
+  border-radius: 4px;
+  color: var(--lbc-purple);
+  background: #eee3fa;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lbc-bond-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 3px;
+  color: var(--lbc-muted);
+  font-size: 12.5px;
+}
+
+.lbc-secondary {
+  margin-top: 2px;
+  color: var(--lbc-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.lbc-money-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Stage badges */
+
+.lbc-stage-badge {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.lbc-stage-in_use {
+  color: var(--lbc-blue-dark);
+  background: var(--lbc-blue-bg);
+}
+
+.lbc-stage-discharge_pending {
+  color: var(--lbc-amber);
+  background: var(--lbc-amber-bg);
+}
+
+/* Date countdown */
+
+.lbc-date-cell {
+  min-width: 145px;
+  white-space: nowrap;
+}
+
+.lbc-days-badge {
+  display: table;
+  margin-top: 3px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lbc-days-red {
+  color: var(--lbc-red);
+  background: var(--lbc-red-bg);
+}
+
+.lbc-days-orange {
+  color: var(--lbc-orange);
+  background: var(--lbc-orange-bg);
+}
+
+.lbc-days-green {
+  color: var(--lbc-green);
+  background: var(--lbc-green-bg);
+}
+
+.lbc-days-grey {
+  color: var(--lbc-muted);
+  background: var(--lbc-soft);
+}
+
+/* Duty covered */
+
+.lbc-duty-cell {
+  min-width: 155px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.lbc-duty-progress {
+  margin-top: 5px;
+  max-width: 155px;
+  height: 9px;
+}
+
+.lbc-duty-cell .lbc-secondary {
+  margin-top: 3px;
+}
+
+/* Review */
+
+.lbc-review-badge {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.lbc-review-watch {
+  color: var(--lbc-amber);
+  background: var(--lbc-amber-bg);
+}
+
+.lbc-review-clear {
+  color: #08765c;
+  background: #def2eb;
+}
+
+.lbc-review-critical {
+  color: var(--lbc-red);
+  background: var(--lbc-red-bg);
+}
+
+/* Empty result */
+
+.lbc-empty {
+  padding: 28px 14px !important;
+  text-align: center;
+  color: var(--lbc-muted) !important;
+}
+
+/* Selected bond ledger */
+
+.lbc-ledger {
+  padding: 14px 18px;
+  border-top: 1px solid var(--lbc-line);
+  background: #fff;
+}
+
+.lbc-ledger-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.lbc-ledger-close {
+  border: 0;
+  background: transparent;
+  color: var(--lbc-blue-dark);
+  cursor: pointer;
+}
+
+.lbc-ledger-content {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+  color: var(--lbc-muted);
+  font-size: 13px;
+}
+
+/* Collapsible bond type reference */
+
+.lbc-reference-card {
+  overflow: hidden;
+  margin-bottom: 0;
+}
+
+.lbc-reference-card summary {
+  padding: 14px 18px;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--lbc-ink);
+}
+
+.lbc-reference-card summary:hover {
+  background: var(--lbc-soft);
+}
+
+.lbc-reference-content {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  border-top: 1px solid var(--lbc-line);
+}
+
+.lbc-reference-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--lbc-line);
+  min-width: 0;
+}
+
+.lbc-reference-item strong {
+  font-size: 13px;
+}
+
+.lbc-reference-item span {
+  color: var(--lbc-muted);
+  font-size: 12px;
+}
+
+/* Responsive layouts */
+
+@media (max-width: 1250px) {
+  .lbc-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .lbc-filter-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .lbc-search {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 700px) {
+  .lbc-dash {
+    padding: 8px;
+  }
+
+  .lbc-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .lbc-summary-card {
+    min-height: auto;
+    padding: 14px;
+  }
+
+  .lbc-donut {
+    width: 165px;
+    height: 165px;
+  }
+
+  .lbc-filter-card {
+    padding: 12px;
+    margin-bottom: 14px;
+  }
+
+  .lbc-filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+  }
+
+  .lbc-search {
+    grid-column: auto;
+  }
+
+  .lbc-filter-footer {
+    align-items: flex-start;
+    margin-top: 16px;
+  }
+
+  .lbc-register-header {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+
+  .lbc-register-subtitle {
+    width: 100%;
+    margin-left: 0;
+    text-align: left;
+  }
+
+  .lbc-register-table {
+    min-width: 1160px;
+  }
+
+  .lbc-reference-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id>license_bonds_tab</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>License_Bonds_Tab</name>
+        <option_schema/>
+        <public>false</public>
+        <roles/>
+        <script><![CDATA[
+(function() {
+
+    /*
+     * BOND DASHBOARD
+     * Illustrative data matching the supplied screenshots.
+     *
+     * No live bond table has been provided yet.
+     * Replace these sample records with GlideRecord queries
+     * when the actual table and field names are available.
+     */
+
+    data.isIllustrative = true;
+    data.organization = 'Hetero Labs Limited';
+
+    /* =====================================================
+       BOND TYPES - 20 REFERENCE TYPES
+       ===================================================== */
+
+    data.bondTypes = [
+        { code: 'DE', name: 'DEEC', description: 'Duty Exemption Entitlement Certificate bond.' },
+        { code: 'NB', name: 'National Bond', description: 'National bond and associated guarantee details.' },
+        { code: 'PD', name: 'Provisional Duty', description: 'Provisional duty bond and pending assessment.' },
+        { code: 'TB', name: 'Test', description: 'Test bond and report-related due dates.' },
+        { code: 'AA', name: 'Advance Authorisation', description: 'Advance Authorisation bond records.' },
+        { code: 'EPCG', name: 'EPCG', description: 'Export Promotion Capital Goods bond.' },
+        { code: 'MOOWR', name: 'MOOWR', description: 'Manufacturing and other operations bond.' },
+        { code: 'SEZ', name: 'SEZ', description: 'Special Economic Zone bond records.' },
+        { code: 'SVB', name: 'SVB', description: 'Special Valuation Branch related records.' },
+        { code: 'WH', name: 'Warehouse', description: 'Warehouse bond and validity information.' },
+        { code: 'CT', name: 'Customs Transit', description: 'Customs transit bond records.' },
+        { code: 'IB', name: 'Import Bond', description: 'Import-related bond records.' },
+        { code: 'EB', name: 'Export Bond', description: 'Export-related bond records.' },
+        { code: 'DB', name: 'Deferred Duty', description: 'Deferred duty bond and exposure records.' },
+        { code: 'GB', name: 'General Bond', description: 'General bond information.' },
+        { code: 'FB', name: 'Forest Bond', description: 'Forest-related bond records.' },
+        { code: 'CB', name: 'Customs Bond', description: 'Other customs bond records.' },
+        { code: 'REB', name: 'Re-export Bond', description: 'Re-export obligation and due dates.' },
+        { code: 'TRB', name: 'Transit Bond', description: 'Transit-related guarantee records.' },
+        { code: 'OB', name: 'Other Bond', description: 'Other bond categories requiring tracking.' }
+    ];
+
+    /* =====================================================
+       SUMMARY: WHERE BONDS STAND
+       ===================================================== */
+
+    data.summary = {
+        totalBonds: 5,
+        inUse: 2,
+        dischargePending: 3
+    };
+
+    /*
+     * Two of five bonds are in use = 40%.
+     * The remaining three are discharge pending = 60%.
+     */
+    data.donutStyle = {
+        background:
+            'conic-gradient(#386bd7 0% 40%, #2b91a5 40% 100%)'
+    };
+
+    /* =====================================================
+       USAGE BY BOND TYPE
+       ===================================================== */
+
+    data.usageByType = [
+        { code: 'DE', name: 'DEEC', percent: 57 },
+        { code: 'NB', name: 'National', percent: 76 },
+        { code: 'PD', name: 'Provisional Duty', percent: 80 },
+        { code: 'TB', name: 'Test', percent: 75 }
+    ];
+
+    /* =====================================================
+       VALIDITY AND BG AGEING
+       ===================================================== */
+
+    data.ageing = [
+        { label: 'Expired', count: 0, barPercent: 0, tone: 'grey' },
+        { label: 'Within 30 days', count: 0, barPercent: 0, tone: 'grey' },
+        { label: '31–60 days', count: 1, barPercent: 50, tone: 'amber' },
+        { label: '61–90 days', count: 0, barPercent: 0, tone: 'grey' },
+        { label: 'More than 90 days', count: 2, barPercent: 100, tone: 'green' },
+        { label: 'No date', count: 2, barPercent: 100, tone: 'blue' }
+    ];
+
+    /* =====================================================
+       DUTY EXPOSURE
+       ===================================================== */
+
+    data.exposure = [
+        { label: 'Bond value held (not discharged)', value: '₹11.84 Cr' },
+        { label: 'Duty covered — in use', value: '₹6.29 Cr' },
+        { label: 'Awaiting discharge', value: '₹1.03 Cr' },
+        { label: 'Expired, not discharged', value: '₹0' }
+    ];
+
+    /* =====================================================
+       BOND REGISTER
+       Currency amounts are numeric internally for sorting.
+       Display values follow the reference screenshots.
+       ===================================================== */
+
+    data.bonds = [
+
+        {
+            ref: 'BND/TB/HL/03',
+            code: 'TB',
+            type: 'Test Bond',
+            licence: 'Test report',
+            trace: 'Transaction',
+            traceDetail: '—',
+            stage: 'discharge_pending',
+            stageLabel: 'Discharge pending',
+            nextDate: '25 Oct 2026',
+            daysRemaining: 19,
+            daysText: 'In 19d',
+            dateTone: 'red',
+            dateReason: 'Test report due',
+            dateGroup: 'within30',
+            valueAmount: 1200000,
+            valueDisplay: '₹12.00 L',
+            bgDisplay: '',
+            utilPct: 75,
+            coveredDisplay: '₹9.00 L',
+            headroomDisplay: '₹3.00 L',
+            reviewLabel: '1 to review',
+            reviewTone: 'watch',
+            illustrative: true
+        },
+
+        {
+            ref: 'BND/GEN/HL/02',
+            code: 'NB',
+            type: 'National Bond',
+            licence: 'National Bond',
+            trace: 'Transaction',
+            traceDetail: '—',
+            stage: 'in_use',
+            stageLabel: 'In use',
+            nextDate: '18 Nov 2026',
+            daysRemaining: 43,
+            daysText: 'In 43d',
+            dateTone: 'orange',
+            dateReason: 'Validity / BG ends',
+            dateGroup: '31to60',
+            valueAmount: 25000000,
+            valueDisplay: '₹2.50 Cr',
+            bgDisplay: '₹50.00 L',
+            utilPct: 76,
+            coveredDisplay: '₹1.90 Cr',
+            headroomDisplay: '₹60.00 L',
+            reviewLabel: '1 to review',
+            reviewTone: 'watch',
+            illustrative: true
+        },
+
+        {
+            ref: 'BND/PD/HL/04',
+            code: 'PD',
+            type: 'Provisional Duty Bond',
+            licence: 'Provisional Duty',
+            trace: 'Transaction',
+            traceDetail: '—',
+            stage: 'discharge_pending',
+            stageLabel: 'Discharge pending',
+            nextDate: '15 Jan 2027',
+            daysRemaining: 101,
+            daysText: 'In 101d',
+            dateTone: 'green',
+            dateReason: 'Validity / BG ends',
+            dateGroup: 'over90',
+            valueAmount: 3500000,
+            valueDisplay: '₹35.00 L',
+            bgDisplay: '₹7.00 L',
+            utilPct: 80,
+            coveredDisplay: '₹28.00 L',
+            headroomDisplay: '₹7.00 L',
+            reviewLabel: 'Clear',
+            reviewTone: 'clear',
+            illustrative: true
+        },
+
+        {
+            ref: 'BND/AA/HL/01',
+            code: 'DE',
+            type: 'DEEC Bond',
+            licence: 'AA 0911012023',
+            trace: 'Transaction',
+            traceDetail: '—',
+            stage: 'in_use',
+            stageLabel: 'In use',
+            nextDate: '31 May 2027',
+            daysRemaining: 237,
+            daysText: 'In 237d',
+            dateTone: 'green',
+            dateReason: 'Validity / BG ends',
+            dateGroup: 'over90',
+            valueAmount: 81500000,
+            valueDisplay: '₹8.15 Cr',
+            bgDisplay: '₹2.04 Cr',
+            utilPct: 54,
+            coveredDisplay: '₹4.39 Cr',
+            headroomDisplay: '₹3.76 Cr',
+            reviewLabel: '1 to review',
+            reviewTone: 'watch',
+            illustrative: true
+        },
+
+        {
+            ref: 'BND/DE/HL/00',
+            code: 'DE',
+            type: 'DEEC Bond',
+            licence: 'DEEC',
+            trace: 'Transaction',
+            traceDetail: '—',
+            stage: 'discharge_pending',
+            stageLabel: 'Discharge pending',
+            nextDate: '',
+            daysRemaining: null,
+            daysText: '',
+            dateTone: 'grey',
+            dateReason: '',
+            dateGroup: 'no_date',
+            valueAmount: 7200000,
+            valueDisplay: '₹72.00 L',
+            bgDisplay: '',
+            utilPct: 92,
+            coveredDisplay: '₹66.50 L',
+            headroomDisplay: '₹5.50 L',
+            reviewLabel: 'Clear',
+            reviewTone: 'clear',
+            illustrative: true
+        }
+
+    ];
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>harshitha@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-23 05:40:48</sys_created_on>
+        <sys_id>c7a994622b44db1035c0fedfce91bf6c</sys_id>
+        <sys_mod_count>4</sys_mod_count>
+        <sys_name>License_Bonds_Tab</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_c7a994622b44db1035c0fedfce91bf6c</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-23 10:30:32</sys_updated_on>
+        <template><![CDATA[
+<div class="lbc-dash">
+
+  <!-- SUMMARY CARDS -->
+  <div class="lbc-summary-grid">
+
+    <!-- Where bonds stand -->
+    <section class="lbc-card lbc-summary-card">
+      <h3 class="lbc-card-title">Where bonds stand</h3>
+
+      <div class="lbc-donut-wrap">
+        <div class="lbc-donut" ng-style="data.donutStyle">
+          <div class="lbc-donut-hole">
+            <strong>{{data.summary.totalBonds}}</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="lbc-legend">
+        <div class="lbc-legend-row">
+          <span class="lbc-legend-label">
+            <i class="lbc-dot lbc-dot-blue"></i> In use
+          </span>
+          <strong>{{data.summary.inUse}}</strong>
+        </div>
+        <div class="lbc-legend-row">
+          <span class="lbc-legend-label">
+            <i class="lbc-dot lbc-dot-teal"></i> Discharge pending
+          </span>
+          <strong>{{data.summary.dischargePending}}</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- Usage by bond type -->
+    <section class="lbc-card lbc-summary-card">
+      <h3 class="lbc-card-title">Usage by bond type (value used)</h3>
+
+      <div class="lbc-usage-list">
+        <div class="lbc-usage-row" ng-repeat="item in data.usageByType">
+          <span class="lbc-usage-name">{{item.code}} · {{item.name}}</span>
+          <div class="lbc-progress">
+            <span class="lbc-progress-fill lbc-fill-green"
+                  ng-style="{'width': item.percent + '%'}"></span>
+          </div>
+          <strong class="lbc-usage-percent">{{item.percent}}%</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- Validity and BG ageing -->
+    <section class="lbc-card lbc-summary-card">
+      <h3 class="lbc-card-title">Validity and BG ageing</h3>
+
+      <div class="lbc-age-list">
+        <div class="lbc-age-row" ng-repeat="item in data.ageing">
+          <span class="lbc-age-name">{{item.label}}</span>
+          <div class="lbc-progress">
+            <span class="lbc-progress-fill"
+                  ng-class="'lbc-age-' + item.tone"
+                  ng-style="{'width': item.barPercent + '%'}"></span>
+          </div>
+          <strong class="lbc-age-count">{{item.count}}</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- Duty exposure -->
+    <section class="lbc-card lbc-summary-card">
+      <h3 class="lbc-card-title">Duty exposure</h3>
+
+      <div class="lbc-exposure-list">
+        <div class="lbc-exposure-row" ng-repeat="item in data.exposure">
+          <span>{{item.label}}</span>
+          <strong>{{item.value}}</strong>
+        </div>
+      </div>
+
+      <p class="lbc-exposure-note">
+        Duty covered is what Customs could demand if a bond is not
+        discharged. Expired bonds are the first call.
+      </p>
+    </section>
+
+  </div>
+
+  <!-- FILTER PANEL -->
+  <section class="lbc-card lbc-filter-card">
+
+    <div class="lbc-filter-grid">
+
+      <input class="lbc-control lbc-search"
+             type="text"
+             ng-model="c.filters.search"
+             placeholder="Search bond number, type or name"
+             aria-label="Search bonds">
+
+      <select class="lbc-control"
+              ng-model="c.filters.type"
+              aria-label="Bond type">
+        <option value="">All bond types</option>
+        <option ng-repeat="item in data.bondTypes"
+                value="{{item.code}}">
+          {{item.code}} · {{item.name}}
+        </option>
+      </select>
+
+      <select class="lbc-control"
+              ng-model="c.filters.trace"
+              aria-label="Trace source">
+        <option value="">Item or transaction level</option>
+        <option value="Transaction">Transaction</option>
+        <option value="Item">Item</option>
+        <option value="Licence">Licence</option>
+      </select>
+
+      <select class="lbc-control"
+              ng-model="c.filters.stage"
+              aria-label="Bond stage">
+        <option value="">Any stage</option>
+        <option value="in_use">In use</option>
+        <option value="discharge_pending">Discharge pending</option>
+      </select>
+
+      <select class="lbc-control"
+              ng-model="c.filters.dateGroup"
+              aria-label="Next date category">
+        <option value="">Any next date</option>
+        <option value="expired">Expired</option>
+        <option value="within30">Within 30 days</option>
+        <option value="31to60">31–60 days</option>
+        <option value="61to90">61–90 days</option>
+        <option value="over90">More than 90 days</option>
+        <option value="no_date">No date</option>
+      </select>
+
+      <select class="lbc-control"
+              ng-model="c.filters.sort"
+              aria-label="Sort bonds">
+        <option value="nextDate">Next date</option>
+        <option value="nextDateDesc">Next date (latest first)</option>
+        <option value="valueDesc">Bond value (highest first)</option>
+        <option value="utilDesc">Duty covered (highest first)</option>
+        <option value="ref">Bond number</option>
+      </select>
+
+    </div>
+
+    <div class="lbc-filter-footer">
+      <span>
+        {{c.activeFilterText()}} ·
+        {{c.filteredBonds().length}} of {{data.bonds.length}} bonds
+      </span>
+      <button type="button"
+              class="lbc-clear-btn"
+              ng-click="c.clearFilters()">
+        Clear filters
+      </button>
+    </div>
+
+  </section>
+
+  <!-- BOND REGISTER -->
+  <section class="lbc-card lbc-register-card">
+
+    <div class="lbc-register-header">
+      <h3 class="lbc-register-title">Bond register</h3>
+
+      <span class="lbc-badge lbc-badge-illustrative"
+            ng-if="data.isIllustrative">
+        Illustrative
+      </span>
+
+      <span class="lbc-register-subtitle">
+        {{data.organization}} · select a bond for its usage ledger
+      </span>
+    </div>
+
+    <div class="lbc-table-wrap">
+      <table class="lbc-register-table">
+
+        <thead>
+          <tr>
+            <th>Bond</th>
+            <th>Traced at</th>
+            <th>Stage</th>
+            <th>Next date</th>
+            <th class="lbc-align-right">Bond value</th>
+            <th>Duty covered</th>
+            <th class="lbc-align-right">Headroom</th>
+            <th>Review</th>
+          </tr>
+        </thead>
+
+        <tbody>
+
+          <tr ng-repeat="bond in c.filteredBonds()"
+              ng-class="{'lbc-selected-row': c.selectedBond && c.selectedBond.ref === bond.ref}"
+              ng-click="c.selectBond(bond)">
+
+            <td class="lbc-bond-cell">
+              <div class="lbc-bond-main">
+                <span class="lbc-type-tag">{{bond.code}}</span>
+                <strong>{{bond.ref}}</strong>
+              </div>
+              <div class="lbc-bond-sub">
+                {{bond.type}}
+                <span class="lbc-badge lbc-badge-illustrative"
+                      ng-if="bond.illustrative">Illustrative</span>
+              </div>
+            </td>
+
+            <td>
+              <div>{{bond.trace}}</div>
+              <div class="lbc-secondary">{{bond.traceDetail || '—'}}</div>
+            </td>
+
+            <td>
+              <span class="lbc-stage-badge"
+                    ng-class="'lbc-stage-' + bond.stage">
+                {{bond.stageLabel}}
+              </span>
+            </td>
+
+            <td class="lbc-date-cell">
+              <div>{{bond.nextDate || '—'}}</div>
+              <div ng-if="bond.daysRemaining !== null"
+                   class="lbc-days-badge"
+                   ng-class="'lbc-days-' + bond.dateTone">
+                {{bond.daysText}}
+              </div>
+              <div class="lbc-secondary" ng-if="bond.dateReason">
+                {{bond.dateReason}}
+              </div>
+            </td>
+
+            <td class="lbc-align-right lbc-money-cell">
+              <div>{{bond.valueDisplay}}</div>
+              <div class="lbc-secondary" ng-if="bond.bgDisplay">
+                BG {{bond.bgDisplay}}
+              </div>
+            </td>
+
+            <td class="lbc-duty-cell">
+              <div>{{bond.utilPct}}%</div>
+              <div class="lbc-progress lbc-duty-progress">
+                <span class="lbc-progress-fill lbc-fill-green"
+                      ng-style="{'width': bond.utilPct + '%'}"></span>
+              </div>
+              <div class="lbc-secondary">{{bond.coveredDisplay}}</div>
+            </td>
+
+            <td class="lbc-align-right lbc-money-cell">
+              {{bond.headroomDisplay}}
+            </td>
+
+            <td>
+              <span class="lbc-review-badge"
+                    ng-class="'lbc-review-' + bond.reviewTone">
+                {{bond.reviewLabel}}
+              </span>
+            </td>
+
+          </tr>
+
+          <tr ng-if="c.filteredBonds().length === 0">
+            <td colspan="8" class="lbc-empty">
+              No bonds match the selected filters.
+            </td>
+          </tr>
+
+        </tbody>
+      </table>
+    </div>
+
+    <div class="lbc-ledger" ng-if="c.selectedBond">
+      <div class="lbc-ledger-heading">
+        <strong>Bond usage ledger</strong>
+        <button type="button"
+                class="lbc-ledger-close"
+                ng-click="c.selectedBond = null">
+          Close
+        </button>
+      </div>
+      <div class="lbc-ledger-content">
+        <span>Bond: <strong>{{c.selectedBond.ref}}</strong></span>
+        <span>Type: {{c.selectedBond.type}}</span>
+        <span>Stage: {{c.selectedBond.stageLabel}}</span>
+        <span>Duty covered: {{c.selectedBond.coveredDisplay}}</span>
+        <span>Source: {{c.selectedBond.trace}}</span>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- BOND TYPE REFERENCE -->
+  <details class="lbc-card lbc-reference-card">
+    <summary>
+      Bond types and what is traced (from your sheet) —
+      {{data.bondTypes.length}} types
+    </summary>
+
+    <div class="lbc-reference-content">
+      <div class="lbc-reference-item" ng-repeat="item in data.bondTypes">
+        <strong>{{item.code}} · {{item.name}}</strong>
+        <span>{{item.description}}</span>
+      </div>
+    </div>
+  </details>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

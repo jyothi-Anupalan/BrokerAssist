@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>false</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_product_master</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>if Existing document</name>
+        <order>101</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[
+(function executeRule(current, previous) {
+
+    var ESANCHIT_TABLE = 'x_satr_project_a_0_e_sanchit_master';
+
+    // IMPORTANT:
+    // Verify this field name in the eSanchit table dictionary.
+    var DOCUMENT_NUMBER_FIELD = 'document_number';
+
+    var documentMappings = [
+
+        {select:'select_document_bis', existing:'existing_document_bis', target:'document_no_bis'},
+        {select:'select_document_nfmims', existing:'existing_document_nfmims', target:'document_no_nfmims'},
+        {select:'select_doucment_sims', existing:'existing_document_sims', target:'document_no_sims'},
+        {select:'select_document_pims', existing:'existing_document_pims', target:'document_no_pims'},
+        {select:'select_doucment_peso', existing:'existing_document_peso', target:'document_no_peso'},
+        {select:'select_doucment_epr', existing:'existing_document_epr', target:'document_no_epr'},
+        {select:'select_doucment_cpcb', existing:'existing_document_cpcb', target:'document_no_cpcb'},
+        {select:'select_doucment_lmpc', existing:'existing_document_lmpc', target:'document_no_lmpc'},
+        {select:'select_doucment_dgca', existing:'existing_document_dgca', target:'document_no_dgca'},
+        {select:'select_doucment_fssai', existing:'existing_document_fssai', target:'document_no_fssai'},
+        {select:'select_doucment_council_of_leather_exports', existing:'existing_document_council_of_leather_exports', target:'document_no_council_of_leather_exports'},
+        {select:'select_doucment_drug_license', existing:'existing_document_drug_license', target:'document_no_drug_license'},
+        {select:'select_doucment_tec', existing:'existing_document_tec', target:'document_no_tec'},
+        {select:'select_doucment_cdsco_license', existing:'existing_document_cdsco_license', target:'document_no_cdsco_license'},
+        {select:'select_doucment_tea_board', existing:'existing_document_tea_board', target:'document_no_tea_board'},
+        {select:'select_document', existing:'existing_document_md_15', target:'document_no_md_15'},
+        {select:'select_doucment_tobacco_board', existing:'existing_document_tobacco_board', target:'document_no_tobacco_board'},
+        {select:'select_doucment_restrictied_license', existing:'existing_document_restrictied_license', target:'document_no_restrictied_license'},
+        {select:'select_doucment_rubber_board', existing:'existing_document_rubber_board', target:'document_no_rubber_board'},
+        {select:'select_doucment_chims', existing:'existing_document_chims', target:'document_no_chims'}
+    ];
+
+    gs.info('========== ESANCHIT DOCUMENT MAPPING START ==========');
+
+    for (var i = 0; i < documentMappings.length; i++) {
+
+        var map = documentMappings[i];
+
+        // Validate Product Master fields
+        if (!current.isValidField(map.select)) {
+            gs.info('INVALID SELECT FIELD: ' + map.select);
+            continue;
+        }
+
+        if (!current.isValidField(map.existing)) {
+            gs.info('INVALID REFERENCE FIELD: ' + map.existing);
+            continue;
+        }
+
+        if (!current.isValidField(map.target)) {
+            gs.info('INVALID TARGET FIELD: ' + map.target);
+            continue;
+        }
+
+        var selectedValue = current.getValue(map.select);
+
+        gs.info('Checking: ' + map.select + ' = ' + selectedValue);
+
+        // Only process Existing Document = 2
+        if (selectedValue != '1') {
+            continue;
+        }
+
+        // Get selected eSanchit reference
+        var existingSysId = current.getValue(map.existing);
+
+        if (gs.nil(existingSysId)) {
+            gs.info('EMPTY ESANCHIT REFERENCE: ' + map.existing);
+            continue;
+        }
+
+        // Fetch eSanchit record
+        var esanchit = new GlideRecord(ESANCHIT_TABLE);
+
+        if (!esanchit.get(existingSysId)) {
+            gs.info('ESANCHIT RECORD NOT FOUND: ' + existingSysId);
+            continue;
+        }
+
+        gs.info('ESANCHIT RECORD FOUND: ' + existingSysId);
+
+        // Validate document number field
+        if (!esanchit.isValidField(DOCUMENT_NUMBER_FIELD)) {
+            gs.info('INVALID DOCUMENT NUMBER FIELD: ' + DOCUMENT_NUMBER_FIELD);
+            continue;
+        }
+
+        // Retrieve document number
+        var documentNumber = esanchit.getValue(DOCUMENT_NUMBER_FIELD);
+
+        gs.info('DOCUMENT NUMBER: [' + documentNumber + ']');
+
+        if (gs.nil(documentNumber)) {
+            gs.info('DOCUMENT NUMBER IS EMPTY IN ESANCHIT: ' + existingSysId);
+            continue;
+        }
+
+        // Map document number to Product Master
+        current.setValue(map.target, documentNumber);
+
+        gs.info(
+            'SUCCESS: ' + map.target +
+            ' = ' + documentNumber
+        );
+    }
+
+    gs.info('========== ESANCHIT DOCUMENT MAPPING END ==========');
+
+})(current, previous);
+]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-11-16 14:10:06</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>41b2355a93641710a36507dbd7373ccb</sys_id>
+        <sys_mod_count>22</sys_mod_count>
+        <sys_name>if Existing document</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_41b2355a93641710a36507dbd7373ccb</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-17 06:24:14</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=41b2355a93641710a36507dbd7373ccb"/>
+</record_update>

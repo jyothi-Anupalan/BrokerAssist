@@ -1,0 +1,567 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function($timeout) {
+
+    var c = this;
+
+
+    /* =====================================================
+       TABS
+       ===================================================== */
+
+    c.tabs = [
+        { key: 'home', label: 'Home' },
+        { key: 'licences', label: 'Licences' },
+        { key: 'transactions', label: 'Transactions' },
+        { key: 'bonds', label: 'Bonds' },
+        { key: 'certificates', label: 'Certificates' }
+    ];
+
+    if (!c.data.activeTab) {
+        c.data.activeTab = 'home';
+    }
+
+    c.selectTab = function(tabKey) {
+        c.data.activeTab = tabKey;
+    };
+
+
+    /* =====================================================
+       THEME TOGGLE
+       Scoped to this widget's own wrapper (.lbc-root) only -
+       does not touch the rest of the portal page.
+       ===================================================== */
+
+    c.data.theme = c.data.theme || '';
+
+    c.toggleTheme = function() {
+
+        var isDark = c.data.theme
+            ? c.data.theme === 'dark'
+            : (window.matchMedia &&
+               window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+        c.data.theme = isDark ? 'light' : 'dark';
+
+    };
+
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>
+/* ============================================================
+   LICENSE HEADER WIDGET
+   Remove outer white spacing: top, bottom, left and right
+   ============================================================ */
+
+.lbc-root {
+  --lbc-bg: #f2f4f6;
+  --lbc-card: #ffffff;
+  --lbc-ink: #14202e;
+  --lbc-ink2: #4b5a6b;
+  --lbc-ink3: #7a8794;
+  --lbc-line: #dde2e8;
+  --lbc-soft: #f6f8fa;
+  --lbc-red: #b9302a;
+  --lbc-redbg: #fbe9e7;
+  --lbc-org: #b4531a;
+  --lbc-orgbg: #fcebdc;
+  --lbc-amb: #8f6a0a;
+  --lbc-ambbg: #faf0cf;
+  --lbc-grn: #1b7556;
+  --lbc-grnbg: #e0f1ea;
+  --lbc-blue: #25589a;
+  --lbc-bluebg: #e3edf8;
+
+  font-family: 'Public Sans', system-ui, -apple-system,
+    'Segoe UI', Roboto, sans-serif;
+  color: var(--lbc-ink);
+  background-color: var(--lbc-bg);
+
+  /* Reset outer spacing */
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  display: block;
+}
+
+/* Consistent box sizing inside the widget */
+.lbc-root,
+.lbc-root * {
+  box-sizing: border-box;
+}
+
+/* DARK THEME */
+
+.lbc-root[data-theme="dark"] {
+  --lbc-bg: #0f161e;
+  --lbc-card: #17212c;
+  --lbc-ink: #e6ecf2;
+  --lbc-ink2: #a6b3c1;
+  --lbc-ink3: #7d8b99;
+  --lbc-line: #2a3745;
+  --lbc-soft: #1b2733;
+  --lbc-red: #ff8a80;
+  --lbc-redbg: #3a1f1f;
+  --lbc-org: #ffa466;
+  --lbc-orgbg: #3a2616;
+  --lbc-amb: #f0c75a;
+  --lbc-ambbg: #352c10;
+  --lbc-grn: #5fd3a4;
+  --lbc-grnbg: #12342a;
+  --lbc-blue: #7fb2ee;
+  --lbc-bluebg: #172c45;
+}
+
+@media (prefers-color-scheme: dark) {
+  .lbc-root:not([data-theme="light"]) {
+    --lbc-bg: #0f161e;
+    --lbc-card: #17212c;
+    --lbc-ink: #e6ecf2;
+    --lbc-ink2: #a6b3c1;
+    --lbc-ink3: #7d8b99;
+    --lbc-line: #2a3745;
+    --lbc-soft: #1b2733;
+    --lbc-red: #ff8a80;
+    --lbc-redbg: #3a1f1f;
+    --lbc-org: #ffa466;
+    --lbc-orgbg: #3a2616;
+    --lbc-amb: #f0c75a;
+    --lbc-ambbg: #352c10;
+    --lbc-grn: #5fd3a4;
+    --lbc-grnbg: #12342a;
+    --lbc-blue: #7fb2ee;
+    --lbc-bluebg: #172c45;
+  }
+}
+
+/* HEADER */
+
+.lbc-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin: 0 0 14px !important;
+  padding: 0 !important;
+}
+
+.lbc-title {
+  font: 600 24px/1.2 'Source Serif 4', Georgia,
+    'Times New Roman', serif;
+  margin: 0 0 4px;
+  color: var(--lbc-ink);
+}
+
+.lbc-sub {
+  color: var(--lbc-ink2);
+  font-size: 13px;
+  max-width: 720px;
+}
+
+.lbc-asof {
+  text-align: right;
+  color: var(--lbc-ink2);
+  font-size: 12.5px;
+}
+
+.lbc-asof b {
+  color: var(--lbc-ink);
+  font-weight: 600;
+}
+
+.lbc-legend2 {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--lbc-ink2);
+  align-items: center;
+}
+
+.lbc-srcs {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+
+.lbc-srcs.lbc-real {
+  background-color: var(--lbc-grnbg);
+  color: var(--lbc-grn);
+}
+
+.lbc-srcs.lbc-demo {
+  background-color: var(--lbc-ambbg);
+  color: var(--lbc-amb);
+}
+
+.lbc-x {
+  border: 1px solid var(--lbc-line);
+  background-color: var(--lbc-card);
+  color: var(--lbc-ink);
+  border-radius: 5px;
+  padding: 4px 10px;
+  cursor: pointer;
+  margin-top: 6px;
+}
+
+.lbc-x:hover {
+  background-color: var(--lbc-soft);
+}
+
+/* TABS */
+
+.lbc-tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--lbc-line);
+  margin: 8px 0 0 !important;
+  padding: 0 !important;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.lbc-tab {
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  padding: 10px 14px;
+  cursor: pointer;
+  color: var(--lbc-ink2);
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.lbc-tab.active {
+  color: var(--lbc-ink);
+  border-bottom-color: var(--lbc-blue);
+}
+
+.lbc-tab:hover {
+  color: var(--lbc-ink);
+}
+
+/* SELECTED TAB / EMBEDDED DASHBOARD */
+
+.lbc-view {
+  display: block;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  background-color: var(--lbc-bg);
+}
+
+.lbc-view &gt; div {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  background-color: var(--lbc-bg);
+}
+
+.lbc-view sp-widget {
+  display: block;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+/* RESET COMMON WRAPPERS INSIDE THE SELECTED TAB */
+
+.lbc-view .panel,
+.lbc-view .panel-body,
+.lbc-view .widget-content {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  width: 100% !important;
+  max-width: none !important;
+  box-sizing: border-box !important;
+}
+
+/* REMOVE EXTRA SPACING FROM DIRECT EMBEDDED CONTENT */
+
+.lbc-view &gt; .lbc-dash,
+.lbc-view &gt; div &gt; .lbc-dash,
+.lbc-view .lbc-dash {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  width: 100% !important;
+  max-width: none !important;
+  box-sizing: border-box !important;
+}
+
+/* MOBILE */
+
+@media (max-width: 560px) {
+  .lbc-title {
+    font-size: 21px;
+  }
+
+  .lbc-asof {
+    text-align: left;
+  }
+
+  .lbc-legend2 {
+    justify-content: flex-start;
+  }
+
+  .lbc-tabs {
+    max-width: 100%;
+  }
+
+  .lbc-view {
+    width: 100% !important;
+  }
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id>licence_header</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Licence Header</name>
+        <option_schema/>
+        <public>false</public>
+        <roles/>
+        <script><![CDATA[(function() {
+
+    /* =====================================================
+       ACTIVE TAB
+       ===================================================== */
+
+    data.activeTab = 'home';
+
+
+    /* =====================================================
+       "POSITION AS ON" DATE
+       ===================================================== */
+
+    data.asOfDate = new GlideDateTime().getDate().getByFormat('dd MMM yyyy');
+
+
+    /* =====================================================
+       LOAD TAB DASHBOARD WIDGETS
+       ===================================================== */
+
+    // 1. Home
+    data.homeWidget = $sp.getWidget(
+        'dbc6f59393334b10a36507dbd7373cc5'
+    );
+
+
+    // 2. Licences
+    data.licencesWidget = $sp.getWidget(
+        '5109d0222b44db1035c0fedfce91bf7b'
+    );
+
+
+    // 3. Transactions
+    data.transactionsWidget = $sp.getWidget(
+        'be49d0ae2b04db1035c0fedfce91bf9b'
+    );
+
+
+    // 4. Bonds
+    data.bondsWidget = $sp.getWidget(
+        'c7a994622b44db1035c0fedfce91bf6c'
+    );
+
+
+    // 5. Certificates
+    data.certificatesWidget = $sp.getWidget(
+        'c0f95c622b44db1035c0fedfce91bfeb'
+    );
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>harshitha@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-23 05:08:08</sys_created_on>
+        <sys_id>712290222b04db1035c0fedfce91bfab</sys_id>
+        <sys_mod_count>5</sys_mod_count>
+        <sys_name>Licence Header</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_712290222b04db1035c0fedfce91bfab</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-27 10:19:48</sys_updated_on>
+        <template><![CDATA[<div class="lbc-root"
+     ng-attr-data-theme="{{c.data.theme}}">
+
+
+    <!-- =====================================================
+         TOP: TITLE / SUBTITLE / DATE / INDICATORS / THEME
+         ===================================================== -->
+
+    <div class="lbc-top">
+
+        <div>
+
+            <h1 class="lbc-title">
+                Licence, Bond &amp; Certificate Control Desk
+            </h1>
+
+            <div class="lbc-sub">
+                What needs doing, who has to do it, and by when - across
+                licences, scrips, bonds and certificates, tracked item by
+                item against each Bill of Entry and export document.
+            </div>
+
+        </div>
+
+        <div class="lbc-asof">
+
+            <div>
+                Position as on <b>{{c.data.asOfDate}}</b>
+            </div>
+
+            <div class="lbc-legend2">
+
+                <span class="lbc-srcs lbc-real">
+                    From your documents
+                </span>
+
+                <span class="lbc-srcs lbc-demo">
+                    Illustrative
+                </span>
+
+            </div>
+
+            <button type="button"
+                    class="lbc-x"
+                    ng-click="c.toggleTheme()">
+                Switch theme
+            </button>
+
+        </div>
+
+    </div>
+
+
+    <!-- =====================================================
+         TABS
+         ===================================================== -->
+
+    <div class="lbc-tabs" role="tablist">
+
+        <button type="button"
+                class="lbc-tab"
+                role="tab"
+                ng-repeat="t in c.tabs"
+                ng-class="{active: c.data.activeTab == t.key}"
+                aria-selected="{{c.data.activeTab == t.key}}"
+                ng-click="c.selectTab(t.key)">
+            {{t.label}}
+        </button>
+
+    </div>
+
+
+    <!-- =====================================================
+         TAB CONTENT
+         ===================================================== -->
+
+    <div class="lbc-view">
+
+
+        <!-- 1. HOME -->
+
+        <div ng-if="c.data.activeTab == 'home'">
+
+            <sp-widget
+                widget="c.data.homeWidget">
+            </sp-widget>
+
+        </div>
+
+
+        <!-- 2. LICENCES -->
+
+        <div ng-if="c.data.activeTab == 'licences'">
+
+            <sp-widget
+                widget="c.data.licencesWidget">
+            </sp-widget>
+
+        </div>
+
+
+        <!-- 3. TRANSACTIONS -->
+
+        <div ng-if="c.data.activeTab == 'transactions'">
+
+            <sp-widget
+                widget="c.data.transactionsWidget">
+            </sp-widget>
+
+        </div>
+
+
+        <!-- 4. BONDS -->
+
+        <div ng-if="c.data.activeTab == 'bonds'">
+
+            <sp-widget
+                widget="c.data.bondsWidget">
+            </sp-widget>
+
+        </div>
+
+
+        <!-- 5. CERTIFICATES -->
+
+        <div ng-if="c.data.activeTab == 'certificates'">
+
+            <sp-widget
+                widget="c.data.certificatesWidget">
+            </sp-widget>
+
+        </div>
+
+    </div>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

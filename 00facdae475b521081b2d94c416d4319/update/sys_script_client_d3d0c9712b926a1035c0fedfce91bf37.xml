@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script_client">
+    <sys_script_client action="INSERT_OR_UPDATE">
+        <active>true</active>
+        <applies_extended>false</applies_extended>
+        <condition/>
+        <description/>
+        <field/>
+        <global>true</global>
+        <isolate_script>true</isolate_script>
+        <messages/>
+        <name>Add product master if item code present</name>
+        <order/>
+        <script><![CDATA[var pmState = {};   // "itemCode|transaction" -> { state, org, hsnId, hsnCode }
+                    // state: checking / exists / missing / creating / created /
+                    //        cancelled / failed / unknown
+var pmLastKey = '';
+
+function pmLog(message) {
+    console.log('[PM onSubmit] ' + message);
+}
+
+function pmCurrent() {
+    var itemCode = (g_form.getValue('item_code') || '').trim();
+    var transSysId = g_form.getValue('transaction');
+    return { itemCode: itemCode, transSysId: transSysId, key: itemCode + '|' + transSysId };
+}
+
+// Background check: organization (Transaction) -> checkExists -> HSN code
+function pmCheck() {
+    var cur = pmCurrent();
+    if (!cur.itemCode || !cur.transSysId) {
+        return;
+    }
+    var hsnId = g_form.getValue('hsn');
+    var entry = { state: 'checking', org: '', hsnId: hsnId, hsnCode: '' };
+    pmState[cur.key] = entry;
+    pmLog('checking item code ' + cur.itemCode);
+
+    function finish(state) {
+        entry.state = state;
+        pmLog('item code ' + cur.itemCode + ': ' + state);
+    }
+
+    g_form.getReference('transaction', function(transRec) {
+        entry.org = transRec && transRec.organization_name ? transRec.organization_name + '' : '';
+        if (!entry.org) {
+            finish('unknown');   // no organization - item saved without the check
+            return;
+        }
+        var ga = new GlideAjax('LoadDetails');
+        ga.addParam('sysparm_name', 'checkExists');
+        ga.addParam('sysparm_item_code', cur.itemCode);
+        ga.addParam('sysparm_organization', entry.org);
+        ga.getXMLAnswer(function(response) {
+            if (response === 'true') {
+                finish('exists');
+            } else if (response !== 'false') {
+                finish('unknown');
+            } else if (!hsnId) {
+                finish('missing');
+            } else {
+                g_form.getReference('hsn', function(hsnRef) {
+                    entry.hsnCode = hsnRef && hsnRef.u_hsn_code ? hsnRef.u_hsn_code + '' : '';
+                    finish('missing');
+                });
+            }
+        });
+    });
+}
+
+// Starts the check when the item code / transaction is new
+function pmWatch() {
+    try {
+        if (typeof g_form == 'undefined') {
+            return;
+        }
+        var key = pmCurrent().key;
+        if (key != pmLastKey) {
+            pmLastKey = key;
+            if (!pmState[key]) {
+                pmCheck();
+            }
+        }
+    } catch (e) {
+        // form not ready yet
+    }
+}
+
+// Background check: on load and whenever the fields change
+try {
+    setInterval(pmWatch, 700);
+} catch (e) {
+    // no timer - onSubmit starts the check instead
+}
+try {
+    if (typeof g_form != 'undefined' && typeof g_form.onUserChangeValue == 'function') {
+        g_form.onUserChangeValue(function(fieldName) {
+            if (fieldName == 'item_code' || fieldName == 'transaction') {
+                pmWatch();
+            }
+        });
+    }
+} catch (e) {
+    // not available - the timer / onSubmit starts the check
+}
+
+// OK in the popup: create through LoadDetails.createProduct
+function pmCreate(cur, entry) {
+    entry.state = 'creating';
+    pmLog('confirmation ACCEPTED - creating Product Master');
+    var ga2 = new GlideAjax('LoadDetails');
+    ga2.addParam('sysparm_name', 'createProduct');
+    ga2.addParam('sysparm_return_json', 'true');
+    ga2.addParam('sysparm_uom', g_form.getValue('uom'));
+    ga2.addParam('sysparm_coo', g_form.getValue('cntry_of_orig'));
+    ga2.addParam('sysparm_item_code', cur.itemCode);
+    ga2.addParam('sysparm_hsn', g_form.getValue('hsn'));
+    ga2.addParam('sysparm_description', g_form.getValue('item_description'));
+    ga2.addParam('sysparm_organization', entry.org);
+    ga2.addParam('sysparm_transaction', cur.transSysId);
+    ga2.addParam('sysparm_genricDescription', g_form.getValue('generic_description'));
+    ga2.addParam('sysparm_endUse', g_form.getValue('end_use_of_the_item'));
+    ga2.addParam('sysparm_bcd', g_form.getValue('bcd'));
+    ga2.addParam('sysparm_bcd_s_no', g_form.getValue('bcd_sl_no'));
+    ga2.addParam('sysparm_aidc', g_form.getValue('aidc'));
+    ga2.addParam('sysparm_aidc_s_no', g_form.getValue('aidc_sl_no'));
+    ga2.addParam('sysparm_sws', g_form.getValue('sws'));
+    ga2.addParam('sysparm_sws_s_no', g_form.getValue('social_welfare_surch_sl_no'));
+    ga2.addParam('sysparm_igst', g_form.getValue('igst'));
+    ga2.addParam('sysparm_igst_sl_no', g_form.getValue('igst_sl_no'));
+    ga2.addParam('sysparm_igst_comp', g_form.getValue('compensation_cess_duty'));
+    ga2.addParam('sysparm_igst_comp_s_no', g_form.getValue('compensation_cess_sl_no'));
+    ga2.getXMLAnswer(function(answer) {
+        var result = {};
+        try {
+            result = JSON.parse(answer || '{}');
+        } catch (e) {
+            // older createProduct: plain sys_id
+            result = answer ? { status: 'created', sys_id: answer } : { status: 'failed' };
+        }
+        // only seen when the page is still open (e.g. the save stopped on a mandatory field)
+        if (result.status == 'created' || result.status == 'exists') {
+            entry.state = 'created';
+            pmLog('Product Master ' + result.status.toUpperCase() + ': ' + result.sys_id);
+        } else {
+            entry.state = 'failed';
+            pmLog('Product Master creation FAILED: ' + (result.message || answer));
+            g_form.addErrorMessage('Product Master creation failed for item code ' + cur.itemCode +
+                (result.message ? ': ' + result.message : '.'));
+        }
+    });
+}
+
+function onSubmit() {
+
+    var cur = pmCurrent();
+    if (!cur.itemCode || !cur.transSysId) {
+        pmLog('no item code or transaction - item saved');
+        return true;
+    }
+
+    var entry = pmState[cur.key];
+    var state = entry ? entry.state : '';
+
+    // nothing to ask - save the item
+    if (state == 'exists' || state == 'created' || state == 'creating' || state == 'cancelled' ||
+        state == 'failed' || state == 'unknown') {
+        pmLog('Product Master step: ' + state + ' - item saved');
+        g_form.clearMessages();
+        return true;
+    }
+
+    // missing - ask now
+    if (state == 'missing') {
+        var hsnCode = entry.hsnCode;
+        if (entry.hsnId != g_form.getValue('hsn')) {   // HSN changed after the check
+            try {
+                hsnCode = g_form.getDisplayValue('hsn') || '';
+            } catch (e) {
+                hsnCode = '';
+            }
+        }
+        var ok = confirm(
+            'Do you want to create a Product Master record with the following details?\n\n' +
+            'Item Code           : ' + cur.itemCode + '\n' +
+            'HSN Code            : ' + hsnCode + '\n' +
+            'Item Description  : ' + g_form.getValue('item_description') + '\n\n'
+        );
+        g_form.clearMessages();
+        if (!ok) {
+            // Cancel - no Product Master, the item is saved now
+            entry.state = 'cancelled';
+            pmLog('confirmation CANCELLED - item saved without Product Master');
+            return true;
+        }
+        // OK - Product Master request sent, the item is saved now
+        pmCreate(cur, entry);
+        pmLog('item saved');
+        return true;
+    }
+
+    // answer not back yet (or not started) - nothing is saved or created twice
+    if (!entry) {
+        pmCheck();
+    }
+    g_form.clearMessages();
+    g_form.addInfoMessage('Checking the Product Master for item code ' +
+        cur.itemCode + ' - please click the button again.');
+    return false;
+}]]></script>
+        <sys_class_name>sys_script_client</sys_class_name>
+        <sys_created_by>govindaraj.bandigani@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-23 08:32:43</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>d3d0c9712b926a1035c0fedfce91bf37</sys_id>
+        <sys_mod_count>71</sys_mod_count>
+        <sys_name>Add product master if item code present</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_client_d3d0c9712b926a1035c0fedfce91bf37</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-31 05:55:02</sys_updated_on>
+        <table>x_satr_project_a_0_item_details</table>
+        <type>onSubmit</type>
+        <ui_type>10</ui_type>
+        <view/>
+    </sys_script_client>
+</record_update>

@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_ui_action">
+    <sys_ui_action action="INSERT_OR_UPDATE">
+        <action_name>sysverb_insert</action_name>
+        <active>true</active>
+        <client>false</client>
+        <client_script_v2><![CDATA[function onClick(g_form) {
+
+}]]></client_script_v2>
+        <comments>Saves a new record </comments>
+        <condition>current.canCreate() &amp;&amp; (   (current.getTableName() == 'x_satr_project_a_0_transaction' &amp;&amp; current.agent_state == '28') ||   (current.agent_state == '2' &amp;&amp; gs.hasRole('snc_external')) )</condition>
+        <form_action>true</form_action>
+        <form_button>true</form_button>
+        <form_button_icon/>
+        <form_button_v2>false</form_button_v2>
+        <form_context_menu>false</form_context_menu>
+        <form_link>false</form_link>
+        <form_menu_button_v2>false</form_menu_button_v2>
+        <form_style/>
+        <format_for_configurable_workspace>false</format_for_configurable_workspace>
+        <hint/>
+        <isolate_script>false</isolate_script>
+        <list_action>false</list_action>
+        <list_banner_button>false</list_banner_button>
+        <list_button>false</list_button>
+        <list_button_icon/>
+        <list_choice>false</list_choice>
+        <list_context_menu>false</list_context_menu>
+        <list_link>false</list_link>
+        <list_save_with_form_button>false</list_save_with_form_button>
+        <list_style/>
+        <messages/>
+        <name>Submit</name>
+        <onclick/>
+        <order>100</order>
+        <script><![CDATA[(function executeRule(current, previous) {
+
+    
+    if (current.type_of_bill_of_entry == 'X' && current.exbond_cha == '1') {
+        action.setRedirectURL(current);
+        return;
+    }
+
+    
+    if (current.isNewRecord()) {
+        gs.addErrorMessage('Please save the record before submitting.');
+        action.setRedirectURL(current);
+        return;
+    }
+
+    
+    if (current.getTableName() == 'x_satr_project_a_0_transaction') {
+		current.active="true";
+        
+        if (current.agent_state == '28') {
+
+            var attachmentGR = new GlideRecord('sys_attachment');
+            attachmentGR.addQuery('table_sys_id', current.sys_id);
+            attachmentGR.query();
+
+            var hasInvoice = false;
+
+            while (attachmentGR.next()) {
+                var fileName = attachmentGR.getValue('file_name').toLowerCase();
+				hasInvoice=true;
+
+                // if (fileName.includes('inv')) {
+                //     hasInvoice = true;
+                //     break; 
+                // }
+            }
+
+            
+            if (!hasInvoice) {
+                gs.addErrorMessage("Please upload the invoice file");
+                action.setRedirectURL(current);
+                return; 
+            }
+
+            
+            current.setValue('agent_state', '1');
+			current.setValue("agent_reamrks","");
+            current.setValue('customer_state', '1');
+            current.update();
+
+            action.setRedirectURL(current);
+            return;
+        }
+
+        
+        if (current.agent_state == '2') {
+
+            var audit = new GlideRecord("sys_audit");
+            audit.addQuery("tablename", "x_satr_project_a_0_transaction");
+            audit.addQuery("fieldname", "agent_state");
+            audit.addQuery("newvalue", "2");
+            audit.addQuery("documentkey", current.sys_id); 
+            audit.orderByDesc("sys_created_on");
+            audit.query();
+
+            if (audit.next()) {
+                current.setValue('agent_state', audit.oldvalue);
+                current.update();
+            }
+
+            action.setRedirectURL(current);
+            return;
+        }
+    }
+
+})(current, previous);]]></script>
+        <show_form_icon_only>false</show_form_icon_only>
+        <show_insert>true</show_insert>
+        <show_list_icon_only>false</show_list_icon_only>
+        <show_multiple_update>false</show_multiple_update>
+        <show_query>false</show_query>
+        <show_update>true</show_update>
+        <sys_class_name>sys_ui_action</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-04 05:43:28</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>d855ae272b316e1035c0fedfce91bfb8</sys_id>
+        <sys_mod_count>93</sys_mod_count>
+        <sys_name>Submit</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_action_d855ae272b316e1035c0fedfce91bfb8</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-02 08:00:53</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <ui11_compatible>false</ui11_compatible>
+        <ui16_compatible>false</ui16_compatible>
+    </sys_ui_action>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>d855ae272b316e1035c0fedfce91bfb8</id>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-04 05:43:27</sys_created_on>
+        <sys_id>79e5ea672b316e1035c0fedfce91bf37</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-04 05:43:27</sys_updated_on>
+        <table>sys_ui_action</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

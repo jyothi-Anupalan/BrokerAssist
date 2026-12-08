@@ -1,0 +1,288 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_include">
+    <sys_script_include action="INSERT_OR_UPDATE">
+        <access>package_private</access>
+        <active>true</active>
+        <api_name>x_satr_project_a_0.cdfTypes</api_name>
+        <caller_access/>
+        <client_callable>false</client_callable>
+        <description/>
+        <mobile_callable>false</mobile_callable>
+        <name>cdfTypes</name>
+        <sandbox_callable>false</sandbox_callable>
+        <script><![CDATA[// var cdfTypes = Class.create();
+// cdfTypes.prototype = {
+//     initialize: function() {},
+
+//     processItems: function(ItemDetails, invgr, licenseDetails, licenseNumbers) {
+//         var result = licenseNumbers.toString().split(',');
+//         result.forEach(function(x) {
+//             var object = {};
+//             var part = "";
+//             var importItems = new GlideRecord('x_satr_project_a_0_import_items_transaction');
+//             importItems.query();
+//             while (importItems.next()) {
+//                 // object = {
+//                 //     serialNumber: parseInt(ItemDetails.item_serial_number, 10),
+//                 //     //registrationNumber: importItems.license.edi_registration_no.getDisplayValue(),
+//                 //     itemSerialNumberPartC: importItems.licence_item_no,
+//                 //     itemSerialNumberPartE: ItemDetails.deec_serial_number_in_part_c,
+//                 //     //itemSerialNumberPartE: part,
+//                 //     rawMaterial: importItems.item_description.toString(),
+//                 //     quantity: importItems.getValue("actual_quantity"),
+//                 //     exportQuantity: ItemDetails.getDisplayValue("quantity"),
+//                 //     indigenousImported: "Imported",
+//                 //     invoiceNumber: parseInt(invgr.invoice_si_no, 10),
+//                 //     itemNumber: parseInt(ItemDetails.item_serial_number, 10),
+//                 //    // registrationDate: importItems.license.edi_registration_date.getDisplayValue(),
+//                 //     export_item_details: importItems.items_details.getValue()
+//                 // };
+// 				gs.info(importItems.licence.edi_registration_no);
+// 				if(importItems.licence.edi_registration_no.trim()==x.trim())
+// 				{
+//                 object = {
+//                     serialNumber: parseInt(ItemDetails.getValue("item_serial_number"), 10) || 0,
+
+//                     registrationNumber: importItems.license.edi_registration_no.getDisplayValue() || "",
+
+//                     itemSerialNumberPartC: importItems.getValue("licence_item_no") || "",
+
+//                     itemSerialNumberPartE: ItemDetails.getValue("deec_serial_number_in_part_c") || "",
+
+//                     rawMaterial: importItems.getValue("item_description") || "",
+
+//                     quantity: importItems.getValue("actual_quantity") || "0",
+
+//                     exportQuantity: ItemDetails.getDisplayValue("quantity") || "0",
+
+//                     indigenousImported: "Imported",
+
+//                     invoiceNumber: parseInt(invgr.getValue("invoice_si_no"), 10) || 0,
+
+//                     itemNumber: parseInt(ItemDetails.getValue("item_serial_number"), 10) || 0,
+
+//                     registrationDate: importItems.license.edi_registration_date
+// .getDisplayValue() || "",
+
+//                     export_item_details: importItems.getValue("items_details") || ""
+//                 };
+				
+//                 licenseDetails.push(object);
+// 				}
+
+//             }
+//             gs.info("newdata" + JSON.stringify(licenseDetails));
+//         });
+
+//         return licenseDetails;
+//     },
+//     processItems_epcg: function(ItemDetails, invgr, licenseDetails, licenseNumbers) {
+//         var result = licenseNumbers.toString().split(',');
+
+//         result.forEach(function(x) {
+//             gs.info("the x items" + x);
+//             var object = {};
+//             var part = "";
+//             var importItems = new GlideRecord('x_satr_project_a_0_import_items_transaction');
+//             importItems.query();
+//             while (importItems.next()) {
+//                 gs.info("I am inside the impoty");
+// 				if(importItems.licence.edi_registration_no.trim()==x.trim())
+// 				{
+//                 object = {
+//     serialNumber: parseInt(ItemDetails.getValue("item_serial_number"), 10) || 0,
+
+//     registrationNumber: importItems.license.edi_registration_no.getDisplayValue() || "",
+
+//     itemSerialNumberPartC: importItems.getValue("licence_item_no") || "",
+
+//     itemSerialNumberPartE: ItemDetails.getValue("epcg_item_serial_number_part_c") || "",
+
+//     rawMaterial: importItems.getValue("item_description") || "",
+
+//     quantity: importItems.getValue("actual_quantity") || "0",
+
+//     exportQuantity: ItemDetails.getDisplayValue("quantity") || "0",
+
+//     indigenousImported: "Imported",
+
+//     invoiceNumber: parseInt(invgr.getValue("invoice_si_no"), 10) || 0,
+
+//     itemNumber: parseInt(ItemDetails.getValue("item_serial_number"), 10) || 0,
+
+//     registrationDate: importItems.license.edi_registration_date.getDisplayValue() || "",
+
+//     export_item_details: importItems.getValue("items_details") || ""
+// };
+//                 licenseDetails.push(object);
+// 				}
+
+//             }
+//             gs.info("newdata1" + JSON.stringify(licenseDetails));
+
+//         });
+
+//         return licenseDetails;
+//     },
+
+//     type: 'cdfTypes'
+// };
+var cdfTypes = Class.create();
+cdfTypes.prototype = {
+    initialize: function() {},
+
+    processItems: function(ItemDetails, invgr, licenseDetails, licenseNumbers) {
+
+        if (!licenseNumbers)
+            return licenseDetails;
+
+        var result = licenseNumbers.split(',');
+
+        result.forEach(function(x) {
+
+            var importItems = new GlideRecord('x_satr_project_a_0_import_items_transaction');
+            importItems.addQuery("licence.edi_registration_no", x.trim());
+			importItems.addQuery("items_details",ItemDetails.getValue('sys_id'));
+			importItems.orderBy("licence_item_no");
+            importItems.query();
+
+            while (importItems.next()) {
+
+                var licenseGR = importItems.licence.getRefRecord();
+
+                var regNo = "";
+                var regDate = "";
+
+                if (licenseGR && licenseGR.isValidRecord()) {
+                    regNo = licenseGR.getValue("edi_registration_no") || "";
+                    regDate = licenseGR.getDisplayValue("edi_registration_date") || "";
+                }
+
+                var object = {
+                    serialNumber: parseInt(ItemDetails.getValue("item_serial_number"), 10) || 0,
+
+                    registrationNumber: regNo,
+
+                    itemSerialNumberPartC: importItems.getValue("licence_item_no") || "",
+
+                    itemSerialNumberPartE: ItemDetails.getValue("deec_serial_number_in_part_c") || "",
+
+                    rawMaterial: importItems.getValue("item_description") || "",
+
+                    quantity: importItems.getValue("quantity") || "0",
+					units:importItems.getDisplayValue("uom")||'',
+
+                    exportQuantity: ItemDetails.getDisplayValue("quantity") || "0",
+
+                    indigenousImported: "Imported",
+
+                    invoiceNumber: parseInt(invgr.getValue("invoice_si_no"), 10) || 0,
+
+                    itemNumber: parseInt(ItemDetails.getValue("item_serial_number"), 10) || 0,
+
+                    registrationDate: regDate,
+
+                    export_item_details: importItems.getValue("items_details") || "",
+					export_item_sr:importItems.getValue("export_item_sl_no")||""
+                };
+
+                licenseDetails.push(object);
+            }
+
+        });
+
+        return licenseDetails;
+    },
+
+
+    processItems_epcg: function(ItemDetails, invgr, licenseDetails, licenseNumbers) {
+
+        if (!licenseNumbers)
+            return licenseDetails;
+
+        var result = licenseNumbers.split(',');
+
+        result.forEach(function(x) {
+
+            var importItems = new GlideRecord('x_satr_project_a_0_import_items_transaction');
+            importItems.addQuery("licence.edi_registration_no", x.trim());
+			importItems.addQuery("items_details",ItemDetails.getValue("sys_id"));
+            importItems.query();
+
+            while (importItems.next()) {
+
+                var licenseGR = importItems.licence.getRefRecord();
+
+                var regNo = "";
+                var regDate = "";
+
+                if (licenseGR && licenseGR.isValidRecord()) {
+                    regNo = licenseGR.getValue("edi_registration_no") || "";
+                    regDate = licenseGR.getValue("edi_registration_date") || "";
+                }
+
+                var object = {
+                    serialNumber: parseInt(ItemDetails.getValue("item_serial_number"), 10) || 0,
+
+                    registrationNumber: regNo,
+
+                    itemSerialNumberPartC: importItems.getValue("licence_item_no") || "",
+
+                    itemSerialNumberPartE: ItemDetails.getValue("epcg_item_serial_number_part_c") || "",
+
+                    rawMaterial: importItems.getValue("item_description") || "",
+
+                    quantity: importItems.getValue("quantity") || "0",
+					units:importItems.getDisplayValue("uom")||'',
+
+
+
+                    exportQuantity: ItemDetails.getDisplayValue("quantity") || "0",
+
+                    indigenousImported: "Imported",
+
+                    invoiceNumber: parseInt(invgr.getValue("invoice_si_no"), 10) || 0,
+
+                    itemNumber: parseInt(ItemDetails.getValue("item_serial_number"), 10) || 0,
+
+                    registrationDate: regDate,
+
+                    export_item_details: importItems.getValue("items_details") || "",
+					export_item_sr:importItems.getValue("export_item_sl_no")||""
+
+                };
+
+                licenseDetails.push(object);
+            }
+
+        });
+
+        return licenseDetails;
+    },
+
+    type: 'cdfTypes'
+};]]></script>
+        <sys_class_name>sys_script_include</sys_class_name>
+        <sys_created_by>muthu.kumar@lmteq.com</sys_created_by>
+        <sys_created_on>2025-09-02 05:49:48</sys_created_on>
+        <sys_id>de52ce6893b32610a36507dbd7373c1c</sys_id>
+        <sys_mod_count>66</sys_mod_count>
+        <sys_name>cdfTypes</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy>read</sys_policy>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_include_de52ce6893b32610a36507dbd7373c1c</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-05-13 13:02:06</sys_updated_on>
+    </sys_script_include>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>de52ce6893b32610a36507dbd7373c1c</id>
+        <sys_created_by>muthu.kumar@lmteq.com</sys_created_by>
+        <sys_created_on>2025-09-02 05:49:48</sys_created_on>
+        <sys_id>60768ee893b32610a36507dbd7373c61</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>muthu.kumar@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-09-02 05:49:48</sys_updated_on>
+        <table>sys_script_include</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

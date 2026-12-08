@@ -1,0 +1,2195 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller($scope, $window, $document, $http, $timeout, spUtil) {
+
+    var c = this;
+
+    // ============================================================
+    // PROVISIONAL WATCH
+    // Card click selects the basis (All, SVB, FTA, ...).
+    // Filters from the SVB Dashboard arrive on svb.filtersChanged.
+    // ============================================================
+
+    c.selectedCard = null;   // no card highlighted until one is clicked
+
+    c.selectCard = function(card) {
+        c.selectedCard = card.id;
+        $scope.$emit('svb.provisionalBasis', card.id);
+    };
+
+    // finalisation runway: click a month
+    c.selectedMonth = null;
+
+    c.selectMonth = function(m) {
+        c.selectedMonth = (c.selectedMonth === m) ? null : m;
+        $scope.$emit('svb.runwayMonth', c.selectedMonth ? c.selectedMonth.label : '');
+    };
+
+    // what each group is waiting on: collapse / expand
+    c.groupsOpen = true;
+
+    // ============================================================
+    // PROVISIONAL ASSESSMENTS TABLE - sort, row click, Export CSV
+    // ============================================================
+
+    c.sortKey = 'daysLeft';
+    c.sortAsc = true;
+
+    c.sortBy = function(key) {
+        if (c.sortKey === key) {
+            c.sortAsc = !c.sortAsc;
+        } else {
+            c.sortKey = key;
+            c.sortAsc = true;
+        }
+    };
+
+    c.sortValue = function(r) {
+        return r[c.sortKey];
+    };
+
+    c.selectedBe = null;
+
+    c.selectBe = function(r) {
+        c.selectedBe = (c.selectedBe === r) ? null : r;
+        $scope.$emit('svb.beSelected', c.selectedBe ? c.selectedBe.be : '');
+    };
+
+    c.exportCsv = function() {
+        var cols = [
+            ['Trx No', 'trxNo'], ['BE No', 'be'], ['BE date', 'beDate'], ['Assessed', 'assessed'],
+            ['Importer', 'importer'], ['Waiting on', 'waiting'],
+            ['Reference', 'ref'], ['Next action', 'next'], ['Assessable', 'assessableNum'],
+            ['Lines', 'lines'], ['Exposure', 'exposureNum'], ['Exposure note', 'exposureNote'],
+            ['Limit', 'limit'], ['Limit from', 'limitFrom'], ['Days left', 'daysLeft'], ['With', 'withLabel']
+        ];
+
+        function cell(v) {
+            v = (v === null || v === undefined) ? '' : String(v);
+            return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+        }
+
+        var lines = [cols.map(function(col) { return cell(col[0]); }).join(',')];
+        (c.data.bes || []).forEach(function(r) {
+            lines.push(cols.map(function(col) { return cell(r[col[1]]); }).join(','));
+        });
+
+        var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'provisional_assessments.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    };
+
+    // ============================================================
+    // EXPORT MENU (Excel Export / CSV Export) - same as the
+    // Related Party Master. Excel: platform list export of the
+    // transactions in the table. CSV: the existing CSV export.
+    // ============================================================
+    c.exportMenuOpen = false;
+    c.exporting = false;
+
+    c.toggleExportMenu = function($event) {
+        if ($event) {
+            $event.stopPropagation();
+        }
+        c.exportMenuOpen = !c.exportMenuOpen;
+    };
+
+    function closeExportMenu() {
+        if (c.exportMenuOpen) {
+            $scope.$applyAsync(function() {
+                c.exportMenuOpen = false;
+            });
+        }
+    }
+
+    $document.on('click', closeExportMenu);
+
+    $scope.$on('$destroy', function() {
+        $document.off('click', closeExportMenu);
+    });
+
+    function fileTimestamp() {
+        var now = new Date();
+        function pad(n) {
+            return (n < 10 ? '0' : '') + n;
+        }
+        return '(' +
+            pad(now.getDate()) + '-' +
+            pad(now.getMonth() + 1) + '-' +
+            now.getFullYear() + '_' +
+            pad(now.getHours()) + '_' +
+            pad(now.getMinutes()) + '_' +
+            pad(now.getSeconds()) +
+            ')';
+    }
+
+    c.exportData = function(format) {
+
+        c.exportMenuOpen = false;
+
+        if (format === 'csv') {
+            c.exportCsv();
+            return;
+        }
+
+        if (c.exporting) {
+            return;
+        }
+
+        var rows = c.data.bes || [];
+        if (!rows.length) {
+            return;
+        }
+
+        var query = 'sys_idIN' + rows.map(function(r) { return r.sysId; }).join(',');
+
+        var exportUrl =
+            '/' + c.data.exportTable + '_list.do' +
+            '?sysparm_query=' + encodeURIComponent(query) +
+            '&sysparm_fields=' + (c.data.exportFields || '') +
+            '&XLSX';
+
+        c.exporting = true;
+
+        $http.get(exportUrl, {
+            responseType: 'arraybuffer'
+        }).then(function(response) {
+
+            var blob = new Blob([response.data], {
+                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            });
+
+            var fileName = 'Provisional_Assessments_' + fileTimestamp() + '.xlsx';
+
+            if ($window.navigator && $window.navigator.msSaveOrOpenBlob) {
+                $window.navigator.msSaveOrOpenBlob(blob, fileName);
+                c.exporting = false;
+                return;
+            }
+
+            var downloadUrl = $window.URL.createObjectURL(blob);
+            var link = $window.document.createElement('a');
+            link.style.display = 'none';
+            link.href = downloadUrl;
+            link.download = fileName;
+            $window.document.body.appendChild(link);
+            link.click();
+
+            $timeout(function() {
+                c.exporting = false;
+                $window.document.body.removeChild(link);
+                $window.URL.revokeObjectURL(downloadUrl);
+            }, 100);
+
+        }, function(error) {
+            c.exporting = false;
+            spUtil.addErrorMessage('Export failed. Please try again.');
+            console.error('Provisional assessments export failed:', error);
+        });
+    };
+
+    // ============================================================
+    // SVB DASHBOARD FILTERS + LIVE DATA
+    // The filter bar sends svb.filtersChanged; the server script
+    // reloads with them (input.svbFilters). Live refreshes use
+    // c.server.update() so the chosen filters are kept.
+    // ============================================================
+    c.data.svbFilters = c.data.svbFilters || {};
+    c.filters = c.data.svbFilters;
+    var reloadTimer = null;
+
+    function reload() {
+        if (reloadTimer) $timeout.cancel(reloadTimer);
+        reloadTimer = $timeout(function() {
+            c.server.update();
+        }, 300);
+    }
+
+    $scope.$on('svb.filtersChanged', function(e, f) {
+        c.filters = f || {};
+        c.data.svbFilters = angular.copy(c.filters);
+        reload();
+    });
+
+    // live: refresh when transactions, invoices or SVB records change
+    spUtil.recordWatch($scope, 'x_satr_project_a_0_transaction', '', reload);
+    spUtil.recordWatch($scope, 'x_satr_project_a_0_invoice_details', '', reload);
+    spUtil.recordWatch($scope, 'x_satr_project_a_0_relationship_master', '', reload);
+
+    // ============================================================
+    // TAB COUNT - tell the SVB DashBoard how many rows this tab
+    // shows (updates with the filters and live refreshes)
+    // ============================================================
+    $scope.$watch(function() {
+        return (c.data.bes || []).length;
+    }, function(n) {
+        $scope.$emit('svb.tabCount', { id: 'provisional', count: n });
+    });
+
+}
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================
+   PROVISIONAL WATCH - SCORE CARDS
+   Same card and font sizes as the SVB Overview score cards:
+   118px tall, 5px coloured left bar, 10px apart,
+   label 17px top-left, value 23px + sub 14px centred.
+   Selected card: 2px blue outline.
+   ========================================================= */
+
+.svp-wrap {
+    width: 100% !important;
+}
+
+.svp-cards {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    gap: 10px !important;
+}
+
+.svp-card {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    min-height: 118px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 14px 16px 12px 18px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #CFD8E2 !important;
+    border-left: 5px solid #64748B !important;
+    border-radius: 4px !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06) !important;
+    box-sizing: border-box !important;
+    cursor: pointer !important;
+    outline: none !important;
+}
+
+.svp-card.svp-blue  { border-left-color: #0B5FBA !important; }
+.svp-card.svp-amber { border-left-color: #B86E00 !important; }
+.svp-card.svp-red   { border-left-color: #C0392B !important; }
+
+.svp-card:hover {
+    border-top-color: #0B5FBA !important;
+    border-right-color: #0B5FBA !important;
+    border-bottom-color: #0B5FBA !important;
+}
+
+/* selected card: blue outline all round */
+.svp-card.svp-on {
+    border-color: #0B5FBA !important;
+    box-shadow: 0 0 0 1px #0B5FBA !important;
+}
+
+.svp-label {
+    font-size: 17px !important;
+    font-weight: 500 !important;
+    line-height: 22px !important;
+    color: #2B3442 !important;
+}
+
+.svp-value {
+    margin-top: 12px !important;
+    text-align: center !important;
+    font-size: 23px !important;
+    font-weight: 500 !important;
+    line-height: 28px !important;
+    color: #1F2D3D !important;
+    white-space: nowrap !important;
+}
+
+.svp-suffix {
+    font-size: 15px !important;
+    font-weight: 500 !important;
+    color: #76829A !important;
+}
+
+.svp-sub {
+    margin-top: 4px !important;
+    text-align: center !important;
+    font-size: 14px !important;
+    line-height: 19px !important;
+    color: #8B95A5 !important;
+}
+
+
+/* =========================================================
+   LIMIT ALERT
+   ========================================================= */
+
+.svp-alert {
+    display: flex !important;
+    align-items: center !important;
+    gap: 15px !important;
+    margin-top: 21px !important;
+    padding: 14px 20px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #D9DEE8 !important;
+    border-radius: 4px !important;
+}
+
+.svp-dot {
+    flex: 0 0 9px !important;
+    width: 9px !important;
+    height: 9px !important;
+    border-radius: 50% !important;
+    background: #C0392B !important;
+}
+
+.svp-dot-amber { background: #B86E00 !important; }
+
+.svp-alert-text {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+}
+
+.svp-alert-title {
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    line-height: 22px !important;
+    color: #172033 !important;
+}
+
+.svp-alert-desc {
+    margin-top: 1px !important;
+    font-size: 15px !important;
+    line-height: 22px !important;
+    color: #48546A !important;
+}
+
+/* =========================================================
+   FINALISATION RUNWAY | WHAT EACH GROUP IS WAITING ON
+   Same panels and runway chart as the SVB Overview
+   (same class names, so the dashboard's dark theme applies).
+   narrow : wide = 747 : 1054, panels 338px tall
+   ========================================================= */
+
+.svo-row {
+    display: flex !important;
+    align-items: stretch !important;
+    gap: 21px !important;
+    margin-top: 16px !important;
+}
+
+.svo-panel {
+    min-width: 0 !important;
+    background: #FFFFFF !important;
+    border: 1px solid #D9DEE8 !important;
+    border-radius: 4px !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+}
+
+.svo-panel {
+    display: flex !important;
+    flex-direction: column !important;
+}
+
+.svo-row {
+    margin-top: 21px !important;
+}
+
+.svo-wide   { flex: 1054 1 0 !important; }
+.svo-narrow { flex: 747 1 0 !important; }
+
+.svo-panel-head {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    min-height: 49px !important;
+    padding: 6px 20px !important;
+    background: #EAF0F9 !important;
+    border-bottom: 1px solid #D9DEE8 !important;
+}
+
+.svo-panel-title {
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    color: #172033 !important;
+    white-space: nowrap !important;
+}
+
+.svo-head-note {
+    font-size: 14px !important;
+    color: #76829A !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+/* finalisation runway chart */
+
+.svo-runway-body {
+    padding: 22px 20px 16px 20px !important;
+}
+
+.svo-chart-scroll {
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    padding-bottom: 4px !important;
+}
+
+.svo-chart {
+    display: flex !important;
+    align-items: flex-end !important;
+    width: max-content !important;
+}
+
+.svo-month {
+    flex: 0 0 42.5px !important;
+    width: 42.5px !important;
+    cursor: pointer !important;
+}
+
+.svo-bar-area {
+    position: relative !important;
+    height: 153px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: flex-end !important;
+    align-items: flex-start !important;
+}
+
+.svo-bar-val {
+    width: 32px !important;
+    margin-bottom: 6px !important;
+    text-align: center !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    color: #48546A !important;
+}
+
+.svo-bar {
+    display: block !important;
+    width: 32px !important;
+    border-radius: 2px 2px 0 0 !important;
+}
+
+.svo-bar-zero {
+    display: block !important;
+    width: 32px !important;
+    height: 2px !important;
+    background: #E8ECF3 !important;
+}
+
+.svo-bar-red   { background: #C0392B !important; }
+.svo-bar-amber { background: #B86E00 !important; }
+.svo-bar-blue  { background: #2A78D6 !important; }
+
+.svo-month-on .svo-bar { box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #0B5FBA !important; }
+
+.svo-month-label {
+    margin-top: 6px !important;
+    font-size: 13px !important;
+    line-height: 16px !important;
+    color: #48546A !important;
+    white-space: nowrap !important;
+}
+
+.svo-month-on .svo-month-label {
+    color: #0A4C94 !important;
+    font-weight: 600 !important;
+}
+
+.svo-legend {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 18px !important;
+    margin-top: 14px !important;
+    font-size: 15px !important;
+    color: #48546A !important;
+}
+
+.svo-legend-item {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    white-space: nowrap !important;
+}
+
+.svo-sq {
+    display: inline-block !important;
+    width: 12px !important;
+    height: 13px !important;
+    border-radius: 2px !important;
+}
+
+.svo-legend-note {
+    color: #76829A !important;
+}
+
+.svo-month-pick {
+    margin-top: 10px !important;
+    font-size: 15px !important;
+    font-weight: 600 !important;
+    color: #172033 !important;
+}
+
+
+/* what each group is waiting on */
+
+.svp-collapse {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 9px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: none !important;
+    border: 0 !important;
+    cursor: pointer !important;
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+.svp-caret {
+    font-size: 11px !important;
+    color: #76829A !important;
+    transition: transform 0.15s !important;
+}
+
+.svp-collapsed .svp-caret {
+    transform: rotate(-90deg) !important;
+}
+
+.svp-table-scroll {
+    max-height: 287px !important;
+    overflow-y: auto !important;
+    overflow-x: auto !important;
+}
+
+.svp-table {
+    width: 100% !important;
+    margin: 0 !important;
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+    background: #FFFFFF !important;
+}
+
+.svp-table th {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 1 !important;
+    height: 40px !important;
+    padding: 0 15px !important;
+    background: #F6F8FB !important;
+    border-bottom: 1px solid #D9DEE8 !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    color: #76829A !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+    vertical-align: middle !important;
+}
+
+.svp-table td {
+    padding: 12px 15px !important;
+    border-bottom: 1px solid #E8ECF3 !important;
+    border-top: 0 !important;
+    font-size: 15px !important;
+    line-height: 22px !important;
+    color: #172033 !important;
+    vertical-align: top !important;
+}
+
+.svp-table tbody tr:last-child td {
+    border-bottom: 0 !important;
+}
+
+.svp-table tbody tr:hover td {
+    background: #F6F8FB !important;
+}
+
+.svp-table .svp-num {
+    text-align: right !important;
+    white-space: nowrap !important;
+}
+
+.svp-table .svp-center {
+    text-align: center !important;
+}
+
+.svp-col-importer { width: 23% !important; }
+.svp-col-waiting  { width: 34% !important; }
+
+.svp-table td.svp-date {
+    white-space: nowrap !important;
+}
+
+.svp-ref {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+    font-size: 14px !important;
+    color: #0A4C94 !important;
+}
+
+.svp-badge {
+    display: inline-block !important;
+    padding: 2px 8px !important;
+    border-radius: 3px !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    line-height: 20px !important;
+    white-space: nowrap !important;
+}
+
+.svp-badge-prov  { background: #FBF1DF !important; color: #B86E00 !important; }
+.svp-badge-final { background: #E6F4EC !important; color: #1F8A5B !important; }
+.svp-badge-na    { background: #EEF1F6 !important; color: #76829A !important; }
+
+/* =========================================================
+   PROVISIONAL ASSESSMENTS AWAITING FINALISATION
+   Full-width panel, 61px header with Export CSV, sortable
+   table scrolling inside the panel, basis note at the bottom
+   ========================================================= */
+
+.svp-be-panel {
+    margin-top: 21px !important;
+}
+
+.svo-panel-head.svp-be-head {
+    min-height: 61px !important;
+}
+
+.svp-head-right {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    min-width: 0 !important;
+}
+
+.svp-btn {
+    flex: 0 0 auto !important;
+    height: 36px !important;
+    margin: 0 !important;
+    padding: 0 13px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #D9DEE8 !important;
+    border-radius: 3px !important;
+    color: #172033 !important;
+    font-size: 15px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    cursor: pointer !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+.svp-btn:hover {
+    border-color: #0B5FBA !important;
+    color: #0A4C94 !important;
+}
+
+.svp-be-scroll {
+    max-height: 775px !important;
+}
+
+.svp-be-table td {
+    padding: 13px 15px 11px 15px !important;
+}
+
+.svp-be-table tbody tr {
+    cursor: pointer !important;
+}
+
+.svp-be-table tbody tr.svp-row-on td {
+    background: #E3EEFB !important;
+}
+
+.svp-sort {
+    cursor: pointer !important;
+    user-select: none !important;
+}
+
+.svp-sort:hover {
+    color: #0A4C94 !important;
+}
+
+.svp-arrow {
+    font-size: 11px !important;
+    color: #48546A !important;
+}
+
+.svp-limit-col {
+    width: 150px !important;
+    white-space: nowrap !important;
+}
+
+.svp-chev-col {
+    width: 36px !important;
+    text-align: center !important;
+}
+
+.svp-chev {
+    font-size: 18px !important;
+    color: #76829A !important;
+}
+
+.svp-main {
+    font-size: 16px !important;
+    color: #172033 !important;
+    white-space: nowrap !important;
+}
+
+.svp-strong {
+    font-size: 16px !important;
+    font-weight: 500 !important;
+    color: #172033 !important;
+}
+
+.svp-muted {
+    margin-top: 1px !important;
+    font-size: 15px !important;
+    line-height: 21px !important;
+    color: #76829A !important;
+}
+
+.svp-be-table .svp-badge {
+    margin-top: 3px !important;
+}
+
+.svp-be-table .svp-ref {
+    font-size: 15px !important;
+    font-weight: 400 !important;
+}
+
+.svp-ref-grey {
+    color: #76829A !important;
+}
+
+/* basis badges */
+.svp-basis-svb     { background: #E3EEFB !important; color: #0A4C94 !important; }
+.svp-basis-fta     { background: #FBF1DF !important; color: #B86E00 !important; }
+.svp-basis-add     { background: #FBE7E5 !important; color: #C0392B !important; }
+.svp-basis-customs { background: #EEF1F6 !important; color: #48546A !important; }
+
+/* days left: &lt;= 90 red, 91-180 amber, &gt; 180 blue */
+.svp-days-red   { background: #FBE7E5 !important; color: #C0392B !important; }
+.svp-days-amber { background: #FBF1DF !important; color: #B86E00 !important; }
+.svp-days-blue  { background: #E3EEFB !important; color: #0A4C94 !important; }
+
+/* with */
+.svp-with-customs  { background: #E3EEFB !important; color: #0A4C94 !important; }
+.svp-with-importer { background: #FBE7E5 !important; color: #C0392B !important; }
+
+.svp-be-foot {
+    padding: 14px 20px !important;
+    border-top: 1px solid #E8ECF3 !important;
+    font-size: 14px !important;
+    line-height: 20px !important;
+    color: #48546A !important;
+}
+
+.svp-be-foot b {
+    color: #172033 !important;
+    font-weight: 700 !important;
+}
+
+/* dark theme: in the SVB Dashboard widget's CSS (the theme is set there) */
+
+/* narrow screens: 3 per row, then 1 */
+@media (max-width: 1100px) {
+    .svp-cards { flex-wrap: wrap !important; }
+    .svo-row { flex-direction: column !important; }
+    .svp-card { flex: 1 1 calc(33.333% - 10px) !important; }
+}
+
+@media (max-width: 600px) {
+    .svp-card { flex: 1 1 100% !important; }
+}
+
+
+/* =========================================================
+   DEFERRED DUTY LOOK (same fonts, sizes and colours as the
+   Deferred Duty Infocard widget dc77a8c32ba2071035c0fedfce91bf3b)
+   Score cards = .ddt-kpi-card, alert = .ddt-facility-banner,
+   panels = .ddt-chart-card, badges = .ddt-pill. Styles only.
+   (Dark theme keeps its colours from the SVB Dashboard CSS.)
+   ========================================================= */
+
+.svp-wrap,
+.svp-wrap * {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, Roboto, Helvetica, Arial, sans-serif !important;
+}
+.svp-wrap .svp-ref {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+}
+
+.svp-wrap { color: #1B2A47 !important; }
+
+/* ---------- score cards = ddt-kpi-card ---------- */
+.svp-cards { gap: 12px !important; }
+
+.svp-card {
+    min-height: 0 !important;
+    padding: 12px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-left: 3px solid #6C7A8E !important;
+    border-radius: 4px !important;
+    box-shadow: none !important;
+    transition: box-shadow 0.15s ease !important;
+}
+.svp-card.svp-blue  { border-left-color: #1D6BC6 !important; }
+.svp-card.svp-amber { border-left-color: #C77700 !important; }
+.svp-card.svp-red   { border-left-color: #C0392B !important; }
+
+.svp-card:hover {
+    border-top-color: #DBDFE7 !important;
+    border-right-color: #DBDFE7 !important;
+    border-bottom-color: #DBDFE7 !important;
+    box-shadow: 0 2px 8px rgba(16, 24, 40, 0.12) !important;
+}
+.svp-card.svp-on,
+.svp-card.svp-on:hover {
+    border-top-color: #DBDFE7 !important;
+    border-right-color: #DBDFE7 !important;
+    border-bottom-color: #DBDFE7 !important;
+    box-shadow: 0 0 0 2px #0B5FBA !important;
+}
+
+.svp-label {
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    line-height: 1.4 !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.4px !important;
+    color: #6C7A8E !important;
+}
+
+.svp-value {
+    margin-top: 4px !important;
+    text-align: left !important;
+    font-size: 22px !important;
+    font-weight: 700 !important;
+    line-height: 1.15 !important;
+    color: #1B2A47 !important;
+}
+.svp-card.svp-blue .svp-value  { color: #1D6BC6 !important; }
+.svp-card.svp-amber .svp-value { color: #C77700 !important; }
+.svp-card.svp-red .svp-value   { color: #C0392B !important; }
+
+.svp-suffix {
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    color: #6C7A8E !important;
+}
+
+.svp-sub {
+    margin-top: 3px !important;
+    text-align: left !important;
+    font-size: 11.5px !important;
+    line-height: 1.4 !important;
+    color: #6C7A8E !important;
+}
+
+/* ---------- limit alert = ddt-facility-banner (crit) ---------- */
+.svp-alert {
+    gap: 14px !important;
+    margin-top: 16px !important;
+    padding: 12px 16px !important;
+    background: #FCEDEB !important;
+    border: 1px solid #C0392B !important;
+    border-left: 4px solid #C0392B !important;
+    border-radius: 4px !important;
+}
+.svp-alert .svp-dot       { background: #C0392B !important; }
+.svp-alert .svp-dot-amber { background: #C77700 !important; }
+
+.svp-alert-title {
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    line-height: 1.4 !important;
+    color: #C0392B !important;
+}
+.svp-alert-desc {
+    margin-top: 2px !important;
+    font-size: 12.5px !important;
+    line-height: 1.45 !important;
+    color: #1B2A47 !important;
+}
+
+/* ---------- panels = ddt-chart-card ---------- */
+.svo-row { gap: 12px !important; margin-top: 16px !important; }
+
+.svo-panel {
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-top: 3px solid #1D6BC6 !important;
+    border-radius: 4px !important;
+    box-shadow: none !important;
+}
+
+.svo-panel-head,
+.svo-panel-head.svp-be-head {
+    min-height: 0 !important;
+    padding: 12px 14px 8px 14px !important;
+    background: transparent !important;
+    border-bottom: 0 !important;
+}
+
+.svo-panel-title {
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    color: #1B2A47 !important;
+}
+
+.svo-head-note {
+    font-size: 11.5px !important;
+    color: #6C7A8E !important;
+}
+
+.svp-caret { font-size: 9px !important; color: #6C7A8E !important; }
+
+.svp-head-right { gap: 10px !important; }
+
+.svp-btn {
+    height: 28px !important;
+    padding: 0 10px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 3px !important;
+    color: #1B2A47 !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+}
+.svp-btn:hover {
+    background: #F3F5F8 !important;
+    border-color: #DBDFE7 !important;
+    color: #1B2A47 !important;
+}
+
+/* finalisation runway = ddt vbar chart */
+.svo-runway-body { padding: 8px 14px 14px 14px !important; }
+.svo-bar-val     { font-size: 10px !important; font-weight: 400 !important; color: #6C7A8E !important; }
+.svo-month-label { font-size: 10px !important; color: #6C7A8E !important; }
+.svo-bar         { border-radius: 3px 3px 0 0 !important; }
+.svo-bar-zero    { background: #DBDFE7 !important; }
+.svo-bar-red     { background: #C0392B !important; }
+.svo-bar-amber   { background: #C77700 !important; }
+.svo-bar-blue    { background: #0B5FBA !important; }
+.svo-month-on .svo-bar { box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #0B5FBA !important; }
+.svo-month-on .svo-month-label { color: #0B5FBA !important; font-weight: 700 !important; }
+
+.svo-legend { gap: 16px !important; font-size: 11.5px !important; color: #6C7A8E !important; }
+.svo-sq { width: 9px !important; height: 9px !important; border-radius: 2px !important; }
+.svo-legend-note { color: #6C7A8E !important; }
+.svo-month-pick { font-size: 12px !important; font-weight: 700 !important; color: #1B2A47 !important; }
+
+/* ---------- tables (DD row text: 12px ink, muted labels) ---------- */
+.svp-table th {
+    height: 32px !important;
+    padding: 0 12px !important;
+    background: #F3F5F8 !important;
+    border-top: 1px solid #E9ECF1 !important;
+    border-bottom: 1px solid #DBDFE7 !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.4px !important;
+    color: #6C7A8E !important;
+}
+
+.svp-table td,
+.svp-be-table td {
+    padding: 8px 12px !important;
+    border-bottom: 1px solid #E9ECF1 !important;
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    color: #1B2A47 !important;
+}
+
+.svp-table tbody tr:hover td { background: #F3F5F8 !important; }
+.svp-be-table tbody tr.svp-row-on td { background: #EAF2FC !important; }
+
+.svp-sort:hover { color: #0B5FBA !important; }
+.svp-arrow { font-size: 9px !important; color: #6C7A8E !important; }
+
+.svp-main   { font-size: 12px !important; font-weight: 500 !important; color: #1B2A47 !important; }
+.svp-strong { font-size: 12px !important; font-weight: 600 !important; color: #1B2A47 !important; }
+.svp-muted  { margin-top: 1px !important; font-size: 11.5px !important; line-height: 1.4 !important; color: #6C7A8E !important; }
+
+.svp-ref,
+.svp-be-table .svp-ref { font-size: 11.5px !important; font-weight: 400 !important; color: #0B5FBA !important; }
+.svp-ref-grey,
+.svp-be-table .svp-ref-grey { color: #6C7A8E !important; }
+
+.svp-chev { font-size: 16px !important; color: #6C7A8E !important; }
+
+/* badges = ddt-pill */
+.svp-badge {
+    padding: 2px 8px !important;
+    border-radius: 3px !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    line-height: 1.5 !important;
+    letter-spacing: 0.2px !important;
+}
+
+.svp-badge-prov  { background: #FDF3E2 !important; color: #C77700 !important; }
+.svp-badge-final { background: #E8F5EE !important; color: #1F8A5B !important; }
+.svp-badge-na    { background: #F3F5F8 !important; color: #6C7A8E !important; }
+
+.svp-basis-svb     { background: #EAF2FC !important; color: #1D6BC6 !important; }
+.svp-basis-fta     { background: #FDF3E2 !important; color: #C77700 !important; }
+.svp-basis-add     { background: #FCEDEB !important; color: #C0392B !important; }
+.svp-basis-customs { background: #F3F5F8 !important; color: #6C7A8E !important; }
+
+.svp-days-red   { background: #FCEDEB !important; color: #C0392B !important; }
+.svp-days-amber { background: #FDF3E2 !important; color: #C77700 !important; }
+.svp-days-blue  { background: #EAF2FC !important; color: #1D6BC6 !important; }
+
+.svp-with-customs  { background: #EAF2FC !important; color: #1D6BC6 !important; }
+.svp-with-importer { background: #FCEDEB !important; color: #C0392B !important; }
+
+.svp-be-panel { margin-top: 16px !important; }
+
+.svp-be-foot {
+    padding: 10px 14px !important;
+    border-top: 1px solid #E9ECF1 !important;
+    font-size: 11.5px !important;
+    line-height: 1.45 !important;
+    color: #6C7A8E !important;
+}
+.svp-be-foot b { color: #1B2A47 !important; }
+
+
+/* =========================================================
+   PROVISIONAL ASSESSMENTS TABLE = Import Export Tracker
+   "Transactions" table look. Styles only.
+   ========================================================= */
+
+.svo-panel.svp-be-panel {
+    padding: 13px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 10px !important;
+    box-shadow: 0 1px 2px rgba(15, 20, 25, 0.05), 0 1px 3px rgba(15, 20, 25, 0.04) !important;
+}
+
+.svp-be-panel .svo-panel-head.svp-be-head {
+    min-height: 0 !important;
+    margin-bottom: 9px !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+}
+
+.svp-be-panel .svo-panel-title {
+    font-size: 12.5px !important;
+    font-weight: 650 !important;
+    color: #0F1419 !important;
+}
+
+.svp-be-panel .svo-head-note {
+    font-size: 11.5px !important;
+    color: #8A94A6 !important;
+}
+
+.svp-be-panel .svp-btn {
+    height: auto !important;
+    padding: 4px 10px !important;
+    background: #F7F9FC !important;
+    border: 1px solid #E1E6EE !important;
+    border-radius: 6px !important;
+    color: #2B333D !important;
+    font-size: 11.5px !important;
+    font-weight: 500 !important;
+}
+.svp-be-panel .svp-btn:hover {
+    background: #F7F9FC !important;
+    border-color: #8A94A6 !important;
+    color: #2B333D !important;
+}
+
+/* table frame */
+.svp-be-panel .svp-be-scroll {
+    border: 1px solid #E1E6EE !important;
+    border-radius: 8px !important;
+}
+
+.svp-be-panel .svp-be-table {
+    font-size: 12px !important;
+    background: #FFFFFF !important;
+}
+
+.svp-be-panel .svp-be-table th {
+    height: auto !important;
+    padding: 8px 10px !important;
+    background: #F7F9FC !important;
+    border: 0 !important;
+    border-bottom: 1px solid #E1E6EE !important;
+    color: #5F6B7C !important;
+    font-size: 10.5px !important;
+    font-weight: 650 !important;
+    letter-spacing: 0.04em !important;
+    text-transform: uppercase !important;
+}
+.svp-be-panel .svp-be-table th.svp-sort:hover { color: #0F1419 !important; }
+.svp-be-panel .svp-arrow { color: #5F6B7C !important; }
+
+.svp-be-panel .svp-be-table td {
+    padding: 7px 10px !important;
+    border: 0 !important;
+    border-bottom: 1px solid #EDF1F6 !important;
+    background: transparent !important;
+    color: #2B333D !important;
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+}
+.svp-be-panel .svp-be-table tbody tr:last-child td { border-bottom: 0 !important; }
+.svp-be-panel .svp-be-table tbody tr:hover td { background: #EDF1F6 !important; }
+.svp-be-panel .svp-be-table tbody tr.svp-row-on td { background: #E3EDFB !important; }
+
+.svp-be-panel .svp-main,
+.svp-be-panel .svp-strong {
+    font-size: 12px !important;
+    color: #2B333D !important;
+}
+.svp-be-panel .svp-strong { font-weight: 600 !important; }
+
+.svp-be-panel .svp-muted {
+    font-size: 11px !important;
+    color: #8A94A6 !important;
+}
+
+/* BE date line on one line, like the tracker */
+.svp-be-panel .svp-be-table td:first-child .svp-muted { white-space: nowrap !important; }
+
+.svp-be-panel .svp-chev { color: #8A94A6 !important; }
+
+.svp-be-panel .svp-be-foot {
+    margin-top: 9px !important;
+    padding: 0 !important;
+    border-top: 0 !important;
+    font-size: 11.5px !important;
+    color: #8A94A6 !important;
+}
+.svp-be-panel .svp-be-foot b { color: #5F6B7C !important; }
+
+/* ============================================================
+   EXPORT BUTTON + MENU (same as the Related Party Master)
+   ============================================================ */
+/* let the menu show even when the table has few rows */
+.svo-panel.svp-be-panel {
+    overflow: visible !important;
+}
+
+.pwx-export {
+    position: relative !important;
+    display: inline-block !important;
+}
+
+.pwx-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    height: 30px !important;
+    margin: 0 !important;
+    padding: 0 12px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 3px !important;
+    color: #1B2A47 !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+    text-decoration: none !important;
+    cursor: pointer !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+.pwx-btn:hover,
+.pwx-btn.open {
+    background: #F3F5F8 !important;
+    border-color: #C9D0DB !important;
+    color: #1B2A47 !important;
+}
+
+.pwx-btn[disabled] {
+    opacity: 0.5 !important;
+    cursor: default !important;
+}
+
+.pwx-btn-icon {
+    width: 14px !important;
+    height: 14px !important;
+}
+
+.pwx-btn-caret {
+    width: 10px !important;
+    height: 10px !important;
+    transition: transform 0.15s ease !important;
+}
+
+.pwx-btn.open .pwx-btn-caret {
+    transform: rotate(180deg) !important;
+}
+
+.pwx-export-menu {
+    position: absolute !important;
+    top: calc(100% + 6px) !important;
+    right: 0 !important;
+    z-index: 20 !important;
+    width: 240px !important;
+    padding: 6px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-radius: 4px !important;
+    box-shadow: 0 10px 28px rgba(27, 42, 71, 0.16) !important;
+    text-align: left !important;
+}
+
+.pwx-export-menu-head {
+    margin-bottom: 4px !important;
+    padding: 6px 8px 8px 8px !important;
+    border-bottom: 1px solid #E9ECF1 !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    color: #6C7A8E !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.4px !important;
+}
+
+.pwx-export-item {
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    padding: 8px !important;
+    border-radius: 3px !important;
+    color: #1B2A47 !important;
+    text-decoration: none !important;
+}
+
+.pwx-export-item:hover,
+.pwx-export-item:focus {
+    background: #F3F5F8 !important;
+    color: #1B2A47 !important;
+    text-decoration: none !important;
+}
+
+.pwx-file-badge {
+    flex: 0 0 34px !important;
+    height: 34px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border-radius: 3px !important;
+    font-size: 10px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.3px !important;
+}
+
+.pwx-file-xls { background: #E8F5EE !important; color: #1F8A5B !important; }
+.pwx-file-csv { background: #EAF2FC !important; color: #1D6BC6 !important; }
+
+.pwx-export-text {
+    display: flex !important;
+    flex-direction: column !important;
+    min-width: 0 !important;
+}
+
+.pwx-export-title {
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    line-height: 1.3 !important;
+    color: #1B2A47 !important;
+}
+
+.pwx-export-sub {
+    font-size: 11px !important;
+    line-height: 1.4 !important;
+    color: #6C7A8E !important;
+}
+
+
+/* =========================================================
+   SCORE CARDS - Duty Spend Analysis card layout (label left,
+   value + sub centred) with font sizes matched to the tables
+   and report cards on this page (title 13px, cells 12px).
+   ========================================================= */
+
+.svp-wrap .svp-cards {
+    gap: 12px !important;
+}
+
+.svp-wrap .svp-card {
+    min-height: 0 !important;
+    padding: 10px 14px 10px 14px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #DBDFE7 !important;
+    border-left: 3px solid #1D6BC6 !important;
+    border-radius: 4px !important;
+    box-shadow: 0 1px 2px rgba(38, 55, 74, 0.05) !important;
+    text-align: left !important;
+}
+
+.svp-wrap .svp-card.svp-blue  { border-left-color: #1D6BC6 !important; }
+.svp-wrap .svp-card.svp-amber { border-left-color: #C77700 !important; }
+.svp-wrap .svp-card.svp-red   { border-left-color: #C0392B !important; }
+
+.svp-wrap .svp-card:hover {
+    border-top-color: #DBDFE7 !important;
+    border-right-color: #DBDFE7 !important;
+    border-bottom-color: #DBDFE7 !important;
+    box-shadow: 0 2px 8px rgba(16, 24, 40, 0.12) !important;
+}
+
+/* blue outline only on the card that was clicked */
+.svp-wrap .svp-card.svp-on,
+.svp-wrap .svp-card.svp-on:hover {
+    border-top-color: #DBDFE7 !important;
+    border-right-color: #DBDFE7 !important;
+    border-bottom-color: #DBDFE7 !important;
+    box-shadow: 0 0 0 2px #0B5FBA !important;
+}
+
+.svp-wrap .svp-label {
+    margin: 0 0 4px 0 !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    line-height: 18px !important;
+    text-transform: none !important;
+    letter-spacing: 0 !important;
+    color: #30465A !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+
+.svp-wrap .svp-value,
+.svp-wrap .svp-card.svp-blue .svp-value,
+.svp-wrap .svp-card.svp-amber .svp-value,
+.svp-wrap .svp-card.svp-red .svp-value {
+    margin: 0 !important;
+    text-align: center !important;
+    font-size: 20px !important;
+    font-weight: 600 !important;
+    line-height: 26px !important;
+    color: #1B2A47 !important;
+}
+
+.svp-wrap .svp-sub {
+    margin: 2px 0 0 0 !important;
+    text-align: center !important;
+    font-size: 11.5px !important;
+    font-weight: 400 !important;
+    line-height: 16px !important;
+    color: #6C7A8E !important;
+}
+
+
+/* =========================================================
+   BIGGER TEXT - the SVB DashBoard page shrinks everything to
+   80% (zoom: 0.8), which made this tab's text too small.
+   zoom: 1.25 brings this tab back to its designed sizes
+   (score cards, alert, tables and spacing grow together,
+   and everything still fills the page width).
+   ========================================================= */
+.svp-wrap {
+    zoom: 1.25;
+}
+
+
+/* score card labels in capitals */
+.svp-wrap .svp-card .svp-label {
+    text-transform: uppercase !important;
+    letter-spacing: 0.4px !important;
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>false</has_preview>
+        <id/>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>provisional watch</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.agent,x_satr_project_a_0.special agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.admin,x_satr_project_a_0.KAM,x_satr_project_a_0.Customer Support,snc_internal</roles>
+        <script><![CDATA[(function() {
+
+    input = input || {};
+
+    // ============================================================
+    // SVB DASHBOARD FILTERS - sent by the SVB DashBoard filter bar
+    // (input.svbFilters). Same block in Overview, Provisional watch
+    // and Bonds & security.
+    //   Transactions (x_satr_project_a_0_transaction):
+    //     Importer       -> organization_name
+    //     Location       -> x_satr_project_a_0_importer_name
+    //     BE No          -> be_number (or the transaction number) contains the text
+    //     Consignor Name -> has an invoice with that consignor_name
+    //     SVB Reference  -> has an invoice whose SVB Reference No.
+    //                       (svb_reference_no) carries that SVB ref
+    //     Bond No / Bond Validity -> importer holds a matching bond
+    //   Bonds (x_satr_project_a_0_bond):
+    //     Importer       -> organization_name
+    //     Bond No        -> Bond No / EDI Bond Number / BG No /
+    //                       Certificate Number
+    //     Bond Validity  -> bond_validity inside the chosen range
+    //     Location / Consignor Name / SVB Reference / BE No ->
+    //                       importer has a matching transaction
+    //   SVB Master: Importer, Consignor Name, SVB Reference
+    // ============================================================
+    var SVBF = (function(f) {
+        f = f || {};
+        var api = { filters: f, trxMap: null };
+        var TRXT = 'x_satr_project_a_0_transaction';
+        var BONDT = 'x_satr_project_a_0_bond';
+
+        function keys(m) {
+            var a = [];
+            for (var k in m) a.push(k);
+            return a;
+        }
+
+        // ---- bond criteria ----
+        function bondLabel(g) {
+            return g.getValue('bond_no') || g.getValue('edi_bond_number') || g.getValue('bg_no') || g.getValue('certificate_number') || '';
+        }
+        var wantBond = '';
+        if (f.bondNo) {
+            var fb = new GlideRecord(BONDT);
+            wantBond = fb.get(f.bondNo) ? bondLabel(fb) : '-';
+        }
+        function dayFromToday(n) {
+            var g = new GlideDateTime();
+            g.addDaysLocalTime(n);
+            return g.getLocalDate().getValue();   // yyyy-MM-dd
+        }
+        var lo = '', hi = '';
+        switch (f.bondValidity) {
+            case 'expired':   hi = dayFromToday(-1); break;
+            case 'next_30':   lo = dayFromToday(0); hi = dayFromToday(30); break;
+            case 'next_90':   lo = dayFromToday(0); hi = dayFromToday(90); break;
+            case 'next_180':  lo = dayFromToday(0); hi = dayFromToday(180); break;
+            case 'next_365':  lo = dayFromToday(0); hi = dayFromToday(365); break;
+            case 'after_365': lo = dayFromToday(366); break;
+            case 'custom':    lo = f.bondValidFrom || ''; hi = f.bondValidTo || ''; break;
+        }
+
+        // the bond's own fields (Importer, Bond No, Bond Validity)
+        function bondFieldsOk(g) {
+            if (f.importer && g.getValue('organization_name') !== f.importer) return false;
+            if (wantBond && bondLabel(g) !== wantBond) return false;
+            if (lo || hi) {
+                var v = String(g.getValue('bond_validity') || '').split(' ')[0];
+                if (!v) return false;
+                if (lo && v < lo) return false;
+                if (hi && v > hi) return false;
+            }
+            return true;
+        }
+
+        // Bond No / Bond Validity chosen -> importers holding such a bond
+        var bondImporters = null;
+        if (wantBond || lo || hi) {
+            bondImporters = {};
+            var bi = new GlideRecord(BONDT);
+            if (bi.isValidField('active')) bi.addQuery('active', true);
+            bi.query();
+            while (bi.next()) {
+                if (bondFieldsOk(bi) && bi.getValue('organization_name')) bondImporters[bi.getValue('organization_name')] = true;
+            }
+        }
+
+        // ---- transactions ----
+        var trxImporters = null;   // importers of the matching transactions
+        var trxSideFilter = !!(f.location || f.beNo || f.supplier || f.svbRef);
+        if (f.importer || trxSideFilter || bondImporters) {
+            var viaInv = null;
+            if (f.supplier || f.svbRef) {
+                viaInv = [];
+                var seenInv = {};
+                var fi = new GlideRecord('x_satr_project_a_0_invoice_details');
+                fi.addNotNullQuery('transaction_number');
+                if (f.supplier) fi.addQuery('consignor_name', f.supplier);
+                if (f.svbRef) {
+                    var refText = '';
+                    var fm = new GlideRecord('x_satr_project_a_0_relationship_master');
+                    if (fm.get(f.svbRef)) refText = fm.getValue('svb_ref') || '';
+                    if (refText) fi.addQuery('svb_reference_no.svb_ref', refText);
+                    else fi.addQuery('svb_reference_no', f.svbRef);
+                }
+                fi.query();
+                while (fi.next()) {
+                    var fid = fi.getValue('transaction_number');
+                    if (!seenInv[fid]) { seenInv[fid] = true; viaInv.push(fid); }
+                }
+            }
+            api.trxMap = {};
+            trxImporters = {};
+            var ft = new GlideRecord(TRXT);
+            if (f.importer) ft.addQuery('organization_name', f.importer);
+            if (f.location) ft.addQuery('x_satr_project_a_0_importer_name', f.location);
+            if (f.beNo) ft.addQuery('be_number', 'CONTAINS', f.beNo).addOrCondition('number', 'CONTAINS', f.beNo);
+            if (viaInv) ft.addQuery('sys_id', 'IN', viaInv.length ? viaInv.join(',') : '-1');
+            if (bondImporters) {
+                var bk = keys(bondImporters);
+                ft.addQuery('organization_name', 'IN', bk.length ? bk.join(',') : '-1');
+            }
+            ft.query();
+            while (ft.next()) {
+                api.trxMap[ft.getUniqueValue()] = true;
+                if (ft.getValue('organization_name')) trxImporters[ft.getValue('organization_name')] = true;
+            }
+        }
+
+        api.trxIdList = function() {
+            var ids = keys(api.trxMap || {});
+            return ids.length ? ids.join(',') : '-1';
+        };
+
+        // limit a query on transactions (field 'sys_id') or on a table
+        // that points to a transaction (field = that reference)
+        api.trx = function(gr, field) {
+            if (api.trxMap) gr.addQuery(field || 'sys_id', 'IN', api.trxIdList());
+            return gr;
+        };
+
+        api.trxOk = function(id) {
+            return !api.trxMap || !!api.trxMap[String(id || '')];
+        };
+
+        // a bond passes its own fields and, when a transaction-side
+        // filter is chosen, belongs to an importer of those transactions
+        api.bondOk = function(g) {
+            if (!bondFieldsOk(g)) return false;
+            if (trxSideFilter && !trxImporters[g.getValue('organization_name') || '']) return false;
+            return true;
+        };
+
+        // SVB Master rows (x_satr_project_a_0_relationship_master):
+        // Importer -> importer, Consignor Name -> consignor,
+        // SVB Reference -> svb_ref
+        api.master = function(gr) {
+            if (f.importer) gr.addQuery('importer', f.importer);
+            if (f.supplier) gr.addQuery('consignor', f.supplier);
+            if (f.svbRef) {
+                var mr = new GlideRecord('x_satr_project_a_0_relationship_master');
+                if (mr.get(f.svbRef) && mr.getValue('svb_ref')) gr.addQuery('svb_ref', mr.getValue('svb_ref'));
+                else gr.addQuery('sys_id', f.svbRef);
+            }
+            return gr;
+        };
+
+        return api;
+    })((typeof input !== 'undefined' && input) ? input.svbFilters : null);
+
+    // kept in data so live refreshes (c.server.update) keep the filters
+    data.svbFilters = SVBF.filters;
+
+
+    // ============================================================
+    // PROVISIONAL WATCH - SCORE CARDS + LIMIT ALERT
+    // Sample figures (the dashboard shows SAMPLE DATA) until the
+    // SVB backend fields are connected.
+    // tone = left bar: 'blue', 'amber', 'red'
+    // ============================================================
+
+    // ============================================================
+    // SCORE CARDS (live)
+    //   All provisional   -> transactions with an invoice in SVB Status
+    //                        Provisional (invoice status = P) - same as
+    //                        the Dashboard's Open provisional cases
+    //   SVB order / FTA origin / ADD investigation
+    //                     -> transactions with PRV - Provisional Assessment -
+    //                        Importer Request ticked
+    //                        (x_satr_project_a_0_prv_provisional_assessment_importer_request)
+    //                        and its reference (prv_provisional_assessment_importer_request_1)
+    //                        = that record (sys_id)
+    //   With the importer -> PRV ticked and Agent Status (agent_state)
+    //                        not Completed
+    // Value = number of transactions, sub = their assessable value
+    // ============================================================
+    var TRX = 'x_satr_project_a_0_transaction';
+    var PRV_FIELD = 'x_satr_project_a_0_prv_provisional_assessment_importer_request';
+    var PRV_REF = 'prv_provisional_assessment_importer_request_1';
+    var REF_SVB = 'd2a126f72ba89f1035c0fedfce91bf56';
+    var REF_FTA = '24e1eaf72ba89f1035c0fedfce91bfbb';
+    var REF_ADD = 'a1f16ef72ba89f1035c0fedfce91bfc6';
+
+    function amountOf(gr, field) {
+        function num(x) {
+            x = String(x || '');
+            if (x.indexOf(';') > -1) x = x.split(';').pop();
+            x = x.replace(/[^0-9.\-]/g, '');
+            var n = parseFloat(x);
+            return isNaN(n) ? null : n;
+        }
+        var n = num(gr.getValue(field));
+        if (n === null) n = num(gr.getDisplayValue(field));
+        return n === null ? 0 : n;
+    }
+
+    function inrShort(n) {
+        if (n >= 10000000) return (n / 10000000).toFixed(2) + ' Cr';
+        if (n >= 100000) return (n / 100000).toFixed(2) + ' L';
+        var s = String(Math.round(n));
+        var last3 = s.slice(-3);
+        var rest = s.slice(0, -3);
+        return rest ? rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + last3 : last3;
+    }
+
+    // ---- All provisional (invoice SVB Status = P) ----
+    var provTrx = [], provInvoices = 0;
+    var provAgg = new GlideAggregate('x_satr_project_a_0_invoice_details');
+    provAgg.addQuery('status', 'P');
+    provAgg.addNotNullQuery('transaction_number');
+    provAgg.addAggregate('COUNT');
+    provAgg.groupBy('transaction_number');
+    SVBF.trx(provAgg, 'transaction_number');   // SVB DashBoard filters
+    provAgg.query();
+    while (provAgg.next()) {
+        provInvoices += parseInt(provAgg.getAggregate('COUNT'), 10) || 0;
+        provTrx.push(provAgg.getValue('transaction_number'));
+    }
+    var provValue = 0;
+    if (provTrx.length) {
+        var pt = new GlideRecord(TRX);
+        pt.addQuery('sys_id', 'IN', provTrx.join(','));
+        pt.query();
+        while (pt.next()) provValue += amountOf(pt, 'total_assessable_value');
+    }
+
+    // ---- PRV ticked: by reference, and with the importer ----
+    var byRef = {};
+    byRef[REF_SVB] = { count: 0, value: 0 };
+    byRef[REF_FTA] = { count: 0, value: 0 };
+    byRef[REF_ADD] = { count: 0, value: 0 };
+    var withImp = { count: 0, value: 0 };
+
+    var prv = new GlideRecord(TRX);
+    prv.addQuery(PRV_FIELD, true);
+    SVBF.trx(prv);   // SVB DashBoard filters
+    prv.query();
+    while (prv.next()) {
+        var val = amountOf(prv, 'total_assessable_value');
+        var ref = prv.getValue(PRV_REF);
+        if (byRef[ref]) {
+            byRef[ref].count++;
+            byRef[ref].value += val;
+        }
+        var agent = String(prv.getDisplayValue('agent_state') || '');
+        if (!/completed/i.test(agent)) {
+            withImp.count++;
+            withImp.value += val;
+        }
+    }
+
+    function bes(n) { return n === 1 ? 'BE' : 'BEs'; }
+
+    data.cards = [
+        { id: 'all',      label: 'All provisional',   value: String(provTrx.length),       suffix: bes(provTrx.length),
+          sub: '\u20b9' + inrShort(provValue) + ' \u00b7 ' + provInvoices + (provInvoices === 1 ? ' invoice' : ' invoices') + ' with SVB Status Provisional', tone: 'blue' },
+        { id: 'svb',      label: 'SVB order',         value: String(byRef[REF_SVB].count), suffix: bes(byRef[REF_SVB].count),
+          sub: '\u20b9' + inrShort(byRef[REF_SVB].value) + ' \u00b7 released by the order', tone: 'amber' },
+        { id: 'fta',      label: 'FTA origin',        value: String(byRef[REF_FTA].count), suffix: bes(byRef[REF_FTA].count),
+          sub: '\u20b9' + inrShort(byRef[REF_FTA].value) + ' \u00b7 origin verification', tone: 'amber' },
+        { id: 'add',      label: 'ADD investigation', value: String(byRef[REF_ADD].count), suffix: bes(byRef[REF_ADD].count),
+          sub: '\u20b9' + inrShort(byRef[REF_ADD].value) + ' \u00b7 anti-dumping investigation', tone: 'amber' },
+        { id: 'importer', label: 'With the importer', value: String(withImp.count),        suffix: bes(withImp.count),
+          sub: '\u20b9' + inrShort(withImp.value) + ' \u00b7 PRV importer request, not completed', tone: 'red' }
+    ];
+
+    // alert under the cards (tone: 'red' / 'amber' dot)
+    data.alert = {
+        tone: 'red',
+        title: '15 BEs (₹12.98 Cr) reach the limit on 29-03-2027',
+        text: 'If Customs does not finalise by then, the only routes are a Commissioner\'s one-year extension or a recorded s.18(1C) suspension.'
+    };
+
+
+    // ============================================================
+    // FINALISATION RUNWAY - provisional BEs by month of limit
+    // tone: 'red' <= 90 days, 'amber' 91-180, 'blue' > 180
+    // ============================================================
+
+    data.runway = {
+        months: [
+            { label: 'Oct 26',  count: 0,  tone: 'red' },
+            { label: 'Nov 26',  count: 0,  tone: 'red' },
+            { label: 'Dec 26',  count: 0,  tone: 'red' },
+            { label: 'Jan 27',  count: 0,  tone: 'amber' },
+            { label: 'Feb 27',  count: 0,  tone: 'amber' },
+            { label: 'Mar 27',  count: 15, tone: 'amber' },
+            { label: 'Apr 27',  count: 0,  tone: 'blue' },
+            { label: 'May 27',  count: 2,  tone: 'blue' },
+            { label: 'Jun 27',  count: 0,  tone: 'blue' },
+            { label: 'Jul 27',  count: 0,  tone: 'blue' },
+            { label: 'Aug 27',  count: 2,  tone: 'blue' },
+            { label: 'Sept 27', count: 0,  tone: 'blue' },
+            { label: 'Oct 27',  count: 2,  tone: 'blue' },
+            { label: 'Nov 27',  count: 2,  tone: 'blue' },
+            { label: 'Dec 27',  count: 1,  tone: 'blue' },
+            { label: 'Jan 28',  count: 3,  tone: 'blue' },
+            { label: 'Feb 28',  count: 2,  tone: 'blue' },
+            { label: 'Mar 28',  count: 2,  tone: 'blue' },
+            { label: 'Apr 28',  count: 0,  tone: 'blue' },
+            { label: 'May 28',  count: 3,  tone: 'blue' },
+            { label: 'Jun 28',  count: 1,  tone: 'blue' },
+            { label: 'Jul 28',  count: 2,  tone: 'blue' },
+            { label: 'Aug 28',  count: 0,  tone: 'blue' },
+            { label: 'Sept 28', count: 3,  tone: 'blue' },
+            { label: 'Oct 28',  count: 2,  tone: 'blue' }
+        ]
+    };
+
+    // bar heights: tallest month = 125px
+    var maxCount = 0;
+    data.runway.months.forEach(function(m) {
+        if (m.count > maxCount) maxCount = m.count;
+    });
+    data.runway.months.forEach(function(m) {
+        m.height = maxCount ? Math.max(Math.round(m.count / maxCount * 125), m.count ? 8 : 0) : 0;
+    });
+
+
+    // ============================================================
+    // WHAT EACH GROUP IS WAITING ON (live)
+    //   Rows       -> transactions with PRV - Provisional Assessment -
+    //                 Importer Request ticked (PRV_FIELD = true),
+    //                 grouped by importer + waiting on + SVB ref + order
+    //   Importer   -> transaction Importer Name (organization_name)
+    //   Waiting on -> SVB Reference No. of the invoice (blue) when the
+    //                 PRV reference is SVB Order, otherwise the PRV
+    //                 reference (prv_provisional_assessment_importer_request_1)
+    //   Order      -> SVB Status (status) of the SVB record
+    //                 (x_satr_project_a_0_relationship_master) linked on
+    //                 ANY ONE invoice of the transaction (svb_reference_no)
+    //   BEs        -> number of transactions in the group
+    //   Assessable -> sum of total_assessable_value
+    //   Exposure   -> sum of total_duty
+    //   Earliest limit -> latest transaction created date (sys_created_on)
+    //                     among the transactions of the group
+    // ============================================================
+    var INV = 'x_satr_project_a_0_invoice_details';
+
+    function orderOf(code, text) {
+        var c = String(code || '').toUpperCase();
+        var t = String(text || '');
+        if (c === 'P' || /prov/i.test(t)) return { order: 'prov', label: 'Prov.' };
+        if (c === 'F' || /final/i.test(t)) return { order: 'final', label: 'Final' };
+        if (t) return { order: 'na', label: t };
+        return { order: 'na', label: 'n/a' };
+    }
+
+    function dateOf(dt) {
+        if (!dt) return '';
+        var g = new GlideDateTime(dt);
+        return g.getLocalDate().getByFormat('dd-MM-yyyy');
+    }
+
+    // PRV transactions
+    var prvTrx = [], prvIds = [];
+    var gt = new GlideRecord(TRX);
+    gt.addQuery(PRV_FIELD, true);
+    SVBF.trx(gt);   // SVB DashBoard filters
+    gt.query();
+    while (gt.next()) {
+        prvIds.push(gt.getUniqueValue());
+        prvTrx.push({
+            id: gt.getUniqueValue(),
+            importerId: gt.getValue('organization_name') || '',
+            importer: gt.getDisplayValue('organization_name') || 'No importer',
+            refId: gt.getValue(PRV_REF) || '',
+            refText: gt.getDisplayValue(PRV_REF) || 'Not specified',
+            assessable: amountOf(gt, 'total_assessable_value'),
+            duty: amountOf(gt, 'total_duty'),
+            created: gt.getValue('sys_created_on') || '',
+            trxNo: gt.getValue('number') || '\u2013',
+            be: gt.getValue('be_number') || '\u2013',
+            beDate: String(gt.getDisplayValue('be_date') || '').split(' ')[0] || '\u2013',
+            assessed: String(gt.getDisplayValue('assessment_date') || '').split(' ')[0] || '\u2013',
+            asDate: String(gt.getValue('assessment_date') || gt.getValue('be_date') || '').split(' ')[0],
+            agent: gt.getDisplayValue('agent_state') || ''
+        });
+    }
+
+    // any one invoice per transaction (first one with an SVB Reference No.)
+    var invOf = {};
+    var invCount = {};
+    if (prvIds.length) {
+        var gi = new GlideRecord(INV);
+        gi.addQuery('transaction_number', 'IN', prvIds.join(','));
+        gi.orderBy('sys_created_on');
+        gi.query();
+        while (gi.next()) {
+            var tId = gi.getValue('transaction_number');
+            var svbId = gi.getValue('svb_reference_no') || '';
+            invCount[tId] = (invCount[tId] || 0) + 1;
+            if (invOf[tId] && invOf[tId].svbId) continue;   // already have one with SVB ref
+            if (invOf[tId] && !svbId) continue;              // keep the first invoice
+            invOf[tId] = { svbId: svbId, svbText: svbId ? gi.getDisplayValue('svb_reference_no') : '' };
+        }
+    }
+
+    // SVB Status of the linked SVB records
+    var svbStatus = {};
+    var svbIds = [];
+    for (var k in invOf) {
+        if (invOf[k].svbId && svbIds.indexOf(invOf[k].svbId) < 0) svbIds.push(invOf[k].svbId);
+    }
+    if (svbIds.length) {
+        var gs2 = new GlideRecord('x_satr_project_a_0_relationship_master');
+        gs2.addQuery('sys_id', 'IN', svbIds.join(','));
+        gs2.query();
+        while (gs2.next()) {
+            svbStatus[gs2.getUniqueValue()] = {
+                code: gs2.getValue('status') || '',
+                text: gs2.getDisplayValue('status') || ''
+            };
+        }
+    }
+
+    // group
+    var groupMap = {}, groupList = [];
+    prvTrx.forEach(function(t) {
+        var inv = invOf[t.id] || { svbId: '', svbText: '' };
+        var st = svbStatus[inv.svbId] || { code: '', text: '' };
+        var ord = orderOf(st.code, st.text);
+        var refs = (t.refId === REF_SVB && inv.svbText) ? [inv.svbText] : [];
+        var key = t.importerId + '|' + t.refId + '|' + refs.join(',') + '|' + ord.label;
+        var g = groupMap[key];
+        if (!g) {
+            g = groupMap[key] = {
+                importer: t.importer, refs: refs, waiting: t.refText,
+                order: ord.order, orderLabel: ord.label,
+                bes: 0, assessableNum: 0, exposureNum: 0, latest: ''
+            };
+            groupList.push(g);
+        }
+        g.bes++;
+        g.assessableNum += t.assessable;
+        g.exposureNum += t.duty;
+        if (t.created > g.latest) g.latest = t.created;
+    });
+
+    groupList.sort(function(a, b) { return b.assessableNum - a.assessableNum; });
+
+    groupList.forEach(function(g) {
+        g.assessable = '₹' + inrShort(g.assessableNum);
+        g.exposure = g.exposureNum ? '₹' + inrShort(g.exposureNum) : '—';
+        g.limit = dateOf(g.latest) || '—';
+        g.refText = g.refs.join(', ');
+    });
+
+    data.groups = groupList;
+
+
+    // ============================================================
+    // PROVISIONAL ASSESSMENTS AWAITING FINALISATION - one row per BE
+    // basis: 'svb' / 'fta' / 'add' / 'customs'
+    // ref + refTone: reference after the waiting-on text
+    // with: 'customs' / 'importer'
+    // *Num fields are for sorting and the CSV export
+    // ============================================================
+
+    // ============================================================
+    // PROVISIONAL ASSESSMENTS AWAITING FINALISATION (live)
+    // One row per transaction with PRV ticked (same transactions as
+    // "What each group is waiting on")
+    //   Trx No        -> transaction number (number), sub = assessment_date
+    //   BE No / Dt    -> be_number, sub = be_date (date only)
+    //   Importer      -> organization_name
+    //   Basis         -> PRV reference (prv_provisional_assessment_importer_request_1):
+    //                    SVB Order / FTA Origin Verification / ADD Investigation,
+    //                    any other reference shown by its own name
+    //   Reference     -> SVB Reference No. of the invoice (SVB basis)
+    //   Assessable    -> total_assessable_value, sub = number of invoices
+    //   Exposure      -> total_duty
+    //   Limit         -> 2 years from assessment_date (else be_date),
+    //                    "from" = that date (same rule as the Dashboard)
+    //   Days left     -> limit - today
+    //   With          -> Importer while Agent Status (agent_state) is not
+    //                    Completed, else Customs (same as the cards)
+    // ============================================================
+    var SVB_NEXT = 'Chase final order; confirm BE is listed in the finalisation request';
+    var BASIS = {};
+    BASIS[REF_SVB] = { basis: 'svb', label: 'SVB order', waiting: 'Awaiting SVB final order', next: SVB_NEXT };
+    BASIS[REF_FTA] = { basis: 'fta', label: 'FTA origin', waiting: 'FTA origin verification (CAROTAR)',
+        next: 'Track the verification with the nodal officer; on reply Customs has 45 days to conclude; s.18(1C) restarts the clock on receipt' };
+    BASIS[REF_ADD] = { basis: 'add', label: 'ADD investigation', waiting: 'ADD investigation',
+        next: 'Track the DGTR final findings; finalise once the anti-dumping duty is notified' };
+
+    var today = new GlideDateTime().getLocalDate().getValue();   // yyyy-MM-dd
+    function ymdToDdmmyyyy(d) {
+        return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.substr(8, 2) + '-' + d.substr(5, 2) + '-' + d.substr(0, 4) : '–';
+    }
+    function daysBetween(fromYmd, toYmd) {
+        var a = new GlideDate(); a.setValue(fromYmd);
+        var b = new GlideDate(); b.setValue(toYmd);
+        return Math.round((b.getNumericValue() - a.getNumericValue()) / 86400000);
+    }
+
+    var besTotal = 0;
+    data.bes = prvTrx.map(function(t) {
+        var b = BASIS[t.refId] || { basis: 'customs', label: t.refText, waiting: t.refText, next: '' };
+        var inv = invOf[t.id] || { svbText: '' };
+        var hasDate = /^\d{4}-\d{2}-\d{2}$/.test(t.asDate);
+        var limitYmd = hasDate ? (parseInt(t.asDate.substr(0, 4), 10) + 2) + t.asDate.substr(4) : '';
+        var nInv = invCount[t.id] || 0;
+        besTotal += t.assessable;
+        return {
+            sysId: t.id,
+            trxNo: t.trxNo, be: t.be, beDate: t.beDate, assessed: t.assessed,
+            importer: t.importer, basis: b.basis, basisLabel: b.label,
+            waiting: b.waiting,
+            ref: (b.basis === 'svb') ? inv.svbText : '', refTone: 'blue',
+            next: b.next,
+            assessable: '₹' + inrShort(t.assessable), assessableNum: t.assessable,
+            lines: nInv, linesLabel: nInv + (nInv === 1 ? ' invoice' : ' invoices'),
+            exposure: t.duty ? '₹' + inrShort(t.duty) : '—', exposureNum: t.duty || null,
+            exposureNote: t.duty ? 'total duty' : '',
+            limit: ymdToDdmmyyyy(limitYmd), limitFrom: ymdToDdmmyyyy(t.asDate),
+            daysLeft: limitYmd ? daysBetween(today, limitYmd) : null,
+            'with': /completed/i.test(t.agent) ? 'customs' : 'importer'
+        };
+    });
+
+    var withLabels = { customs: 'Customs', importer: 'Importer' };
+
+    data.bes.forEach(function(r) {
+        r.withLabel = withLabels[r['with']] || r['with'];
+        r.daysTone = r.daysLeft === null ? 'blue' : (r.daysLeft <= 90 ? 'red' : (r.daysLeft <= 180 ? 'amber' : 'blue'));
+    });
+
+    // header summary
+    data.besSummary = data.bes.length + (data.bes.length === 1 ? ' BE' : ' BEs') + ' · ₹' + inrShort(besTotal);
+
+    // Excel export (platform list export of these transactions)
+    data.exportTable = TRX;
+    data.exportFields = ['number', 'be_number', 'be_date', 'assessment_date', 'organization_name',
+        PRV_REF, 'total_assessable_value', 'total_duty', 'agent_state'].join(',');
+
+    data.basisNote = 'Customs Act s.18(1B) (Finance Act 2025) and the Customs (Finalisation of Provisional Assessment) Regulations, 2025. FTA verification follows CAROTAR 2020. Where information is sought from abroad, s.18(1C) restarts the clock from receipt.';
+
+})();
+]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>dharani@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-10-29 01:18:14</sys_created_on>
+        <sys_id>98e6da102b105b5035c0fedfce91bfbb</sys_id>
+        <sys_mod_count>8</sys_mod_count>
+        <sys_name>provisional watch</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_98e6da102b105b5035c0fedfce91bfbb</sys_update_name>
+        <sys_updated_by>dharani@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-11-13 06:26:52</sys_updated_on>
+        <template><![CDATA[<!-- =====================================================
+     PROVISIONAL WATCH - SCORE CARDS + LIMIT ALERT
+     ===================================================== -->
+
+<div class="svp-wrap">
+
+    <!-- SCORE CARDS (click to select) -->
+    <div class="svp-cards">
+
+        <div class="svp-card"
+             ng-repeat="card in data.cards"
+             ng-class="['svp-' + card.tone, { 'svp-on': c.selectedCard === card.id }]"
+             ng-click="c.selectCard(card)"
+             role="button"
+             tabindex="0">
+
+            <div class="svp-label">{{card.label}}</div>
+
+            <div class="svp-value">
+                {{card.value}}
+            </div>
+
+            <div class="svp-sub" ng-if="card.sub">{{card.sub}}</div>
+
+        </div>
+
+    </div>
+
+
+    <!-- LIMIT ALERT -->
+    <div class="svp-alert" ng-if="data.alert">
+        <span class="svp-dot" ng-class="'svp-dot-' + data.alert.tone"></span>
+        <div class="svp-alert-text">
+            <div class="svp-alert-title">{{data.alert.title}}</div>
+            <div class="svp-alert-desc">{{data.alert.text}}</div>
+        </div>
+    </div>
+
+
+    <!-- WHAT EACH GROUP IS WAITING ON (Finalisation runway card removed) -->
+    <div class="svo-row">
+
+        <!-- WHAT EACH GROUP IS WAITING ON -->
+        <section class="svo-panel svo-wide" ng-class="{ 'svp-collapsed': !c.groupsOpen }">
+
+            <header class="svo-panel-head">
+                <button type="button" class="svp-collapse" ng-click="c.groupsOpen = !c.groupsOpen">
+                    <span class="svp-caret">&#9660;</span>
+                    <span class="svo-panel-title">What each group is waiting on</span>
+                </button>
+                <span class="svo-head-note">an SVB order releases every BE beneath it &middot; a query clears BE by BE</span>
+            </header>
+
+            <div class="svp-table-scroll" ng-show="c.groupsOpen">
+                <table class="svp-table">
+                    <thead>
+                        <tr>
+                            <th class="svp-col-importer">Importer</th>
+                            <th class="svp-col-waiting">Waiting on</th>
+                            <th class="svp-center">Order</th>
+                            <th class="svp-num">BEs</th>
+                            <th class="svp-num">Assessable</th>
+                            <th class="svp-num">Exposure &asymp;</th>
+                            <th>Earliest limit</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="g in data.groups">
+                            <td>{{g.importer}}</td>
+                            <td>
+                                <span class="svp-ref" ng-if="g.refs.length">{{g.refText}}</span>
+                                <span ng-if="!g.refs.length">{{g.waiting}}</span>
+                            </td>
+                            <td class="svp-center"><span class="svp-badge" ng-class="'svp-badge-' + g.order">{{g.orderLabel}}</span></td>
+                            <td class="svp-num">{{g.bes}}</td>
+                            <td class="svp-num">{{g.assessable}}</td>
+                            <td class="svp-num">{{g.exposure}}</td>
+                            <td class="svp-date">{{g.limit}}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+        </section>
+
+    </div>
+
+
+    <!-- PROVISIONAL ASSESSMENTS AWAITING FINALISATION -->
+    <section class="svo-panel svp-be-panel">
+
+        <header class="svo-panel-head svp-be-head">
+            <span class="svo-panel-title">Provisional assessments awaiting finalisation</span>
+            <span class="svp-head-right">
+                <span class="svo-head-note">{{data.besSummary}} &middot; click a row for detail</span>
+                <!-- EXPORT (same as the Related Party Master / Itemised Ledger) -->
+                <span class="pwx-export">
+                    <button
+                        type="button"
+                        class="pwx-btn"
+                        ng-class="{ 'open': c.exportMenuOpen }"
+                        ng-disabled="c.exporting || !(data.bes || []).length"
+                        ng-click="c.toggleExportMenu($event)">
+                        <svg class="pwx-btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M8 1.5v8.2M4.6 6.6 8 10l3.4-3.4M2.5 11.5v2h11v-2"
+                                  fill="none" stroke="currentColor" stroke-width="1.6"
+                                  stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        <span ng-if="!c.exporting">Export</span>
+                        <span ng-if="c.exporting">Exporting…</span>
+                        <svg class="pwx-btn-caret" viewBox="0 0 10 10" aria-hidden="true">
+                            <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor"
+                                  stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </button>
+                    <div class="pwx-export-menu" ng-if="c.exportMenuOpen" ng-click="$event.stopPropagation()">
+                        <div class="pwx-export-menu-head">Export {{(data.bes || []).length}} row(s) as</div>
+                        <a href="" class="pwx-export-item" ng-click="c.exportData('excel')">
+                            <span class="pwx-file-badge pwx-file-xls">XLS</span>
+                            <span class="pwx-export-text">
+                                <span class="pwx-export-title">Excel Export</span>
+                                <span class="pwx-export-sub">Excel workbook (.xlsx)</span>
+                            </span>
+                        </a>
+                        <a href="" class="pwx-export-item" ng-click="c.exportData('csv')">
+                            <span class="pwx-file-badge pwx-file-csv">CSV</span>
+                            <span class="pwx-export-text">
+                                <span class="pwx-export-title">CSV Export</span>
+                                <span class="pwx-export-sub">Comma-separated values (.csv)</span>
+                            </span>
+                        </a>
+                    </div>
+                </span>
+            </span>
+        </header>
+
+        <div class="svp-table-scroll svp-be-scroll">
+            <table class="svp-table svp-be-table">
+                <thead>
+                    <tr>
+                        <th class="svp-sort" ng-click="c.sortBy('trxNo')">Trx No <span class="svp-arrow" ng-if="c.sortKey === 'trxNo'">{{c.sortAsc ? '▲' : '▼'}}</span></th>
+                        <th class="svp-sort" ng-click="c.sortBy('be')">BE No / Dt <span class="svp-arrow" ng-if="c.sortKey === 'be'">{{c.sortAsc ? '▲' : '▼'}}</span></th>
+                        <th class="svp-sort" ng-click="c.sortBy('importer')">Importer <span class="svp-arrow" ng-if="c.sortKey === 'importer'">{{c.sortAsc ? '▲' : '▼'}}</span></th>
+                        <th class="svp-sort" ng-click="c.sortBy('waiting')">Waiting on &middot; next action <span class="svp-arrow" ng-if="c.sortKey === 'waiting'">{{c.sortAsc ? '▲' : '▼'}}</span></th>
+                        <th class="svp-sort svp-num" ng-click="c.sortBy('assessableNum')">Assessable <span class="svp-arrow" ng-if="c.sortKey === 'assessableNum'">{{c.sortAsc ? '▲' : '▼'}}</span></th>
+                        <th class="svp-sort svp-num" ng-click="c.sortBy('exposureNum')">Exposure &asymp; <span class="svp-arrow" ng-if="c.sortKey === 'exposureNum'">{{c.sortAsc ? '▲' : '▼'}}</span></th>
+                        <th class="svp-sort svp-limit-col" ng-click="c.sortBy('daysLeft')">Limit</th>
+                        <th class="svp-sort svp-num" ng-click="c.sortBy('daysLeft')">Days left <span class="svp-arrow" ng-if="c.sortKey === 'daysLeft'">{{c.sortAsc ? '▲' : '▼'}}</span></th>
+                        <th class="svp-sort" ng-click="c.sortBy('withLabel')">With <span class="svp-arrow" ng-if="c.sortKey === 'withLabel'">{{c.sortAsc ? '▲' : '▼'}}</span></th>
+                        <th class="svp-chev-col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr ng-repeat="r in data.bes | orderBy:c.sortValue:!c.sortAsc"
+                        ng-class="{ 'svp-row-on': c.selectedBe === r }"
+                        ng-click="c.selectBe(r)">
+                        <td>
+                            <div class="svp-main">{{r.trxNo}}</div>
+                            <div class="svp-muted">assessed {{r.assessed}}</div>
+                        </td>
+                        <td>
+                            <div class="svp-main">{{r.be}}</div>
+                            <div class="svp-muted">{{r.beDate}}</div>
+                        </td>
+                        <td>
+                            <div class="svp-strong">{{r.importer}}</div>
+                        </td>
+                        <td>
+                            <div class="svp-strong">{{r.waiting}} <span class="svp-ref" ng-class="{ 'svp-ref-grey': r.refTone === 'grey' }" ng-if="r.ref">{{r.ref}}</span></div>
+                            <div class="svp-muted">{{r.next}}</div>
+                        </td>
+                        <td class="svp-num">
+                            <div class="svp-main">{{r.assessable}}</div>
+                            <div class="svp-muted">{{r.linesLabel}}</div>
+                        </td>
+                        <td class="svp-num">
+                            <div class="svp-main">{{r.exposure}}</div>
+                            <div class="svp-muted" ng-if="r.exposureNote">{{r.exposureNote}}</div>
+                        </td>
+                        <td class="svp-limit-col">
+                            <div class="svp-main">{{r.limit}}</div>
+                            <div class="svp-muted">from {{r.limitFrom}}</div>
+                        </td>
+                        <td class="svp-num"><span class="svp-badge" ng-class="'svp-days-' + r.daysTone">{{r.daysLeft === null ? '&ndash;' : r.daysLeft + ' d'}}</span></td>
+                        <td><span class="svp-badge" ng-class="'svp-with-' + r.with">{{r.withLabel}}</span></td>
+                        <td class="svp-chev-col"><span class="svp-chev">&rsaquo;</span></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <footer class="svp-be-foot">
+            <b>Basis:</b> {{data.basisNote}}
+        </footer>
+
+    </section>
+
+</div>
+]]></template>
+    </sp_widget>
+</record_update>

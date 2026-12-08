@@ -1,0 +1,5381 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[function controller($scope, $timeout, $rootScope) {
+
+    var c = this;
+
+    // ============================================================
+    // INITIAL LOAD FLAG
+    // ============================================================
+
+    var initialLoad = true;
+
+
+    // ============================================================
+    // DEFAULT TRX DATE
+    // ============================================================
+    //
+    // Only set This Month during the initial widget load.
+    //
+    // After Clear Filter, trxDateRange remains empty so the
+    // Trx Dt field can show its placeholder/name and the
+    // Dashboard can show ALL transaction data.
+    //
+    // ============================================================
+
+    if (
+        initialLoad &&
+        (
+            c.data.trxDateRange === undefined ||
+            c.data.trxDateRange === null
+        )
+    ) {
+
+        c.data.trxDateRange = 'this_month';
+
+    }
+
+
+    // ============================================================
+    // SHIPMENT COUNT
+    // ============================================================
+
+    c.formatShipmentCount = function(value) {
+
+        return parseInt(value, 10) || 0;
+
+    };
+
+
+    // ============================================================
+    // FORMAT TOTAL AMOUNT IN RUPEES
+    // ============================================================
+
+    c.formatRupees = function(value) {
+
+        var number = parseFloat(value);
+
+        if (isNaN(number)) {
+
+            return '₹ 0.00';
+
+        }
+
+        return '₹ ' + number.toLocaleString(
+            'en-IN',
+            {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            }
+        );
+
+    };
+
+
+    // ============================================================
+    // DASHBOARD TAB
+    // ============================================================
+
+    c.activeTab = 'cycle_time';
+
+
+    c.switchTab = function(tab) {
+
+        c.activeTab = tab;
+
+
+        $rootScope.$broadcast(
+            'cycleTimeTab.changed',
+            {
+                tab: tab
+            }
+        );
+
+
+        // Send CURRENT filter values again
+        var payload = buildFilterPayload();
+
+
+        $timeout(
+            function() {
+
+                $rootScope.$broadcast(
+                    'cycleTimeFilters.changed',
+                    payload
+                );
+
+            },
+            0
+        );
+
+    };
+
+
+    // ============================================================
+    // TRX DATE RANGE OPTIONS
+    // ============================================================
+
+    c.trxDateRanges = [
+
+        {
+            value: 'today',
+            label: 'Today'
+        },
+
+        {
+            value: 'yesterday',
+            label: 'Yesterday'
+        },
+
+        {
+            value: 'this_week',
+            label: 'This Week'
+        },
+
+        {
+            value: 'last_week',
+            label: 'Last Week'
+        },
+
+        {
+            value: 'this_month',
+            label: 'This Month'
+        },
+
+        {
+            value: 'last_month',
+            label: 'Last Month'
+        },
+
+        {
+            value: 'last_3_months',
+            label: 'Last 3 Months'
+        },
+
+        {
+            value: 'custom',
+            label: 'Custom Dt'
+        }
+
+    ];
+
+
+    // ============================================================
+    // DATE -> YYYY-MM-DD (LOCAL)
+    // ============================================================
+    //
+    // <input type="date"> gives a Date object. Sending the Date
+    // as-is turns it into a UTC string, which for IST users is
+    // the PREVIOUS day (e.g. 05 Oct 00:00 IST = 04 Oct 18:30 UTC).
+    // Build the date from the local parts instead.
+    //
+    // ============================================================
+
+    function toDateString(value) {
+
+        if (!value) {
+
+            return '';
+
+        }
+
+
+        if (angular.isDate(value)) {
+
+            var month =
+                ('0' + (value.getMonth() + 1)).slice(-2);
+
+            var day =
+                ('0' + value.getDate()).slice(-2);
+
+            return value.getFullYear() + '-' + month + '-' + day;
+
+        }
+
+
+        return value.toString().split('T')[0];
+
+    }
+
+
+    // ============================================================
+    // FILTER VALUES SELECTED BY THE USER
+    // ============================================================
+
+    var FILTER_KEYS = [
+        'importer',
+        'branch',
+        'mode',
+        'port',
+        'beNo',
+        'chargeType',
+        'slaBreach',
+        'accountability',
+        'cha',
+        'forwarder',
+        'jobs',
+        'trxDateRange',
+        'trxDateFrom',
+        'trxDateTo'
+    ];
+
+
+    function hasChoice(choices, value) {
+
+        for (var i = 0; i < (choices || []).length; i++) {
+
+            if (choices[i].value === value) {
+
+                return true;
+
+            }
+
+        }
+
+        return false;
+
+    }
+
+
+    // ============================================================
+    // BUILD COMPLETE FILTER PAYLOAD
+    // ============================================================
+
+    function buildFilterPayload(extra) {
+
+        var payload = {
+
+            importer:
+                c.data.importer || '',
+
+            branch:
+                c.data.branch || '',
+
+            mode:
+                c.data.mode || '',
+
+            port:
+                c.data.port || '',
+
+            beNo:
+                c.data.beNo || '',
+
+            chargeType:
+                c.data.chargeType || '',
+
+            slaBreach:
+                c.data.slaBreach || '',
+
+            accountability:
+                c.data.accountability || '',
+
+            // click filters from the report cards (see CLICK FILTER below)
+            cha:
+                c.data.cha || '',
+
+            forwarder:
+                c.data.forwarder || '',
+
+            jobs:
+                c.data.jobs || '',
+
+            trxDateRange:
+                c.data.trxDateRange || '',
+
+            trxDateFrom:
+                toDateString(c.data.trxDateFrom),
+
+            trxDateTo:
+                toDateString(c.data.trxDateTo)
+
+        };
+
+
+        if (extra) {
+
+            angular.extend(
+                payload,
+                extra
+            );
+
+        }
+
+
+        return payload;
+
+    }
+
+
+    // ============================================================
+    // TRANSACTION DATE RANGE CHANGE
+    // ============================================================
+
+    c.onTrxDateRangeChange = function() {
+
+        if (
+            c.data.trxDateRange !==
+            'custom'
+        ) {
+
+            c.data.trxDateFrom = '';
+            c.data.trxDateTo = '';
+
+            c.applyFilters();
+
+        }
+
+    };
+
+
+    // ============================================================
+    // CUSTOM DATE CHANGE
+    // ============================================================
+
+    c.onTrxDatePickerChange = function() {
+
+        if (
+            c.data.trxDateFrom &&
+            c.data.trxDateTo
+        ) {
+
+            c.applyFilters();
+
+        }
+
+    };
+
+
+    // ============================================================
+    // APPLY FILTERS
+    // ============================================================
+
+    c.applyFiltersTimeout = null;
+
+    c.latestRequestId = 0;
+
+
+    c.applyFilters = function() {
+
+        if (
+            c.applyFiltersTimeout
+        ) {
+
+            $timeout.cancel(
+                c.applyFiltersTimeout
+            );
+
+        }
+
+
+        c.applyFiltersTimeout =
+            $timeout(
+                function() {
+
+                    // click-filter chip no longer matches the
+                    // dropdown (changed by hand) -> hide the chip
+                    if (
+                        c.activeGraphFilter &&
+                        c.data[c.activeGraphFilter.key] !== c.activeGraphFilter.value
+                    ) {
+
+                        c.activeGraphFilter = null;
+
+                    }
+
+                    // --------------------------------------------
+                    // ALWAYS BUILD COMPLETE PAYLOAD
+                    // --------------------------------------------
+
+                    var payload =
+                        buildFilterPayload();
+
+
+                    // --------------------------------------------
+                    // REFRESH FILTER WIDGET
+                    // --------------------------------------------
+
+                    var requestId =
+                        ++c.latestRequestId;
+
+
+                    c.server.get(
+                        payload
+                    ).then(
+                        function(response) {
+
+                            // Ignore an older response if a newer
+                            // request has already been sent.
+                            if (requestId !== c.latestRequestId) {
+
+                                return;
+
+                            }
+
+
+                            // Keep what the user has selected/typed.
+                            // The server response must only refresh
+                            // the option lists and KPI values; it must
+                            // not overwrite BE No while the user is
+                            // typing, or turn the date pickers' Date
+                            // values into strings.
+                            var selected = {};
+
+                            FILTER_KEYS.forEach(function(key) {
+
+                                selected[key] = c.data[key];
+
+                            });
+
+
+                            angular.extend(
+                                c.data,
+                                response.data
+                            );
+
+                            angular.extend(
+                                c.data,
+                                selected
+                            );
+
+
+                            // Location / Custom House lists depend on
+                            // the Importer (and Location). If the
+                            // selected value is no longer in its list,
+                            // clear it and refresh again.
+                            var reapply = false;
+
+                            if (
+                                c.data.branch &&
+                                !hasChoice(c.data.branchChoices, c.data.branch)
+                            ) {
+
+                                c.data.branch = '';
+
+                                reapply = true;
+
+                            }
+
+                            if (
+                                c.data.port &&
+                                !hasChoice(c.data.portChoices, c.data.port)
+                            ) {
+
+                                c.data.port = '';
+
+                                reapply = true;
+
+                            }
+
+                            if (reapply) {
+
+                                c.applyFilters();
+
+                            }
+
+                        }
+                    );
+
+
+                    // --------------------------------------------
+                    // SEND TO DASHBOARD WIDGET
+                    // --------------------------------------------
+
+                    $rootScope.$broadcast(
+                        'cycleTimeFilters.changed',
+                        angular.copy(payload)
+                    );
+
+                },
+                400
+            );
+
+    };
+
+
+    // ============================================================
+    // CLEAR FILTER
+    // ============================================================
+
+    c.clearFilter = function() {
+
+        // --------------------------------------------
+        // CLEAR NORMAL FILTERS
+        // --------------------------------------------
+
+        c.data.importer = '';
+
+        c.data.branch = '';
+
+        c.data.mode = '';
+
+        c.data.port = '';
+
+        c.data.beNo = '';
+
+        c.data.chargeType = '';
+
+        c.data.slaBreach = '';
+
+        c.data.accountability = '';
+
+        c.data.cha = '';
+
+        c.data.forwarder = '';
+
+        c.data.jobs = '';
+
+        c.activeGraphFilter = null;
+
+
+        // --------------------------------------------
+        // CLEAR DATE FILTER
+        // --------------------------------------------
+        //
+        // IMPORTANT:
+        //
+        // Empty value means:
+        // 1. Trx Dt field shows its placeholder/name
+        // 2. Dashboard receives empty trxDateRange
+        // 3. All transaction data is displayed
+        //
+        // --------------------------------------------
+
+        c.data.trxDateRange = '';
+
+        c.data.trxDateFrom = '';
+
+        c.data.trxDateTo = '';
+
+
+        // --------------------------------------------
+        // APPLY CLEAR
+        // --------------------------------------------
+
+        c.applyFilters();
+
+    };
+
+
+    // ============================================================
+    // IMPORTER - SEARCHABLE / TYPE-AHEAD
+    // ============================================================
+    //
+    // Same pattern as the Location field below: the model
+    // (c.data.importer) and the c.applyFilters() call are
+    // unchanged - only how the value gets picked (typing + a
+    // filtered suggestion list instead of a native <select>).
+    //
+    // ============================================================
+
+    c.importerSearchText = '';
+
+    c.importerDropdownOpen = false;
+
+
+    function syncImporterSearchText() {
+
+        var matchedLabel = '';
+
+        (c.data.importerChoices || []).forEach(
+            function(item) {
+
+                if (item.value === c.data.importer) {
+
+                    matchedLabel = item.label;
+
+                }
+
+            }
+        );
+
+        c.importerSearchText = matchedLabel;
+
+    }
+
+
+    // Keep the search box text in sync whenever the selected
+    // Importer, or the list of available Importers, changes -
+    // including Clear Filter.
+    $scope.$watch(
+        function() {
+
+            return (
+                (c.data.importer || '') +
+                '|' +
+                ((c.data.importerChoices || []).length)
+            );
+
+        },
+        function() {
+
+            syncImporterSearchText();
+
+        }
+    );
+
+
+    c.getFilteredImporterChoices = function() {
+
+        var choices = c.data.importerChoices || [];
+
+        var query =
+            (c.importerSearchText || '')
+                .toLowerCase()
+                .trim();
+
+
+        if (!query) {
+
+            return choices;
+
+        }
+
+
+        return choices.filter(
+            function(item) {
+
+                return (
+                    (item.label || '')
+                        .toLowerCase()
+                        .indexOf(query) !== -1
+                );
+
+            }
+        );
+
+    };
+
+
+    c.openImporterDropdown = function() {
+
+        c.importerDropdownOpen = true;
+
+    };
+
+
+    c.onImporterSearchInput = function() {
+
+        c.importerDropdownOpen = true;
+
+    };
+
+
+    c.selectImporterChoice = function(item) {
+
+        if (!item) {
+
+            return;
+
+        }
+
+
+        c.data.importer = item.value;
+
+        c.importerSearchText = item.label;
+
+        c.importerDropdownOpen = false;
+
+
+        c.applyFilters();
+
+    };
+
+
+    c.closeImporterDropdownDelayed = function() {
+
+        $timeout(
+            function() {
+
+                c.importerDropdownOpen = false;
+
+
+                // Typed text was cleared without picking a
+                // suggestion - treat that the same as clearing
+                // this one filter.
+                if (
+                    !c.importerSearchText &&
+                    c.data.importer
+                ) {
+
+                    c.data.importer = '';
+
+                    c.applyFilters();
+
+                    return;
+
+                }
+
+
+                // Otherwise restore the text box to whatever is
+                // actually selected (covers an unmatched/partial
+                // search left typed in without a pick).
+                syncImporterSearchText();
+
+            },
+            150
+        );
+
+    };
+
+
+    // ============================================================
+    // LOCATION - SEARCHABLE / TYPE-AHEAD
+    // ============================================================
+    //
+    // The Location field (c.data.branch / c.data.branchChoices)
+    // is the only filter changed by this update. It still uses
+    // the exact same model (c.data.branch) and the exact same
+    // c.applyFilters() call as before - only how the value gets
+    // picked (typing + a filtered suggestion list instead of a
+    // native <select>) is new.
+    //
+    // ============================================================
+
+    c.branchSearchText = '';
+
+    c.branchDropdownOpen = false;
+
+
+    function syncBranchSearchText() {
+
+        var matchedLabel = '';
+
+        (c.data.branchChoices || []).forEach(
+            function(item) {
+
+                if (item.value === c.data.branch) {
+
+                    matchedLabel = item.label;
+
+                }
+
+            }
+        );
+
+        c.branchSearchText = matchedLabel;
+
+    }
+
+
+    // Keep the search box text in sync whenever the selected
+    // Location, or the list of available Locations, changes -
+    // including Clear Filter and the existing "selected value no
+    // longer valid" auto-clear in c.applyFilters() above.
+    $scope.$watch(
+        function() {
+
+            return (
+                (c.data.branch || '') +
+                '|' +
+                ((c.data.branchChoices || []).length)
+            );
+
+        },
+        function() {
+
+            syncBranchSearchText();
+
+        }
+    );
+
+
+    c.getFilteredBranchChoices = function() {
+
+        var choices = c.data.branchChoices || [];
+
+        var query =
+            (c.branchSearchText || '')
+                .toLowerCase()
+                .trim();
+
+
+        if (!query) {
+
+            return choices;
+
+        }
+
+
+        return choices.filter(
+            function(item) {
+
+                return (
+                    (item.label || '')
+                        .toLowerCase()
+                        .indexOf(query) !== -1
+                );
+
+            }
+        );
+
+    };
+
+
+    c.openBranchDropdown = function() {
+
+        c.branchDropdownOpen = true;
+
+    };
+
+
+    c.onBranchSearchInput = function() {
+
+        c.branchDropdownOpen = true;
+
+    };
+
+
+    c.selectBranchChoice = function(item) {
+
+        if (!item) {
+
+            return;
+
+        }
+
+
+        c.data.branch = item.value;
+
+        c.branchSearchText = item.label;
+
+        c.branchDropdownOpen = false;
+
+
+        c.applyFilters();
+
+    };
+
+
+    c.closeBranchDropdownDelayed = function() {
+
+        $timeout(
+            function() {
+
+                c.branchDropdownOpen = false;
+
+
+                // Typed text was cleared without picking a
+                // suggestion - treat that the same as clearing
+                // this one filter.
+                if (
+                    !c.branchSearchText &&
+                    c.data.branch
+                ) {
+
+                    c.data.branch = '';
+
+                    c.applyFilters();
+
+                    return;
+
+                }
+
+
+                // Otherwise restore the text box to whatever is
+                // actually selected (covers an unmatched/partial
+                // search left typed in without a pick).
+                syncBranchSearchText();
+
+            },
+            150
+        );
+
+    };
+
+
+    // ============================================================
+    // CLICK FILTER (same behaviour as the Custom Duty DashBoard)
+    // ============================================================
+    //
+    // Clicking a score card here, or a report-card row in the
+    // embedded Distribution & SLA widget (it sends
+    // 'cycleTimeFilters.select'), filters the whole dashboard by
+    // that value:
+    //   DND Paid card            -> Charge Type = DND
+    //   Late Filing Fee card     -> Charge Type = LFF
+    //   Exposure by acc. tag row -> Importer
+    //   Exposure by branch row   -> Location
+    //   Exposure by CHA row      -> Custom Broker House (cha)
+    //   Exposure by forwarder    -> Forwarder (forwarder)
+    //   Stage histogram bar      -> only the jobs in that bar (jobs)
+    // Clicking the same item again, the x on the chip, or Clear
+    // Filter removes it. Only one click filter at a time.
+    // ============================================================
+
+    c.activeGraphFilter = null;
+
+
+    c.selectGraphFilter = function(key, value, label) {
+
+        if (!key || !value) {
+
+            return;
+
+        }
+
+
+        var active = c.activeGraphFilter;
+
+
+        // same item clicked again -> remove it
+        if (
+            active &&
+            active.key === key &&
+            active.value === value
+        ) {
+
+            c.clearGraphFilter();
+
+            return;
+
+        }
+
+
+        // a different click filter was active -> undo it first
+        if (
+            active &&
+            active.key !== key
+        ) {
+
+            c.data[active.key] = '';
+
+        }
+
+
+        c.data[key] = value;
+
+        c.activeGraphFilter = {
+            key: key,
+            value: value,
+            label: label || value
+        };
+
+
+        c.applyFilters();
+
+    };
+
+
+    c.clearGraphFilter = function() {
+
+        var active = c.activeGraphFilter;
+
+
+        if (active) {
+
+            c.data[active.key] = '';
+
+        }
+
+
+        c.activeGraphFilter = null;
+
+
+        c.applyFilters();
+
+    };
+
+
+    c.isGraphSelected = function(key, value) {
+
+        return !!(
+            c.activeGraphFilter &&
+            c.activeGraphFilter.key === key &&
+            c.activeGraphFilter.value === value
+        );
+
+    };
+
+
+    // report-card clicks from the embedded widgets
+    var graphSelectEvent =
+        $rootScope.$on(
+            'cycleTimeFilters.select',
+            function(event, sel) {
+
+                if (sel) {
+
+                    c.selectGraphFilter(
+                        sel.key,
+                        sel.value,
+                        sel.label
+                    );
+
+                }
+
+            }
+        );
+
+
+    $scope.$on('$destroy', function() {
+
+        if (graphSelectEvent) {
+
+            graphSelectEvent();
+
+        }
+
+    });
+
+
+    // ============================================================
+    // INITIAL FILTER BROADCAST
+    // ============================================================
+    //
+    // Initial state = THIS MONTH.
+    //
+    // Clear Filter later sends an EMPTY trxDateRange.
+    //
+    // ============================================================
+
+    $timeout(
+        function() {
+
+            var initialPayload =
+                buildFilterPayload();
+
+
+            $rootScope.$broadcast(
+                'cycleTimeFilters.changed',
+                angular.copy(initialPayload)
+            );
+
+
+            // Initial load is complete.
+            initialLoad = false;
+
+        },
+        0
+    );
+
+}
+
+]]></client_script>
+        <controller_as>c</controller_as>
+        <css>/* =========================================================  
+   GLOBAL RESET  
+   ========================================================= */  
+  
+* {  
+    box-sizing: border-box !important;  
+}  
+  
+  
+/* =========================================================  
+   HTML / BODY  
+   ========================================================= */  
+  
+html,  
+body {  
+    width: 100% !important;  
+    min-height: 100% !important;  
+  
+    margin: 0 !important;  
+    padding: 0 !important;  
+}  
+  
+body {  
+    background: #ffffff !important;  
+  
+    font-family:  
+        -apple-system,  
+        BlinkMacSystemFont,  
+        "Segoe UI",  
+        Lato,  
+        Roboto,  
+        Helvetica,  
+        Arial,  
+        sans-serif;  
+  
+    color: #667085;  
+  
+    font-size: 14px;  
+  
+    overflow-x: hidden;  
+}  
+  
+  
+/* =========================================================  
+   MAIN DASHBOARD WRAPPER  
+   ========================================================= */  
+  
+.custom-dashboard {  
+    width: 100% !important;  
+    max-width: none !important;  
+  
+    margin: 0 !important;  
+    padding: 0 !important;  
+  
+    min-height: 0 !important;  
+    height: auto !important;  
+  
+    background: transparent !important;  
+  
+    display: flex;  
+    flex-direction: column;  
+  
+    position: static !important;  
+  
+    /* Contain any stray horizontal overflow inside the
+       widget itself rather than letting it drag the
+       whole portal page into a horizontal scroll.
+       Vertical overflow stays visible so dropdown/
+       calendar popovers are never clipped. */  
+    overflow-x: hidden !important;  
+    overflow-y: visible !important;  
+  
+    font-family:  
+        -apple-system,  
+        BlinkMacSystemFont,  
+        "Segoe UI",  
+        Lato,  
+        Roboto,  
+        Helvetica,  
+        Arial,  
+        sans-serif;  
+}  
+  
+  
+/* =========================================================  
+   PAGE HEADING  
+   ========================================================= */  
+  
+.dashboard-page-heading {  
+    width: 100%;  
+  
+    margin: 4px 0 0 0;  
+    padding: 0;  
+}  
+  
+  
+/* =========================================================  
+   PAGE TITLE  
+   ========================================================= */  
+  
+.dashboard-title {  
+    margin: 10px 0 0 0;  
+    padding: 0;  
+  
+    color: #14284B;  
+  
+    font-family:  
+        -apple-system,  
+        BlinkMacSystemFont,  
+        "Segoe UI",  
+        Lato,  
+        Roboto,  
+        Helvetica,  
+        Arial,  
+        sans-serif;  
+  
+    font-size: 24px;  
+  
+    font-weight: 700;  
+  
+    line-height: 30px;  
+}  
+  
+  
+/* =========================================================  
+   HEADER ROW  
+   ========================================================= */  
+  
+.dashboard-header-row {  
+    width: 100%;  
+  
+    display: flex;  
+  
+    align-items: flex-end;  
+  
+    justify-content: space-between;  
+  
+    margin: 5px 0 0 3px;  
+    padding: 0;  
+  
+    min-height: 52px;  
+  
+    border-bottom: 1px solid #d8e0e8;  
+}  
+  
+  
+/* =========================================================  
+   BREADCRUMB  
+   ========================================================= */  
+  
+.dashboard-breadcrumb {  
+    display: flex;  
+  
+    align-items: center;  
+  
+    gap: 7px;  
+  
+    margin: 0;  
+  
+    padding: 0 0 12px 0;  
+  
+    flex: 0 0 auto;  
+  
+    font-family:  
+        -apple-system,  
+        BlinkMacSystemFont,  
+        "Segoe UI",  
+        Lato,  
+        Roboto,  
+        Helvetica,  
+        Arial,  
+        sans-serif;  
+  
+    font-size: 13px;  
+  
+    font-weight: 400;  
+  
+    white-space: nowrap;  
+}  
+  
+  
+/* =========================================================  
+   BREADCRUMB LINK  
+   ========================================================= */  
+  
+.breadcrumb-link {  
+    color: #1769c2;  
+  
+    text-decoration: none;  
+  
+    cursor: pointer;  
+}  
+  
+.breadcrumb-link:hover {  
+    color: #0759ad;  
+  
+    text-decoration: underline;  
+}  
+  
+  
+/* =========================================================  
+   BREADCRUMB SEPARATOR  
+   ========================================================= */  
+  
+.breadcrumb-sep {  
+    color: #98a2b3;  
+  
+    font-size: 15px;  
+}  
+  
+  
+/* =========================================================  
+   CURRENT BREADCRUMB  
+   ========================================================= */  
+  
+.breadcrumb-current {  
+    color: #667085;  
+  
+    font-weight: 400;  
+}  
+  
+  
+/* =========================================================  
+   DASHBOARD TABS  
+   ========================================================= */  
+  
+.dashboard-tabs {  
+    display: flex;  
+  
+    align-items: stretch;  
+  
+    justify-content: flex-end;  
+  
+    margin: 0 0 0 auto;  
+  
+    padding: 0;  
+  
+    border: none;  
+  
+    background: transparent;  
+  
+    flex: 0 0 auto;  
+  
+    font-family:  
+        -apple-system,  
+        BlinkMacSystemFont,  
+        "Segoe UI",  
+        Lato,  
+        Roboto,  
+        Helvetica,  
+        Arial,  
+        sans-serif;  
+}  
+  
+  
+/* =========================================================  
+   INDIVIDUAL TAB  
+   ========================================================= */  
+  
+.dashboard-tab {  
+    position: relative;  
+  
+    height: 52px;  
+  
+    margin: 0;  
+  
+    padding: 0 16px;  
+  
+    border: none;  
+  
+    border-bottom: 3px solid transparent;  
+  
+    background: transparent;  
+  
+    color: #4d5d78;  
+  
+    font-family:  
+        -apple-system,  
+        BlinkMacSystemFont,  
+        "Segoe UI",  
+        Lato,  
+        Roboto,  
+        Helvetica,  
+        Arial,  
+        sans-serif;  
+  
+    font-size: 14px;  
+  
+    font-weight: 600;  
+  
+    line-height: 48px;  
+  
+    white-space: nowrap;  
+  
+    cursor: pointer;  
+  
+    outline: none;  
+  
+    transition:  
+        color 0.15s ease,  
+        background-color 0.15s ease,  
+        border-color 0.15s ease;  
+}  
+  
+  
+/* =========================================================  
+   ACTIVE TAB  
+   ========================================================= */  
+  
+.dashboard-tab.active {  
+    color: #075fb8;  
+  
+    border-bottom-color: #1268c4;  
+  
+    font-weight: 700;  
+  
+    background: transparent;  
+}  
+  
+  
+/* =========================================================  
+   TAB LABEL  
+   ========================================================= */  
+  
+.dashboard-tab-label {  
+    display: inline-block;  
+  
+    height: 100%;  
+  
+    line-height: 48px;  
+}  
+  
+  
+/* =========================================================  
+   TAB FOCUS  
+   ========================================================= */  
+  
+.dashboard-tab:focus,  
+.dashboard-tab:active {  
+    outline: none;  
+  
+    box-shadow: none;  
+}  
+  
+  
+/* =========================================================  
+   FILTER BAR  
+   ========================================================= */  
+  
+.dashboard-filter-bar {  
+    width: 100%;  
+  
+    display: grid;  
+  
+    grid-template-columns:  
+        repeat(5, minmax(0, 1fr));  
+  
+    column-gap: 10px;  
+  
+    row-gap: 10px;  
+  
+    margin: 14px 0 15px 0;  
+  
+    padding: 10px;  
+  
+    background: #ffffff;  
+  
+    border: 1px solid #dfe5ec;  
+  
+    border-radius: 8px;  
+  
+    box-shadow: none;  
+}  
+  
+  
+/* =========================================================  
+   FILTER FIELD  
+   ========================================================= */  
+  
+.top-filter-field {  
+    width: 100%;  
+  
+    min-width: 0;  
+  
+    position: relative;  
+}  
+  
+  
+/* =========================================================  
+   FILTER INPUT / SELECT  
+   ========================================================= */  
+  
+.top-form-control {  
+    width: 100%;  
+  
+    height: 38px;  
+  
+    padding: 6px 12px;  
+  
+    background: #ffffff;  
+  
+    border: 1px solid #cfd6df;  
+  
+    border-radius: 5px;  
+  
+    color: #43536e;  
+  
+    font-family:  
+        -apple-system,  
+        BlinkMacSystemFont,  
+        "Segoe UI",  
+        Lato,  
+        Roboto,  
+        Helvetica,  
+        Arial,  
+        sans-serif;  
+  
+    font-size: 13.5px;  
+  
+    font-weight: 400;  
+  
+    outline: none;  
+  
+    transition:  
+        border-color 0.15s ease,  
+        box-shadow 0.15s ease;  
+}  
+  
+  
+/* =========================================================  
+   FILTER HOVER  
+   ========================================================= */  
+  
+.top-form-control:hover {  
+    border-color: #b8c1cc;  
+}  
+  
+  
+/* =========================================================  
+   FILTER FOCUS  
+   ========================================================= */  
+  
+.top-form-control:focus {  
+    border-color: #2f80ed;  
+  
+    box-shadow:  
+        0 0 0 2px  
+        rgba(47, 128, 237, 0.08);  
+}  
+  
+  
+/* =========================================================  
+   SELECT  
+   ========================================================= */  
+  
+.top-filter-field select.top-form-control {  
+    appearance: auto;  
+  
+    -webkit-appearance: auto;  
+  
+    -moz-appearance: auto;  
+  
+    cursor: pointer;  
+}  
+  
+  
+/* =========================================================  
+   SELECT OPTIONS  
+   ========================================================= */  
+  
+.top-filter-field select.top-form-control option {  
+    background: #ffffff;  
+  
+    color: #344054;  
+  
+    font-family:  
+        -apple-system,  
+        BlinkMacSystemFont,  
+        "Segoe UI",  
+        Lato,  
+        Roboto,  
+        Helvetica,  
+        Arial,  
+        sans-serif;  
+  
+    font-size: 13.5px;  
+}  
+  
+  
+/* =========================================================  
+   PLACEHOLDER  
+   ========================================================= */  
+  
+.top-form-control::placeholder {  
+    color: #98a2b3;  
+  
+    opacity: 1;  
+}  
+  
+  
+/* =========================================================  
+   BE NUMBER INPUT  
+   ========================================================= */  
+  
+.top-filter-field input.be-no-input {  
+    color: #43536e !important;  
+}  
+  
+.top-filter-field input.be-no-input::placeholder {  
+    color: #667085 !important;  
+  
+    opacity: 1;  
+}  
+  
+  
+/* =========================================================  
+   EMPTY FILTER CELL  
+   ========================================================= */  
+  
+.top-filter-empty {  
+    width: 100%;  
+  
+    min-width: 0;  
+}  
+  
+  
+/* =========================================================  
+   CLEAR FILTER WRAPPER  
+   ========================================================= */  
+  
+.top-filter-clear-wrap {  
+    width: 100%;  
+  
+    display: flex;  
+  
+    align-items: center;  
+  
+    justify-content: stretch;  
+}  
+  
+  
+/* =========================================================  
+   CLEAR FILTER BUTTON  
+   ========================================================= */  
+  
+.top-clear-filter-btn {  
+    width: 100%;  
+  
+    height: 38px;  
+  
+    padding: 6px 14px;  
+  
+    background: #1f6feb;  
+  
+    border: 1px solid #1f6feb;  
+  
+    border-radius: 5px;  
+  
+    color: #ffffff;  
+  
+    font-family:  
+        -apple-system,  
+        BlinkMacSystemFont,  
+        "Segoe UI",  
+        Lato,  
+        Roboto,  
+        Helvetica,  
+        Arial,  
+        sans-serif;  
+  
+    font-size: 13.5px;  
+  
+    font-weight: 600;  
+  
+    cursor: pointer;  
+  
+    outline: none;  
+  
+    transition:  
+        background-color 0.15s ease,  
+        border-color 0.15s ease;  
+}  
+  
+.top-clear-filter-btn:hover {  
+    background: #175dcc;  
+  
+    border-color: #175dcc;  
+}  
+  
+.top-clear-filter-btn:active {  
+    background: #1457bd;  
+  
+    border-color: #1457bd;  
+}  
+  
+  
+/* =========================================================  
+   DATE FILTER GROUP  
+   ========================================================= */  
+  
+.date-filter-group {  
+    position: relative;  
+  
+    display: flex;  
+  
+    flex-direction: column;  
+}  
+  
+  
+/* =========================================================  
+   CALENDAR CONTAINER  
+   ========================================================= */  
+  
+.calendar-container {
+    position: absolute;
+
+    top: calc(100% + 4px);
+
+    left: 0;
+
+    margin: 0;
+
+    background: #ffffff;
+
+    padding: 8px 12px;
+
+    border: 1px solid #dfe5ec;
+
+    border-radius: 5px;
+
+    box-shadow:
+        0 4px 12px
+        rgba(0, 0, 0, 0.15);
+
+    z-index: 1000;
+
+    white-space: nowrap;
+}
+
+
+/* =========================================================
+   LOCATION - SEARCHABLE / TYPE-AHEAD DROPDOWN
+   Only the Location filter field changes. Everything else in
+   this file is untouched.
+   ========================================================= */
+
+.location-filter-field {
+    position: relative;
+}
+
+/* Keep the same dropdown arrow the native &amp;lt;select&gt; used to
+   show, since this field is now a text input. Font, color,
+   border, background, placeholder and focus ring all come
+   from the shared .top-form-control class, unchanged. */
+.location-filter-field input.top-form-control {
+    padding-right: 30px;
+
+    cursor: pointer;
+}
+
+/* The other fields' "Field (n)" text is a &amp;lt;select&gt;'s disabled
+   option, which renders in the normal option color (#344054),
+   not a lighter placeholder gray. Match that here so Location
+   doesn't look faded next to Importer / Mode / Custom House. */
+.location-filter-field input.top-form-control::placeholder {
+    color: #344054;
+
+    opacity: 1;
+}
+
+.location-filter-field::after {
+    content: "";
+
+    position: absolute;
+
+    top: 50%;
+    right: 12px;
+
+    width: 10px;
+    height: 6px;
+
+    margin-top: -3px;
+
+    pointer-events: none;
+
+    background-repeat: no-repeat;
+    background-size: contain;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23667085' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.location-dropdown {
+    position: absolute;
+
+    /* Flush under the input, same as a native &amp;lt;select&gt; popup -
+       no visible gap, no rounded "card" look. */
+    top: 100%;
+
+    left: 0;
+    right: 0;
+
+    margin: 0;
+
+    padding: 0;
+
+    list-style: none;
+
+    background: #ffffff;
+
+    /* Match the browser's own native &amp;lt;select&gt; popup border. */
+    border: 1px solid #000000;
+
+    border-top: none;
+
+    border-radius: 0;
+
+    box-shadow:
+        0 2px 6px
+        rgba(0, 0, 0, 0.1);
+
+    z-index: 1000;
+
+    max-height: 220px;
+
+    overflow-y: auto;
+}
+
+.location-dropdown li {
+    padding: 6px 12px;
+
+    background: #ffffff;
+
+    color: #344054;
+
+    font-family:
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        Lato,
+        Roboto,
+        Helvetica,
+        Arial,
+        sans-serif;
+
+    font-size: 13.5px;
+
+    cursor: pointer;
+
+    white-space: nowrap;
+
+    overflow: hidden;
+
+    text-overflow: ellipsis;
+}
+
+.location-dropdown li:hover {
+    background: #2f80ed;
+
+    color: #ffffff;
+}
+
+
+/* =========================================================
+   DATE ROW
+   ========================================================= */
+  
+.date-row {  
+    display: flex !important;  
+  
+    flex-direction: row !important;  
+  
+    flex-wrap: nowrap !important;  
+  
+    align-items: center;  
+  
+    gap: 10px;  
+}  
+  
+  
+/* =========================================================  
+   DATE FIELD  
+   ========================================================= */  
+  
+.date-field {  
+    display: flex !important;  
+  
+    flex-direction: row !important;  
+  
+    align-items: center;  
+  
+    gap: 5px;  
+}  
+  
+.date-field label {  
+    margin: 0 !important;  
+  
+    white-space: nowrap;  
+  
+    font-weight: 400;  
+  
+    font-size: 11px;  
+  
+    color: #6c7a8e;  
+}  
+  
+  
+/* =========================================================  
+   DATE INPUT  
+   ========================================================= */  
+  
+.date-field input.filter-date {  
+    width: auto;  
+  
+    height: 30px;  
+  
+    padding: 4px 6px;  
+  
+    font-size: 12px;  
+}  
+  
+  
+/* =========================================================  
+   KPI ROW  
+   ========================================================= */  
+  
+.kpi-row {  
+    width: 100%;  
+  
+    display: grid;  
+  
+    grid-template-columns:  
+        repeat(5, minmax(0, 1fr));  
+  
+    gap: 8px;  
+  
+    margin: 0 0 5px 0;  
+  
+    padding: 0;  
+  
+    background: transparent;  
+}  
+  
+  
+/* =========================================================  
+   KPI CARD  
+   ========================================================= */  
+  
+.kpi-card {
+    position: relative;
+
+    min-width: 0;
+
+    min-height: 95px;
+
+    height: 95px;
+
+    padding: 10px 14px 8px;
+
+    background: #ffffff;
+
+    border: 1px solid #cfd8e2;
+
+    border-left: 4px solid;
+  
+    border-top-width: 1px;
+
+    border-radius: 4px;
+
+    box-shadow:
+        0 0 0 1px rgba(207, 216, 226, 0.30),
+        0 1px 2px rgba(38, 55, 74, 0.05);
+
+    overflow: hidden;
+}
+
+
+/* =========================================================
+   KPI ACCENT COLORS
+   (3px/4px TOP border line, matching the reference
+   "Controllability inference" cards - no left bar.)
+   ========================================================= */
+
+.kpi-duty {
+    border-left-color: #1769c2;
+}
+
+.kpi-assessable {
+    border-left-color: #f59e0b;
+}
+
+.kpi-dnd {
+    border-left-color: #16a34a;
+}
+
+.kpi-late-fee {
+    border-left-color: #7c3aed;
+}
+
+.kpi-shipments {
+    border-left-color: #64748b;
+}
+
+
+/* =========================================================
+   KPI INFORMATION
+   Plain top-to-bottom stack, left-aligned, same structure
+   as the reference cards (label / value / small subtext).
+   ========================================================= */
+
+.kpi-info {
+    width: 100%;
+
+    height: 100%;
+
+    min-width: 0;
+
+    display: flex;
+
+    flex-direction: column;
+
+    justify-content: flex-start;
+
+    align-items: flex-start;
+
+    text-align: left;
+}
+
+
+/* =========================================================
+   KPI LABEL
+   ========================================================= */
+
+.kpi-label {
+    width: 100%;
+
+    margin: 0 0 7px 0;
+
+    padding: 0;
+
+    color: #30465a;
+
+    font-size: 15px;
+
+    font-weight: 600;
+
+    line-height: 18px;
+
+    letter-spacing: 0;
+
+    text-transform: none;
+
+    white-space: nowrap;
+
+    overflow: hidden;
+
+    text-overflow: ellipsis;
+
+    text-align: left;
+}
+
+
+/* =========================================================
+   FULL RUPEE TOTAL
+   ========================================================= */
+
+.kpi-total-rupees {
+    width: 100%;
+
+    margin: 0;
+
+    padding: 0;
+
+    color: #293f54;
+
+    font-size: 19px;
+
+    font-weight: 500;
+
+    line-height: 23px;
+
+    white-space: nowrap;
+
+    overflow: hidden;
+
+    text-overflow: ellipsis;
+
+    text-align: center;
+}
+
+
+/* =========================================================
+   DUTY / ASSESSABLE CR + M ROW
+   ========================================================= */
+
+.kpi-unit-row {
+    width: 100%;
+
+    display: flex;
+
+    align-items: center;
+
+    justify-content: center;
+
+    flex-wrap: nowrap;
+
+    gap: 9px;
+
+    margin: 3px 0 0 0;
+
+    padding: 0;
+
+    white-space: nowrap;
+
+    text-align: center;
+}
+
+
+/* =========================================================
+   CRORES / MILLIONS
+   ========================================================= */
+
+.kpi-unit-value {
+    display: inline-block;
+
+    flex: 0 0 auto;
+
+    padding: 0;
+
+    color: #8997a7;
+
+    font-family:
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        Lato,
+        Roboto,
+        Helvetica,
+        Arial,
+        sans-serif;
+
+    font-size: 14px;
+
+    font-weight: 400;
+
+    line-height: 16px;
+
+    letter-spacing: 0;
+
+    white-space: nowrap;
+
+    overflow: visible;
+
+    text-overflow: clip;
+
+    text-align: center;
+}
+
+
+/* =========================================================
+   NORMAL KPI VALUE
+   (Shipments card - same look as the rupee total above,
+   just no currency subtext beneath it.)
+   ========================================================= */
+
+.kpi-value {
+    width: 100%;
+
+    margin: 0;
+
+    padding: 0;
+
+    color: #293f54;
+
+    font-size: 19px;
+
+    font-weight: 500;
+
+    line-height: 23px;
+
+    white-space: nowrap;
+
+    overflow: hidden;
+
+    text-overflow: ellipsis;
+
+    text-align: center;
+}
+
+
+/* =========================================================
+   KPI HOVER (disabled - no hover effect on these cards)
+   ========================================================= */
+  
+  
+/* =========================================================  
+   EMBEDDED DASHBOARD CONTENT  
+   ========================================================= */  
+  
+.cycle-time-dashboard-content {  
+    width: 100% !important;  
+  
+    max-width: 100% !important;  
+  
+    margin: 0 !important;  
+  
+    padding: 0 !important;  
+  
+    background: transparent !important;  
+  
+    box-sizing: border-box !important;  
+}  
+  
+  
+/* =========================================================  
+   DASHBOARD TAB CONTENT  
+   ========================================================= */  
+  
+.dashboard-tab-content {  
+    width: 100% !important;  
+  
+    max-width: 100% !important;  
+  
+    margin: 0 !important;  
+  
+    padding: 0 !important;  
+  
+    background: transparent !important;  
+  
+    box-sizing: border-box !important;  
+}  
+  
+  
+/* =========================================================  
+   SERVICENOW EMBEDDED WIDGET  
+   ========================================================= */  
+  
+.dashboard-tab-content &gt; sp-widget {  
+    display: block !important;  
+  
+    width: 100% !important;  
+  
+    max-width: 100% !important;  
+  
+    margin: 0 !important;  
+  
+    padding: 0 !important;  
+  
+    box-sizing: border-box !important;  
+  
+    /* Safety net: if the embedded gauge-row or the
+       Stage Cycle Time Detail table is ever wider than
+       this box (e.g. many stage columns), let IT scroll
+       horizontally within its own bounds instead of
+       forcing the whole dashboard/page to scroll. */  
+    overflow-x: auto !important;  
+}  
+  
+  
+/* =========================================================  
+   REMOVE DEFAULT PANEL SPACING  
+   ========================================================= */  
+  
+.dashboard-tab-content .panel {  
+    margin-top: 0 !important;  
+  
+    margin-bottom: 0 !important;  
+  
+    border: none !important;  
+  
+    box-shadow: none !important;  
+}  
+  
+  
+/* =========================================================  
+   REMOVE DEFAULT WIDGET CONTENT SPACING  
+   ========================================================= */  
+  
+.dashboard-tab-content .widget-content {  
+    margin: 0 !important;  
+  
+    padding: 0 !important;  
+}  
+  
+  
+/* =========================================================  
+   RESPONSIVE - 1200px  
+   ========================================================= */  
+  
+@media (max-width: 1200px) {  
+  
+    .dashboard-filter-bar {  
+        grid-template-columns:  
+            repeat(3, minmax(0, 1fr));  
+    }  
+  
+    .kpi-row {  
+        grid-template-columns:  
+            repeat(3, minmax(0, 1fr));  
+    }  
+}  
+  
+  
+/* =========================================================  
+   RESPONSIVE - 800px  
+   ========================================================= */  
+  
+@media (max-width: 800px) {  
+  
+    .dashboard-header-row {  
+        align-items: flex-start;  
+  
+        flex-direction: column;  
+  
+        gap: 4px;  
+    }  
+  
+    .dashboard-breadcrumb {  
+        padding-bottom: 0;  
+    }  
+  
+    .dashboard-tabs {  
+        width: 100%;  
+  
+        justify-content: flex-start;  
+    }  
+  
+    .dashboard-filter-bar {  
+        grid-template-columns:  
+            repeat(2, minmax(0, 1fr));  
+    }  
+  
+    .kpi-row {  
+        grid-template-columns:  
+            repeat(2, minmax(0, 1fr));  
+    }  
+  
+    .dashboard-tab {  
+        padding: 0 16px;  
+  
+        font-size: 15px;  
+    }  
+  
+    .kpi-unit-row {
+        gap: 12px;
+
+        justify-content: center;
+    }
+
+    .kpi-unit-value {
+        font-size: 14px;
+
+        line-height: 19px;
+
+        text-align: center;
+    }
+
+    .kpi-info {
+        text-align: left;
+    }
+
+    .kpi-label {
+        text-align: left;
+    }
+
+    .kpi-total-rupees,
+    .kpi-value {
+        text-align: left;
+    }
+}
+  
+  
+/* =========================================================  
+   RESPONSIVE - 500px  
+   ========================================================= */  
+  
+@media (max-width: 500px) {  
+  
+    .dashboard-filter-bar {  
+        grid-template-columns: 1fr;  
+  
+        gap: 8px;  
+  
+        padding: 8px;  
+    }  
+  
+    .kpi-row {  
+        grid-template-columns: 1fr;  
+  
+        gap: 8px;  
+    }  
+  
+    .kpi-card {  
+        min-height: 95px;  
+  
+        height: 95px;  
+  
+        padding: 10px 16px;  
+    }  
+  
+    .kpi-label {  
+        font-size: 14px;  
+  
+        line-height: 19px;  
+    }  
+  
+    .kpi-total-rupees {
+        font-size: 18px;
+
+        line-height: 23px;
+
+        text-align: left;
+    }
+
+    .kpi-unit-row {
+        gap: 12px;
+
+        justify-content: center;
+    }
+
+    .kpi-unit-value {
+        font-size: 14px;
+
+        line-height: 19px;
+
+        text-align: center;
+    }
+
+    .dashboard-tab {
+        height: 46px;
+  
+        padding: 0 12px;  
+  
+        font-size: 14px;  
+  
+        line-height: 42px;  
+    }  
+  
+    .dashboard-tab-label {  
+        line-height: 42px;  
+    }  
+  
+    .calendar-container {  
+        left: auto;  
+  
+        right: 0;  
+    }  
+}  
+  
+  
+/* =========================================================  
+   FULL AVAILABLE SCREEN WIDTH  
+   (breakout hack removed -- its magic numbers didn't match
+   this portal's real padding, which was clipping the left
+   edge under the sidebar while leaving a gap on the right.
+   Plain 100% keeps this widget flush with its container and
+   with the embedded gauge/table widget below it.)
+   ========================================================= */  
+  
+.custom-dashboard {  
+    width: 100% !important;  
+    max-width: 100% !important;  
+  
+    margin-left: 0 !important;  
+    margin-right: 0 !important;  
+  
+    padding-left: 0 !important;  
+    padding-right: 0 !important;  
+  
+    box-sizing: border-box !important;  
+}  
+  
+  
+/* =========================================================  
+   DASHBOARD CONTENT  
+   ========================================================= */  
+  
+.custom-dashboard .dashboard-content,  
+.custom-dashboard .cycle-time-dashboard-content,  
+.custom-dashboard .dashboard-tab-content {  
+    width: 100% !important;  
+    max-width: none !important;  
+  
+    margin-left: 0 !important;  
+    margin-right: 0 !important;  
+  
+    padding-left: 0 !important;  
+    padding-right: 0 !important;  
+  
+    box-sizing: border-box !important;  
+}  
+  
+  
+/* =========================================================  
+   FILTER BAR  
+   FLUSH WITH DASHBOARD CONTENT
+   (do NOT re-breakout -- .custom-dashboard already escapes
+   the portal's padding once; doing it again here was
+   over-stretching the bar past the viewport edge)
+   ========================================================= */  
+  
+.custom-dashboard .dashboard-filter-bar {  
+    width: 100% !important;  
+    max-width: 100% !important;  
+  
+    margin-left: 0 !important;  
+    margin-right: 0 !important;  
+  
+    box-sizing: border-box !important;  
+}  
+  
+  
+/* =========================================================  
+   KPI ROW  
+   FLUSH WITH DASHBOARD CONTENT
+   (same over-stretch bug as the filter bar above --
+   removed the duplicate breakout)
+   ========================================================= */  
+  
+.custom-dashboard .kpi-row {  
+    width: 100% !important;  
+    max-width: 100% !important;  
+  
+    margin-left: 0 !important;  
+    margin-right: 0 !important;  
+  
+    box-sizing: border-box !important;  
+}  
+  
+  
+/* =========================================================  
+   EMBEDDED SERVICENOW WIDGET  
+   ========================================================= */  
+  
+.custom-dashboard .dashboard-tab-content &gt; sp-widget {  
+    display: block !important;  
+  
+    width: 100% !important;  
+    max-width: 100% !important;  
+  
+    margin: 0 !important;  
+    padding: 0 !important;  
+  
+    box-sizing: border-box !important;  
+  
+    overflow-x: auto !important;  
+}  
+  
+  
+/* =========================================================  
+   SERVICENOW PANEL / WIDGET WRAPPERS  
+   ========================================================= */  
+  
+.custom-dashboard .panel,  
+.custom-dashboard .panel-body,  
+.custom-dashboard .widget-content {  
+    width: 100% !important;  
+    max-width: none !important;  
+  
+    margin-left: 0 !important;  
+    margin-right: 0 !important;  
+  
+    box-sizing: border-box !important;  
+}  
+  
+  
+/* =========================================================  
+   BOOTSTRAP CONTAINER WRAPPERS  
+   ========================================================= */  
+  
+.custom-dashboard .container,  
+.custom-dashboard .container-fluid {  
+    width: 100% !important;  
+    max-width: none !important;  
+  
+    margin-left: 0 !important;  
+    margin-right: 0 !important;  
+  
+    padding-left: 0 !important;  
+    padding-right: 0 !important;  
+  
+    box-sizing: border-box !important;  
+}  
+  
+  
+/* =========================================================  
+   PREVENT HORIZONTAL PAGE SCROLL  
+   ========================================================= */  
+  
+html,  
+body {  
+    max-width: 100% !important;  
+    overflow-x: hidden !important;  
+}
+
+
+/* =========================================================
+   CLICK FILTER (same look as the Custom Duty DashBoard)
+   ========================================================= */
+
+.top-active-filter {
+    grid-column: 1 / -1;
+
+    display: flex;
+    align-items: center;
+
+    gap: 5px;
+
+    min-width: 0;
+
+    margin: 0;
+
+    padding: 4px 7px;
+
+    background: #f5f9ff;
+
+    border: 1px solid #d8e7ff;
+    border-radius: 4px;
+}
+
+.top-active-filter-label {
+    color: #6C7A8E;
+
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.top-active-filter-value {
+    min-width: 0;
+
+    color: #0B5FBA;
+
+    font-size: 12px;
+    font-weight: 700;
+
+    white-space: nowrap;
+
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.top-remove-filter {
+    width: 18px;
+    height: 18px;
+
+    margin-left: auto;
+
+    padding: 0;
+
+    border: none;
+
+    background: transparent;
+
+    color: #667085;
+
+    font-size: 15px;
+    line-height: 18px;
+
+    cursor: pointer;
+}
+
+.top-remove-filter:hover {
+    color: #d92d20;
+}
+
+.kpi-card.kpi-clickable {
+    cursor: pointer;
+}
+
+.kpi-card.kpi-clickable:hover {
+    background: #f7faff;
+}
+
+.kpi-card.kpi-selected {
+    background: #eef5ff;
+
+    box-shadow:
+        0 0 0 2px #2f80ed;
+}
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>cycle_time_filters</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Cycle Time Filters</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,snc_internal,x_satr_project_a_0.agent,x_satr_project_a_0.special agent,x_satr_project_a_0.tenant_admin,x_satr_project_a_0.admin,x_satr_project_a_0.KAM,x_satr_project_a_0.Customer Support</roles>
+        <script><![CDATA[(function() {
+
+    var initialLoad = !input;
+
+    input = input || {};
+
+
+    // ============================================================
+    // DEFAULT TRX DATE
+    // ============================================================
+
+    if (initialLoad) {
+
+        input.trxDateRange = 'this_month';
+
+        input.trxDateFrom = '';
+
+        input.trxDateTo = '';
+
+    }
+
+
+    // ============================================================
+    // SEND CURRENT FILTER VALUES TO CLIENT
+    // ============================================================
+
+    data.importer =
+        input.importer || '';
+
+    data.branch =
+        input.branch || '';
+
+    data.mode =
+        input.mode || '';
+
+    data.port =
+        input.port || '';
+
+    data.beNo =
+        input.beNo || '';
+
+    data.chargeType =
+        input.chargeType || '';
+
+    data.slaBreach =
+        input.slaBreach || '';
+
+    data.accountability =
+        input.accountability || '';
+
+    data.cha =
+        input.cha || '';
+
+    data.forwarder =
+        input.forwarder || '';
+
+    data.jobs =
+        input.jobs || '';
+
+
+    data.trxDateRange =
+        (typeof input.trxDateRange !== 'undefined' &&
+         input.trxDateRange !== null)
+            ? input.trxDateRange
+            : 'this_month';
+
+    data.trxDateFrom =
+        input.trxDateFrom || '';
+
+    data.trxDateTo =
+        input.trxDateTo || '';
+
+
+    // ============================================================
+    // EMBEDDED DASHBOARDS
+    // ============================================================
+
+    if (initialLoad) {
+
+        data.cycleTimeDashboard =
+            $sp.getWidget(
+                '6942fc442b93075035c0fedfce91bff8'
+            );
+
+        data.distributionSlaDashboard =
+            $sp.getWidget(
+                'd17cff4893ef8310a36507dbd7373c17'
+            );
+
+        data.controllabilityDashboard =
+            $sp.getWidget(
+                '49d3b7d393af0b10a36507dbd7373cdd'
+            );
+
+    }
+
+
+    // ============================================================
+    // CHOICE ARRAYS
+    // ============================================================
+
+    data.importerChoices = [];
+
+    data.branchChoices = [];
+
+    data.modeChoices = [];
+
+    data.portChoices = [];
+
+    data.chargeTypeChoices = [];
+
+    data.accountabilityChoices = [];
+
+
+    data.importerCount = 0;
+
+    data.branchCount = 0;
+
+    data.modeCount = 0;
+
+    data.portCount = 0;
+
+
+    // ============================================================
+    // TABLE / FIELD CONSTANTS
+    // ============================================================
+
+    var TRANSACTION_TABLE =
+        'x_satr_project_a_0_transaction';
+
+    var ORGANIZATION_FIELD =
+        'organization_name';
+
+    var MODE_FIELD =
+        'x_satr_project_a_0_mode_of_transport_air_sea';
+
+    var PORT_FIELD =
+        'x_satr_project_a_0_ice_gate_location';
+
+    var IMPORTER_FIELD =
+        'x_satr_project_a_0_importer_name';
+
+    // click filters from the report cards
+    var CHA_FIELD =
+        'x_satr_project_a_0_cha_name';
+
+    var FORWARDER_FIELD =
+        'forwarder_details';
+
+    var BE_NUMBER_FIELD =
+        'be_number';
+
+
+    var BRANCH_TABLE =
+        'x_satr_project_a_0_branches';
+
+    // Transaction.x_satr_project_a_0_ice_gate_location is a
+    // REFERENCE to u_customs_port (not a choice field), so there
+    // are no sys_choice rows for it.
+    var CUSTOM_HOUSE_TABLE =
+        'u_customs_port';
+
+
+    var TOTAL_DUTY_FIELD =
+        'total_duty';
+
+    var TOTAL_ASSESSABLE_VALUE_FIELD =
+        'total_assessable_value';
+
+    var LATE_FILING_FEE_FIELD =
+        'late_filing_fee';
+
+    var DEMURRAGE_FIELD =
+        'demurrage';
+
+    var DETENTION_FIELD =
+        'detention';
+
+
+    var STAGE_REMARKS_TABLE =
+        'u_stage_remarks';
+
+    var ACCOUNTABILITY_OWNER_FIELD =
+        'u_accountability_owner';
+
+    var ACCOUNTABILITY_DICTIONARY_ID =
+        '00d2656993a30f10a36507dbd7373ca4';
+
+
+    // ============================================================
+    // LOGGED-IN USER BRANCHES + ORGANIZATIONS
+    // ============================================================
+    //
+    // Same source as the Deferment Ledger / Charge Analysis
+    // widget: the logged-in user's own sys_user.u_branches and
+    // sys_user.u_organization list fields.
+    //
+    // ============================================================
+
+    var userGR =
+        new GlideRecord('sys_user');
+
+    var rawUserBranches = '';
+
+    var rawUserOrganizations = '';
+
+    if (userGR.get(gs.getUserID())) {
+
+        rawUserBranches =
+            userGR.getValue('u_branches') || '';
+
+        rawUserOrganizations =
+            userGR.getValue('u_organization') || '';
+
+    }
+
+
+    // Split a list field value, trim spaces, drop blanks/duplicates.
+    function cleanIdList(value) {
+
+        var ids = [];
+
+        var seenIds = {};
+
+        var parts = (value || '').split(',');
+
+        for (var i = 0; i < parts.length; i++) {
+
+            var id =
+                (parts[i] || '').replace(/^\s+|\s+$/g, '');
+
+            if (id && !seenIds[id]) {
+
+                seenIds[id] = true;
+
+                ids.push(id);
+
+            }
+
+        }
+
+        return ids;
+
+    }
+
+
+    var userBranchIds =
+        cleanIdList(rawUserBranches);
+
+    // Clean comma-separated branch sys_ids
+    var userBranches =
+        userBranchIds.join(',');
+
+    var userOrganizationIds =
+        cleanIdList(rawUserOrganizations);
+
+
+    function getDictionaryReferenceTable(table, element) {
+
+        var dictGR =
+            new GlideRecord('sys_dictionary');
+
+        dictGR.addQuery('name', table);
+
+        dictGR.addQuery('element', element);
+
+        dictGR.query();
+
+        if (dictGR.next()) {
+
+            return dictGR.getValue('reference') || '';
+
+        }
+
+        return '';
+
+    }
+
+
+    // ============================================================
+    // DATE RANGE HELPER
+    // ============================================================
+
+    function getDateRangeFilter(range) {
+
+        switch (range) {
+
+            case 'today':
+
+                return 'sys_created_onONToday' +
+                    '@javascript:gs.beginningOfToday()' +
+                    '@javascript:gs.endOfToday()';
+
+
+            case 'yesterday':
+
+                return 'sys_created_onONYesterday' +
+                    '@javascript:gs.beginningOfYesterday()' +
+                    '@javascript:gs.endOfYesterday()';
+
+
+            case 'this_week':
+
+                return 'sys_created_onONThis week' +
+                    '@javascript:gs.beginningOfThisWeek()' +
+                    '@javascript:gs.endOfThisWeek()';
+
+
+            case 'last_week':
+
+                return 'sys_created_onONLast week' +
+                    '@javascript:gs.beginningOfLastWeek()' +
+                    '@javascript:gs.endOfLastWeek()';
+
+
+            case 'this_month':
+
+                return 'sys_created_onONThis month' +
+                    '@javascript:gs.beginningOfThisMonth()' +
+                    '@javascript:gs.endOfThisMonth()';
+
+
+            case 'last_month':
+
+                return 'sys_created_onONLast month' +
+                    '@javascript:gs.beginningOfLastMonth()' +
+                    '@javascript:gs.endOfLastMonth()';
+
+
+            case 'last_3_months':
+
+                return 'sys_created_onONLast 3 months' +
+                    '@javascript:gs.beginningOfLast3Months()' +
+                    '@javascript:gs.endOfLast3Months()';
+
+
+            default:
+
+                return '';
+
+        }
+
+    }
+
+
+    // ============================================================
+    // GET SYSTEM CHOICES
+    // ============================================================
+
+    function getSysChoices(table, element) {
+
+        var result = [];
+
+        var choiceGR =
+            new GlideRecord('sys_choice');
+
+        choiceGR.addQuery(
+            'name',
+            table
+        );
+
+        choiceGR.addQuery(
+            'element',
+            element
+        );
+
+        choiceGR.addQuery(
+            'inactive',
+            false
+        );
+
+        choiceGR.orderBy('sequence');
+
+        choiceGR.orderBy('label');
+
+        choiceGR.query();
+
+        while (choiceGR.next()) {
+
+            result.push({
+
+                value:
+                    choiceGR.getValue('value'),
+
+                label:
+                    choiceGR.getValue('label')
+
+            });
+
+        }
+
+        return result;
+
+    }
+
+
+    // ============================================================
+    // BRANCH ALIAS CHOICES
+    // ============================================================
+
+    function getBranchAliasChoices() {
+
+        var result = [];
+
+        if (!userBranches) {
+
+            return result;
+
+        }
+
+
+        var seen = {};
+
+        // --------------------------------------------------------
+        // IMPORTER SELECTED -> only that importer's Locations
+        // (the branches on its active transactions, within the
+        // logged-in user's own branches)
+        // --------------------------------------------------------
+
+        var branchIds = userBranches;
+
+        if (input.importer) {
+
+            var importerBranchIds = [];
+
+            var seenBranch = {};
+
+            var ibGR =
+                new GlideAggregate(
+                    TRANSACTION_TABLE
+                );
+
+            ibGR.addQuery('active', true);
+
+            ibGR.addQuery(
+                IMPORTER_FIELD,
+                'IN',
+                userBranches
+            );
+
+            ibGR.addQuery(
+                ORGANIZATION_FIELD,
+                input.importer
+            );
+
+            ibGR.addNotNullQuery(
+                IMPORTER_FIELD
+            );
+
+            ibGR.groupBy(
+                IMPORTER_FIELD
+            );
+
+            ibGR.query();
+
+            while (ibGR.next()) {
+
+                var bId =
+                    ibGR.getValue(
+                        IMPORTER_FIELD
+                    );
+
+                if (bId && !seenBranch[bId]) {
+
+                    seenBranch[bId] = true;
+
+                    importerBranchIds.push(bId);
+
+                }
+
+            }
+
+            if (importerBranchIds.length === 0) {
+
+                return result;
+
+            }
+
+            branchIds =
+                importerBranchIds.join(',');
+
+        }
+
+
+        // The logged-in user's own branches (sys_user.u_branches),
+        // narrowed to the selected Importer's branches above.
+        var branchGR =
+            new GlideRecord(
+                BRANCH_TABLE
+            );
+
+        branchGR.addQuery(
+            'sys_id',
+            'IN',
+            branchIds
+        );
+
+        branchGR.orderBy('branch_name');
+
+        branchGR.query();
+
+        while (branchGR.next()) {
+
+            var sysId =
+                branchGR.getUniqueValue();
+
+            if (seen[sysId]) {
+
+                continue;
+
+            }
+
+            seen[sysId] = true;
+
+
+            var alias =
+                branchGR.getValue(
+                    'branch_alias'
+                ) || '';
+
+            var branchName =
+                branchGR.getValue(
+                    'branch_name'
+                ) || '';
+
+
+            var label = '';
+
+
+            if (alias && branchName) {
+
+                label =
+                    alias +
+                    ' - ' +
+                    branchName;
+
+            } else if (branchName) {
+
+                label =
+                    branchName;
+
+            } else {
+
+                label =
+                    alias;
+
+            }
+
+
+            result.push({
+
+                value: sysId,
+
+                label: label
+
+            });
+
+        }
+
+
+        result.sort(function(a, b) {
+
+            return a.label
+                .toLowerCase()
+                .localeCompare(
+                    b.label.toLowerCase()
+                );
+
+        });
+
+
+        return result;
+
+    }
+
+
+    // ============================================================
+    // ACCOUNTABILITY DICTIONARY SOURCES
+    // ============================================================
+
+    function getAccountabilityDictionarySources() {
+
+        var result = [];
+
+        var dictGR =
+            new GlideRecord('sys_dictionary');
+
+        if (
+            dictGR.get(
+                ACCOUNTABILITY_DICTIONARY_ID
+            )
+        ) {
+
+            var choiceTable =
+                dictGR.getValue(
+                    'choice_table'
+                );
+
+            var referenceTable =
+                dictGR.getValue(
+                    'reference'
+                );
+
+
+            if (choiceTable) {
+
+                result.push({
+
+                    type: 'choice',
+
+                    table: choiceTable
+
+                });
+
+            }
+
+
+            if (referenceTable) {
+
+                result.push({
+
+                    type: 'reference',
+
+                    table: referenceTable
+
+                });
+
+            }
+
+        }
+
+        return result;
+
+    }
+
+
+    // ============================================================
+    // ACCOUNTABILITY CHOICES
+    // ============================================================
+
+    function getAccountabilityChoiceList() {
+
+        var result = [];
+
+        var seen = {};
+
+        var sources =
+            getAccountabilityDictionarySources();
+
+
+        for (
+            var i = 0;
+            i < sources.length;
+            i++
+        ) {
+
+            var source =
+                sources[i];
+
+
+            if (source.type === 'choice') {
+
+                var choiceGR =
+                    new GlideRecord(
+                        'sys_choice'
+                    );
+
+                choiceGR.addQuery(
+                    'name',
+                    source.table
+                );
+
+                choiceGR.addQuery(
+                    'inactive',
+                    false
+                );
+
+                choiceGR.orderBy('sequence');
+
+                choiceGR.orderBy('label');
+
+                choiceGR.query();
+
+
+                while (choiceGR.next()) {
+
+                    var choiceValue =
+                        choiceGR.getValue(
+                            'value'
+                        );
+
+                    var choiceLabel =
+                        choiceGR.getValue(
+                            'label'
+                        );
+
+
+                    if (
+                        choiceValue &&
+                        !seen[choiceValue]
+                    ) {
+
+                        seen[choiceValue] = true;
+
+                        result.push({
+
+                            value:
+                                choiceValue,
+
+                            label:
+                                choiceLabel
+
+                        });
+
+                    }
+
+                }
+
+            }
+
+
+            if (source.type === 'reference') {
+
+                var refGR =
+                    new GlideRecord(
+                        source.table
+                    );
+
+
+                if (
+                    refGR.isValid()
+                ) {
+
+                    refGR.addActiveQuery();
+
+                    refGR.orderBy('name');
+
+                    refGR.query();
+
+
+                    while (
+                        refGR.next()
+                    ) {
+
+                        var refValue =
+                            refGR.getUniqueValue();
+
+                        var refLabel =
+                            refGR.getDisplayValue();
+
+
+                        if (
+                            refValue &&
+                            !seen[refValue]
+                        ) {
+
+                            seen[refValue] = true;
+
+                            result.push({
+
+                                value:
+                                    refValue,
+
+                                label:
+                                    refLabel
+
+                            });
+
+                        }
+
+                    }
+
+                }
+
+            }
+
+        }
+
+
+        // --------------------------------------------------------
+        // FALLBACK ACCOUNTABILITY VALUES
+        // --------------------------------------------------------
+
+        if (result.length === 0) {
+
+            var fallback = [
+
+                'Broker',
+
+                'Carrier',
+
+                'Client',
+
+                'Consignee',
+
+                'Customs',
+
+                'Forwarder',
+
+                'ICEGATE',
+
+                'Importer',
+
+                'Internal Operations',
+
+                'No Delay Recorded'
+
+            ];
+
+
+            for (
+                var f = 0;
+                f < fallback.length;
+                f++
+            ) {
+
+                result.push({
+
+                    value:
+                        fallback[f],
+
+                    label:
+                        fallback[f]
+
+                });
+
+            }
+
+        }
+
+
+        return result;
+
+    }
+
+
+    // ============================================================
+    // TRANSACTION QUERY
+    //
+    // SAME FILTERED QUERY IS USED FOR ALL KPI VALUES:
+    //
+    // - Total Duty
+    // - Declared Value
+    // - DND Paid
+    // - LFF Paid
+    // - Shipment Count
+    //
+    // SECURITY:
+    // Logged-in user's u_branches + active=true
+    //
+    // DASHBOARD FILTERS:
+    // Importer
+    // Location / Branch
+    // Mode
+    // Custom House
+    // BE No
+    // Trx Date
+    // ============================================================
+
+    // --------------------------------------------------------
+    // MANDATORY BRANCH SECURITY
+    // (works for GlideRecord and GlideAggregate)
+    // --------------------------------------------------------
+
+    function applyBranchSecurity(gr) {
+
+        gr.addQuery(
+            'active',
+            true
+        );
+
+        // Payment method is no longer restricted - both
+        // T (Transaction) and D (Deferred) are included.
+
+        if (userBranches) {
+
+            gr.addQuery(
+                IMPORTER_FIELD,
+                'IN',
+                userBranches
+            );
+
+        } else {
+
+            gr.addQuery(
+                'sys_id',
+                '-1'
+            );
+
+        }
+
+    }
+
+
+    function buildTransactionGR(skipFilter) {
+
+        var gr =
+            new GlideRecord(
+                TRANSACTION_TABLE
+            );
+
+
+        // --------------------------------------------------------
+        // MANDATORY BRANCH SECURITY
+        // --------------------------------------------------------
+
+        applyBranchSecurity(gr);
+
+
+        // --------------------------------------------------------
+        // IMPORTER FILTER
+        // --------------------------------------------------------
+
+        if (
+            input.importer &&
+            skipFilter !== 'importer'
+        ) {
+
+            gr.addQuery(
+                ORGANIZATION_FIELD,
+                input.importer
+            );
+
+        }
+
+
+        // --------------------------------------------------------
+        // BRANCH / LOCATION FILTER
+        // --------------------------------------------------------
+
+        if (
+            input.branch &&
+            input.branch !== 'all' &&
+            skipFilter !== 'branch'
+        ) {
+
+            gr.addQuery(
+                IMPORTER_FIELD,
+                '=',
+                input.branch
+            );
+
+        }
+
+
+        // --------------------------------------------------------
+        // CUSTOM BROKER HOUSE / FORWARDER (report-card click)
+        // --------------------------------------------------------
+
+        if (
+            input.cha &&
+            skipFilter !== 'cha'
+        ) {
+
+            gr.addQuery(
+                CHA_FIELD,
+                input.cha
+            );
+
+        }
+
+
+        // jobs of a clicked stage-histogram bar
+        if (
+            input.jobs &&
+            skipFilter !== 'jobs'
+        ) {
+
+            gr.addQuery(
+                'sys_id',
+                'IN',
+                input.jobs
+            );
+
+        }
+
+
+        if (
+            input.forwarder &&
+            skipFilter !== 'forwarder'
+        ) {
+
+            gr.addQuery(
+                FORWARDER_FIELD,
+                input.forwarder
+            );
+
+        }
+
+
+        // --------------------------------------------------------
+        // MODE FILTER
+        // --------------------------------------------------------
+
+        if (
+            input.mode &&
+            skipFilter !== 'mode'
+        ) {
+
+            gr.addQuery(
+                MODE_FIELD,
+                input.mode
+            );
+
+        }
+
+
+        // --------------------------------------------------------
+        // PORT / CUSTOM HOUSE FILTER
+        // --------------------------------------------------------
+
+        if (
+            input.port &&
+            input.port !== 'all' &&
+            skipFilter !== 'port'
+        ) {
+
+            gr.addQuery(
+                PORT_FIELD,
+                input.port
+            );
+
+        }
+
+
+        // --------------------------------------------------------
+        // BE NUMBER FILTER
+        // --------------------------------------------------------
+
+        if (
+            input.beNo &&
+            skipFilter !== 'beNo'
+        ) {
+
+            gr.addQuery(
+                BE_NUMBER_FIELD,
+                'LIKE',
+                input.beNo
+            );
+
+        }
+
+
+        // --------------------------------------------------------
+        // TRANSACTION DATE FILTER
+        // --------------------------------------------------------
+
+        if (
+            skipFilter !== 'trxDate'
+        ) {
+
+            if (
+                input.trxDateRange &&
+                input.trxDateRange !== 'custom'
+            ) {
+
+                var rangeFilter =
+                    getDateRangeFilter(
+                        input.trxDateRange
+                    );
+
+                if (rangeFilter) {
+
+                    gr.addEncodedQuery(
+                        rangeFilter
+                    );
+
+                }
+
+            } else if (
+                input.trxDateFrom &&
+                input.trxDateTo
+            ) {
+
+                var fromDate =
+                    input.trxDateFrom
+                        .split('T')[0];
+
+                var toDate =
+                    input.trxDateTo
+                        .split('T')[0];
+
+
+                gr.addEncodedQuery(
+                    'sys_created_onBETWEENjavascript:gs.dateGenerate("' +
+                    fromDate +
+                    '","00:00:00")@javascript:gs.dateGenerate("' +
+                    toDate +
+                    '","23:59:59")'
+                );
+
+            }
+
+        }
+
+
+        gr.orderByDesc(
+            'sys_created_on'
+        );
+
+
+        return gr;
+
+    }
+
+
+    // ============================================================
+    // IMPORTER CHOICES
+    // ============================================================
+    //
+    // The logged-in user's own organizations
+    // (sys_user.u_organization), same source as the reference
+    // widget.
+    //
+    // Value = sys_id of the record that Transaction.organization_name
+    // points to, because the embedded dashboards filter with
+    // organization_name = <value>. If u_organization points to a
+    // different table than Transaction.organization_name, the
+    // organization is matched by name.
+    // ============================================================
+
+    function getImporterChoices() {
+
+        var result = [];
+
+        var seen = {};
+
+
+        if (userOrganizationIds.length === 0) {
+
+            return result;
+
+        }
+
+
+        var userOrgTable =
+            getDictionaryReferenceTable(
+                'sys_user',
+                'u_organization'
+            );
+
+        var trxOrgTable =
+            getDictionaryReferenceTable(
+                TRANSACTION_TABLE,
+                ORGANIZATION_FIELD
+            ) || userOrgTable;
+
+
+        if (!userOrgTable) {
+
+            return result;
+
+        }
+
+
+        var orgGR =
+            new GlideRecord(
+                userOrgTable
+            );
+
+        orgGR.addQuery(
+            'sys_id',
+            'IN',
+            userOrganizationIds.join(',')
+        );
+
+        orgGR.query();
+
+
+        while (orgGR.next()) {
+
+            var orgId =
+                orgGR.getUniqueValue();
+
+            var orgName =
+                orgGR.getDisplayValue();
+
+
+            // Different table -> find the matching record by name
+            if (trxOrgTable !== userOrgTable) {
+
+                orgId =
+                    findRecordIdByDisplay(
+                        trxOrgTable,
+                        orgName
+                    );
+
+            }
+
+
+            if (
+                orgId &&
+                orgName &&
+                !seen[orgId]
+            ) {
+
+                seen[orgId] = true;
+
+                result.push({
+
+                    value:
+                        orgId,
+
+                    label:
+                        orgName
+
+                });
+
+            }
+
+        }
+
+
+        result.sort(function(a, b) {
+
+            return a.label
+                .toLowerCase()
+                .localeCompare(
+                    b.label.toLowerCase()
+                );
+
+        });
+
+
+        return result;
+
+    }
+
+
+    function findRecordIdByDisplay(table, displayText) {
+
+        if (!table || !displayText) {
+
+            return '';
+
+        }
+
+        var displayField = '';
+
+        var dictGR =
+            new GlideRecord('sys_dictionary');
+
+        dictGR.addQuery('name', table);
+
+        dictGR.addQuery('display', true);
+
+        dictGR.query();
+
+        if (dictGR.next()) {
+
+            displayField =
+                dictGR.getValue('element');
+
+        }
+
+
+        var lookupGR =
+            new GlideRecord(table);
+
+        if (!displayField) {
+
+            displayField =
+                lookupGR.isValidField('organization_name')
+                    ? 'organization_name'
+                    : 'name';
+
+        }
+
+        lookupGR.addQuery(
+            displayField,
+            displayText
+        );
+
+        lookupGR.setLimit(1);
+
+        lookupGR.query();
+
+        return lookupGR.next()
+            ? lookupGR.getUniqueValue()
+            : '';
+
+    }
+
+
+    // ============================================================
+    // CUSTOM HOUSE CHOICES
+    // ============================================================
+    //
+    // Same approach as the reference widget: the custom houses
+    // used on the logged-in user's transactions, using every
+    // selected filter except Custom House itself.
+    //
+    // Label: <Custom Port Id> — <Custom Port Name>
+    // Value: u_customs_port sys_id (what the dashboards filter on)
+    // ============================================================
+
+    function getCustomHouseChoices() {
+
+        var result = [];
+
+        var portIds = [];
+
+        var seenPort = {};
+
+
+        var portTxGR =
+            buildTransactionGR('port');
+
+        portTxGR.addNotNullQuery(
+            PORT_FIELD
+        );
+
+        portTxGR.query();
+
+
+        while (portTxGR.next()) {
+
+            var portId =
+                portTxGR.getValue(
+                    PORT_FIELD
+                );
+
+            if (portId && !seenPort[portId]) {
+
+                seenPort[portId] = true;
+
+                portIds.push(portId);
+
+            }
+
+        }
+
+
+        if (portIds.length === 0) {
+
+            return result;
+
+        }
+
+
+        var portTable =
+            getDictionaryReferenceTable(
+                TRANSACTION_TABLE,
+                PORT_FIELD
+            ) || CUSTOM_HOUSE_TABLE;
+
+
+        var portGR =
+            new GlideRecord(
+                portTable
+            );
+
+        var hasPortId =
+            portGR.isValidField('u_custom_port_id');
+
+        var hasPortName =
+            portGR.isValidField('u_custom_port_name');
+
+        portGR.addQuery(
+            'sys_id',
+            'IN',
+            portIds.join(',')
+        );
+
+        portGR.query();
+
+
+        while (portGR.next()) {
+
+            var code =
+                hasPortId
+                    ? portGR.getValue('u_custom_port_id')
+                    : '';
+
+            var name =
+                hasPortName
+                    ? portGR.getValue('u_custom_port_name')
+                    : '';
+
+
+            // Port names already end with the code, e.g.
+            // "Hyderabad Air Cargo-INHYD4". Drop that trailing
+            // "-<code>" so the label does not show the code twice:
+            // "INHYD4 — Hyderabad Air Cargo".
+            if (code && name) {
+
+                var codeSuffix =
+                    '-' + code.toLowerCase();
+
+                var trimmedName =
+                    name.replace(/\s+$/, '');
+
+                if (
+                    trimmedName.length > codeSuffix.length &&
+                    trimmedName.toLowerCase().slice(-codeSuffix.length) === codeSuffix
+                ) {
+
+                    name =
+                        trimmedName
+                            .slice(0, -codeSuffix.length)
+                            .replace(/[\s-]+$/, '');
+
+                }
+
+            }
+
+            var label =
+                (code && name)
+                    ? code + ' — ' + name
+                    : (code || name || portGR.getDisplayValue());
+
+            result.push({
+
+                value:
+                    portGR.getUniqueValue(),
+
+                label:
+                    label
+
+            });
+
+        }
+
+
+        result.sort(function(a, b) {
+
+            return (a.label || '')
+                .toLowerCase()
+                .localeCompare(
+                    (b.label || '').toLowerCase()
+                );
+
+        });
+
+
+        return result;
+
+    }
+
+
+    // ============================================================
+    // POPULATE FILTER CHOICES
+    // ============================================================
+
+    data.importerChoices =
+        getImporterChoices();
+
+    data.branchChoices =
+        getBranchAliasChoices();
+
+    data.modeChoices =
+        getSysChoices(
+            TRANSACTION_TABLE,
+            MODE_FIELD
+        );
+
+    data.portChoices =
+        getCustomHouseChoices();
+
+    data.accountabilityChoices =
+        getAccountabilityChoiceList();
+
+
+    // ============================================================
+    // CHARGE TYPE CHOICES
+    // ============================================================
+
+    data.chargeTypeChoices = [
+
+        {
+            value: 'DND',
+            label: 'DND'
+        },
+
+        {
+            value: 'LFF',
+            label: 'LFF'
+        }
+
+    ];
+
+
+    // ============================================================
+    // FILTER COUNTS
+    // ============================================================
+
+    data.importerCount =
+        data.importerChoices.length;
+
+    data.branchCount =
+        data.branchChoices.length;
+
+    data.modeCount =
+        data.modeChoices.length;
+
+    data.portCount =
+        data.portChoices.length;
+
+
+    // ============================================================
+    // NUMBER HELPER
+    // ============================================================
+
+    function toNumber(value) {
+
+        var n =
+            parseFloat(value);
+
+        if (isNaN(n)) {
+
+            return 0;
+
+        }
+
+        return n;
+
+    }
+
+
+    // ============================================================
+    // CRORE FORMAT
+    // ============================================================
+
+    function formatCrores(value) {
+
+        return '₹ ' +
+            (
+                value / 10000000
+            ).toFixed(2) +
+            ' Cr';
+
+    }
+
+
+    // ============================================================
+    // MILLION FORMAT
+    // ============================================================
+
+    function formatMillions(value) {
+
+        return '₹ ' +
+            (
+                value / 1000000
+            ).toFixed(2) +
+            ' M';
+
+    }
+
+
+    // ============================================================
+    // FULL RUPEE FORMAT
+    // ============================================================
+
+    function formatFullRupees(value) {
+
+        value =
+            parseFloat(value) || 0;
+
+
+        return '₹ ' +
+            value.toLocaleString(
+                'en-IN',
+                {
+                    minimumFractionDigits: 2,
+
+                    maximumFractionDigits: 2
+                }
+            );
+
+    }
+
+
+    // ============================================================
+    // FILTERED KPI CALCULATION
+    //
+    // SAME QUERY FOR ALL KPI CARDS
+    // ============================================================
+
+    var totalDuty = 0;
+
+    var totalAssessableValue = 0;
+
+    var totalDndDemurrage = 0;
+
+    var totalDndDetention = 0;
+
+    var totalLateFilingFee = 0;
+
+    var totalJobs = 0;
+
+
+    // ============================================================
+    // SINGLE FILTERED TRANSACTION QUERY
+    // ============================================================
+
+    var kpiGR =
+        buildTransactionGR(null);
+
+    kpiGR.query();
+
+
+    // ============================================================
+    // CALCULATE ALL KPI VALUES
+    // ============================================================
+
+    while (kpiGR.next()) {
+
+        // --------------------------------------------------------
+        // CHARGE TYPE (Charge Type filter or DND / LFF card click)
+        // --------------------------------------------------------
+
+        if (input.chargeType === 'DND') {
+
+            if (
+                toNumber(kpiGR.getValue(DEMURRAGE_FIELD)) +
+                toNumber(kpiGR.getValue(DETENTION_FIELD)) <= 0
+            ) {
+
+                continue;
+
+            }
+
+        } else if (input.chargeType === 'LFF') {
+
+            if (
+                toNumber(kpiGR.getValue(LATE_FILING_FEE_FIELD)) <= 0
+            ) {
+
+                continue;
+
+            }
+
+        }
+
+        // --------------------------------------------------------
+        // SHIPMENT COUNT
+        // --------------------------------------------------------
+
+        totalJobs++;
+
+
+        // --------------------------------------------------------
+        // TOTAL DUTY
+        // --------------------------------------------------------
+
+        totalDuty +=
+            toNumber(
+                kpiGR.getValue(
+                    TOTAL_DUTY_FIELD
+                )
+            );
+
+
+        // --------------------------------------------------------
+        // DECLARED VALUE
+        // --------------------------------------------------------
+
+        totalAssessableValue +=
+            toNumber(
+                kpiGR.getValue(
+                    TOTAL_ASSESSABLE_VALUE_FIELD
+                )
+            );
+
+
+        // --------------------------------------------------------
+        // DEMURRAGE
+        // --------------------------------------------------------
+
+        totalDndDemurrage +=
+            toNumber(
+                kpiGR.getValue(
+                    DEMURRAGE_FIELD
+                )
+            );
+
+
+        // --------------------------------------------------------
+        // DETENTION
+        // --------------------------------------------------------
+
+        totalDndDetention +=
+            toNumber(
+                kpiGR.getValue(
+                    DETENTION_FIELD
+                )
+            );
+
+
+        // --------------------------------------------------------
+        // LATE FILING FEE
+        // --------------------------------------------------------
+
+        totalLateFilingFee +=
+            toNumber(
+                kpiGR.getValue(
+                    LATE_FILING_FEE_FIELD
+                )
+            );
+
+    }
+
+
+    // ============================================================
+    // TOTAL DND
+    // ============================================================
+
+    var totalDndPaid =
+        totalDndDemurrage +
+        totalDndDetention;
+
+
+    // ============================================================
+    // SEND NORMAL KPI DATA
+    // ============================================================
+
+    data.totalDuty =
+        totalDuty;
+
+    data.totalAssessableValue =
+        totalAssessableValue;
+
+    data.totalJobs =
+        totalJobs;
+
+
+    data.dutyPaidDisplay =
+        formatCrores(
+            totalDuty
+        );
+
+    data.dutyPaidMillionsDisplay =
+        formatMillions(
+            totalDuty
+        );
+
+
+    data.customsValueDisplay =
+        formatCrores(
+            totalAssessableValue
+        );
+
+    data.customsValueMillionsDisplay =
+        formatMillions(
+            totalAssessableValue
+        );
+
+
+    data.shipmentCount =
+        totalJobs;
+
+
+    // ============================================================
+    // SEND DND DATA
+    //
+    // NOW USES THE SAME FILTERED POPULATION
+    // ============================================================
+
+    data.totalDndPaid =
+        totalDndPaid;
+
+    data.dndPaidDisplay =
+        formatFullRupees(
+            totalDndPaid
+        );
+
+    data.dndPaidMillionsDisplay =
+        formatMillions(
+            totalDndPaid
+        );
+
+
+    // ============================================================
+    // SEND LFF DATA
+    //
+    // NOW USES THE SAME FILTERED POPULATION
+    // ============================================================
+
+    data.totalLateFilingFee =
+        totalLateFilingFee;
+
+    data.lateFilingFeeDisplay =
+        formatFullRupees(
+            totalLateFilingFee
+        );
+
+    data.lateFilingFeeMillionsDisplay =
+        formatMillions(
+            totalLateFilingFee
+        );
+
+
+    // ============================================================
+    // DEBUG INFORMATION
+    // ============================================================
+
+    gs.info(
+        '[Charge Analysis] ' +
+        'User=' +
+        gs.getUserDisplayName() +
+        ' | UserID=' +
+        gs.getUserID() +
+        ' | UserBranches=' +
+        userBranches
+    );
+
+
+    gs.info(
+        '[Charge Analysis] FILTERED KPI | ' +
+        'Total Jobs=' +
+        totalJobs +
+        ' | Total Duty=' +
+        totalDuty +
+        ' | Total Assessable=' +
+        totalAssessableValue +
+        ' | Demurrage=' +
+        totalDndDemurrage +
+        ' | Detention=' +
+        totalDndDetention +
+        ' | TOTAL DND=' +
+        totalDndPaid +
+        ' | TOTAL LFF=' +
+        totalLateFilingFee
+    );
+
+
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>harshitha@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-21 05:44:01</sys_created_on>
+        <sys_id>83872b8c932f8310a36507dbd7373cdf</sys_id>
+        <sys_mod_count>133</sys_mod_count>
+        <sys_name>Cycle Time Filters</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_83872b8c932f8310a36507dbd7373cdf</sys_update_name>
+        <sys_updated_by>harshitha@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-29 09:34:35</sys_updated_on>
+        <template><![CDATA[<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>
+        Cycle Time Analysis Dashboard
+    </title>
+
+</head>
+
+
+<body>
+
+<div class="custom-dashboard">
+
+
+    <!-- =====================================================
+         PAGE HEADING
+         ===================================================== -->
+
+    <div class="dashboard-page-heading">
+
+
+        <!-- PAGE TITLE -->
+
+        <h1 class="dashboard-title">
+
+            Cycle Time Analysis Dashboard
+
+        </h1>
+
+
+        <!-- =================================================
+             BREADCRUMB + TABS
+             ================================================= -->
+
+        <div class="dashboard-header-row">
+
+
+            <!-- BREADCRUMB -->
+
+            <nav class="dashboard-breadcrumb"
+                 aria-label="Breadcrumb">
+
+                <a href="/acp"
+                   class="breadcrumb-link">
+
+                    Home
+
+                </a>
+
+                <span class="breadcrumb-sep">
+
+                    &rsaquo;
+
+                </span>
+
+                <span class="breadcrumb-current">
+
+                    Cycle Time Analysis Dashboard
+
+                </span>
+
+            </nav>
+
+
+            <!-- DASHBOARD TABS -->
+
+            <nav class="dashboard-tabs"
+                 role="tablist"
+                 aria-label="Cycle Time Dashboard Tabs">
+
+
+                <!-- CYCLE TIME -->
+
+                <button
+                    type="button"
+                    class="dashboard-tab"
+                    ng-class="{
+                        'active':
+                        c.activeTab === 'cycle_time'
+                    }"
+                    ng-click="
+                        c.switchTab('cycle_time')
+                    "
+                    role="tab"
+                    aria-selected="
+                        {{c.activeTab === 'cycle_time'}}
+                    ">
+
+                    <span class="dashboard-tab-label">
+
+                        Cycle Time
+
+                    </span>
+
+                </button>
+
+
+                <!-- DISTRIBUTION & SLA -->
+
+                <button
+                    type="button"
+                    class="dashboard-tab"
+                    ng-class="{
+                        'active':
+                        c.activeTab === 'distribution_sla'
+                    }"
+                    ng-click="
+                        c.switchTab('distribution_sla')
+                    "
+                    role="tab"
+                    aria-selected="
+                        {{c.activeTab === 'distribution_sla'}}
+                    ">
+
+                    <span class="dashboard-tab-label">
+
+                        Distribution &amp; SLA
+
+                    </span>
+
+                </button>
+
+
+                <!-- CONTROLLABILITY -->
+
+                <button
+                    type="button"
+                    class="dashboard-tab"
+                    ng-class="{
+                        'active':
+                        c.activeTab === 'controllability'
+                    }"
+                    ng-click="
+                        c.switchTab('controllability')
+                    "
+                    role="tab"
+                    aria-selected="
+                        {{c.activeTab === 'controllability'}}
+                    ">
+
+                    <span class="dashboard-tab-label">
+
+                        Controllability
+
+                    </span>
+
+                </button>
+
+
+            </nav>
+
+
+        </div>
+
+
+    </div>
+
+
+    <!-- =====================================================
+         HORIZONTAL FILTER BAR
+         ===================================================== -->
+
+    <section
+        class="dashboard-filter-bar"
+        aria-label="Dashboard filters">
+
+
+        <!-- =================================================
+             IMPORTER
+             Searchable / type-ahead, same as Location: a text
+             box the user can type into, with a filtered
+             suggestion list below it. Selecting a suggestion
+             still sets c.data.importer to that item's value and
+             calls c.applyFilters(), exactly as the native
+             <select> used to.
+             ================================================= -->
+
+        <div class="top-filter-field location-filter-field">
+
+            <input
+                type="text"
+                class="top-form-control"
+                autocomplete="off"
+                placeholder="Importer ({{c.data.importerCount}})"
+                ng-model="c.importerSearchText"
+                ng-change="c.onImporterSearchInput()"
+                ng-focus="c.openImporterDropdown()"
+                ng-blur="c.closeImporterDropdownDelayed()">
+
+            <ul
+                class="location-dropdown"
+                ng-if="
+                    c.importerDropdownOpen &&
+                    c.getFilteredImporterChoices().length
+                ">
+
+                <li
+                    ng-repeat="
+                        item in c.getFilteredImporterChoices()
+                    "
+                    ng-mousedown="c.selectImporterChoice(item)">
+
+                    {{item.label}}
+
+                </li>
+
+            </ul>
+
+        </div>
+
+
+        <!-- =================================================
+             ALIAS - LOCATION
+             Searchable / type-ahead: a text box the user can
+             type into, with a filtered suggestion list below
+             it. Selecting a suggestion still sets c.data.branch
+             to that item's value and calls c.applyFilters(),
+             exactly as the native <select> used to.
+             ================================================= -->
+
+        <div class="top-filter-field location-filter-field">
+
+            <input
+                type="text"
+                class="top-form-control"
+                autocomplete="off"
+                placeholder="Location ({{c.data.branchCount}})"
+                ng-model="c.branchSearchText"
+                ng-change="c.onBranchSearchInput()"
+                ng-focus="c.openBranchDropdown()"
+                ng-blur="c.closeBranchDropdownDelayed()">
+
+            <ul
+                class="location-dropdown"
+                ng-if="
+                    c.branchDropdownOpen &&
+                    c.getFilteredBranchChoices().length
+                ">
+
+                <li
+                    ng-repeat="
+                        item in c.getFilteredBranchChoices()
+                    "
+                    ng-mousedown="c.selectBranchChoice(item)">
+
+                    {{item.label}}
+
+                </li>
+
+            </ul>
+
+        </div>
+
+
+        <!-- =================================================
+             BE NUMBER
+             ================================================= -->
+
+        <div class="top-filter-field">
+
+            <input
+                type="text"
+                class="top-form-control be-no-input"
+                ng-model="c.data.beNo"
+                placeholder="BE No"
+                ng-change="c.applyFilters()">
+
+        </div>
+
+
+        <!-- =================================================
+             MODE
+             ================================================= -->
+
+        <div class="top-filter-field">
+
+            <select
+                class="top-form-control"
+                ng-model="c.data.mode"
+                ng-change="c.applyFilters()">
+
+                <option
+                    value=""
+                    disabled
+                    hidden>
+
+                    Mode
+                    ({{c.data.modeCount}})
+
+                </option>
+
+                <option
+                    ng-repeat="
+                        item in c.data.modeChoices
+                    "
+                    value="{{item.value}}">
+
+                    {{item.label}}
+
+                </option>
+
+            </select>
+
+        </div>
+
+
+        <!-- =================================================
+             CUSTOM HOUSE
+             ================================================= -->
+
+        <div class="top-filter-field">
+
+            <select
+                class="top-form-control"
+                ng-model="c.data.port"
+                ng-change="c.applyFilters()">
+
+                <option
+                    value=""
+                    disabled
+                    hidden>
+
+                    Custom House
+                    ({{c.data.portCount}})
+
+                </option>
+
+                <option
+                    ng-repeat="
+                        item in c.data.portChoices
+                    "
+                    value="{{item.value}}">
+
+                    {{item.label}}
+
+                </option>
+
+            </select>
+
+        </div>
+
+
+        <!-- =================================================
+             ACCOUNTABILITY
+             ================================================= -->
+
+        <div class="top-filter-field">
+
+            <select
+                class="top-form-control"
+                ng-model="c.data.accountability"
+                ng-change="c.applyFilters()">
+
+                <option
+                    value=""
+                    disabled
+                    hidden>
+
+                    Accountability
+
+                </option>
+
+                <option
+                    ng-repeat="
+                        item in c.data.accountabilityChoices
+                    "
+                    value="{{item.value}}">
+
+                    {{item.label}}
+
+                </option>
+
+            </select>
+
+        </div>
+
+
+        <!-- =================================================
+             CHARGE TYPE
+             ================================================= -->
+
+        <div class="top-filter-field">
+
+            <select
+                class="top-form-control"
+                ng-model="c.data.chargeType"
+                ng-change="c.applyFilters()">
+
+                <option
+                    value=""
+                    disabled
+                    hidden>
+
+                    Charge Type
+
+                </option>
+
+                <option value="all">
+
+                    All
+
+                </option>
+
+                <option
+                    ng-repeat="
+                        item in c.data.chargeTypeChoices
+                    "
+                    value="{{item.value}}">
+
+                    {{item.label}}
+
+                </option>
+
+            </select>
+
+        </div>
+
+
+        <!-- =================================================
+             SLA BREACH
+             ================================================= -->
+
+        <div class="top-filter-field">
+
+            <select
+                class="top-form-control"
+                ng-model="c.data.slaBreach"
+                ng-change="c.applyFilters()">
+
+                <option
+                    value=""
+                    disabled
+                    hidden>
+
+                    SLA Breaches Only
+
+                </option>
+
+                <option value="all">
+
+                    All
+
+                </option>
+
+                <option value="breach">
+
+                    Breaches
+
+                </option>
+
+            </select>
+
+        </div>
+
+
+        <!-- =================================================
+             TRANSACTION DATE
+             ================================================= -->
+
+        <div class="top-filter-field date-filter-group">
+
+            <select
+                class="top-form-control"
+                ng-model="c.data.trxDateRange"
+                ng-change="
+                    c.onTrxDateRangeChange()
+                ">
+
+                <!-- EMPTY / CLEARED STATE -->
+
+                <option
+                    value=""
+                    disabled
+                    hidden>
+
+                    Trx Dt
+
+                </option>
+
+
+                <!-- DATE RANGE OPTIONS -->
+
+                <option
+                    ng-repeat="
+                        range in c.trxDateRanges
+                    "
+                    value="{{range.value}}">
+
+                    {{range.label}}
+
+                </option>
+
+            </select>
+
+
+            <!-- CUSTOM DATE PICKER -->
+
+            <div
+                class="calendar-container"
+                ng-show="
+                    c.data.trxDateRange === 'custom'
+                ">
+
+                <div class="date-row">
+
+
+                    <!-- FROM -->
+
+                    <div class="date-field">
+
+                        <label>
+
+                            From
+
+                        </label>
+
+                        <input
+                            type="date"
+                            ng-model="c.data.trxDateFrom"
+                            class="
+                                top-form-control
+                                filter-date
+                            "
+                            ng-change="
+                                c.onTrxDatePickerChange()
+                            ">
+
+                    </div>
+
+
+                    <!-- TO -->
+
+                    <div class="date-field">
+
+                        <label>
+
+                            To
+
+                        </label>
+
+                        <input
+                            type="date"
+                            ng-model="c.data.trxDateTo"
+                            class="
+                                top-form-control
+                                filter-date
+                            "
+                            ng-change="
+                                c.onTrxDatePickerChange()
+                            ">
+
+                    </div>
+
+
+                </div>
+
+            </div>
+
+        </div>
+
+
+        <!-- =================================================
+             CLEAR FILTER
+             ================================================= -->
+
+        <div class="top-filter-clear-wrap">
+
+            <button
+                type="button"
+                class="top-clear-filter-btn"
+                ng-click="c.clearFilter()">
+
+                Clear Filter
+
+            </button>
+
+        </div>
+
+
+        <!-- =================================================
+             ACTIVE CLICK FILTER (score card / report card)
+             ================================================= -->
+
+        <div
+            class="top-active-filter"
+            ng-if="c.activeGraphFilter">
+
+            <span class="top-active-filter-label">Filtered by:</span>
+
+            <span class="top-active-filter-value">{{c.activeGraphFilter.label}}</span>
+
+            <button
+                type="button"
+                class="top-remove-filter"
+                title="Remove this filter"
+                ng-click="c.clearGraphFilter()">&times;</button>
+
+        </div>
+
+
+    </section>
+
+
+    <!-- =====================================================
+         KPI CARDS
+         ===================================================== -->
+
+    <section class="kpi-row">
+
+
+        <!-- =================================================
+             KPI 1 : TOTAL ASSESSABLE VALUE
+             ================================================= -->
+
+        <div class="kpi-card kpi-assessable">
+
+            <div class="kpi-info">
+
+
+                <div class="kpi-label">
+
+                    Declared Value
+
+                </div>
+
+
+                <!-- FULL TOTAL IN RUPEES -->
+
+                <div class="kpi-total-rupees">
+
+                    {{c.formatRupees(c.data.totalAssessableValue)}}
+
+                </div>
+
+
+                <!-- CRORES + MILLIONS SIDE BY SIDE -->
+
+                <div class="kpi-unit-row">
+
+                    <span class="kpi-unit-value">
+
+                        {{c.data.customsValueDisplay}}
+
+                    </span>
+
+
+                    <span class="kpi-unit-value">
+
+                        {{c.data.customsValueMillionsDisplay}}
+
+                    </span>
+
+                </div>
+
+
+            </div>
+
+        </div>
+      
+      <!-- =================================================
+             KPI 2 : TOTAL DUTY
+             ================================================= -->
+
+        <div class="kpi-card kpi-duty">
+
+            <div class="kpi-info">
+
+
+                <div class="kpi-label">
+
+                    Total Duty
+
+                </div>
+
+
+                <!-- FULL TOTAL IN RUPEES -->
+
+                <div class="kpi-total-rupees">
+
+                    {{c.formatRupees(c.data.totalDuty)}}
+
+                </div>
+
+
+                <!-- CRORES + MILLIONS SIDE BY SIDE -->
+
+                <div class="kpi-unit-row">
+
+                    <span class="kpi-unit-value">
+
+                        {{c.data.dutyPaidDisplay}}
+
+                    </span>
+
+
+                    <span class="kpi-unit-value">
+
+                        {{c.data.dutyPaidMillionsDisplay}}
+
+                    </span>
+
+                </div>
+
+
+            </div>
+
+        </div>
+
+
+        <!-- =================================================
+             KPI 3 : TOTAL DND PAID
+             ================================================= -->
+
+        <div class="kpi-card kpi-dnd kpi-clickable"
+             ng-class="{ 'kpi-selected': c.isGraphSelected('chargeType', 'DND') }"
+             ng-click="c.selectGraphFilter('chargeType', 'DND', 'DND Paid')"
+             title="Click to show only transactions with DND">
+
+            <div class="kpi-info">
+
+
+                <div class="kpi-label">
+
+                    DND Paid
+
+                </div>
+
+
+                <!-- FULL TOTAL IN RUPEES ONLY -->
+
+                <div class="kpi-total-rupees">
+
+                    {{c.formatRupees(c.data.totalDndPaid)}}
+
+                </div>
+
+
+            </div>
+
+        </div>
+
+
+        <!-- =================================================
+             KPI 4 : TOTAL LATE FILING FEES
+             ================================================= -->
+
+        <div class="kpi-card kpi-late-fee kpi-clickable"
+             ng-class="{ 'kpi-selected': c.isGraphSelected('chargeType', 'LFF') }"
+             ng-click="c.selectGraphFilter('chargeType', 'LFF', 'Late Filing Fee')"
+             title="Click to show only transactions with a late filing fee">
+
+            <div class="kpi-info">
+
+
+                <div class="kpi-label">
+
+                    LFF Paid
+
+                </div>
+
+
+                <!-- FULL TOTAL IN RUPEES ONLY -->
+
+                <div class="kpi-total-rupees">
+
+                    {{c.formatRupees(c.data.totalLateFilingFee)}}
+
+                </div>
+
+
+            </div>
+
+        </div>
+
+
+        <!-- =================================================
+             KPI 5 : NUMBER OF SHIPMENTS
+             ================================================= -->
+
+        <div class="kpi-card kpi-shipments">
+
+            <div class="kpi-info">
+
+
+                <div class="kpi-label">
+
+                    Shipments
+
+                </div>
+
+
+                <div class="kpi-value">
+
+                    {{c.formatShipmentCount(c.data.totalJobs)}}
+
+                </div>
+
+
+            </div>
+
+        </div>
+
+
+    </section>
+
+
+    <!-- =====================================================
+         EMBEDDED DASHBOARD CONTENT
+         ===================================================== -->
+
+    <section
+        class="cycle-time-dashboard-content"
+        aria-label="Dashboard content">
+
+
+        <!-- =================================================
+             CYCLE TIME DASHBOARD
+             ================================================= -->
+
+        <div
+            class="dashboard-tab-content"
+            ng-if="
+                c.activeTab === 'cycle_time'
+            ">
+
+            <sp-widget
+                widget="
+                    c.data.cycleTimeDashboard
+                ">
+            </sp-widget>
+
+        </div>
+
+
+        <!-- =================================================
+             DISTRIBUTION & SLA DASHBOARD
+             ================================================= -->
+
+        <div
+            class="dashboard-tab-content"
+            ng-if="
+                c.activeTab === 'distribution_sla'
+            ">
+
+            <sp-widget
+                widget="
+                    c.data.distributionSlaDashboard
+                ">
+            </sp-widget>
+
+        </div>
+
+
+        <!-- =================================================
+             CONTROLLABILITY
+             ================================================= -->
+
+        <div
+            class="dashboard-tab-content"
+            ng-if="
+                c.activeTab === 'controllability'
+            ">
+
+            <sp-widget
+                widget="
+                    c.data.controllabilityDashboard
+                ">
+            </sp-widget>
+
+        </div>
+
+
+    </section>
+
+
+</div>
+
+
+</body>
+
+</html>
+
+]]></template>
+    </sp_widget>
+</record_update>

@@ -1,0 +1,369 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_script_email">
+    <sys_script_email action="INSERT_OR_UPDATE">
+        <name>continue_invoice_link</name>
+        <new_lines_to_html>false</new_lines_to_html>
+        <script><![CDATA[(function runMailScript(
+    current,
+    template,
+    email,
+    email_action,
+    event
+) {
+
+    gs.info(
+        "=== CONTINUE INVOICE MAIL SCRIPT STARTED ==="
+    );
+
+
+    // =========================================================
+    // STEP 1: INITIALIZE RAW DATA
+    // =========================================================
+
+    gs.info(
+        "STEP 1: Initializing rawData"
+    );
+
+    var rawData = "";
+
+    gs.info(
+        "STEP 1: rawData initialized as empty string"
+    );
+
+
+    // =========================================================
+    // STEP 2: CHECK EVENT
+    // =========================================================
+
+    gs.info(
+        "STEP 2: Checking event object"
+    );
+
+    if (event) {
+
+        gs.info(
+            "STEP 2: Event object exists"
+        );
+
+    } else {
+
+        gs.info(
+            "STEP 2: Event object is NULL or undefined"
+        );
+    }
+
+
+    // =========================================================
+    // STEP 3: CHECK PARAMETER 1
+    // =========================================================
+
+    gs.info(
+        "STEP 3: Checking event.parm1"
+    );
+
+    if (
+        event &&
+        event.parm1
+    ) {
+
+        gs.info(
+            "STEP 3: event.parm1 exists"
+        );
+
+        rawData =
+            event.parm1.toString();
+
+        gs.info(
+            "STEP 3: event.parm1 converted to string"
+        );
+
+        gs.info(
+            "STEP 3: rawData = " +
+            rawData
+        );
+
+    } else {
+
+        gs.info(
+            "STEP 3: event.parm1 is EMPTY or NULL"
+        );
+    }
+
+
+    // =========================================================
+    // STEP 4: CHECK RAW DATA
+    // =========================================================
+
+    gs.info(
+        "STEP 4: Checking whether rawData is empty"
+    );
+
+    if (!rawData) {
+
+        gs.info(
+            "STEP 4: rawData is EMPTY"
+        );
+
+        gs.info(
+            "STEP 4: Printing # and returning"
+        );
+
+        template.print("#");
+
+        return;
+
+    } else {
+
+        gs.info(
+            "STEP 4: rawData contains data"
+        );
+    }
+
+
+    // =========================================================
+    // STEP 5: PARSE JSON
+    // =========================================================
+
+    gs.info(
+        "STEP 5: Starting JSON.parse()"
+    );
+
+    var eventData;
+
+    try {
+
+        eventData =
+            JSON.parse(rawData);
+
+        gs.info(
+            "STEP 5: JSON.parse() successful"
+        );
+
+        gs.info(
+            "STEP 5: Parsed eventData = " +
+            JSON.stringify(eventData)
+        );
+
+    } catch (e) {
+
+        gs.error(
+            "STEP 5 ERROR: Failed to parse event.parm1"
+        );
+
+        gs.error(
+            "STEP 5 ERROR MESSAGE: " +
+            e.message
+        );
+
+        gs.error(
+            "STEP 5 ERROR RAW DATA: " +
+            rawData
+        );
+
+        template.print("#");
+
+        return;
+    }
+
+
+    // =========================================================
+    // STEP 6: GET SYS_ID
+    // =========================================================
+
+    gs.info(
+        "STEP 6: Getting transaction sys_id"
+    );
+
+
+    var transactionSysId = "";
+
+
+    /*
+     * eventData is expected to be an ARRAY:
+     *
+     * [
+     *     {
+     *         "Transcation_Number": "...",
+     *         "Invoice_Number": "...",
+     *         "sys_id": "..."
+     *     }
+     * ]
+     */
+
+    if (
+        eventData &&
+        Array.isArray(eventData) &&
+        eventData.length > 0
+    ) {
+
+        gs.info(
+            "STEP 6: eventData is a valid array"
+        );
+
+        gs.info(
+            "STEP 6: eventData length = " +
+            eventData.length
+        );
+
+
+        transactionSysId =
+            eventData[0].sys_id || "";
+
+
+        gs.info(
+            "STEP 6: eventData[0].sys_id = " +
+            transactionSysId
+        );
+
+    } else {
+
+        gs.error(
+            "STEP 6 ERROR: eventData is not a valid array"
+        );
+    }
+
+
+    // =========================================================
+    // STEP 7: VALIDATE SYS_ID
+    // =========================================================
+
+    gs.info(
+        "STEP 7: Checking transaction sys_id"
+    );
+
+    if (!transactionSysId) {
+
+        gs.error(
+            "STEP 7 ERROR: Transaction sys_id is missing"
+        );
+
+        gs.error(
+            "STEP 7: eventData = " +
+            JSON.stringify(eventData)
+        );
+
+        template.print("#");
+
+        return;
+
+    } else {
+
+        gs.info(
+            "STEP 7: Transaction sys_id is available"
+        );
+
+        gs.info(
+            "STEP 7: Transaction sys_id = " +
+            transactionSysId
+        );
+    }
+
+
+    // =========================================================
+    // STEP 8: GET INSTANCE URL
+    // =========================================================
+
+    gs.info(
+        "STEP 8: Getting ServiceNow instance URL"
+    );
+
+    var baseUrl =
+        gs.getProperty(
+            "glide.servlet.uri"
+        );
+
+    gs.info(
+        "STEP 8: baseUrl = " +
+        baseUrl
+    );
+
+
+    // =========================================================
+    // STEP 9: SET TABLE NAME
+    // =========================================================
+
+    gs.info(
+        "STEP 9: Setting transaction table name"
+    );
+
+    var tableName =
+        "x_satr_project_a_0_transaction";
+
+    gs.info(
+        "STEP 9: tableName = " +
+        tableName
+    );
+
+
+    // =========================================================
+    // STEP 10: BUILD CONFIRM URL
+    // =========================================================
+
+    gs.info(
+        "STEP 10: Building Continue With Same Invoice URL"
+    );
+
+    var url =
+        baseUrl +
+        "acp?id=form" +
+        "&table=" +
+        encodeURIComponent(
+            tableName
+        ) +
+        "&sys_id=" +
+        encodeURIComponent(
+            transactionSysId
+        ) +
+        "&view=mobile" +
+        "&action=confirm" +
+        "#activity_stream";
+
+
+    // =========================================================
+    // STEP 11: LOG GENERATED URL
+    // =========================================================
+
+    gs.info(
+        "STEP 11: Generated Continue Invoice URL = " +
+        url
+    );
+
+
+    // =========================================================
+    // STEP 12: PRINT URL
+    // =========================================================
+
+    gs.info(
+        "STEP 12: Printing URL using template.print()"
+    );
+
+    template.print(url);
+
+    gs.info(
+        "STEP 12: URL printed successfully"
+    );
+
+
+    // =========================================================
+    // END
+    // =========================================================
+
+    gs.info(
+        "=== CONTINUE INVOICE MAIL SCRIPT COMPLETED ==="
+    );
+
+
+})(current, template, email, email_action, event);]]></script>
+        <sys_class_name>sys_script_email</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-08-17 06:59:19</sys_created_on>
+        <sys_id>8319abf42b36071035c0fedfce91bfb4</sys_id>
+        <sys_mod_count>1</sys_mod_count>
+        <sys_name>continue_invoice_link</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_email_8319abf42b36071035c0fedfce91bfb4</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-08-18 04:51:16</sys_updated_on>
+    </sys_script_email>
+</record_update>

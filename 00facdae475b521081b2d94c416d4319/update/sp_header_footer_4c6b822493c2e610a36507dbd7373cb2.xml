@@ -1,0 +1,1165 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_header_footer">
+    <sp_header_footer action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller= function ($rootScope, $scope, snRecordWatcher, spUtil, $location, $uibModal, cabrillo, $timeout, $window, i18n) {
+
+	$scope.logoText = i18n.format(i18n.getMessage('Go to {0} Homepage'), $scope.portal.title);
+	$scope.collapse = function() {
+		$rootScope.$emit('sp-navbar-collapse');
+	}
+
+	$scope.avatarProfile = {
+		userID: $scope.user.sys_id,
+		name: $scope.user.name,
+		initials: $window.NOW.user_initials
+	};
+	
+	
+  // Initialize menu states
+  $scope.adminMenuOpen = false;
+  $scope.adminMenuOpen1 = false;
+  $scope.adminMenuOpen2 = false;
+  $scope.adminMenuOpen3 = false;
+  $scope.adminMenuOpen4 = false;
+  $scope.adminMenuOpen5 = false;
+  $scope.adminMenuOpen6 = false;
+  $scope.adminMenuOpen7 = false;
+  
+  // Set initial active menu based on current route
+  $scope.currentView = $location.search().id;
+  
+  // Function to check if current view matches
+  $scope.isActive = function(viewId) {
+    return $scope.currentView === viewId;
+  };
+  
+  // Function to check if current view is in a section
+  $scope.isActiveSection = function(section) {
+    const sectionMap = {
+      'organization': ['import_product_master', 'export_product_master', 'relation_master', 
+                      'licence_master', 'bond_master', 'certificate_master', 
+                      'esanchit_repository', 'kyc_details'],
+      'report': ['import_register', 'export_register', 'inbond_exbond_register'],
+      'forms': ['standard_form', 'advanced_form'],
+      'analytics': ['analytics', 'advanced_analytics'],
+      'playground': ['ai_classification'],
+      'plugin': ['e_brc', 'dgft', 'sap_gts', 'incentives_management', 'post_clearance', 'partner_agencies'],
+      'admin': ['user_profile', 'user_management']
+    };
+    
+    return sectionMap[section] && sectionMap[section].includes($scope.currentView);
+  };
+  
+  // Toggle sidebar collapse
+  $scope.sidebarCollapsed = false;
+  $scope.toggleSidebar = function() {
+    $scope.sidebarCollapsed = !$scope.sidebarCollapsed;
+    // Adjust main content margin
+    var mainContent = document.querySelector('.container-fluid');
+    if (mainContent) {
+      mainContent.style.marginLeft = $scope.sidebarCollapsed ? '60px' : '220px';
+    }
+  };
+  
+  // Watch for route changes to update active states
+  $scope.$on('$locationChangeSuccess', function() {
+    $scope.currentView = $location.search().id;
+    
+    // Auto-expand parent menu if child is active
+    const parentMenus = {
+      'import_transaction': 'adminMenuOpen4',
+      'export_transaction': 'adminMenuOpen4',
+      'import_product_master': 'adminMenuOpen3',
+      'export_product_master': 'adminMenuOpen3',
+      'relation_master': 'adminMenuOpen3',
+      'licence_master': 'adminMenuOpen3',
+      'bond_master': 'adminMenuOpen3',
+      'certificate_master': 'adminMenuOpen3',
+      'esanchit_repository': 'adminMenuOpen3',
+      'kyc_details': 'adminMenuOpen3',
+      'analytics': 'adminMenuOpen1',
+      'user_profile': 'adminMenuOpen2',
+      'user_management': 'adminMenuOpen2'
+    };
+    
+    // Reset all menus first
+    Object.keys(parentMenus).forEach(key => {
+      $scope[parentMenus[key]] = false;
+    });
+    
+    // Open the relevant parent menu
+    if (parentMenus[$scope.currentView]) {
+      $scope[parentMenus[$scope.currentView]] = true;
+    }
+  });
+  
+  // Initialize sidebar state on load
+  $timeout(function() {
+    $scope.$emit('$locationChangeSuccess');
+  });
+$scope.showNotifications= false;
+	
+    $scope.toggleNotifications = function(event) {
+				event.preventDefault();
+
+	//console.log("clicked", 	$scope.showNotifications)
+	 // alert('clik')
+		$scope.showNotifications = !$scope.showNotifications;
+		//alert('$scope.showNotifications '+$scope.showNotifications)
+    }
+
+	if (cabrillo.isNative()) {
+		if ($window.innerWidth < 767) {
+			$scope.isViewNative = true;
+		} else {
+			$scope.isViewNativeTablet = true;
+		}
+	}
+
+
+	$scope.openPopUp = function() {
+		var url = "$chat_support.do?queueID=" + $scope.data.connect_support_queue_id;
+		var popup = window.open (url, "popup", "width=900, height=600");
+	};
+	
+	
+		/*$scope.openNewJob = function() {
+		//alert("clicked")
+		var url = "?id=custom_form&table=x_satr_project_a_0_transaction&sys_id=-1&view=mobile";
+		//var popup = window.open (url, "width=900, height=600");
+			window.location.href = url;
+
+	}; */
+	$scope.openNewJob = function(jobType) {
+  var url;
+  
+  if (jobType === 'import') {
+    url = "?id=custom_form&table=x_satr_project_a_0_transaction&sys_id=-1&view=mobile&type=import";
+    // Or use your specific import form URL
+  } 
+  else if (jobType === 'export') {
+    url = "?id=custom_form&table=x_satr_project_a_0_export_annexure&sys_id=-1&view=mobile&type=export";
+    // Or use your specific export form URL
+  }
+  
+  window.location.href = url;
+};
+
+	$scope.openLogin = function () {
+		$scope.modalInstance = $uibModal.open({
+			templateUrl: 'modalLogin',
+			scope: $scope
+		});
+
+		var pageRoot = angular.element('.sp-page-root');
+		$scope.modalInstance.rendered.then(function() {
+			var $uibModalStack = $injector.get('$uibModalStack');
+			var modalObj = $uibModalStack.getTop();
+			var modal = modalObj.value.modalDomEl;
+
+			modal.attr('aria-label', modal.find('.panel-title').html());
+			modal.attr('aria-modal', 'true');
+			pageRoot.attr('aria-hidden', 'true');
+		});
+
+		$scope.modalInstance.closed.then(function() {
+			pageRoot.attr('aria-hidden', 'false');
+		});
+	};
+	
+	
+	$scope.openRegister = function () {
+		//alert("Register to open")
+		window.location.href = '/acp?id=customer_registration_global';
+	}
+	
+	
+	
+	
+
+	var mdScreenSize = isMDScreenSize();
+	$scope.showSMAvatar = isMDScreenSize();
+	$scope.showAvatar = !isMDScreenSize();
+
+	$scope.isAgentChatConfigured = g_has_agent_chat_config;
+
+	angular.element($window).on('resize', function () {
+		if(mdScreenSize !== isMDScreenSize() && (!$scope.showSMAvatar || !$scope.showAvatar)){
+			$scope.showSMAvatar = true;
+			$scope.showAvatar = true;
+		}
+	});
+
+
+	function isMDScreenSize() {
+		return $window.matchMedia('(max-width: 992px)').matches;
+	}
+
+	$rootScope.$on('sp.avatar_changed', function(evt, obj) {
+		$scope.userID = "";
+		$scope.newAvatarId = obj.newAvatarId;
+		$timeout(function(){
+			$scope.userID = $scope.user.sys_id;
+			$("#profile-dropdown .sub-avatar").css("background-image", 'url("' + $scope.newAvatarId + '.iix?t=small")');
+		});
+	});
+	
+	 $scope.hideSidebar= false
+	
+	//alert("$scope.page.id " + $scope.page.id)
+	
+if (
+  $scope.page.id === "widget_editor" ||
+  $scope.page.id === "branding_editor" ||
+  $scope.page.id === "custom_login"
+) {
+  $scope.hideSidebar = true;
+}
+
+	
+
+	
+	
+$scope.isActive = function(viewId) {
+  var currentId = $location.search().id;
+	alert(cuurentId);
+  return currentId === viewId || (!currentId && viewId === 'landing_demo');
+};
+	
+	$scope.isProfile = function(viewId) {
+  var currentId = $location.search().id;
+  return currentId === viewId || (!currentId && viewId === 'landing_demo');
+};
+
+
+
+
+// Add this to your controller
+$scope.toggleSidebar = function() {
+  $scope.sidebarCollapsed = !$scope.sidebarCollapsed;
+};
+
+// Add notification-related functions
+$scope.notificationCount = 0; // Initialize with your actual count
+$scope.notifications = []; // Initialize with your actual notifications
+$scope.showNotifications = false;
+
+$scope.toggleNotifications = function(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  $scope.showNotifications = !$scope.showNotifications;
+};
+
+$scope.clear = function(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  // Implement clear notifications logic
+  $scope.notifications = [];
+  $scope.notificationCount = 0;
+};
+
+$scope.navigate = function(descriptionId) {
+  // Implement navigation logic
+  window.location.href = '?id=' + descriptionId;
+};
+	$scope.isActive = function(viewId) {
+  var currentId = $location.search().id;
+  return currentId === viewId;
+};
+
+$scope.toggleSidebar = function() {
+  $scope.sidebarCollapsed = !$scope.sidebarCollapsed;
+  // Adjust main content margin when sidebar collapses/expands
+  var mainContent = document.querySelector('.container-fluid');
+  if ($scope.sidebarCollapsed) {
+    mainContent.style.marginLeft = '60px';
+  } else {
+    mainContent.style.marginLeft = '200px';
+  }
+};
+
+// Initialize sidebar state
+$scope.sidebarCollapsed = false;
+
+// Watch for route changes to update active item
+$scope.$on('$locationChangeSuccess', function() {
+  $scope.currentView = $location.search().id;
+});
+
+}
+		]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.navbar {&#13;
+  transition: 250ms opacity ease-in-out;&#13;
+  -webkit-transition: 250ms opacity ease-in-out;&#13;
+  border: 0;&#13;
+  //border-bottom: 4px solid $sp-navbar-divider-color;&#13;
+}&#13;
+&#13;
+.navbar-fade {&#13;
+  opacity: 0.4;&#13;
+}&#13;
+&#13;
+.navbar-inverse .navbar-toggle {&#13;
+  border-color: rgba(255, 255, 255, 0.25);&#13;
+}&#13;
+&#13;
+header[role="banner"],&#13;
+.nav &gt; li &gt; a {&#13;
+  max-height: 60px;&#13;
+}&#13;
+&#13;
+.nav &gt; li &gt; a span.fa{&#13;
+  margin-left: 0.2rem;&#13;
+}&#13;
+&#13;
+@media screen and (max-width: 992px){&#13;
+  .nav &gt; li &gt; a {&#13;
+    padding-right: 0.5rem;&#13;
+    padding-left: 0.5rem;&#13;
+  }&#13;
+}&#13;
+&#13;
+.navbar-brand {&#13;
+  max-height: 60px;&#13;
+  padding: 0;&#13;
+  padding-bottom: 0.5rem;&#13;
+}&#13;
+&#13;
+.navbar-brand img, .navbar-brand span {&#13;
+  margin-left: $sp-logo-margin-x;&#13;
+  margin-right: $sp-logo-margin-x;&#13;
+  margin-top: $sp-logo-margin-y;&#13;
+  margin-bottom: $sp-logo-margin-y;&#13;
+  display: block;&#13;
+  max-height: $sp-logo-max-height;&#13;
+  max-width: $sp-logo-max-width;&#13;
+  position: relative;&#13;
+  top: 50%;&#13;
+  -webkit-transform: translateY(-50%);&#13;
+  -ms-transform: translateY(-50%);&#13;
+  transform: translateY(-50%);&#13;
+  overflow: hidden;&#13;
+}&#13;
+&#13;
+@media screen and (max-width: 992px){&#13;
+  .navbar-brand img, .navbar-brand span {&#13;
+    max-width: $sp-logo-mobile-max-width;&#13;
+  }&#13;
+}&#13;
+&#13;
+.breadcrumb-container {&#13;
+  background-color: $panel-bg;&#13;
+}&#13;
+&#13;
+/* for mobile app */&#13;
+.navbar-inverse.is-native {&#13;
+  background-color: #405060;&#13;
+}&#13;
+&#13;
+nav {&#13;
+  margin-bottom: 0px;&#13;
+  border-radius: 0px;&#13;
+&#13;
+ .toggle-dropdown {&#13;
+    height: 60px;&#13;
+  }&#13;
+&#13;
+}&#13;
+&#13;
+.navbar-right {&#13;
+  padding-right: 0px;&#13;
+  padding-left: 7px;&#13;
+}&#13;
+&#13;
+.navbar-nav {&#13;
+margin: 0px;&#13;
+}&#13;
+&#13;
+// PRB711244: Dropdown menu is scrollable when too many items&#13;
+.scrollable-dropdown {&#13;
+  max-height: 80vh;&#13;
+  overflow: auto;&#13;
+  height: auto;&#13;
+}&#13;
+&#13;
+.is-native {&#13;
+ .scrollable-dropdown {&#13;
+  max-height: 100vh;&#13;
+  overflow: scroll;&#13;
+  height: auto;&#13;
+	}&#13;
+}&#13;
+&#13;
+&#13;
+/* PRB923910: Fix for Service Portal - Header Poorly Aligned in Safari */&#13;
+@media screen and (min-width: 993px) {&#13;
+  .navbar-right {&#13;
+    display: flex !important;&#13;
+    height: auto !important;&#13;
+  }&#13;
+}&#13;
+&#13;
+@media (max-width: 992px) {&#13;
+  .navbar-toggle {&#13;
+    display: block;&#13;
+  }&#13;
+  .navbar-header {&#13;
+    float: none;&#13;
+  }&#13;
+  .navbar-left,.navbar-right {&#13;
+    float: none !important;&#13;
+  }&#13;
+  .navbar-nav {&#13;
+    float: none !important;&#13;
+  }&#13;
+  .navbar-nav &gt; li {&#13;
+    float: none;&#13;
+  }&#13;
+  .navbar-nav &gt; li &gt; a {&#13;
+    padding-top: 1rem ;&#13;
+    padding-bottom: 1rem;&#13;
+  }&#13;
+}&#13;
+&#13;
+&#13;
+&#13;
+.global-sidebar {&#13;
+  width: 200px;&#13;
+  position: fixed;&#13;
+  top: 0;&#13;
+  left: 0;&#13;
+  height: 100%;&#13;
+  background-color: #0C2337;&#13;
+ padding: 20px 0;&#13;
+  z-index: 1000;&#13;
+  color: white;&#13;
+  &#13;
+}&#13;
+.global-sidebar .nav &gt; li &gt; a {&#13;
+  color: white;&#13;
+  padding: 10px 20px;&#13;
+}&#13;
+.global-sidebar .nav &gt; li &gt; a:hover {&#13;
+  background-color: #34495e;&#13;
+  color: #ecf0f1;&#13;
+   // padding:10px&#13;
+  border-radius:25px;&#13;
+&#13;
+}&#13;
+&#13;
+&#13;
+.nav &gt; li.active &gt; a {&#13;
+ background-color: #34495e;&#13;
+  color: #ecf0f1;&#13;
+  font-size: 15px;&#13;
+  border-radius:25px; &#13;
+}&#13;
+&#13;
+.sidebar-logo {&#13;
+  padding: 0px 0;&#13;
+  //border-bottom: 1px solid #34495e;&#13;
+  margin-bottom: 15px;&#13;
+}&#13;
+.sidebar-logo img {&#13;
+  max-width: 180px;&#13;
+  width:150px;&#13;
+  height: 45px;&#13;
+  display: inline-block;&#13;
+}&#13;
+&#13;
+&#13;
+.global-sidebar .nav &gt; li &gt; a &gt; i {&#13;
+  margin-right: 18px; /* Adjust spacing as needed */&#13;
+}&#13;
+&#13;
+&#13;
+&#13;
+.btn-primary {&#13;
+    color: #ffffff;&#13;
+    background-color: #2A5BBC;&#13;
+    border-color: #0e81fc;&#13;
+    height: 43px;&#13;
+    margin-top: 8px;&#13;
+}&#13;
+&#13;
+&#13;
+.submenu {&#13;
+  list-style-type: none;&#13;
+  padding-top:5px;&#13;
+  padding-left: 30px;&#13;
+  display: block;&#13;
+  border-radius:10px&#13;
+}&#13;
+&#13;
+.submenu li {&#13;
+  padding:5px 0;&#13;
+}&#13;
+&#13;
+.submenu li a {&#13;
+  color: #fff;&#13;
+  text-decoration: none;&#13;
+}&#13;
+&#13;
+.submenu li a:hover {&#13;
+  background-color: #34495e;&#13;
+  color: #ecf0f1;&#13;
+ // padding:10px&#13;
+}&#13;
+&#13;
+.typeaheadSearch{&#13;
+  padding:15px&#13;
+}&#13;
+&#13;
+&#13;
+//Hover for sidebar&#13;
+&#13;
+&#13;
+ul.nav.nav-pills.nav-stacked {&#13;
+  overflow-y: auto;&#13;
+  height: 575px;&#13;
+  /* Optional: for smoother scrolling */&#13;
+  scroll-behavior: smooth;&#13;
+    /* Firefox */&#13;
+  scrollbar-width: none; /* Options: auto | thin | none */&#13;
+  scrollbar-color: #888 #f1f1f1; /* thumb, track */&#13;
+}&#13;
+&#13;
+/* Scrollbar styling for WebKit browsers (Chrome, Safari, Edge) */&#13;
+ul.nav.nav-pills.nav-stacked::-webkit-scrollbar {&#13;
+  width: 2px; /* Thin scrollbar */&#13;
+}&#13;
+&#13;
+ul.nav.nav-pills.nav-stacked::-webkit-scrollbar-track {&#13;
+  background: #f1f1f1; /* Light background for the track */&#13;
+}&#13;
+&#13;
+ul.nav.nav-pills.nav-stacked::-webkit-scrollbar-thumb {&#13;
+  background-color: #888; /* Darker scrollbar handle */&#13;
+  border-radius: 3px;&#13;
+}&#13;
+&#13;
+ul.nav.nav-pills.nav-stacked::-webkit-scrollbar-thumb:hover {&#13;
+  background: #555; /* Darker on hover */&#13;
+}&#13;
+&#13;
+/* For Firefox */&#13;
+ul.nav.nav-pills.nav-stacked {&#13;
+  scrollbar-width: none;&#13;
+  scrollbar-color: #888 #f1f1f1; /* thumb color, track color */&#13;
+}&#13;
+&#13;
+&#13;
+/* Notification item styling */&#13;
+.notifications .notification-item {&#13;
+    display: flex;&#13;
+    justify-content: space-between; /* Spread description and timestamp */&#13;
+    align-items: center;&#13;
+    padding: 10px 0;&#13;
+    border-radius: 5px;&#13;
+    transition: background-color 0.3s ease;&#13;
+    border-bottom: 1px solid #EEEEEE; /* Separator between items */&#13;
+}&#13;
+&#13;
+.notifications .notification-item a {&#13;
+       display: flex;&#13;
+    flex-direction: column; /* Stack description and time vertically */&#13;
+    align-items: flex-start;&#13;
+    text-decoration: none;&#13;
+    width: 100%; /* Ensure link spans entire width */&#13;
+}&#13;
+&#13;
+.notifications .notification-item:hover {&#13;
+     background-color: #F2F4F6;&#13;
+}&#13;
+&#13;
+/* Notification content styling */&#13;
+.notifications .notification-content {&#13;
+    align-items: center;&#13;
+  &#13;
+}&#13;
+&#13;
+.notifications .description {&#13;
+font-size: 14px;&#13;
+    color: #34495E;&#13;
+    margin-bottom: 4px; /* Add space between description and time */&#13;
+}&#13;
+&#13;
+.notifications .time {&#13;
+    font-size: 12px;&#13;
+    color: #7F8C8D;&#13;
+    align-self: flex-end; /* Align time to the right */&#13;
+}&#13;
+&#13;
+.notifications .notification-item:last-child {&#13;
+    border-bottom: none; /* Remove border for last item */&#13;
+}&#13;
+&#13;
+/* No notifications message styling */&#13;
+.notifications .no-notification {&#13;
+    text-align: center;&#13;
+    color: #BDC3C7;&#13;
+    font-size: 14px;&#13;
+    padding: 15px 0;&#13;
+}&#13;
+&#13;
+.job-request-dropdown {&#13;
+    width: 200px; /* Increased width */&#13;
+    padding: 0;&#13;
+    border-radius: 4px;&#13;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.15);&#13;
+  }&#13;
+  &#13;
+  /* Dropdown items styling */&#13;
+  .job-request-dropdown li a {&#13;
+    padding: 12px 15px;&#13;
+    font-size: 14px;&#13;
+    color: #333;&#13;
+    display: flex;&#13;
+    align-items: center;&#13;
+    transition: all 0.3s ease;&#13;
+  }&#13;
+  &#13;
+  .job-request-dropdown li a:hover {&#13;
+    background-color: #f5f5f5;&#13;
+    color: #23527c;&#13;
+    text-decoration: none;&#13;
+  }&#13;
+  &#13;
+  /* Icons styling */&#13;
+  .dropdown-icon {&#13;
+    margin-right: 10px;&#13;
+    width: 20px;&#13;
+    text-align: center;&#13;
+    color: #337ab7;&#13;
+  }&#13;
+  &#13;
+  /* Caret styling */&#13;
+  .btn-primary .caret {&#13;
+    margin-left: 5px;&#13;
+  }&#13;
+&#13;
+/* Add these styles to your CSS */&#13;
+.sidebar-toggle {&#13;
+  color: white;&#13;
+  background: transparent;&#13;
+  border: none;&#13;
+  padding: 15px;&#13;
+  margin-right: 10px;&#13;
+  font-size: 18px;&#13;
+  cursor: pointer;&#13;
+}&#13;
+&#13;
+.sidebar-toggle:hover {&#13;
+  color: #ddd;&#13;
+}&#13;
+&#13;
+.notifications .bell {&#13;
+  font-size: 18px;&#13;
+  color: white;&#13;
+  padding: 12px;&#13;
+  position: relative;&#13;
+}&#13;
+&#13;
+.notifications .count {&#13;
+  position: absolute;&#13;
+  top: 5px;&#13;
+  right: 5px;&#13;
+  background: #ff5722;&#13;
+  color: white;&#13;
+  border-radius: 50%;&#13;
+  width: 18px;&#13;
+  height: 18px;&#13;
+  font-size: 11px;&#13;
+  text-align: center;&#13;
+  line-height: 18px;&#13;
+}&#13;
+&#13;
+.notification-header {&#13;
+  padding: 10px 15px;&#13;
+  display: flex;&#13;
+  justify-content: space-between;&#13;
+  align-items: center;&#13;
+  border-bottom: 1px solid #eee;&#13;
+}&#13;
+&#13;
+.notification-header h4 {&#13;
+  margin: 0;&#13;
+}&#13;
+&#13;
+.clear-btn {&#13;
+  background: none;&#13;
+  border: none;&#13;
+  color: #337ab7;&#13;
+  cursor: pointer;&#13;
+}&#13;
+&#13;
+.clear-btn:hover {&#13;
+  text-decoration: underline;&#13;
+}&#13;
+&#13;
+/* Add transition for sidebar collapse */&#13;
+.global-sidebar {&#13;
+  transition: all 0.3s ease;&#13;
+}&#13;
+&#13;
+.global-sidebar.collapsed {&#13;
+  width: 60px;&#13;
+  overflow: hidden;&#13;
+}&#13;
+&#13;
+.global-sidebar.collapsed .sidebar-logo img {&#13;
+  width: 40px;&#13;
+}&#13;
+&#13;
+.global-sidebar.collapsed .nav &gt; li &gt; a {&#13;
+  padding: 10px;&#13;
+  text-align: center;&#13;
+}&#13;
+&#13;
+.global-sidebar.collapsed .nav &gt; li &gt; a &gt; i {&#13;
+  margin-right: 0;&#13;
+  font-size: 18px;&#13;
+}&#13;
+&#13;
+.global-sidebar.collapsed .nav &gt; li &gt; a &gt; span {&#13;
+  display: none;&#13;
+}&#13;
+&#13;
+.global-sidebar.collapsed .submenu {&#13;
+  display: none;&#13;
+}&#13;
+&#13;
+.sidebar-toggle-btn {&#13;
+  position: absolute;&#13;
+  right: -15px;&#13;
+  top: 20px;&#13;
+  width: 30px;&#13;
+  height: 30px;&#13;
+  background: #0C2337;&#13;
+  border: 2px solid #fff;&#13;
+  border-radius: 50%;&#13;
+  color: white;&#13;
+  cursor: pointer;&#13;
+  z-index: 1001;&#13;
+  display: flex;&#13;
+  align-items: center;&#13;
+  justify-content: center;&#13;
+  transition: all 0.3s ease;&#13;
+}&#13;
+&#13;
+.sidebar-toggle-btn:hover {&#13;
+  background: #34495e;&#13;
+}&#13;
+&#13;
+.global-sidebar.collapsed .sidebar-toggle-btn {&#13;
+  right: -15px;&#13;
+}&#13;
+&#13;
+.global-sidebar.collapsed .sidebar-toggle-btn i {&#13;
+  transform: rotate(180deg);&#13;
+}&#13;
+.global-sidebar.collapsed {&#13;
+  width: 60px;&#13;
+  overflow: hidden;&#13;
+}&#13;
+&#13;
+.global-sidebar.collapsed .sidebar-logo img {&#13;
+  width: 40px;&#13;
+  height: auto;&#13;
+}&#13;
+&#13;
+.global-sidebar.collapsed .nav &gt; li &gt; a {&#13;
+  padding: 10px;&#13;
+  text-align: center;&#13;
+}&#13;
+&#13;
+.global-sidebar.collapsed .nav &gt; li &gt; a &gt; i {&#13;
+  margin-right: 0;&#13;
+  font-size: 18px;&#13;
+}&#13;
+&#13;
+.global-sidebar.collapsed .nav &gt; li &gt; a &gt; span {&#13;
+  display: none;&#13;
+}&#13;
+&#13;
+.global-sidebar.collapsed .submenu {&#13;
+  display: none;&#13;
+}&#13;
+.global-sidebar {&#13;
+  display: flex;&#13;
+  flex-direction: column;&#13;
+  height: 100vh;&#13;
+}&#13;
+&#13;
+.sidebar-footer {&#13;
+  margin-top: auto; /* Pushes footer to bottom */&#13;
+  padding: 20px;&#13;
+  position: relative;&#13;
+}&#13;
+&#13;
+.sidebar-toggle-btn {&#13;
+  position: absolute;&#13;
+  right: 10px;&#13;
+  bottom: 10px;&#13;
+  width: 30px;&#13;
+  height: 30px;&#13;
+  background: #0C2337;&#13;
+  border: 2px solid #fff;&#13;
+  border-radius: 50%;&#13;
+  color: white;&#13;
+  cursor: pointer;&#13;
+  z-index: 1001;&#13;
+  display: flex;&#13;
+  align-items: center;&#13;
+  justify-content: center;&#13;
+  transition: all 0.3s ease;&#13;
+}&#13;
+&#13;
+.sidebar-toggle-btn:hover {&#13;
+  background: #34495e;&#13;
+}&#13;
+&#13;
+.global-sidebar.collapsed .sidebar-toggle-btn {&#13;
+  right: 10px;&#13;
+}&#13;
+.nav &gt; li.active &gt; a {&#13;
+  background-color: #34495e;&#13;
+  color: #ecf0f1;&#13;
+  font-size: 15px;&#13;
+  border-radius: 25px;&#13;
+}&#13;
+&#13;
+.global-sidebar.collapsed .nav &gt; li.active &gt; a {&#13;
+  background-color: #2A5BBC; /* Different color for collapsed state */&#13;
+}&#13;
+&#13;
+</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id/>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Stock Header 2</name>
+        <option_schema/>
+        <public>true</public>
+        <roles/>
+        <script><![CDATA[// Defines the support queue ID that will be linked to by the Live Chat link in header
+data.connect_support_queue_id = $sp.getValue('sp_chat_queue');
+data.login_page = $sp.getValue('login_page');
+data.profileBtnMsg = gs.getMessage("User options");
+data.toggleMsg = gs.getMessage("Toggle navigation");
+var menu = $sp.getValue("sp_rectangle_menu");
+data.menu = $sp.getWidgetFromInstance(menu);
+//data.langSelector = pm.isActive('com.glide.i18n')? $sp.getWidget('sp-lang-selector') : "";
+if (data.menu && data.menu.data) {
+	data.menu.data.replace = true;
+	// Hide login if menu already has link to login
+	data.hasLogin = false;
+	if (data.menu.data.menu.items) {
+		data.hasMenuItems = data.menu.data.menu.items.length > 0;
+		for(var i in data.menu.data.menu.items) {
+			var item = data.menu.data.menu.items[i];
+			if (item.type == 'page' && item.sp_page == data.login_page)
+				data.hasLogin = true;
+		}
+	}
+}
+
+data.loginWidget = $sp.getWidgetFromInstance('login-modal');
+data.typeaheadSearch = $sp.getWidget('copy_of_typeahead_search');
+
+
+
+]]></script>
+        <servicenow>false</servicenow>
+        <static>false</static>
+        <sys_class_name>sp_header_footer</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-07 06:21:28</sys_created_on>
+        <sys_id>4c6b822493c2e610a36507dbd7373cb2</sys_id>
+        <sys_mod_count>3</sys_mod_count>
+        <sys_name>Stock Header 2</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_header_footer_4c6b822493c2e610a36507dbd7373cb2</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-07 06:34:38</sys_updated_on>
+        <template><![CDATA[<div>
+  <nav class="navbar-inverse" ng-class="::{'navbar':!isViewNative, 'is-native': isViewNative}"
+       role="navigation" aria-label="${Primary}">
+    <div ng-show="::!isViewNative" class="navbar-header">
+      <!-- Sidebar toggle button -->
+      <button type="button" class="navbar-toggle sidebar-toggle" ng-click="toggleSidebar()" aria-label="Toggle sidebar">
+        <i class="fa fa-bars"></i>
+      </button>
+      <a class="navbar-brand" ng-if="::!portal.logo" href="?id={{::portal.homepage_dv}}"><span ng-bind="portal.title"></span></a>
+      <button ng-if="data.hasMenuItems || (!user.logged_in && page.id != portal.login_page_dv && !data.hasLogin) || user.logged_in" type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-placement="bottom" data-toggle-second="tooltip" data-original-title="{{::data.toggleMsg}}" data-target="#sp-nav-bar" aria-haspopup="menu">
+        <span class="sr-only">${Toggle navigation}</span>
+        <span class="icon-bar"></span>
+        <span class="icon-bar"></span>
+        <span class="icon-bar"></span>
+      </button>
+    </div>
+
+    <div sp-navbar-toggle="" class="collapse navbar-right" id="sp-nav-bar"> 
+      <div class="typeaheadSearch" ng-if="user.logged_in || data.hasLogin">
+        <sp-widget widget="data.typeaheadSearch"></sp-widget>
+      </div>
+      
+      <!-- New Job Request Dropdown -->
+      <div class="btn-group" ng-if="user.logged_in || data.hasLogin">
+        <button class="btn btn-primary dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+          <i class="fa fa-plus"></i> New Transaction <span class="caret"></span>
+        </button>
+        <ul class="dropdown-menu job-request-dropdown">
+          <li>
+            <a ng-click="openNewJob('import')">
+              <i class="fa fa-download dropdown-icon"></i> Import Transaction
+            </a>
+          </li>
+          <li>
+            <a ng-click="openNewJob('export')">
+              <i class="fa fa-upload dropdown-icon"></i> Export Transaction
+            </a>
+          </li>
+        </ul>
+      </div>
+
+      <!-- Notification Dropdown 
+      <li class="dropdown notifications" ng-click="toggleNotifications($event)">
+        <a href="#" style="box-shadow:none" class="dropdown-toggle" data-toggle="dropdown">
+          <i class="fa fa-bell bell" tooltip-placement="auto bottom"></i>
+          <span class="count" ng-if="notificationCount > 0">{{notificationCount}}</span>
+        </a>
+        <ul class="dropdown-menu" ng-if="showNotifications">
+          <div class="notification-header">
+            <h4>Notifications</h4>
+            <button class="clear-btn" type="button" ng-if="notifications.length > 0" ng-click="clear($event)">
+              Clear All
+            </button>
+          </div>
+          <li ng-click="navigate(notification.descriptionId)" class="notification-item" ng-repeat="notification in notifications" ng-if="notifications.length > 0">
+            <a href="#">
+              <div class="notification-content">
+                <p class="description">{{notification.description}}</p>
+                <p class="time">{{notification.sys_created_on}}</p>
+              </div>
+            </a>
+          </li>
+          <li ng-if="notifications.length === 0">
+            <a class="no-notification" href="#">No new notifications</a>
+          </li>
+        </ul>
+      </li> -->
+
+      <sp-widget widget="::data.menu"></sp-widget>
+      <sp-widget widget="::data.langSelector"></sp-widget>
+      
+      <ul ng-if="(!user.logged_in && page.id != portal.login_page_dv && !data.hasLogin)" class="nav navbar-nav" role="presentation">
+        <li role="presentation"><a href ng-click="openRegister()">${Register}</a></li>
+      </ul>
+      
+      <ul ng-if="(!user.logged_in && page.id != portal.login_page_dv && !data.hasLogin)" class="nav navbar-nav" role="presentation">
+        <li role="presentation"><a href='/acp?id=acp_login_page'>${Login}</a></li>
+      </ul>
+      
+      <ul ng-if="user.logged_in" class="nav navbar-nav">
+        <li ng-if="::(data.connect_support_queue_id && !isAgentChatConfigured)"><a href ng-click="openPopUp()" role="button">${Live Chat}</a></li>
+        <li ng-if="showAvatar" class="hidden-xs hidden-sm dropdown">
+          <a href class="toggle-dropdown" data-toggle="dropdown" aria-expanded="false" aria-label="{{::data.profileBtnMsg}}: {{::user.name}}" id="profile-dropdown" role="button" aria-haspopup="true">
+            <span class="navbar-avatar" aria-hidden="true"><sn-avatar class="avatar-small-medium" primary="avatarProfile" /></span>
+            <span class="visible-lg-inline">{{::user.name}}</span>
+          </a>
+          <ul class="dropdown-menu" aria-label="{{::data.profileBtnMsg}}">
+            <li><a tabindex="-1" ng-href="?id=user_profile&sys_id={{::user.sys_id}}">${Profile}</a></li>
+            <li ng-if="::!(isViewNative || isViewNativeTablet)"><a tabindex="-1" href="{{::portal.logoutUrl}}" ng-click="collapse()">${Logout}</a></li>
+          </ul>
+        </li>
+        <li ng-if="showSMAvatar" class="visible-xs-block visible-sm-block"><a ng-href="?id=user_profile&sys_id={{::user.sys_id}}" ng-click="collapse()">
+          <span class="navbar-avatar"><sn-avatar class="avatar-small-medium" primary="avatarProfile" /></span>{{::user.name}}</a>
+        </li>
+        <li ng-if="::!(isViewNative || isViewNativeTablet)" class="visible-xs-block visible-sm-block"><a href="{{::portal.logoutUrl}}" ng-click="collapse()">${Logout}</a></li>
+      </ul>
+    </div>
+  </nav>
+</div>
+
+<!-- Sidebar with collapse functionality -->
+<div class="global-sidebar" ng-class="{'collapsed': sidebarCollapsed}">
+  <div class="sidebar-logo">
+    <a href="?id=landing_demo">
+      <img ng-src="{{portal.logo}}" alt="{{logoText}}" title="{{logoText}}" />
+    </a>
+  </div>
+  <ul class="nav nav-pills nav-stacked" ng-if="user.logged_in">
+    <li ng-class="{active: isActive('landing_demo')}">
+      <a href="?id=landing_demo">
+        <i class="fa fa-home"></i> <span>Dashboard</span>
+      </a>
+    </li>
+    
+   <!-- <li ng-class="{active: isActive('import_transaction')}" ng-click="jobMenuOpen = !jobMenuOpen" style="cursor:pointer;">
+      <a>
+        <i class="fa fa-ticket"></i> <span>Transactions</span>
+        <i class="fa" ng-class="{'fa-angle-right': !jobMenuOpen, 'fa-angle-down': jobMenuOpen}" style="float:right;margin-top:4px"></i>
+      </a>
+      <ul ng-show="jobMenuOpen" class="submenu">
+        <li ng-class="{active: isActive('import_transaction')}" ng-click="importMenuOpen = !importMenuOpen; $event.stopPropagation();">
+          <a href="?id=import_transaction">
+            <i class="fa fa-download" style="margin-right: 6px;"></i> <span>Import</span>
+          </a>
+        </li>
+        <li ng-click="exortMenuOpen = !exortMenuOpen; $event.stopPropagation();">
+          <a href="?id=export_transaction">
+            <i class="fa fa-upload" style="margin-right: 6px;"></i> <span>Export</span>
+          </a>
+        </li>
+      </ul>
+    </li> -->
+    <li ng-click="adminMenuOpen4 = !adminMenuOpen4" style="cursor:pointer;">
+      <a>
+        <i class="fa fa-ticket"></i> <span>Transactions</span>
+        <i class="fa" ng-class="{'fa-angle-right': !adminMenuOpen4, 'fa-angle-down': adminMenuOpen4}" style="float:right;margin-top:4px"></i>
+      </a>
+      <ul ng-show="adminMenuOpen4" class="submenu">
+        <li><a href="?id=import_transaction"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Import</span></a></li>
+        <li><a href="?id=export_transaction"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Export</span></a></li>
+      </ul>
+    </li>
+    
+    <li ng-click="adminMenuOpen3 = !adminMenuOpen3" style="cursor:pointer;">
+      <a>
+        <i class="fa fa-building"></i> <span>Organization</span>
+        <i class="fa" ng-class="{'fa-angle-right': !adminMenuOpen3, 'fa-angle-down': adminMenuOpen3}" style="float:right;margin-top:4px"></i>
+      </a>
+      <ul ng-show="adminMenuOpen3" class="submenu">
+        <li><a href="?id=import_product_master"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Import Product Master</span></a></li>
+        <li><a href="?id=export_product_master"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Export Product Master</span></a></li>
+        <li><a href="?id=relation_master"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Relation Master</span></a></li>
+        <li><a href="?id=licence_master"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Licence Master</span></a></li>
+        <li><a href="?id=bond_master"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Bond Master</span></a></li>
+        <li><a href="?id=certificate_master"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Certificate Master</span></a></li>
+        <li><a href="?id=esanchit_repository"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>E-Sanchit Repository</span></a></li>
+        <li><a href="?id=kyc_details"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>KYC Details</span></a></li>
+      </ul>
+    </li>
+    
+    <li><a href="?id=approvals_acp"><i class="fa fa-thumbs-up"></i> <span>Approvals</span></a></li>
+    <li ng-class="{active: isActive('acp_requests')}"><a href="?id=acp_requests"><i class="fa fa-file"></i> <span>Requests</span></a></li>
+    
+    <li ng-click="adminMenuOpen = !adminMenuOpen" style="cursor:pointer;">
+      <a>
+        <i class="fa fa-pie-chart"></i> <span>Report</span>
+        <i class="fa" ng-class="{'fa-angle-right': !adminMenuOpen, 'fa-angle-down': adminMenuOpen}" style="float:right;margin-top:4px"></i>
+      </a>
+      <ul ng-show="adminMenuOpen" class="submenu">
+        <li><a href="#"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Import Register</span></a></li>
+        <li><a href="#"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Export Register</span></a></li>
+        <li><a href="#"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>In-bond Exbond Register</span></a></li>
+        <li><a href="#"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Ex-Bond Tracker</span></a></li>
+        <li><a href="#"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Itemised Report-Export</span></a></li>
+        <li><a href="#"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Itemised Report-Import</span></a></li>
+        <li><a href="#"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Bond Tracker</span></a></li>
+        <li><a href="#"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Certificate Balance Tracker</span></a></li>
+        <li><a href="#"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Pending In-bond Tracker</span></a></li>
+        <li><a href="#"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Deferred Duty Tracker</span></a></li>
+        <li><a href="#"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Daily Status Report</span></a></li>
+      </ul>
+    </li>
+     <li ng-click="adminMenuOpen5 = !adminMenuOpen5" style="cursor:pointer;">
+      <a>
+        <i class="fa fa-file-text-o"></i> <span>Forms</span>
+        <i class="fa" ng-class="{'fa-angle-right': !adminMenuOpen5, 'fa-angle-down': adminMenuOpen5}" style="float:right;margin-top:4px"></i>
+      </a>
+      <ul ng-show="adminMenuOpen5" class="submenu">
+        <li><a href="?id=import_product_master"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Standard</span></a></li>
+        <li><a href="?id=export_product_master"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Advanced</span></a></li>
+      </ul>
+    </li>
+    
+    <li ng-class="{active: isActive('analytics')}" ng-click="adminMenuOpen1 = !adminMenuOpen1" style="cursor:pointer;">
+      <a>
+        <i class="fa fa-area-chart"></i> <span>Analytics</span>
+        <i class="fa" ng-class="{'fa-angle-right': !adminMenuOpen1, 'fa-angle-down': adminMenuOpen1}" style="float:right;margin-top:4px"></i>
+      </a>
+      <ul ng-show="adminMenuOpen1" class="submenu">
+        <li><a href="?id=analytics"><i class="fa fa-angle-right" style="margin-right: 8px;"></i> <span>Standard</span></a></li>
+        <li><a href="#"><i class="fa fa-angle-right" style="margin-right: 8px;"></i> <span>Advance</span></a></li>
+      </ul>
+    </li>
+    
+     <li ng-click="adminMenuOpen6 = !adminMenuOpen6" style="cursor:pointer;">
+      <a>
+        <i class="fa fa-television"></i> <span>Playground</span>
+        <i class="fa" ng-class="{'fa-angle-right': !adminMenuOpen6, 'fa-angle-down': adminMenuOpen6}" style="float:right;margin-top:4px"></i>
+      </a>
+      <ul ng-show="adminMenuOpen6" class="submenu">
+        <li><a href="?id=import_product_master"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>AI Based Classification</span></a></li>
+      </ul>
+    </li>
+    
+     <li ng-click="adminMenuOpen7 = !adminMenuOpen7" style="cursor:pointer;">
+      <a>
+        <i class="fa fa-plug"></i> <span>Plug In</span>
+        <i class="fa" ng-class="{'fa-angle-right': !adminMenuOpen7, 'fa-angle-down': adminMenuOpen7}" style="float:right;margin-top:4px"></i>
+      </a>
+      <ul ng-show="adminMenuOpen7" class="submenu">
+        <li><a href="?id=import_product_master"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>e-BRC</span></a></li>
+        <li><a href="?id=export_product_master"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>DGFT</span></a></li>
+        <li><a href="?id=import_product_master"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>SAP GTS</span></a></li>
+        <li><a href="?id=export_product_master"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Incentives Management</span></a></li>
+        <li><a href="?id=import_product_master"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Post Clearance</span></a></li>
+        <li><a href="?id=export_product_master"><i class="fa fa-angle-right" style="margin-right: 9px;"></i> <span>Partner Government Agencies</span></a></li>
+      </ul>
+    </li>
+    
+    
+    <li ng-class="{active: isActive('user_management')}" ng-click="adminMenuOpen2 = !adminMenuOpen2" style="cursor:pointer;">
+      <a>
+        <i class="fa fa-user"></i> <span>Admin</span>
+        <i class="fa" ng-class="{'fa-angle-right': !adminMenuOpen2, 'fa-angle-down': adminMenuOpen2}" style="float:right;margin-top:4px"></i>
+      </a>
+      <ul ng-show="adminMenuOpen2" class="submenu">
+        <li><a tabindex="-1" ng-href="?id=user_profile&sys_id={{::user.sys_id}}"><i class="fa fa-angle-right" style="margin-right: 8px;"></i> <span>Profile Management</span></a></li>
+        <li ng-class="{active: isActive('?id=user_profile&sys_id={{::user.sys_id}}')}">
+          <a href="?id=user_management"><i class="fa fa-angle-right" style="margin-right: 8px;"></i> <span>User Management</span></a>
+        </li>
+      </ul>
+    </li>
+    
+    <li><a href="{{::portal.logoutUrl}}"><i class="fa fa-sign-out"></i> <span>Logout</span></a></li>
+    
+   <li> 
+     <!-- <li>  <button class="sidebar-toggle-btn" ng-click="toggleSidebar()" aria-label="Toggle sidebar">
+      <i class="fa" ng-class="{'fa-angle-double-left': !sidebarCollapsed, 'fa-angle-double-right': sidebarCollapsed}"></i>
+    </button></li> -->
+  
+  </ul>
+   <!--<div class="sidebar-footer">
+    <button class="sidebar-toggle-btn" ng-click="toggleSidebar()" aria-label="Toggle sidebar">
+      <i class="fa" ng-class="{'fa-angle-double-left': !sidebarCollapsed, 'fa-angle-double-right': sidebarCollapsed}"></i>
+    </button>
+  </div> -->
+  
+</div>]]></template>
+    </sp_header_footer>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>4c6b822493c2e610a36507dbd7373cb2</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-07 06:21:45</sys_created_on>
+        <sys_id>d07b02a493c2e610a36507dbd7373cc0</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-07 06:21:45</sys_updated_on>
+        <table>sp_header_footer</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

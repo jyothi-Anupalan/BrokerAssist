@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>true</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>true</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>x_satr_project_a_0_item_details</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>ItemValueAutopolulateOnDebitValued</name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /* null when async */) {
+
+    // =====================================================
+    // Validate Licence Item
+    // =====================================================
+    if (!current.licence_item_no) {
+        return;
+    }
+
+    var schemeGR = new GlideRecord('x_satr_project_a_0_import_items');
+
+    if (!schemeGR.get(current.licence_item_no)) {
+        gs.addErrorMessage('Licence item not found.');
+        current.setAbortAction(true);
+        return;
+    }
+
+    // =====================================================
+    // Get Values
+    // =====================================================
+    var AV = parseFloat(current.assessable_value_inr) || 0;
+    var quantity = parseFloat(current.quantity) || 0;
+
+    var balanceCif = parseFloat(schemeGR.balance_value_cif_inr) || 0;
+    var balanceQuantity = parseFloat(schemeGR.quantity_balance) || 0;
+    var balanceDuty = parseFloat(schemeGR.balance_duty_inr) || 0;
+
+    var TypeOfScheme = current.getDisplayValue('scheme_type');
+
+    var dutyPayable = parseFloat(current.duty_payable_inr) || 0;
+    var foregoneDuty = parseFloat(current.foregone_duty) || 0;
+
+    // =====================================================
+    // RODTEP
+    // =====================================================
+    if (TypeOfScheme == 'RODTEP - Remission of Duties and Taxes on') {
+
+        // CIF validation
+   
+        // Duty validation
+        if (foregoneDuty > balanceDuty) {
+
+            gs.addErrorMessage(
+                'Cannot Utilize License - Foregone Duty (' +
+                foregoneDuty +
+                ') Exceeds Balance Duty (' +
+                balanceDuty +
+                ')'
+            );
+
+            current.setAbortAction(true);
+            return;
+        }
+
+        // Successful utilization
+        current.duty_debited = foregoneDuty;
+        current.value_debited = AV;
+
+        gs.addInfoMessage(
+            'License utilized successfully. Duty Debited: ' +
+            foregoneDuty +
+            ' | Value Debited: ' +
+            AV
+        );
+
+        return;
+    }
+
+    // =====================================================
+    // DEEC / EPCG / PI / RI / DFCEC / PB
+    // =====================================================
+    if (
+        TypeOfScheme == 'DEEC - Duty Exemption Entitlement Certificate' ||
+        TypeOfScheme == 'EPCG - Export Promotion of Capital Goods' ||
+        TypeOfScheme == 'PI - Project Import' ||
+        TypeOfScheme == 'RI - Import licence for restricted items' ||
+        TypeOfScheme == 'DFCEC - Duty Free Credit Entitlement Cert' ||
+        TypeOfScheme == 'PB - Prohibited Imports'
+    ) {
+
+        // Duty validation
+        if (dutyPayable > balanceDuty) {
+
+            gs.addErrorMessage(
+                'Cannot Utilize License - Duty Payable (' +
+                dutyPayable +
+                ') Exceeds Balance Duty (' +
+                balanceDuty +
+                ')'
+            );
+
+            current.setAbortAction(true);
+            return;
+        }
+
+        // CIF validation
+        if (AV > balanceCif) {
+
+            gs.addErrorMessage(
+                'Cannot Utilize License - Assessable Value (' +
+                AV +
+                ') Exceeds Balance CIF Value (' +
+                balanceCif +
+                ')'
+            );
+
+            current.setAbortAction(true);
+            return;
+        }
+
+        // Quantity validation
+        if (quantity > balanceQuantity) {
+
+            gs.addErrorMessage(
+                'Cannot Utilize License - Quantity (' +
+                quantity +
+                ') Exceeds Balance Quantity (' +
+                balanceQuantity +
+                ')'
+            );
+
+            current.setAbortAction(true);
+            return;
+        }
+
+        // Successful utilization
+        current.duty_debited = foregoneDuty;
+        current.value_debited = AV;
+
+        gs.addInfoMessage(
+            'License utilized successfully. Duty Debited: ' +
+            foregoneDuty +
+            ' | Value Debited: ' +
+            AV
+        );
+
+        return;
+    }
+
+    // =====================================================
+    // DEPB / DFCS / DFIA / SHIS
+    // =====================================================
+    if (
+        TypeOfScheme == 'DEPB - Duty Entitlement Pass Book' ||
+        TypeOfScheme == 'DFCS - Duty Free Credit Scheme' ||
+        TypeOfScheme == 'DFIA - Duty Free Import Authorization' ||
+        TypeOfScheme == 'SHIS - Status Holder Incentive Scrip'
+    ) {
+
+        // Duty validation
+        if (dutyPayable > balanceDuty) {
+
+            gs.addErrorMessage(
+                'Cannot Utilize License - Duty Payable (' +
+                dutyPayable +
+                ') Exceeds Balance Duty (' +
+                balanceDuty +
+                ')'
+            );
+
+            current.setAbortAction(true);
+            return;
+        }
+
+        // CIF validation
+        if (AV > balanceCif) {
+
+            gs.addErrorMessage(
+                'Cannot Utilize License - Assessable Value (' +
+                AV +
+                ') Exceeds Balance CIF Value (' +
+                balanceCif +
+                ')'
+            );
+
+            current.setAbortAction(true);
+            return;
+        }
+
+        // Successful utilization
+        current.duty_debited = foregoneDuty;
+        current.value_debited = AV;
+
+        gs.addInfoMessage(
+            'License utilized successfully. Duty Debited: ' +
+            foregoneDuty +
+            ' | Value Debited: ' +
+            AV
+        );
+
+        return;
+    }
+
+})(current, previous);]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-17 13:46:19</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>aa50d7fb938ee210a36507dbd7373c93</sys_id>
+        <sys_mod_count>48</sys_mod_count>
+        <sys_name>ItemValueAutopolulateOnDebitValued</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_aa50d7fb938ee210a36507dbd7373c93</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-09-26 09:52:30</sys_updated_on>
+        <template/>
+        <when>before</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=aa50d7fb938ee210a36507dbd7373c93"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>aa50d7fb938ee210a36507dbd7373c93</id>
+        <sys_created_by>madhumitha.mayil@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-17 13:46:19</sys_created_on>
+        <sys_id>f911d3fb938ee210a36507dbd7373c8e</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>madhumitha.mayil@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-17 13:46:19</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

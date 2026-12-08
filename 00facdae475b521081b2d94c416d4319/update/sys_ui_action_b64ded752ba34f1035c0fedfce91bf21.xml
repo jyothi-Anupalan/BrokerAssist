@@ -1,0 +1,482 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_ui_action">
+    <sys_ui_action action="INSERT_OR_UPDATE">
+        <action_name/>
+        <active>true</active>
+        <client>true</client>
+        <client_script_v2><![CDATA[function onClick(g_form) {
+
+}]]></client_script_v2>
+        <comments/>
+        <condition>current.getValue('doc_intel_status') == 'fetched' &amp;&amp; !new LoadDetails().checkProductMaster(current.getUniqueValue())</condition>
+        <form_action>true</form_action>
+        <form_button>true</form_button>
+        <form_button_icon/>
+        <form_button_v2>false</form_button_v2>
+        <form_context_menu>false</form_context_menu>
+        <form_link>false</form_link>
+        <form_menu_button_v2>false</form_menu_button_v2>
+        <form_style/>
+        <format_for_configurable_workspace>false</format_for_configurable_workspace>
+        <hint/>
+        <isolate_script>false</isolate_script>
+        <list_action>false</list_action>
+        <list_banner_button>false</list_banner_button>
+        <list_button>false</list_button>
+        <list_button_icon/>
+        <list_choice>false</list_choice>
+        <list_context_menu>false</list_context_menu>
+        <list_link>false</list_link>
+        <list_save_with_form_button>false</list_save_with_form_button>
+        <list_style/>
+        <messages/>
+        <name>Map with Product Master</name>
+        <onclick>createProductMaster()</onclick>
+        <order>100</order>
+        <script><![CDATA[var PM_LINE = '------------------------------------------------------------';
+var PM_MAX_LIST = 15;   // item codes listed in a popup before "... and N more"
+
+// Progress banner at the top of the form (no click needed)
+function pmBusy(text) {
+    g_form.clearMessages();
+    g_form.addInfoMessage('Product Master: ' + text);
+}
+
+function pmDone() {
+    g_form.clearMessages();
+}
+
+// "Label : value" lines, one per entry; empty values are left out
+function pmLines(rows) {
+    var text = '';
+    for (var i = 0; i < rows.length; i++) {
+        if (rows[i][1] !== '' && rows[i][1] !== null && rows[i][1] !== undefined) {
+            text += '  ' + rows[i][0] + ' : ' + rows[i][1] + '\n';
+        }
+    }
+    return text;
+}
+
+function pmAlert(title, body) {
+    pmDone();
+    alert(title + '\n' + PM_LINE + '\n' + body);
+}
+
+function pmConfirm(title, body) {
+    pmDone();
+    return confirm(title + '\n' + PM_LINE + '\n' + body);
+}
+
+function createProductMaster() {
+
+    // 1. CURRENT TRANSACTION
+    var transactionSysId = g_form.getUniqueValue();
+    if (!transactionSysId || g_form.isNewRecord()) {
+        pmAlert('PRODUCT MASTER', 'Save the transaction first.');
+        return false;
+    }
+    var transactionNumber = g_form.getDisplayValue();
+
+    pmBusy('reading item details...');
+
+    // 2. ORGANIZATION FROM TRANSACTION
+    g_form.getReference('organization_name', function(orgRef) {
+
+        var organization = orgRef ? orgRef.sys_id : '';
+        if (!organization) {
+            pmAlert('PRODUCT MASTER', 'Set the Organization on the transaction first.');
+            return;
+        }
+
+        // 3. ALL ITEM DETAILS (with pm_exists for every item)
+        var ga = new GlideAjax('LoadDetails');
+        ga.addParam('sysparm_name', 'getItemDetails');
+        ga.addParam('sysparm_transaction', transactionSysId);
+        ga.getXMLAnswer(function(response) {
+
+            var items;
+            try {
+                items = response ? JSON.parse(response) : [];
+            } catch (e) {
+                pmAlert('PRODUCT MASTER', 'Unable to read the item details.\n\n' + e.message);
+                return;
+            }
+
+            if (!items || items.length === 0) {
+                pmAlert('PRODUCT MASTER', 'No item details were found for this transaction.');
+                return;
+            }
+
+            var itemsToCreate = [];     // one entry per item code not in Product Master
+            var existingItemIds = [];   // Product Master exists -> update the item
+            var sameCodeItemIds = [];   // same item code as one already listed
+            var noCodeItems = [];       // no item code -> cannot be matched
+            var alreadyMappedCount = 0; // pm_found already true -> skipped
+            var taskExistsCount = 0;    // no Product Master yet, task already exists -> skipped
+            var queuedCodes = {};
+            var serverErrors = [];
+
+            // 4. UPDATE ITEMS FROM PRODUCT MASTER (server, in batches)
+            var BATCH_SIZE = 20;
+
+            function updateItems(itemIds, done) {
+                var total = { updated: 0, found: 0, notFound: 0, docsLinked: 0, docsFiles: 0, docsSkipped: [] };
+                var start = 0;
+
+                function nextBatch() {
+                    if (start >= itemIds.length) {
+                        done(total);
+                        return;
+                    }
+                    var batch = itemIds.slice(start, start + BATCH_SIZE);
+                    pmBusy('updating items from Product Master ' +
+                        (start + 1) + '-' + (start + batch.length) + ' of ' + itemIds.length + '...');
+
+                    var upd = new GlideAjax('LoadDetails');
+                    upd.addParam('sysparm_name', 'updateItemsFromProductMaster');
+                    upd.addParam('sysparm_items', batch.join(','));
+                    upd.getXMLAnswer(function(answer) {
+                        var res = null;
+                        try {
+                            res = JSON.parse(answer);
+                        } catch (e) {
+                            console.error('[Product Master] Update failed: ' + answer);
+                        }
+                        if (!res) {
+                            res = { updated: 0, found: 0, notFound: batch.length,
+                                errors: ['no answer from the server for items ' + (start + 1) + '-' +
+                                    (start + batch.length) + ' (see System Logs)'] };
+                        }
+                        if (res.found === undefined) {
+                            res.found = res.updated || 0;   // older server versions
+                        }
+                        if (res.errors && res.errors.length) {
+                            serverErrors = serverErrors.concat(res.errors);
+                        }
+                        total.updated += res.updated || 0;
+                        total.found += res.found || 0;
+                        total.notFound += res.notFound || 0;
+                        total.docsLinked += res.docsLinked || 0;
+                        total.docsFiles += res.docsFiles || 0;
+                        for (var k = 0; k < (res.docsSkipped || []).length; k++) {
+                            if (total.docsSkipped.indexOf(res.docsSkipped[k]) < 0) {
+                                total.docsSkipped.push(res.docsSkipped[k]);
+                            }
+                        }
+                        start += BATCH_SIZE;
+                        nextBatch();
+                    });
+                }
+
+                nextBatch();
+            }
+
+            // 4b. "PRODUCT MASTER" TASKS FOR THE PRIMARY CONTACT (server, in batches)
+            function createTasks(itemIds, done) {
+                var total = { created: 0, updated: 0, notCreated: 0, assignedTo: '', reasons: [] };
+                var start = 0;
+
+                function nextBatch() {
+                    if (start >= itemIds.length) {
+                        done(total);
+                        return;
+                    }
+                    var batch = itemIds.slice(start, start + BATCH_SIZE);
+                    pmBusy('creating tasks ' + (start + 1) + '-' + (start + batch.length) +
+                        ' of ' + itemIds.length + '...');
+
+                    var tga = new GlideAjax('LoadDetails');
+                    tga.addParam('sysparm_name', 'createProductMasterTasks');
+                    tga.addParam('sysparm_items', batch.join(','));
+                    tga.getXMLAnswer(function(answer) {
+                        var res = null;
+                        try {
+                            res = JSON.parse(answer);
+                        } catch (e) {
+                            console.error('[Product Master] Task creation failed: ' + answer);
+                        }
+                        if (!res) {
+                            res = { created: 0, updated: 0, notCreated: batch.length, assignedTo: '', reasons: [],
+                                errors: ['no answer from the server for tasks ' + (start + 1) + '-' +
+                                    (start + batch.length) + ' (see System Logs)'] };
+                        }
+                        if (res.errors && res.errors.length) {
+                            serverErrors = serverErrors.concat(res.errors);
+                        }
+                        total.created += res.created || 0;
+                        total.updated += res.updated || 0;
+                        total.notCreated += res.notCreated || 0;
+                        total.assignedTo = res.assignedTo || total.assignedTo;
+                        total.reasons = total.reasons.concat(res.reasons || []);
+                        start += BATCH_SIZE;
+                        nextBatch();
+                    });
+                }
+
+                nextBatch();
+            }
+
+            // 4c. E-SANCHIT DOCUMENTS FOR THE WHOLE TRANSACTION (server, one call)
+            //     Covers items that are already mapped too.
+            function linkDocuments(done) {
+                pmBusy('linking e-Sanchit documents...');
+                var dga = new GlideAjax('LoadDetails');
+                dga.addParam('sysparm_name', 'linkTransactionDocuments');
+                dga.addParam('sysparm_transaction', transactionSysId);
+                dga.getXMLAnswer(function(answer) {
+                    var res = null;
+                    try {
+                        res = JSON.parse(answer);
+                    } catch (e) {
+                        console.error('[Product Master] Linking documents failed: ' + answer);
+                    }
+                    if (!res) {
+                        res = { docsLinked: 0, docsFiles: 0, docsSkipped: [],
+                            errors: ['no answer from the server for the e-Sanchit documents (see System Logs)'] };
+                    }
+                    if (res.errors && res.errors.length) {
+                        serverErrors = serverErrors.concat(res.errors);
+                    }
+                    done(res);
+                });
+            }
+
+            // Readable name of an item line (never the sys_id)
+            function itemName(item) {
+                var parts = [];
+                if (item.number && !/^[0-9a-f]{32}$/.test(item.number)) {
+                    parts.push(item.number);
+                }
+                if (item.invoice_display) {
+                    parts.push('Invoice ' + item.invoice_display);
+                }
+                if (item.item_description) {
+                    parts.push(item.item_description.substring(0, 35));
+                }
+                return parts.length ? parts.join(' | ') : 'line without number, invoice or description';
+            }
+
+            // A short list with "... and N more"
+            function shortList(texts) {
+                var text = '';
+                for (var i = 0; i < texts.length && i < PM_MAX_LIST; i++) {
+                    text += '  ' + (i + 1) + '. ' + texts[i] + '\n';
+                }
+                if (texts.length > PM_MAX_LIST) {
+                    text += '  ... and ' + (texts.length - PM_MAX_LIST) + ' more\n';
+                }
+                return text;
+            }
+
+            // Items without code, reasons and errors, added to every result
+            function extraText(taskRes) {
+                var text = '';
+                if (taskRes && taskRes.notCreated) {
+                    text += '\nTasks not created (' + taskRes.notCreated + '):\n' + shortList(taskRes.reasons || []);
+                }
+                if (noCodeItems.length) {
+                    var names = [];
+                    for (var n = 0; n < noCodeItems.length; n++) {
+                        names.push(itemName(noCodeItems[n]));
+                    }
+                    text += '\nNo item code, skipped (' + noCodeItems.length + '):\n' + shortList(names);
+                }
+                if (serverErrors.length) {
+                    text += '\nErrors (' + serverErrors.length + '):\n' + shortList(serverErrors);
+                }
+                return text;
+            }
+
+            // Items skipped because they were handled on an earlier click
+            function skippedText() {
+                return pmLines([
+                    ['Already mapped, skipped', alreadyMappedCount || ''],
+                    ['Task already exists, skipped', taskExistsCount || '']
+                ]);
+            }
+
+            // What happened to the Product Master documents
+            function docsText(res) {
+                var text = pmLines([
+                    ['Documents linked to the transaction', res.docsLinked || ''],
+                    ['Document files copied', res.docsFiles || '']
+                ]);
+                if (res.docsSkipped && res.docsSkipped.length) {
+                    text += '\nDocuments not copied (' + res.docsSkipped.length + '):\n' + shortList(res.docsSkipped);
+                }
+                return text;
+            }
+
+            // 5. SORT THE ITEMS
+            function checkNextItem(index) {
+                if (index >= items.length) {
+                    allChecked();
+                    return;
+                }
+
+                var currentItem = items[index];
+                var currentItemCode = currentItem.item_code || '';
+
+                if (!currentItemCode) {
+                    noCodeItems.push(currentItem);
+                    checkNextItem(index + 1);
+                    return;
+                }
+
+                // Already mapped to a Product Master: nothing to do again
+                if (currentItem.pm_found === true) {
+                    alreadyMappedCount++;
+                    checkNextItem(index + 1);
+                    return;
+                }
+
+                // No Product Master yet and its task already exists: nothing to do again
+                if (currentItem.has_task === true && currentItem.pm_exists === false) {
+                    taskExistsCount++;
+                    checkNextItem(index + 1);
+                    return;
+                }
+
+                if (queuedCodes[currentItemCode]) {
+                    sameCodeItemIds.push(currentItem.sys_id);
+                    checkNextItem(index + 1);
+                    return;
+                }
+
+                // getItemDetails already says whether the master exists: no server call
+                if (currentItem.pm_exists !== undefined) {
+                    if (currentItem.pm_exists) {
+                        existingItemIds.push(currentItem.sys_id);
+                    } else {
+                        queuedCodes[currentItemCode] = true;
+                        itemsToCreate.push(currentItem);
+                    }
+                    checkNextItem(index + 1);
+                    return;
+                }
+
+                // older getItemDetails without pm_exists: ask the server per item
+                var checkGA = new GlideAjax('LoadDetails');
+                checkGA.addParam('sysparm_name', 'checkExists');
+                checkGA.addParam('sysparm_item_code', currentItemCode);
+                checkGA.addParam('sysparm_organization', organization);
+                checkGA.getXMLAnswer(function(checkResponse) {
+                    if (checkResponse === 'true') {
+                        existingItemIds.push(currentItem.sys_id);
+                    } else {
+                        queuedCodes[currentItemCode] = true;
+                        itemsToCreate.push(currentItem);
+                    }
+                    checkNextItem(index + 1);
+                });
+            }
+
+            // 6. ALL SORTED: UPDATE EXISTING ITEMS, LINK DOCUMENTS, THEN OFFER TASKS
+            function allChecked() {
+                updateItems(existingItemIds, function(res) {
+                    linkDocuments(function(docRes) {
+
+                        if (itemsToCreate.length === 0) {
+                            pmAlert('PRODUCT MASTER - ' + transactionNumber,
+                                (existingItemIds.length ? 'All items are in Product Master.\n\n' : 'Nothing new to map.\n\n') +
+                                pmLines([
+                                    ['Total items', items.length],
+                                    ['Updated from Product Master', res.found]
+                                ]) +
+                                skippedText() +
+                                docsText(docRes) +
+                                extraText());
+                            g_form.save();
+                            return;
+                        }
+
+                        askAndCreate(res.found, docRes);
+                    });
+                });
+            }
+
+            // 7. CONFIRM + CREATE TASKS FOR ITEMS NOT IN PRODUCT MASTER
+            //    (the primary contact creates the Product Master)
+            function askAndCreate(updatedCount, docRes) {
+
+                var missingItemIds = [];
+                var codes = [];
+                for (var m = 0; m < itemsToCreate.length; m++) {
+                    var it = itemsToCreate[m];
+                    missingItemIds.push(it.sys_id);
+                    codes.push(it.item_code +
+                        (it.hsn_display ? '  (HSN ' + it.hsn_display + ')' : '') +
+                        (it.item_description ? '  ' + it.item_description.substring(0, 30) : ''));
+                }
+                missingItemIds = missingItemIds.concat(sameCodeItemIds);
+
+                var yes = pmConfirm('PRODUCT MASTER - ' + transactionNumber,
+                    pmLines([
+                        ['Total items', items.length],
+                        ['In Product Master', existingItemIds.length + ' (updated ' + updatedCount + ')'],
+                        ['Not in Product Master', itemsToCreate.length + ' item code(s), ' + missingItemIds.length + ' item(s)'],
+                        ['No item code', noCodeItems.length || '']
+                    ]) +
+                    skippedText() +
+                    '\nItem codes not in Product Master:\n' + shortList(codes) +
+                    '\n' + PM_LINE + '\n' +
+                    'OK = create a "Product Master" task for each of these items,\n' +
+                    '     assigned to the importer\'s primary contact.\n' +
+                    'Cancel = do nothing.');
+
+                if (!yes) {
+                    if (updatedCount > 0) {
+                        g_form.save();   // show the items already updated
+                    }
+                    return;
+                }
+
+                createTasks(missingItemIds, function(taskRes) {
+                    pmAlert('PRODUCT MASTER - ' + transactionNumber + ' - DONE',
+                        pmLines([
+                            ['Total items', items.length],
+                            ['Updated from Product Master', updatedCount],
+                            ['Tasks created', taskRes.created],
+                            ['Existing tasks reassigned', taskRes.updated || ''],
+                            ['Assigned to', taskRes.assignedTo]
+                        ]) +
+                        skippedText() +
+                        docsText(docRes) +
+                        extraText(taskRes));
+                    g_form.save();
+                });
+            }
+
+            // 8. START
+            pmBusy('checking ' + items.length + ' item(s) against Product Master...');
+            checkNextItem(0);
+        });
+    });
+
+    return false;
+}]]></script>
+        <show_form_icon_only>false</show_form_icon_only>
+        <show_insert>true</show_insert>
+        <show_list_icon_only>false</show_list_icon_only>
+        <show_multiple_update>false</show_multiple_update>
+        <show_query>false</show_query>
+        <show_update>true</show_update>
+        <sys_class_name>sys_ui_action</sys_class_name>
+        <sys_created_by>jyothi@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-09-26 07:21:11</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>b64ded752ba34f1035c0fedfce91bf21</sys_id>
+        <sys_mod_count>30</sys_mod_count>
+        <sys_name>Map with Product Master</sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_ui_action_b64ded752ba34f1035c0fedfce91bf21</sys_update_name>
+        <sys_updated_by>jyothi@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-10-24 04:44:14</sys_updated_on>
+        <table>x_satr_project_a_0_transaction</table>
+        <ui11_compatible>false</ui11_compatible>
+        <ui16_compatible>false</ui16_compatible>
+    </sys_ui_action>
+</record_update>

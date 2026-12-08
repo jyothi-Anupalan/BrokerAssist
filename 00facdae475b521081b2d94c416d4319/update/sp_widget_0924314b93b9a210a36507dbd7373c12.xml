@@ -1,0 +1,434 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[// Client Script
+api.controller=function($scope, $rootScope) {
+  var c = this;
+  
+  // Date range options
+  c.dateRanges = [
+    { value: '', label: 'Select Date Range' },
+		 { value: 'today', label: 'Today' },
+    { value: 'yesterday', label: 'Yesterday' },
+    //{ value: 'tomorrow', label: 'Tomorrow' },
+		 { value: 'this_week', label: 'This Week' },
+		 { value: 'last_week', label: 'Last Week' },
+   // { value: 'next_week', label: 'Next Week' },
+		{ value: 'this_month', label: 'This Month' },
+		 { value: 'last_month', label: 'Last Month' },
+		// { value: 'next_month', label: 'Next Month' },
+		{ value: 'last_3_months', label: 'Last 3 Months' },
+		{ value: 'last_6_months', label: 'Last 6 Months' },
+		{ value: 'last_9_months', label: 'Last 9 Months' },
+		 { value: 'this_year', label: 'This Year' },
+    { value: 'last_year', label: 'Last Year' },
+		 //{ value: 'next_year', label: 'Next Year' },
+    { value: 'custom', label: 'Custom Date' }
+  ];
+
+  c.onDateRangeChange = function() {
+  if (c.data.dateRange === 'custom') {
+    // Focus on the date picker when custom is selected
+    var datePicker = document.querySelector('.calendar-container input');
+    datePicker.focus();
+  } else if (c.data.dateRange) {
+    // Clear the specific date when a range is selected
+    c.data.dateDue = '';
+   
+  }
+};
+
+
+
+  c.onDatePickerChange = function() {
+    if (c.data.dateDue) {
+    // Extract just the date part (YYYY-MM-DD) without time
+    var dateOnly = c.data.dateDue.split('T')[0];
+    c.data.dateRange = 'custom';
+    c.dateRanges[c.dateRanges.length - 1].label = 'Custom: ' + c.formatDate(dateOnly);
+    c.applyFilters();
+  }
+  };
+
+  c.formatDate = function(dateString) {
+    if (!dateString) return '';
+    var date = new Date(dateString);
+    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  };
+
+  c.applyFilters = function() {
+    c.server.update().then(function() {
+      $rootScope.$broadcast('data_table.setFilter', c.data.dataTableWidget.filter);
+    });
+  };
+
+  c.clearFilters = function() {
+    c.data.type_billofentry = '';
+    c.data.modeoftransport = '';
+    c.data.dateDue = '';
+    c.data.dateRange = '';
+    c.dateRanges[c.dateRanges.length - 1].label = 'Custom Date'; // Reset custom label
+    c.applyFilters();
+  };
+
+  // Initialize
+  c.data.dateRange = '';
+  c.data.dateDue = '';
+
+  $scope.$on('sp.widget.initialized', function(evt, widget) {
+    if (widget.id === 'widget-of-table-copy') {
+      // Data table is ready
+    }
+  });
+}]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.filters-container {
+  padding: 12px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+  margin-bottom: 16px;
+}
+
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.filter-select, .filter-date {
+  flex: 1 1 180px;
+  min-width: 180px;
+  max-width: 220px;
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  height: 40px;
+  font-size: 14px;
+  background-color: white;
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+}
+
+.filter-select:focus, .filter-date:focus {
+  border-color: #4a90e2;
+  box-shadow: 0 0 0 3px rgba(74,144,226,0.2);
+  outline: none;
+}
+
+.date-range-picker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 180px;
+  max-width: 380px;
+}
+
+.calendar-container {
+  flex: 1 1 180px;
+}
+
+.filter-btn {
+  flex: 0 0 auto;
+  background-color: #4a90e2;
+  color: white;
+  border: none;
+  padding: 8px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  height: 40px;
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.1);
+}
+
+.filter-btn:hover {
+  background-color: #3a7bc8;
+  transform: translateY(-1px);
+}
+
+.btn-clear {
+  flex: 0 0 auto;
+  background: none;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #6c757d;
+  transition: all 0.2s ease;
+  padding: 0;
+}
+
+.btn-clear:hover {
+  background-color: #f1f1f1;
+  color: #dc3545;
+  border-color: #dc3545;
+}
+
+/* Improve date picker appearance */
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.7;
+  padding: 4px;
+  border-radius: 4px;
+  background-color: #f1f1f1;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+  background-color: #e1e1e1;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+  .filters {
+    gap: 8px;
+  }
+  
+  .filter-select, .filter-date, .date-range-picker {
+    min-width: 100%;
+    max-width: 100%;
+  }
+  
+  .filter-btn {
+    flex: 1 1 auto;
+  }
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>filters_acp_approvals</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Filters_ACP_Approvals</name>
+        <option_schema/>
+        <public>false</public>
+        <roles/>
+        <script><![CDATA[// Server Script
+(function() {
+  // Initialize core objects if they don't exist
+  data = data || {};
+  input = input || {};
+  options = options || {};
+  
+  // Load states
+  data.state = [
+    //{ label: '-- Type Of Bill Entry --', value: '' },
+    { label: 'Approved', value: 'approved' },
+		 { label: 'Requested', value: 'requested' },
+		 { label: 'Rejected', value: 'rejected' }
+	];
+
+  data.modeoftransport1 = [
+  //  { label: '-- Mode Of Transport --', value: '' },
+    { label: 'Air', value: 'air' },
+    { label: 'Road', value: 'road' },
+    { label: 'Sea', value: 'sea' },
+    { label: 'Courier', value: 'courier' }
+  ];
+  
+  // Load users with error handling
+  data.users = [];
+  try {
+    var userGR = new GlideRecord('sys_user');
+    userGR.query();
+    while (userGR.next()) {
+      data.users.push({
+        sys_id: userGR.getValue('sys_id') || '',
+        name: userGR.getDisplayValue() || ''
+      });
+    }
+  } catch (e) {
+    gs.error('Error loading users: ' + e.message);
+  }
+
+  // Initialize data table widget with additional safety checks
+  data.dataTableWidget = {
+    table: (options && options.table) || $sp.getValue('table') || '',
+    filter: buildFilter(),
+    view: (options && options.view) || '',
+    show_new: (options && options.show_new !== undefined) ? options.show_new : true,
+    show_breadcrumbs: true,
+    show_keywords: true,
+    enable_filter: true
+  };
+
+  function buildFilter() {
+  var filter = '';
+  try {
+    if (input) {
+      if (input.state) {
+        filter += 'state=' + input.type_billofentry;
+      }
+      if (input.modeoftransport) {
+        if (filter) filter += '^';
+        filter += 'x_satr_project_a_0_mode_of_transport_air_sea=' + input.modeoftransport;
+      }
+      
+      // Handle date selection
+      if (input.dateRange && input.dateRange !== 'custom') {
+        var dateRangeFilter = getDateRangeFilter(input.dateRange);
+        if (dateRangeFilter) {
+          if (filter) filter += '^';
+          filter += dateRangeFilter;
+        }
+      } else if (input.dateDue) {
+        if (filter) filter += '^';
+        // Extract just the date part (YYYY-MM-DD) without time
+        var dateOnly = input.dateDue.split('T')[0] || input.dateDue;
+        // Use BETWEEN for the full day
+        filter += 'sys_created_onBETWEENjavascript:gs.dateGenerate("' + dateOnly + '","00:00:00")@javascript:gs.dateGenerate("' + dateOnly + '","23:59:59")';
+      }
+    }
+  } catch (e) {
+    gs.error('Error building filter: ' + e.message);
+  }
+  return filter || (options && options.filter) || $sp.getValue('filter') || '';
+}
+  function getDateRangeFilter(range) {
+    try {
+      var gdt = new GlideDateTime();
+      var start = new GlideDateTime();
+      var end = new GlideDateTime();
+			var query="";
+      
+      switch(range) {
+					case 'today':
+					query='sys_created_onONToday@javascript:gs.beginningOfToday()@javascript:gs.endOfToday()'
+          break;
+        case 'yesterday':
+         query='sys_created_onONYesterday@javascript:gs.beginningOfYesterday()@javascript:gs.endOfYesterday()'
+          break;
+        case 'tomorrow':
+         query='sys_created_onONTomorrow@javascript:gs.beginningOfTomorrow()@javascript:gs.endOfTomorrow()';
+					break;
+        case 'this_week':
+         query='sys_created_onONThis week@javascript:gs.beginningOfThisWeek()@javascript:gs.endOfThisWeek()'
+          break;
+					case 'last_week':
+					query='sys_created_onONLast week@javascript:gs.beginningOfLastWeek()@javascript:gs.endOfLastWeek()'
+          break;
+        case 'next_week':
+         query='sys_created_onONNext week@javascript:gs.beginningOfNextWeek()@javascript:gs.endOfNextWeek()'
+          break;
+					case 'this_month':
+         query='sys_created_onONThis month@javascript:gs.beginningOfThisMonth()@javascript:gs.endOfThisMonth()';
+          break;
+        case 'last_month':
+         query='sys_created_onONLast month@javascript:gs.beginningOfLastMonth()@javascript:gs.endOfLastMonth()';
+					break;
+					 case 'next_month':
+         query='sys_created_onONNext month@javascript:gs.beginningOfNextMonth()@javascript:gs.endOfNextMonth()';
+          break;
+					
+        case 'last_3_months':
+         query='sys_created_onONLast 3 months@javascript:gs.beginningOfLast3Months()@javascript:gs.endOfLast3Months()';
+					break;
+					 case 'last_6_months':
+         query='sys_created_onONLast 6 months@javascript:gs.beginningOfLast6Months()@javascript:gs.endOfLast6Months()';
+          break;
+					 case 'last_9_months':
+         query='sys_created_onONLast 9 months@javascript:gs.beginningOfLast9Months()@javascript:gs.endOfLast9Months()';
+          break;
+        case 'this_year':
+         query='sys_created_onONThis year@javascript:gs.beginningOfThisYear()@javascript:gs.endOfThisYear()';
+          break;
+        case 'last_year':
+         query='sys_created_onONLast year@javascript:gs.beginningOfLastYear()@javascript:gs.endOfLastYear()';
+          break;
+					 case 'next_year':
+         query='sys_created_onONNext year@javascript:gs.beginningOfNextYear()@javascript:gs.endOfNextYear()';
+          break;
+       
+        default:
+          return '';
+      }
+      
+      return query;
+    } catch (e) {
+      gs.error('Error in getDateRangeFilter: ' + e.message);
+      return '';
+    }
+  }
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-02 12:49:04</sys_created_on>
+        <sys_id>0924314b93b9a210a36507dbd7373c12</sys_id>
+        <sys_mod_count>6</sys_mod_count>
+        <sys_name>Filters_ACP_Approvals</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_0924314b93b9a210a36507dbd7373c12</sys_update_name>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-02 13:58:24</sys_updated_on>
+        <template><![CDATA[<div>
+  <div class="filters-container">
+    <div class="filters flex gap-2 items-center">
+      <!-- Type of Bill Entry with default option -->
+      <select ng-model="c.data.state" 
+              ng-options="s.value as s.label for s in c.data.state" 
+              class="form-control filter-select">
+        <option value="">State</option>
+      </select>
+      
+      <!-- Mode of Transport with default option -->
+      <select ng-model="c.data.modeoftransport" 
+              ng-options="s.value as s.label for s in c.data.modeoftransport1" 
+              class="form-control filter-select">
+        <option value="">Status by Mode</option>
+      </select>
+      
+      <!-- Combined Date Range and Picker -->
+      <div class="date-range-picker">
+        <!-- Date Range Dropdown -->
+        <select ng-model="c.data.dateRange" class="form-control filter-select"
+                ng-change="c.onDateRangeChange()"
+                ng-options="range.value as range.label for range in c.dateRanges">
+        </select>
+        
+        <!-- Calendar Picker - Now conditionally shown -->
+        <div class="calendar-container" ng-show="c.data.dateRange === 'custom'">
+          <input type="date" ng-model="c.data.dateDue" class="form-control filter-date"
+                 ng-change="c.onDatePickerChange()"/>
+        </div>
+      </div>
+      
+      <button class="btn btn-primary filter-btn" ng-click="c.applyFilters()">Apply</button>
+      <button class="btn btn-clear" ng-click="c.clearFilters()" title="Clear all">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+          <path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z"/>
+          <path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708z"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <sp-widget widget="c.dataTableWidget"></sp-widget>
+</div>]]></template>
+    </sp_widget>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>0924314b93b9a210a36507dbd7373c12</id>
+        <sys_created_by>peramvenu.babu@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-02 12:49:28</sys_created_on>
+        <sys_id>4334f54b93b9a210a36507dbd7373c14</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>peramvenu.babu@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-02 12:49:28</sys_updated_on>
+        <table>sp_widget</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update sys_domain="global" table="sys_script">
+    <sys_script action="INSERT_OR_UPDATE">
+        <abort_action>false</abort_action>
+        <access>package_private</access>
+        <action_delete>false</action_delete>
+        <action_insert>false</action_insert>
+        <action_query>false</action_query>
+        <action_update>true</action_update>
+        <active>false</active>
+        <add_message>false</add_message>
+        <advanced>true</advanced>
+        <change_fields>false</change_fields>
+        <client_callable>false</client_callable>
+        <collection>u_single_window</collection>
+        <condition/>
+        <description/>
+        <execute_function>false</execute_function>
+        <filter_condition/>
+        <is_rest>false</is_rest>
+        <message/>
+        <name>Updating the choice records </name>
+        <order>100</order>
+        <priority>100</priority>
+        <rest_method/>
+        <rest_method_text/>
+        <rest_service/>
+        <rest_service_text/>
+        <rest_variables/>
+        <role_conditions/>
+        <script><![CDATA[(function executeRule(current, previous /*null when async*/) {
+
+    var targetTable = 'x_satr_project_a_0_single_window';
+    var masterTable = 'u_single_window';
+
+    function removeOldChoice(field, oldVal, dependentVal) {
+        if (!oldVal) return;
+
+        var ga = new GlideAggregate(masterTable);
+        ga.addQuery(field, oldVal);
+        if (dependentVal && field !== 'u_info_type') {
+            if (field === 'u_info_qualifier') {
+                ga.addQuery('u_info_type', current.u_info_type);
+            }
+            if (field === 'u_info_code') {
+                ga.addQuery('u_info_qualifier', current.u_info_qualifier);
+            }
+        }
+        ga.addAggregate('COUNT');
+        ga.query();
+        if (ga.next() && parseInt(ga.getAggregate('COUNT')) === 0) {
+            var gr = new GlideRecord('sys_choice');
+            gr.addQuery('name', targetTable);
+            gr.addQuery('element', field);
+            gr.addQuery('value', oldVal);
+            if (dependentVal)
+                gr.addQuery('dependent_value', dependentVal);
+            else
+                gr.addNullQuery('dependent_value');
+            gr.query();
+            while (gr.next()) {
+                gr.deleteRecord();
+                gs.info(`[Choice Deleted] Field: ${field}, Value: ${oldVal}, Dependent: ${dependentVal}`);
+            }
+        }
+    }
+
+    function addOrUpdateChoice(field, newVal, dependentVal) {
+        if (!newVal) return;
+
+        var choice = new GlideRecord('sys_choice');
+        choice.addQuery('name', targetTable);
+        choice.addQuery('element', field);
+        choice.addQuery('value', newVal);
+        if (dependentVal)
+            choice.addQuery('dependent_value', dependentVal);
+        else
+            choice.addNullQuery('dependent_value');
+        choice.query();
+
+        if (choice.next()) {
+            // Update label if needed
+            if (choice.label != newVal) {
+                choice.label = newVal;
+                choice.update();
+                gs.info(`[Choice Updated] Field: ${field}, Value: ${newVal}`);
+            }
+        } else {
+            // Insert new choice
+            var ch = new GlideRecord('sys_choice');
+            ch.initialize();
+            ch.name = targetTable;
+            ch.element = field;
+            ch.value = newVal;
+            ch.label = newVal;
+            ch.language = 'en';
+            if (dependentVal) ch.dependent_value = dependentVal;
+            ch.insert();
+            gs.info(`[Choice Inserted] Field: ${field}, Value: ${newVal}, Dependent: ${dependentVal}`);
+        }
+    }
+
+    // --- Info Type ---
+    if (current.u_info_type != previous.u_info_type) {
+        removeOldChoice('u_info_type', previous.u_info_type);
+        addOrUpdateChoice('u_info_type', current.u_info_type);
+    }
+
+    // --- Info Qualifier ---
+    if (current.u_info_qualifier != previous.u_info_qualifier || current.u_info_type != previous.u_info_type) {
+        removeOldChoice('u_info_qualifier', previous.u_info_qualifier, previous.u_info_type);
+        addOrUpdateChoice('u_info_qualifier', current.u_info_qualifier, current.u_info_type);
+    }
+
+    // --- Info Code ---
+    if (current.u_info_code != previous.u_info_code || current.u_info_qualifier != previous.u_info_qualifier) {
+        removeOldChoice('u_info_code', previous.u_info_code, previous.u_info_qualifier);
+        addOrUpdateChoice('u_info_code', current.u_info_code, current.u_info_qualifier);
+    }
+
+})(current, previous);
+]]></script>
+        <sys_class_name>sys_script</sys_class_name>
+        <sys_created_by>rathan.kumar@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-23 13:59:20</sys_created_on>
+        <sys_domain>global</sys_domain>
+        <sys_domain_path>/</sys_domain_path>
+        <sys_id>9d7d86392bd66a1035c0fedfce91bf83</sys_id>
+        <sys_mod_count>12</sys_mod_count>
+        <sys_name>Updating the choice records </sys_name>
+        <sys_overrides/>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sys_script_9d7d86392bd66a1035c0fedfce91bf83</sys_update_name>
+        <sys_updated_by>rathan.kumar@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-24 05:28:34</sys_updated_on>
+        <template/>
+        <when>after</when>
+    </sys_script>
+    <sys_translated_text action="delete_multiple" query="documentkey=9d7d86392bd66a1035c0fedfce91bf83"/>
+    <sys_es_latest_script action="INSERT_OR_UPDATE">
+        <id>9d7d86392bd66a1035c0fedfce91bf83</id>
+        <sys_created_by>rathan.kumar@lmteq.com</sys_created_by>
+        <sys_created_on>2025-06-23 13:59:20</sys_created_on>
+        <sys_id>1f9d0e392bd66a1035c0fedfce91bf69</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_updated_by>rathan.kumar@lmteq.com</sys_updated_by>
+        <sys_updated_on>2025-06-23 13:59:20</sys_updated_on>
+        <table>sys_script</table>
+        <use_es_latest>true</use_es_latest>
+    </sys_es_latest_script>
+</record_update>

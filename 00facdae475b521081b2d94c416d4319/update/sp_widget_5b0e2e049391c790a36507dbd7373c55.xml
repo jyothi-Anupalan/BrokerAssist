@@ -1,0 +1,292 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sp_widget">
+    <sp_widget action="INSERT_OR_UPDATE">
+        <category>custom</category>
+        <client_script><![CDATA[api.controller = function($location, $rootScope) {
+  var c = this;
+
+  c.navigateTo = function(type) {
+    var filterStr = '';
+
+    switch (type) {
+      case 'total':
+        filterStr = '^active=true';
+        break;
+      case 'active':
+        filterStr = 'customer_state!=21^active=true';
+        break;
+      case 'completed':
+        filterStr = 'customer_state=21^active=true';
+        break;
+      case 'reimport':
+        filterStr = 'reimport=true^active=true';
+        break;
+    }
+
+    // 1. Send BOTH a base_filter (for the search boxes to remember) 
+    //    and a filter (for the table to use)
+    $location.search({
+      id: 'transactions_reports', // Reverted to correct Page ID
+      base_filter: filterStr,
+      filter: filterStr
+    });
+
+    // 2. Broadcast with a Capital 'F'
+    $rootScope.$broadcast('data_table.setFilter', filterStr);
+  };
+};]]></client_script>
+        <controller_as>c</controller_as>
+        <css>.card-container {
+  display: flex;
+  //flex-wrap: wrap; /* Allow wrapping on small screens */
+  gap: 12px;
+  width: 100%;
+  margin: 1px 0;
+  padding-bottom: 8px;
+}
+
+.info-card {
+  border-radius: 12px;
+  padding: 20px;
+  flex: 1 1 260px; /* Grow and shrink with minimum width of 260px */
+  max-width: calc(50% - 12px); /* Two cards per row on medium screens */
+  transition: all 0.3s ease-in-out;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  cursor: pointer;
+  color: #222;
+  margin-bottom: 12px;
+}
+
+.info-title {
+  font-size: clamp(16px, 2vw, 18px); /* Responsive font size */
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+  color: inherit;
+}
+
+.info-title i {
+  font-size: clamp(16px, 2vw, 18px);
+  margin-right: 8px;
+}
+
+.info-number {
+  font-size: clamp(24px, 4vw, 32px); /* Responsive font size */
+  font-weight: 700;
+  margin-top: 4px;
+  color: inherit;
+}
+
+/* Color themes per card */
+.info-card:nth-child(1) { background-color: #e8f0fe; color: #2d3e5f; }
+.info-card:nth-child(2) { background-color: #fff8dc; color: #d97706; }
+.info-card:nth-child(3) { background-color: #ebf9ef; color: #1c9f92; }
+.info-card:nth-child(4) { background-color: #ede7f6; color: #4a148c; }
+.info-card:nth-child(5) { background-color: #fce7f3; color: #be185d; }
+/* Hover Effects */
+.info-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+
+/* Media Queries for different screen sizes */
+@media (max-width: 768px) {
+  .info-card {
+    flex: 1 1 calc(50% - 12px); /* Two cards per row */
+    max-width: calc(50% - 12px);
+    padding: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .card-container {
+    flex-direction: column; /* Stack cards vertically on very small screens */
+  }
+  
+  .info-card {
+    flex: 1 1 100%;
+    max-width: 100%;
+    min-width: 0; /* Allow full width */
+  }
+  
+  .info-number {
+    font-size: 28px; /* Slightly larger on small screens */
+  }
+}</css>
+        <data_table>sp_instance</data_table>
+        <demo_data/>
+        <description/>
+        <docs/>
+        <field_list/>
+        <has_preview>true</has_preview>
+        <id>transaction_register_imports_custom_card</id>
+        <internal>false</internal>
+        <link><![CDATA[function link(scope, element, attrs, controller) {
+  
+}]]></link>
+        <name>Transaction Register Imports custom card</name>
+        <option_schema/>
+        <public>false</public>
+        <roles>snc_external,x_satr_project_a_0.agent,x_satr_project_a_0.Customer Support,x_satr_project_a_0.KAM,x_satr_project_a_0.admin,x_satr_project_a_0.special agent</roles>
+        <script><![CDATA[(function() {
+  /* populate the 'data' object */
+	var userGR = new GlideRecord('sys_user');
+  var userBranches = "";
+
+  // 1. Get the assigned organizations for the logged-in user
+  if (userGR.get(gs.getUserID())) {
+		userBranches = userGR.getValue('u_branches'); 
+  }
+
+  // Function to apply organization filter
+  function applyBranchFilter(agg) {
+      if (userBranches) {
+          // Use IN to handle multiple sys_ids in the list
+          agg.addEncodedQuery('x_satr_project_a_0_importer_nameIN' + userBranches+'^active=true');
+      } else {
+          // If no organization is assigned, restrict data visibility
+          agg.addQuery('sys_id', '-1'); 
+      }
+  }
+	
+	// Helper function to format numbers in Indian Currency System (Lakhs/Crores)
+	function formatIndianNumber(num) {
+			var parts = parseFloat(num).toFixed(2).toString().split('.');
+			var lastThree = parts[0].substring(parts[0].length - 3);
+			var otherNumbers = parts[0].substring(0, parts[0].length - 3);
+			if (otherNumbers != '') {
+					lastThree = ',' + lastThree;
+			}
+			parts[0] = otherNumbers.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + lastThree;
+			return parts.join('.');
+	}
+	
+	// Total Assessable Value
+	var assessGr = new GlideRecord('x_satr_project_a_0_transaction');
+	applyBranchFilter(assessGr);
+	assessGr.query();
+	var totalSum = 0;
+	while (assessGr.next()) {
+			var val = assessGr.getValue('total_assessable_value') || '0';
+			val = val.toString().replace(/,/g, ''); 
+			totalSum += parseFloat(val) || 0; 
+	}
+	data.totalAssessableValue = (totalSum / 1000000).toFixed(2) + "M";
+	
+	// Total Duty Paid 
+	var dutyGr = new GlideRecord('x_satr_project_a_0_transaction');
+	applyBranchFilter(dutyGr);
+	dutyGr.query();
+	var totalDutySum = 0;
+	while (dutyGr.next()) {
+			var dutyVal = dutyGr.getValue('total_duty') || '0';
+			dutyVal = dutyVal.toString().replace(/,/g, ''); 
+			totalDutySum += parseFloat(dutyVal) || 0; 
+	}
+	data.totalDutyPaid = (totalDutySum / 1000000).toFixed(2) + "M";
+	
+  // Total Jobs 
+  var totalGr = new GlideAggregate('x_satr_project_a_0_transaction');
+	applyBranchFilter(totalGr);
+  //totalGr.addQuery('sys_created_by', gs.getUserName());
+  totalGr.addAggregate('COUNT');
+  totalGr.query();
+  data.totalCount = totalGr.next() ? totalGr.getAggregate('COUNT') : 0;
+	
+  // Active Jobs 
+  var activeGr = new GlideAggregate('x_satr_project_a_0_transaction');
+	activeGr.addEncodedQuery('customer_stateNOT IN21');
+	applyBranchFilter(activeGr);
+	//activeGr.addQuery('sys_created_by', gs.getUserName());
+  activeGr.addAggregate('COUNT');
+  activeGr.query();
+  data.activeCount = activeGr.next() ? activeGr.getAggregate('COUNT') : 0;
+
+  // Completed Jobs
+  var completedGr = new GlideAggregate('x_satr_project_a_0_transaction');
+  completedGr.addEncodedQuery('customer_state IN21');
+  //completedGr.addQuery('sys_created_by', gs.getUserName());
+	applyBranchFilter(completedGr);
+  completedGr.addAggregate('COUNT');
+  completedGr.query();
+  data.completedCount = completedGr.next() ? completedGr.getAggregate('COUNT') : 0;
+
+	// Total No. of Consignors (Unique count from Invoices)
+	var consignorGr = new GlideAggregate('x_satr_project_a_0_invoice_details');	if (userBranches) {
+			consignorGr.addEncodedQuery('transaction_number.x_satr_project_a_0_importer_nameIN' + userBranches);
+	} else {
+			consignorGr.addQuery('sys_id', '-1'); // Restrict if no branches assigned
+	}
+	consignorGr.groupBy('consignor_name'); 
+	consignorGr.query();
+	var uniqueConsignors = 0;
+	while (consignorGr.next()) {
+			if (consignorGr.getValue('consignor_name')) {
+					uniqueConsignors++;
+			}
+	}
+	data.consignorCount = uniqueConsignors;
+})();]]></script>
+        <servicenow>false</servicenow>
+        <sys_class_name>sp_widget</sys_class_name>
+        <sys_created_by>shanmukhd@anupalan.ai</sys_created_by>
+        <sys_created_on>2026-06-01 05:11:13</sys_created_on>
+        <sys_id>5b0e2e049391c790a36507dbd7373c55</sys_id>
+        <sys_mod_count>56</sys_mod_count>
+        <sys_name>Transaction Register Imports custom card</sys_name>
+        <sys_package display_value="Project Automation" source="x_satr_project_a_0">00facdae475b521081b2d94c416d4319</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Project Automation">00facdae475b521081b2d94c416d4319</sys_scope>
+        <sys_update_name>sp_widget_5b0e2e049391c790a36507dbd7373c55</sys_update_name>
+        <sys_updated_by>shanmukhd@anupalan.ai</sys_updated_by>
+        <sys_updated_on>2026-07-08 08:57:27</sys_updated_on>
+        <template><![CDATA[<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+<div class="card-container" ng-if="user.logged_in || data.hasLogin">
+  
+  <!-- Total Assessable Value Card -->
+  <div class="info-card">
+    <div class="info-title">
+      <i class="fa fa-wallet"></i> Declared Value
+    </div>
+    <div class="info-number"><i class="fas fa-indian-rupee-sign" style="font-size: 0.8em;"></i>&nbsp;{{data.totalAssessableValue}}</div>
+    <div class="info-unit">Total AV of all Transactions</div>
+  </div>
+  
+  <!-- Total Duty Paid Card -->
+  <div class="info-card">
+    <div class="info-title">
+      <i class="fas fa-receipt"></i> Total Duty Paid
+    </div>
+    <div class="info-number"><i class="fas fa-indian-rupee-sign" style="font-size: 0.8em;"></i>&nbsp;{{data.totalDutyPaid}}</div>
+  	<div class="info-unit">Total Duty paid for all Transactions</div>
+  </div>
+  
+  <!-- Total Jobs Card -->
+  <div class="info-card" ng-click="c.navigateTo('total')">
+    <div class="info-title">
+      <i class="fa fa-file-text-o"></i> Total Jobs
+    </div>
+    <div class="info-number">{{data.totalCount}}</div>
+    <div class="info-unit">Total Transactions</div>
+  </div>
+  
+  <!-- Completed Jobs Card -->
+  <div class="info-card" ng-click="c.navigateTo('completed')">
+    <div class="info-title">
+      <i class="fas fa-check-circle"></i> Completed Jobs
+    </div>
+    <div class="info-number">{{data.completedCount}}</div>
+    <div class="info-unit">Completed Transactions</div>
+  </div>
+  
+  <!-- No of Consignors -->
+  <div class="info-card">
+    <div class="info-title">
+      <i class="fas fa-user-tie"></i> Consignor Count</div>
+    <div class="info-number">{{data.consignorCount}}</div>
+    <div class="info-unit">Total No. of Consignors</div>
+  </div>
+
+</div>]]></template>
+    </sp_widget>
+</record_update>
